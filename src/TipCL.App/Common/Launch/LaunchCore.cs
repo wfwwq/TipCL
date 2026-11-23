@@ -96,8 +96,7 @@ public static class LaunchCore
 
         Log("实例: " + inst.name + " | 版本: " + version);
         Log("实例 Java 设置: " + inst.JavaPref());
-        Config.CONFIG.Set("default_instance", inst.name);
-        Config.CONFIG.Save();
+        // R36-F3:启动不再自动改写 default_instance(改由用户在设置页 / 实例页显式设定)。
 
         // 版本绑定账号优先
         object bound = Py.Or(VersionSettings.Load(inst, version).Get("login_account"), "");
@@ -361,11 +360,22 @@ public static class InstancesApi
 {
     public static Instance EnsureInstance(object name = null)
     {
-        name = Py.Or(name, Config.CONFIG.Get("default_instance", "default"));
+        name = Py.Or(name, Instances.EffectiveDefault());
         var inst = new Instance(Py.S(name));
         if (!LocalFs.IsDir(inst.path))
             inst.Create();
         else
+            inst.EnsureStandardDirs();
+        return inst;
+    }
+
+    /// <summary>R36-F1:只读解析实例——目录不存在绝不 Create()(对齐 Windows 版 BackendApi._instance_ro)。
+    /// 只读后端(预检 / 导出启动脚本 / 构建启动命令等)一律走这里,修“删掉后被重建”。</summary>
+    public static Instance ResolveNoCreate(object name = null)
+    {
+        name = Py.Or(name, Instances.EffectiveDefault());
+        var inst = new Instance(Py.S(name));
+        if (LocalFs.IsDir(inst.path))
             inst.EnsureStandardDirs();
         return inst;
     }

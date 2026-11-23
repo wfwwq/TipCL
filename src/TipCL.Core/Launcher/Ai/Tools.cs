@@ -719,7 +719,7 @@ public static class Tools
         string root;
         try
         {
-            root = Instances.GetInstancePath(instName.Length > 0 ? instName : Py.Or(Config.CONFIG.Get("default_instance", "default"), "default"));
+            root = Instances.GetInstancePath(instName.Length > 0 ? instName : Py.Or(TipCL.Core.Launcher.Instances.EffectiveDefault(), "default"));
         }
         catch (Exception)
         {

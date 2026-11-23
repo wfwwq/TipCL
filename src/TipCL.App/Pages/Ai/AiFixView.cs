@@ -57,7 +57,7 @@ internal sealed class AiFixView : Border
         _report = report ?? new PyDict();
         _runner = new ToolRunner(new Backend(api))
         {
-            Instance = Py.S(Py.Or(_report.Get("instance"), TipCL.Core.Launcher.Config.CONFIG.Get("default_instance", "default"))),
+            Instance = Py.S(Py.Or(_report.Get("instance"), TipCL.Core.Launcher.Instances.EffectiveDefault())),
             Confirm = ConfirmAsync,
             AskUser = AskUserAsync,
             PlanChanged = plan => AiUiPost.Post(this, () => ShowPlan(plan)),

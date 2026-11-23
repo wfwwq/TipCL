@@ -81,7 +81,7 @@ public sealed partial class AiPage : PageBase
     {
         _runner = new ToolRunner(new ApiBackend())
         {
-            Instance = Py.S(TipCL.Core.Launcher.Config.CONFIG.Get("default_instance", "default")),
+            Instance = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault()),
             Confirm = ConfirmAsync,
             AskUser = AskUserAsync,
             PlanChanged = plan => AiUiPost.Post(this, () => ShowPlan(plan)),

@@ -205,6 +205,67 @@ public sealed class InProcessApi : IApi
 
     // ───────────────────────────── snake_case 方法表 ─────────────────────────────
 
+    // R36-F5:清理“应用数据”——启动器自身目录下的缓存 / 日志 / 临时文件。
+    // 双红线:目标必须在 Utils.ROOT 之下;且不得等于/位于 instances_dir 之内(游戏目录与存档永不清理)。
+    private static List<string> AppDataTargets(string scope)
+    {
+        var want = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string part in scope.Split(','))
+        {
+            string s = Py.Strip(part);
+            if (s.Length > 0) want.Add(s);
+        }
+        bool all = want.Contains("all_but_games");
+        var list = new List<string>();
+        if (all || want.Contains("cache")) list.Add(Config.CONFIG.cache_dir);
+        if (all || want.Contains("logs")) list.Add(PPath.Join(Utils.ROOT, "logs"));
+        if (all || want.Contains("temp"))
+        {
+            list.Add(PPath.Join(Utils.ROOT, "tmp"));
+            list.Add(PPath.Join(Utils.ROOT, "temp"));
+        }
+        var cmp = Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string root = PPath.Abs(Utils.ROOT).TrimEnd('\\', '/');
+        string games = PPath.Abs(Config.CONFIG.instances_dir).TrimEnd('\\', '/');
+        var outp = new List<string>();
+        foreach (string p in list)
+        {
+            string full = PPath.Abs(p).TrimEnd('\\', '/');
+            if (full.Length == 0 || !full.StartsWith(root + System.IO.Path.DirectorySeparatorChar, cmp)) continue;
+            if (full == games || full.StartsWith(games + System.IO.Path.DirectorySeparatorChar, cmp)) continue;
+            if (!outp.Contains(p)) outp.Add(p);
+        }
+        return outp;
+    }
+
+    private static (long count, long bytes) TreeSize(string path)
+    {
+        long n = 0, b = 0;
+        if (LocalFs.IsDir(path))
+        {
+            foreach (string f in LocalFs.RglobFiles(path))
+            {
+                try { n++; b += new System.IO.FileInfo(PPath.Abs(f)).Length; } catch (Exception) { }
+            }
+        }
+        else if (LocalFs.IsFile(path))
+        {
+            try { n++; b += new System.IO.FileInfo(PPath.Abs(path)).Length; } catch (Exception) { }
+        }
+        return (n, b);
+    }
+
+    private static bool RemoveAppData(string path)
+    {
+        try
+        {
+            if (LocalFs.IsDir(path)) { Utils.RemoveTree(path); return true; }
+            if (LocalFs.IsFile(path)) { System.IO.File.Delete(PPath.Abs(path)); return true; }
+        }
+        catch (Exception) { }
+        return false;
+    }
+
     private object? CallCore(string method, PyDict args, CancellationToken ct)
     {
         DownloadManager Dm() => new DownloadManager();
@@ -337,7 +398,7 @@ public sealed class InProcessApi : IApi
                 int idx = spec.IndexOf(" / ", StringComparison.Ordinal);
                 string instName, ver;
                 if (idx >= 0) { instName = spec.Substring(0, idx); ver = spec.Substring(idx + 3); }
-                else { instName = Py.S(Config.CONFIG.Get("default_instance", "default")); ver = spec; }
+                else { instName = Instances.EffectiveDefault(); ver = spec; }
                 new Installer(InstancesApi.EnsureInstance(instName)).UninstallVersion(Py.Strip(ver));
                 return PyDict.Of("ok", true);
             }
@@ -473,7 +534,7 @@ public sealed class InProcessApi : IApi
                 string jexe = "";
                 if (Py.Truthy(java0) && !Py.Eq(java0, I18nCore.Tr("自动选择")) && !Py.Eq(java0, "auto") && !Py.Eq(java0, "default") && !Py.Eq(java0, ""))
                     jexe = Py.Str(java0);
-                return Preflight.CheckLaunch(InstancesApi.EnsureInstance(args.Get("instance")),
+                return Preflight.CheckLaunch(InstancesApi.ResolveNoCreate(args.Get("instance")),
                     Py.Or(args.Get("version"), ""), Py.Int(Py.Or(args.Get("memory_mb"), 0L)), jexe);
             }
             case "build_launch_command":
@@ -493,7 +554,7 @@ public sealed class InProcessApi : IApi
             case "is_game_running":
                 return LaunchCore.IsRunning;
             case "get_playtime":
-                return Playtime.GetPlaytime(Py.Or(args.Get("instance"), Config.CONFIG.Get("default_instance", "default")));
+                return Playtime.GetPlaytime(Py.Or(args.Get("instance"), Instances.EffectiveDefault()));
             case "get_all_playtime":
                 return Playtime.GetAllPlaytime();
             case "get_total_playtime":
@@ -752,6 +813,31 @@ public sealed class InProcessApi : IApi
                 return Cleaner.Preview();
             case "cleaner_apply":
                 return Cleaner.Apply(args.Get("kinds"));
+            // R36-F5:清理“应用数据”(缓存/日志/临时;不动游戏目录与存档)
+            case "app_data_info":
+            {
+                long c = 0, b = 0;
+                foreach (string t in AppDataTargets("all_but_games"))
+                {
+                    var (n, sz) = TreeSize(t);
+                    c += n; b += sz;
+                }
+                return PyDict.Of("root", Utils.ROOT, "instances_dir", Config.CONFIG.instances_dir,
+                    "cache_dir", Config.CONFIG.cache_dir, "count", c, "bytes", b);
+            }
+            case "clean_app_data":
+            {
+                string scope = Py.Strip(Py.Lower(Py.S(Py.Or(args.Get("scope"), "all_but_games"))));
+                if (scope.Length == 0) scope = "all_but_games";
+                long c = 0, b = 0;
+                foreach (string t in AppDataTargets(scope))
+                {
+                    var (n, sz) = TreeSize(t);
+                    if (RemoveAppData(t)) { c += n; b += sz; }
+                }
+                RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                return PyDict.Of("scope", scope, "removed", c, "bytes", b);
+            }
             case "get_smart_recommendation":
                 return Sysinfo.GetSmartRecommendation();
 
@@ -1161,7 +1247,7 @@ public sealed class InProcessApi : IApi
                     string dest = Py.S(args.Get("dest"));
                     if (dest.Length == 0) throw new ValueError(I18nCore.Tr("请先选择保存位置"));
                     string inst = Py.S(Py.Or(args.Get("instance"), "")) is { Length: > 0 } ins ? ins : Instances.RootName();
-                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd, InstancesApi.EnsureInstance(inst).path);
+                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd, InstancesApi.ResolveNoCreate(inst).path);
                     prog.Log("已写入 " + text);
                     return Task.CompletedTask;
                 }).Id;
@@ -1616,11 +1702,6 @@ public sealed class InProcessApi : IApi
                 res = Modpack.InstallMrpackBySlug(dm, slug, inst, dm.on_progress, dm.cancel, false, null!, extra.Get("version_id"));
             }
         }
-        if (res != null && Py.Truthy(res.Get("instance")))
-        {
-            Config.CONFIG.Set("default_instance", res.Get("instance"));
-            Config.CONFIG.Save();
-        }
         prog.Log("整合包安装完成: " + Py.Str(Py.Or(res != null ? res.Get("name") : null!, name)));
     }
 
@@ -1639,7 +1720,7 @@ public sealed class InProcessApi : IApi
     /// </summary>
     private static List<object> BuildLaunchCmd(PyDict args)
     {
-        var inst = InstancesApi.EnsureInstance(args.Get("instance"));
+        var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
         string vid = Py.S(args.Get("version"));
         if (vid.Length == 0) throw new LaunchError(I18nCore.Tr("请先选择版本"));
         var accounts = new AccountManager();
@@ -1774,7 +1855,7 @@ public sealed class InProcessApi : IApi
     {
         string id = Py.Strip(Py.AsStr(action.Get("id"), "strip"));
         object instance = Py.Or(Py.Or(action.Get("instance"), report.Get("instance")),
-            Py.Or(Config.CONFIG.Get("default_instance"), "default"));
+            Instances.EffectiveDefault());
         object version = Py.Or(Py.Or(action.Get("version"), report.Get("version")), "");
         switch (id)
         {
@@ -1879,7 +1960,7 @@ public sealed class InProcessApi : IApi
     /// </summary>
     private string LaunchIntoLobby(string url)
     {
-        var inst = new Instance(Config.CONFIG.Get("default_instance", ""));
+        var inst = new Instance(Instances.EffectiveDefault());
         Terracotta.RememberLobby(url, inst.path);
 
         PyDict snap = Terracotta.Snapshot(TerracottaPlayer(), LaunchCore.IsRunning);

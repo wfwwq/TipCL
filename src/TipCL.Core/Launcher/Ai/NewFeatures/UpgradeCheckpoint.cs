@@ -31,7 +31,7 @@ public static class UpgradeCheckpoint
             string inst = Py.S(Py.Or(args.Get("instance"), instance));
             if (inst.Length == 0)
             {
-                inst = Py.S(Config.CONFIG.Get("default_instance", "default"));
+                inst = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
             }
             list.Add((new Instance(inst.Length > 0 ? inst : null).VersionsDir(), mc));
         }

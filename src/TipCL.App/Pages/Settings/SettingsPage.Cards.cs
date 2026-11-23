@@ -294,6 +294,31 @@ void SetStatus(string text)
         }
     }
 
+    // R36-F5:清理应用数据 = 启动器自身目录下的缓存 / 日志 / 临时文件。
+    // 后端 AppDataTargets 双红线(仅 Utils.ROOT 之下、排除 instances_dir)保证不碰游戏目录与存档。
+    private async Task CleanAppDataAsync()
+    {
+        var info = await Api.TryCallAsync<CleanerPreviewStub>("app_data_info");
+        int count = info?.Count ?? 0;
+        long bytes = info?.Bytes ?? 0;
+        string size = $"{bytes / 1024.0 / 1024.0:F1} MB";
+        if (!await Dlg.Confirm(I18nCore.Tr("清理应用数据"),
+                $"将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。\n" +
+                "游戏目录、存档、截图、模组等一概不动。\n" +
+                $"共 {count} 个文件,约 {size}。",
+                I18nCore.Tr("开始清理"), I18nCore.Tr("取消"), danger: true))
+            return;
+        var res = await Api.TryCallAsync<CleanerResultStub>("clean_app_data", null, new { scope = "all_but_games" });
+        if (res == null)
+        {
+            _cleanAppInfo.Text = I18nCore.Tr("清理没有完成:看看日志里的原因");
+            Toast(I18nCore.Tr("清理完成"), _cleanAppInfo.Text, ToastKind.Warning);
+            return;
+        }
+        _cleanAppInfo.Text = $"已清理 {res.Removed} 个文件";
+        Toast(I18nCore.Tr("清理完成"), _cleanAppInfo.Text, ToastKind.Success);
+    }
+
     private async Task RecommendAsync()
     {
         _rec.IsEnabled = false;
