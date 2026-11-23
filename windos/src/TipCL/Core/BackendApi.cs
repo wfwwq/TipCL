@@ -958,7 +958,7 @@ public partial class BackendApi
 
 	public object get_installed_mods(object instance, [Def("")] object version = null)
 	{
-		Instance inst = _instance(instance);
+		Instance inst = _instance_ro(instance);
 		return (from PyDict r in Mods.ListModEntriesAt(_mods_folder(inst, version))
 			where Py.Truthy(r["enabled"])
 			select r["filename"]).ToList();
@@ -966,7 +966,7 @@ public partial class BackendApi
 
 	public object get_installed_mod_entries(object instance, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		if (Py.Truthy(version))
 		{
 			return Mods.ListModEntriesAt(_mods_folder(instance2, version));
@@ -976,7 +976,7 @@ public partial class BackendApi
 
 	private List<object> ContentNames(object instance, string sub, object version = null)
 	{
-		return ((IEnumerable<string>)Mods.ListContentFiles(_instance(instance), sub, version)).Select((Func<string, object>)((string p) => new PPath(p).Name)).ToList();
+		return ((IEnumerable<string>)Mods.ListContentFiles(_instance_ro(instance), sub, version)).Select((Func<string, object>)((string p) => new PPath(p).Name)).ToList();
 	}
 
 	public object get_installed_shaders(object instance, [Def("")] object version = null)
@@ -1018,7 +1018,7 @@ public partial class BackendApi
 
 	public object get_mods_targets(object instance)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		List<object> list = new List<object>();
 		list.Add(PyDict.Of("label", I18nCore.Tr("实例共享 mods 目录"), "value", ""));
 		List<object> list2 = list;
@@ -1035,7 +1035,7 @@ public partial class BackendApi
 
 	public object get_saves_targets([Def("")] object instance = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		List<object> list = new List<object>();
 		list.Add(PyDict.Of("label", I18nCore.Tr("大锅饭（所有版本共用）"), "value", ""));
 		List<object> list2 = list;
@@ -1068,7 +1068,7 @@ public partial class BackendApi
 
 	public object get_installed_modpacks(object instance)
 	{
-		if (_instance(instance).Meta()["modpack"] is PyDict pyDict && Py.Truthy(pyDict["name"]))
+		if (_instance_ro(instance).Meta()["modpack"] is PyDict pyDict && Py.Truthy(pyDict["name"]))
 		{
 			object o = pyDict["name"];
 			if (Py.Truthy(pyDict["version"]))
@@ -1109,6 +1109,146 @@ public partial class BackendApi
 		return Cleaner.Apply(kinds);
 	}
 
+	// R36-F5:清理“应用数据”——启动器自身目录下的缓存/日志/临时文件。
+	// 默认 scope=all_but_games(缓存+日志+临时);红线:只在 Utils.ROOT 之下,且绝不触碰游戏目录与存档。
+	public object app_data_info()
+	{
+		long num = 0L;
+		long num2 = 0L;
+		foreach (string text in _app_data_targets("all_but_games"))
+		{
+			(long, long) tuple = _tree_size(text);
+			num += tuple.Item1;
+			num2 += tuple.Item2;
+		}
+		return PyDict.Of("root", Utils.ROOT, "instances_dir", Config.CONFIG.instances_dir, "cache_dir", Config.CONFIG.cache_dir, "count", num, "bytes", num2);
+	}
+
+	public object clean_app_data([Def("all_but_games")] object scope = null)
+	{
+		string text = Py.Strip(Py.Lower(Py.S(scope)));
+		if (text.Length == 0)
+		{
+			text = "all_but_games";
+		}
+		long num = 0L;
+		long num2 = 0L;
+		foreach (string text2 in _app_data_targets(text))
+		{
+			(long, long) tuple = _tree_size(text2);
+			if (_remove_app_data(text2))
+			{
+				num += tuple.Item1;
+				num2 += tuple.Item2;
+			}
+		}
+		Emit("ui_changed", new PyDict());
+		return PyDict.Of("scope", text, "removed", num, "bytes", num2);
+	}
+
+	// 可安全清理的应用数据目录集合(scope: cache / logs / temp / all_but_games)。
+	// 双重红线:目标必须在 Utils.ROOT 之下;且不得等于/位于 instances_dir 之内(游戏目录与存档永不清理)。
+	private List<string> _app_data_targets(string scope)
+	{
+		HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
+		foreach (string item in scope.Split(','))
+		{
+			string text = Py.Strip(item);
+			if (text.Length != 0)
+			{
+				hashSet.Add(text);
+			}
+		}
+		bool flag = hashSet.Contains("all_but_games");
+		List<string> list = new List<string>();
+		if (flag || hashSet.Contains("cache"))
+		{
+			list.Add(Config.CONFIG.cache_dir);
+		}
+		if (flag || hashSet.Contains("logs"))
+		{
+			list.Add(PPath.Join(Utils.ROOT, "logs"));
+		}
+		if (flag || hashSet.Contains("temp"))
+		{
+			list.Add(PPath.Join(Utils.ROOT, "tmp"));
+			list.Add(PPath.Join(Utils.ROOT, "temp"));
+		}
+		string root = PPath.Abs(Utils.ROOT).TrimEnd('\\', '/');
+		string games = PPath.Abs(Config.CONFIG.instances_dir).TrimEnd('\\', '/');
+		List<string> list2 = new List<string>();
+		foreach (string item in list)
+		{
+			string text = PPath.Abs(item).TrimEnd('\\', '/');
+			if (text.Length == 0 || !text.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+			{
+				continue;
+			}
+			if (text == games || text.StartsWith(games + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+			{
+				continue;
+			}
+			if (!list2.Contains(item))
+			{
+				list2.Add(item);
+			}
+		}
+		return list2;
+	}
+
+	private static (long, long) _tree_size(string path)
+	{
+		long num = 0L;
+		long num2 = 0L;
+		if (LocalFs.IsDir(path))
+		{
+			foreach (string item in LocalFs.RglobFiles(path))
+			{
+				try
+				{
+					num++;
+					num2 += new FileInfo(PPath.Abs(item)).Length;
+				}
+				catch (Exception)
+				{
+				}
+			}
+		}
+		else if (LocalFs.IsFile(path))
+		{
+			try
+			{
+				num++;
+				num2 += new FileInfo(PPath.Abs(path)).Length;
+			}
+			catch (Exception)
+			{
+			}
+		}
+		return (num, num2);
+	}
+
+	private static bool _remove_app_data(string path)
+	{
+		try
+		{
+			if (LocalFs.IsDir(path))
+			{
+				Utils.RemoveTree(path);
+				return true;
+			}
+			if (LocalFs.IsFile(path))
+			{
+				File.Delete(PPath.Abs(path));
+				return true;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return false;
+	}
+
 	public object ensure_thumb(object url)
 	{
 		return Thumbnails.EnsureThumb(url);
@@ -1123,7 +1263,7 @@ public partial class BackendApi
 	{
 		return StartTask("导出整合包 " + Py.Str(instance), delegate(TaskContext ctx)
 		{
-			Instance instance2 = _instance(instance);
+			Instance instance2 = _instance_ro(instance);
 			string dest2 = (Py.Truthy(dest) ? Py.Str(dest) : PPath.Join(Utils.ROOT, "exports", instance2.name + ".mrpack"));
 			DownloadManager dm = _dm(ctx);
 			return ExportPack.ExportMrpack(instance2, dest2, dm, delegate(string m, long a, long b)
@@ -1160,18 +1300,13 @@ public partial class BackendApi
 		{
 			pyDict = _install_modpack_online(ctx, downloadManager, instance, name, source, extra, text);
 		}
-		if (pyDict != null && Py.Truthy(pyDict["instance"]))
-		{
-			Config.CONFIG.Set("default_instance", pyDict["instance"]);
-			Config.CONFIG.Save();
-		}
 		ctx.Log("整合包安装完成: " + Py.Str(Py.Or(pyDict?["name"], name)));
 		return null;
 	}
 
 	public object check_mod_updates(object instance)
 	{
-		return ModUpdate.CheckUpdates(_instance(instance));
+		return ModUpdate.CheckUpdates(_instance_ro(instance));
 	}
 
 	public object start_mod_updates(object instance)
@@ -1769,18 +1904,8 @@ public partial class BackendApi
 
 	private void EnsureDefaultInstance()
 	{
-		if (Instances.ListInstances().Count > 0)
-		{
-			return;
-		}
-		object name = Py.Or(Config.CONFIG.Get("default_instance", "default"), "default");
-		try
-		{
-			new Instance(name).Create();
-		}
-		catch (InstanceError)
-		{
-		}
+		// R36-F2:ListInstances() 恒含根实例,这里不再需要“空列表就建一个实例”的兜底。
+		// 保留为空,避免启动时凭空创建目录(修“删掉后被重建”的启动侧入口)。
 	}
 
 	private void TerracottaStop()
@@ -2331,7 +2456,7 @@ public partial class BackendApi
 
 	public object open_instance_folder(object name)
 	{
-		Crash.ShellOpen(_instance(name).path);
+		Crash.ShellOpen(_instance_ro(name).path);
 		return null;
 	}
 
@@ -2342,7 +2467,7 @@ public partial class BackendApi
 
 	public object game_root_path()
 	{
-		return _instance().path;
+		return _instance_ro().path;
 	}
 
 	public object set_game_dir(object path)
@@ -2424,7 +2549,7 @@ public partial class BackendApi
 	{
 		if (Py.Truthy(instance))
 		{
-			Instance inst = _instance(instance);
+			Instance inst = _instance_ro(instance);
 			List<object> list = inst.InstalledIds();
 			if (Py.Truthy(include_hidden) || Py.Truthy(CONFIG.Get("show_hidden_versions")))
 			{
@@ -2528,7 +2653,7 @@ public partial class BackendApi
 
 	public object get_version_rows([Def(false)] object include_hidden = null)
 	{
-		Instance instance = _instance();
+		Instance instance = _instance_ro();
 		List<object> list = new List<object>();
 		foreach (string item in instance.InstalledIds())
 		{
@@ -2560,7 +2685,7 @@ public partial class BackendApi
 		}
 		else
 		{
-			name = CONFIG.Get("default_instance", "default");
+			name = Instances.EffectiveDefault();
 			s = text;
 		}
 		new Installer(_instance(name)).UninstallVersion(Py.Strip(s));
@@ -2590,7 +2715,7 @@ public partial class BackendApi
 
 	public object get_version_settings(object instance, object version)
 	{
-		return VersionSettings.Load(_instance(instance), version);
+		return VersionSettings.Load(_instance_ro(instance), version);
 	}
 
 	public object save_version_settings(object instance, object version, object data)
@@ -2602,7 +2727,7 @@ public partial class BackendApi
 
 	public object get_version_isolation(object version)
 	{
-		return Py.Or(VersionSettings.Load(_instance(), version)["isolation"], "none");
+		return Py.Or(VersionSettings.Load(_instance_ro(), version)["isolation"], "none");
 	}
 
 	public object set_version_isolation(object version, object mode, [Def(false)] object seed = null)
@@ -2744,7 +2869,7 @@ public partial class BackendApi
 
 	public object install_game(object version, [Def("无")] object loader = null, [Def("")] object loader_version = null, [Def("")] object instance = null, object extra = null)
 	{
-		object inst = Py.Or(instance, Config.CONFIG.Get("default_instance", "default"));
+		object inst = Py.Or(instance, Instances.EffectiveDefault());
 		object ex = (Py.Truthy(extra) ? extra : new PyDict());
 		PyDict pyDict = Py.DictOr(ex);
 		List<string> list = new List<string> { Py.Str(version) };
@@ -2911,7 +3036,7 @@ public partial class BackendApi
 
 	public object build_launch_command(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		if (!Py.Truthy(version))
 		{
 			throw new LaunchError(I18nCore.Tr("请先选择版本"));
@@ -2928,7 +3053,7 @@ public partial class BackendApi
 
 	public object get_launch_command(object instance, object version, [Def("")] object account = null, [Def("")] object username = null, [Def(0L)] object memory_mb = null)
 	{
-		Instance inst = _instance(instance);
+		Instance inst = _instance_ro(instance);
 		if (!Py.Truthy(version))
 		{
 			throw new LaunchError(I18nCore.Tr("请先选择版本"));
@@ -2964,7 +3089,7 @@ public partial class BackendApi
 	{
 		return StartTask("导出启动脚本 " + Py.Str(version), delegate(TaskContext ctx)
 		{
-			Instance instance2 = _instance(instance);
+			Instance instance2 = _instance_ro(instance);
 			PyDict account = _require_launch_account("", "");
 			PyDict pyDict = accounts.LaunchProps(account);
 			string text = Py.Str(version);
@@ -2987,7 +3112,7 @@ public partial class BackendApi
 		{
 			java_exe = Py.Str(java);
 		}
-		return Preflight.CheckLaunch(_instance(Py.Or(instance, "")), Py.Or(version, ""), Py.Int(Py.Or(memory_mb, 0L)), java_exe);
+		return Preflight.CheckLaunch(_instance_ro(Py.Or(instance, "")), Py.Or(version, ""), Py.Int(Py.Or(memory_mb, 0L)), java_exe);
 	}
 
 	public object launch_game(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null, object extra_game_args = null, [Def(false)] object force = null)
@@ -3046,8 +3171,6 @@ public partial class BackendApi
 		Instance inst = _instance(instance);
 		action("实例: " + inst.name + " | 版本: " + text);
 		action("实例 Java 设置: " + inst.JavaPref());
-		Config.CONFIG.Set("default_instance", inst.name);
-		Config.CONFIG.Save();
 		object obj2 = Py.Or(VersionSettings.Load(inst, text).Get("login_account"), "");
 		if (Py.Truthy(obj2))
 		{
@@ -3258,7 +3381,7 @@ public partial class BackendApi
 		PyDict pyDict = Py.DictOr(Py.Or(action, new PyDict()));
 		PyDict pyDict2 = Py.DictOr(Py.Or(report, new PyDict()));
 		string text = Py.Strip(Py.AsStr(Py.Or(pyDict.Get("id"), ""), "strip"));
-		object obj = Py.Or(Py.Or(pyDict.Get("instance"), pyDict2.Get("instance")), Py.Or(Config.CONFIG.Get("default_instance"), "default"));
+		object obj = Py.Or(Py.Or(pyDict.Get("instance"), pyDict2.Get("instance")), Instances.EffectiveDefault());
 		object obj2 = Py.Or(pyDict.Get("version"), pyDict2.Get("version"), "");
 		switch (text)
 		{
@@ -3435,13 +3558,26 @@ public partial class BackendApi
 
 	internal Instance _instance(object name = null)
 	{
-		name = Py.Or(name, Config.CONFIG.Get("default_instance", "default"));
+		name = Py.Or(name, Instances.EffectiveDefault());
 		Instance instance = new Instance(name);
 		if (!LocalFs.IsDir(instance.path))
 		{
 			instance.Create();
 		}
 		else
+		{
+			instance.EnsureStandardDirs();
+		}
+		return instance;
+	}
+
+	// R36-F1:只读解析实例。目录不存在时绝不 Create()——修“手动删掉实例文件夹后又被重建”。
+	// 只读后端(列举版本/存档/服务器/导出/启动命令等)一律走这里。
+	internal Instance _instance_ro(object name = null)
+	{
+		name = Py.Or(name, Instances.EffectiveDefault());
+		Instance instance = new Instance(name);
+		if (LocalFs.IsDir(instance.path))
 		{
 			instance.EnsureStandardDirs();
 		}
@@ -3475,7 +3611,7 @@ public partial class BackendApi
 
 	public object get_instance_java(object name)
 	{
-		return _instance(name).JavaPref();
+		return _instance_ro(name).JavaPref();
 	}
 
 	public object instance_java_label(object name)
@@ -3497,7 +3633,7 @@ public partial class BackendApi
 
 	public object get_playtime([Def("")] object instance = null)
 	{
-		return Playtime.GetPlaytime(Py.Or(instance, Config.CONFIG.Get("default_instance", "default")));
+		return Playtime.GetPlaytime(Py.Or(instance, Instances.EffectiveDefault()));
 	}
 
 	public object get_all_playtime()
@@ -3696,12 +3832,12 @@ public partial class BackendApi
 
 	public object export_content(object kind, object name, [Def("")] object dest_dir = null, [Def("")] object version = null, [Def("")] object instance = null)
 	{
-		return ContentExport.ExportOne(_instance(instance), kind, name, dest_dir, version);
+		return ContentExport.ExportOne(_instance_ro(instance), kind, name, dest_dir, version);
 	}
 
 	public object export_contents(object kind, object names, [Def("")] object dest_dir = null, [Def("")] object version = null, [Def("")] object instance = null)
 	{
-		return ContentExport.ExportMany(_instance(instance), kind, names, dest_dir, version);
+		return ContentExport.ExportMany(_instance_ro(instance), kind, names, dest_dir, version);
 	}
 
 	public object get_version_list()
@@ -3984,7 +4120,7 @@ public partial class BackendApi
 
 	public object list_save_backups(object instance, [Def("")] object name = null, [Def("")] object version = null)
 	{
-		return Saves.ListBackups(_instance(instance), name, version);
+		return Saves.ListBackups(_instance_ro(instance), name, version);
 	}
 
 	public object restore_save_backup(object instance, object backup_name, [Def("")] object version = null, [Def(false)] object overwrite = null)
@@ -4003,12 +4139,12 @@ public partial class BackendApi
 
 	public object export_save(object instance, object name, object dest, [Def("")] object version = null)
 	{
-		return Saves.ExportSave(_instance(instance), name, dest, version);
+		return Saves.ExportSave(_instance_ro(instance), name, dest, version);
 	}
 
 	public object list_saves(object instance, [Def("")] object version = null)
 	{
-		return Saves.ListSaves(_instance(instance), version);
+		return Saves.ListSaves(_instance_ro(instance), version);
 	}
 
 	public object delete_save(object instance, object name, [Def("")] object version = null)
@@ -4019,7 +4155,7 @@ public partial class BackendApi
 
 	public object open_save(object instance, object name, [Def("")] object version = null)
 	{
-		return Saves.OpenSave(_instance(instance), name, version);
+		return Saves.OpenSave(_instance_ro(instance), name, version);
 	}
 
 	public object install_datapack_into_save(object instance, object filename, object save_name, [Def("")] object version = null)
@@ -4029,7 +4165,7 @@ public partial class BackendApi
 
 	public object list_media(object instance, object kind, [Def("")] object version = null)
 	{
-		return Saves.ListMedia(_instance(instance), kind, version);
+		return Saves.ListMedia(_instance_ro(instance), kind, version);
 	}
 
 	public object open_media(object path)
@@ -4039,7 +4175,7 @@ public partial class BackendApi
 
 	public object list_servers([Def("")] object instance = null)
 	{
-		return Servers.ListServers(_instance(instance));
+		return Servers.ListServers(_instance_ro(instance));
 	}
 
 	public object add_server(object instance, object name, object ip, [Def(25565L)] object port = null, [Def("")] object description = null)
@@ -4065,7 +4201,7 @@ public partial class BackendApi
 
 	public object export_servers(object instance)
 	{
-		return Servers.ExportServersTxt(_instance(instance));
+		return Servers.ExportServersTxt(_instance_ro(instance));
 	}
 
 	public object get_setting(object key, object @default = null)
