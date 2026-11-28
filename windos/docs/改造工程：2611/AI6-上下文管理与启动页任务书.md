@@ -14,9 +14,12 @@
 
 ## 0. 执行方式
 
-- 工作区:`C:\tipcl-ai6\ctx`(分支 `ai6/ctx-launch`,基线 `b4cd7a2`)。**主工作区 `D:\项目\TipCL\TipCL` 一个字节都不动。**
+- **基线(2026-11-28 用户拍板):基于 `ai5/agent-fixes`(`0274141`),不是 main。** AI5 比 main 多 89 个提交、131 个文件,已改写两棵树的
+  `AiAgent.cs` / `Agent.cs` / `Client.cs` / `AiPage.cs` / `BackendApi.cs` 等;`main` 是它的直接祖先(可 fast-forward)。
+  ⇒ 任务书 §2.4 / §2.5 里与 AI5 重合的缺陷(微压缩接线、反应式压缩、非流式兜底、`length` 续写、轮数读配置、终态事件收敛)**先在 AI5 基线上核实,已修的不重做**。
+- 工作区:`C:\tipcl-ai6\ctx`(分支 `ai6/ctx-launch` = `ai5/agent-fixes` + 本任务书)。**主工作区 `D:\项目\TipCL\TipCL` 一个字节都不动。**
   - 为什么在 C 盘:中文路径下 `dotnet test` 的 testhost 会 `Failed to resolve full path of the current executable`(实测),所以测试必须在 ASCII 路径的 worktree 里跑。
-- 每个包一个子代理、**独占文件**(见 §4)。清单外的文件一律不改;非改不可就写进报告交主 agent 裁决。
+- 每个包一个子代理、**独占文件**、**各自独立 worktree + 分支**(§4)。清单外的文件一律不改;非改不可就写进报告交主 agent 裁决。
 - **共享文件归主 agent**:`*/Resources/locales/*.json` 词表、`docs/**`、`*/progress/**`。各包只在报告末尾列「新增/废弃 key」。
 - **不跑实机**:用户不在场时不启动 `TipCL.exe` / `TipCL.App`(含 `--shot`、`--smoke`、`--ai-selftest`、`--i18n-check`、`--design-sheet`),不做界面自动化。允许 `dotnet build` 与 `dotnet test`。
 - 每个包收尾必须自证:Release 构建 0 错误、不新增警告;`dotnet test` 不低于基线(§7);写明「复现 → 修复 → 用例转绿」三步证据。
@@ -117,6 +120,10 @@ public static class ContextBook   // chatId → ContextLedger(内存),并落进 
 
 ### 2.4 微压缩(microcompact)接进主循环 + 反应式压缩
 
+> **AI5 基线上先核实**:AI5 这一轮已做「微压缩接线 / 反应式压缩 / 非流式兜底 / `length` 续写 / 轮数读 `ai_max_rounds`」。
+> 已实现的**不重做**,但要按下面口径核对行为(尤其「每轮最多 1 次 / 每回合最多 2 次」「降级后的窗口下调」);
+> 另有几条 AI5 没做的缺陷,见 §2.4.1。
+
 - **微压缩**:每轮工具结果回填之后调一次 `Compact.Microcompact`;触发条件 `used ≥ EffectiveWindow × 0.6` 或闲置 ≥ 30 分钟;
   保留最近工具结果的 token 预算 `keep_tool_tokens = max(4096, EffectiveWindow/20)`(**至少保留最近 1 条**),省下 ≥ 2000 tokens 才动手;
   动手就发 `compact` 事件(文案含清了几条、省了多少)并 `Store.LogEvent(chatId, "Microcompact", …)`。
@@ -124,6 +131,21 @@ public static class ContextBook   // chatId → ContextLedger(内存),并落进 
 - **反应式压缩**:`AIClientError.Category` 新增 `context_overflow`(`Client.IsContextOverflow` 已有但零调用者);
   本轮失败原因是 `context_overflow` 且本轮**还没**反应式压过 → `ObserveOverflow(used)` → 强制压缩一次(忽略阈值,压不动就带明确文案失败)→ 重发该轮。
   每轮最多 1 次、每回合最多 2 次。仍然溢出 → 失败文案要能读懂:「上下文仍超出窗口,窗口可能设得比模型真实窗口大,请到设置里调小」。
+
+### 2.4.1 自动压缩的缺陷清单(AI5 未覆盖的部分,本轮必须修)
+
+> 来源:对 `main` 的逐行勘测(`Ai/Agent.cs` 1770 行、`Ai/Compact.cs`、`windos/src/TipCL/Pages/AiPage.cs` 等)。
+> **在 AI5 基线上先核实**;已修的在报告里标「AI5 已修」,仍存在的按下列口径修。
+
+1. **`rapid_refills` 只增不减、无重置入口**(Windows `Ai/Compact.cs:157-167`,`CompactState` 无重置字段):
+   同一会话累计 3 次「压完又满」后,**此后每次触发压缩都直接失败**(`RapidRefillBlocked`),直到进程重启或压缩状态被整表清空。**最严重的一条。**
+   修法:压缩成功后清零;并把「压完仍超窗口」与「间隔太短」区分开(前者按压缩失败计,后者计 rapid_refill);给 `CompactState` 一个 `Reset()` 并在新回合 / 用户新消息时按口径调用。
+2. **摘要失败 / 空摘要静默丢历史**(Windows `Agent.cs:229-247`:异常或空摘要时只留尾部 `keepN` 条、界面不提示):失败必须回滚到压缩前的历史并提示用户,不许静默丢。
+3. **压完不做预算校验**(Windows `Compact.cs:239` 算了 `post_token_count` 却从不与窗口比较):压完仍超阈值就继续收窄切点(或按失败处理),不许让下一轮立刻又触发。
+4. **摘要请求输入按字符截断**(Windows `_summary_input` 60000 字符 / 单条 4000;Linux 24000 字符):改成按 token 预算,且 `max_tokens + 摘要输入` 不得超过窗口的 80%。
+5. **`ModelCaps.contextWindow` 白解析**:解析了但从不用于窗口(只用于「能不能看图」)。内置网关按 264,192;自定义提供商若用户没设,允许把 `ModelCaps.contextWindow` 当默认值(候选,若实现顺利就做,做不到写进报告)。
+6. **窗口默认值多处不一致**:配置种子 / 读路径兜底 / `AutoConfig` 兜底 / 设置页初值 / 占用环分母,五处口径统一到 `ContextWindow`。
+7. **`ai_max_tokens` 只有下限、无上限、界面不可见**:见 §2.5(界面可见 + 夹 512–32768)。
 
 ### 2.5 输出上限:8192 默认 + 失败自动降级
 
@@ -213,13 +235,16 @@ A1 / A2 若必须偏离,自己改完并**在报告里写清偏离原因与最终
 
 ---
 
-## 7. 基线(2026-11-28 实测于 `C:\tipcl-ai6\ctx`,`b4cd7a2`)
+## 7. 基线(2026-11-28 实测于 `C:\tipcl-ai6\ctx`,基线 = `ai5/agent-fixes` + 任务书,`5f69096`)
 
 | 项 | Linux 树 | Windows 树 |
 |---|---|---|
 | `dotnet build` Release | 0 错误 / **1 警告**(`src/TipCL.App/Pages/Layout/LayoutEditor.cs:196` CS0649) | 0 错误 / **2 警告**(`windos/tests/TipCL.Tests/BridgeMutationAndLaunchGuardTests.cs:34,35` xUnit1031) |
-| `dotnet test` | App 批 **492 过 / 5 跳 / 497**;Core 批 **1104 过 / 6 跳 / 1110**(合计 1596 过 / 11 跳) | **803 过 / 6 跳 / 809** |
-| 体积 | — | compact **5,759,488 B**(红线 5,757,264,已超 2,224,见 D-87) |
+| `dotnet test` | App 批 **494 过 / 5 跳 / 499**;Core 批 **1230 过 / 6 跳 / 1236**(合计 1724 过 / 11 跳) | **1033 过 / 8 跳 / 1041** |
+| 体积 | — | compact **5,796,864 B**(红线 5,757,264 ⇒ **基线已超 39,600 B**,AI5 带来的;D-87 口径:如实记录 + 另立回收包) |
+
+> 体积口径(本轮):各包**不许再明显上涨**;A2 / L2 报告里记实测值,若超过基线就写明涨了多少、为什么。回收包不在本轮范围。
+> 上游参考(`main` @ `b4cd7a2`,仅供对照):Linux 1596 过 / 11 跳;Windows 803 过 / 6 跳 / 809,exe 5,759,488 B。
 
 **命令(只在 `C:\tipcl-ai6\ctx` 里跑)**
 ```powershell
