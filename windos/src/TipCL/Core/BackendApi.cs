@@ -4182,8 +4182,10 @@ public partial class BackendApi
 		pyDict["ai_permission_mode"] = Permission.NormalizePermissionMode(G("ai_permission_mode"), Py.Truthy(GD("ai_confirm_writes", true)));
 		pyDict["ai_permission_rules"] = Py.ListCtor(Py.Or(G("ai_permission_rules"), new List<object>()));
 		pyDict["ai_permission_dont_ask"] = Py.Truthy(GD("ai_permission_dont_ask", false));
-		pyDict["ai_context_window"] = Math.Max(8192L, Py.Int(Py.Or(G("ai_context_window"), 131072L)));
-		pyDict["ai_max_tokens"] = Py.Int(Py.Or(G("ai_max_tokens"), 8192L));
+		// 上下文窗口 / 输出上限的唯一口径:窗口走 ContextWindow(内置网关强制 264,192,自定义按用户值夹取),
+		// 输出上限默认 8192、夹在 512–32768(requested 不含「已降级到的档位」)。
+		pyDict["ai_context_window"] = ContextWindow.Clamp(Py.Int(Py.Or(G("ai_context_window"), ContextWindow.DefaultCustomTokens)));
+		pyDict["ai_max_tokens"] = Client.RequestedMaxTokens(PyDict.Of("ai_max_tokens", G("ai_max_tokens")));
 		pyDict["ai_fallback_model"] = Py.S(G("ai_fallback_model"));
 		pyDict["root"] = Utils.ROOT;
 		pyDict["feedback_url"] = Py.Or(G("feedback_url"), "http://114.66.28.184:53611", "");
@@ -4479,11 +4481,11 @@ public partial class BackendApi
 		}
 		if (Has("ai_context_window"))
 		{
-			pyDict["ai_context_window"] = Math.Max(8192L, Math.Min(Py.Int(Py.Or(G("ai_context_window"), 131072L)), 2000000L));
+			pyDict["ai_context_window"] = ContextWindow.Clamp(Py.Int(Py.Or(G("ai_context_window"), ContextWindow.DefaultCustomTokens)));
 		}
 		if (Has("ai_max_tokens"))
 		{
-			pyDict["ai_max_tokens"] = Py.Int(Py.Or(G("ai_max_tokens"), 8192L));
+			pyDict["ai_max_tokens"] = Client.RequestedMaxTokens(PyDict.Of("ai_max_tokens", G("ai_max_tokens")));
 		}
 		if (Has("ai_fallback_model"))
 		{

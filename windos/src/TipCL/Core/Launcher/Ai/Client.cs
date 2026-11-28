@@ -29,6 +29,12 @@ public static class Client
 		{
 			return "auth";
 		}
+		// 上下文溢出单列一类(反应式压缩按它判定)。必须排在 rate_limited 之前:
+		// 中文溢出文案常常同时带「限制」二字,先判限流会把它误分类,反应式压缩永远触发不了。
+		if (status == 413 || IsContextOverflow(message))
+		{
+			return "context_overflow";
+		}
 		if (status == 429 || text.Contains("rate limit") || text.Contains("限制") || text.Contains("额度"))
 		{
 			return "rate_limited";
@@ -58,20 +64,144 @@ public static class Client
 		return _OVERFLOW_KEYS.Any((string k) => msg.Contains(Py.Lower(k)));
 	}
 
+	/// <summary>输出上限默认值:大部分 OpenAI 兼容模型都吃 8192。</summary>
+	public const long DefaultMaxOutputTokens = 8192L;
+
+	public const long MinMaxOutputTokens = 512L;
+
+	public const long MaxMaxOutputTokens = 32768L;
+
+	/// <summary>降级阶梯:8192 → 4096 → 2048。接口拒绝当前档位时往下走一格。</summary>
+	private static readonly long[] _OUTPUT_LADDER = new long[3] { 8192L, 4096L, 2048L };
+
+	/// <summary>(baseUrl, model) → 已经降到的档位。进程内记住:降级之后流式与非流式都用它。</summary>
+	private static readonly Dictionary<string, long> _OUTPUT_CAPS = new Dictionary<string, long>();
+
+	private static readonly object _OUTPUT_CAP_LOCK = new object();
+
+	private static readonly string[] _MAX_TOKEN_KEYS = new string[6] { "max_tokens", "max_output_tokens", "too large", "must be less than", "exceeds", "最大" };
+
+	/// <summary>用户要的输出上限:默认 8192,夹在 512–32768,再叠上「已经降级到的档位」。</summary>
 	public static long MaxOutputTokens(PyDict settings)
 	{
+		long want = RequestedMaxTokens(settings);
+		long cap = _output_cap(settings);
+		if (cap > 0L && cap < want)
+		{
+			return cap;
+		}
+		return want;
+	}
+
+	/// <summary>设置里写的输出上限(不含降级记忆)。</summary>
+	public static long RequestedMaxTokens(PyDict settings)
+	{
 		object a = (settings ?? new PyDict()).Get("ai_max_tokens");
+		long v;
 		try
 		{
-			return Math.Max(512L, Py.Int(Py.Or(a, 8192L)));
+			v = Py.Int(Py.Or(a, DefaultMaxOutputTokens));
 		}
 		catch (TypeError)
 		{
-			return 8192L;
+			return DefaultMaxOutputTokens;
 		}
 		catch (ValueError)
 		{
-			return 8192L;
+			return DefaultMaxOutputTokens;
+		}
+		if (v < MinMaxOutputTokens)
+		{
+			return MinMaxOutputTokens;
+		}
+		if (v > MaxMaxOutputTokens)
+		{
+			return MaxMaxOutputTokens;
+		}
+		return v;
+	}
+
+	/// <summary>降级记忆的键:按 (baseUrl, model) 记,换端点或换模型就重新从设置值开始。</summary>
+	public static string OutputCapKey(PyDict settings)
+	{
+		settings = settings ?? new PyDict();
+		if (IsCustom(Mode(settings)))
+		{
+			return NormalizeBase(Py.S(settings.Get("ai_base_url"))) + "|" + CustomModel(settings);
+		}
+		return "builtin|" + Defaults.DEFAULT_MODEL;
+	}
+
+	private static long _output_cap(PyDict settings)
+	{
+		lock (_OUTPUT_CAP_LOCK)
+		{
+			return _OUTPUT_CAPS.TryGetValue(OutputCapKey(settings), out long cap) ? cap : 0L;
+		}
+	}
+
+	/// <summary>
+	/// 这个错误是不是「接口不接受这个 max_tokens」(HTTP 400/422 + 文案匹配)且**不是**上下文溢出。
+	/// 溢出要压上下文,降输出上限没用,所以显式排除。
+	/// </summary>
+	public static bool IsMaxTokensRejected(int status, string message)
+	{
+		if (status != 400 && status != 422)
+		{
+			return false;
+		}
+		string msg = Py.Lower(message ?? "");
+		if (msg.Length == 0 || IsContextOverflow(msg))
+		{
+			return false;
+		}
+		string[] keys = _MAX_TOKEN_KEYS;
+		foreach (string k in keys)
+		{
+			if (msg.Contains(Py.Lower(k)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 降到阶梯的下一档并在进程内记住。返回新档位;返回 0 = 这次不降(不是这个原因,或者已经到底了)。
+	/// </summary>
+	public static long DowngradeMaxTokens(PyDict settings, int status, string message)
+	{
+		if (!IsMaxTokensRejected(status, message))
+		{
+			return 0L;
+		}
+		long current = MaxOutputTokens(settings);
+		long next = 0L;
+		for (int i = 0; i < _OUTPUT_LADDER.Length; i++)
+		{
+			if (_OUTPUT_LADDER[i] < current)
+			{
+				next = _OUTPUT_LADDER[i];
+				break;
+			}
+		}
+		if (next <= 0L)
+		{
+			return 0L;
+		}
+		lock (_OUTPUT_CAP_LOCK)
+		{
+			_OUTPUT_CAPS[OutputCapKey(settings)] = next;
+		}
+		return next;
+	}
+
+	/// <summary>清掉降级记忆(测试隔离用)。</summary>
+	public static void ResetOutputCaps()
+	{
+		lock (_OUTPUT_CAP_LOCK)
+		{
+			_OUTPUT_CAPS.Clear();
 		}
 	}
 

@@ -215,16 +215,41 @@ public class AiReplayLoopTests
 
 	// ————————————————————— 7 流式报上下文溢出 —————————————————————
 
+	/// <summary>
+	/// 7 上下文溢出,但历史里没有可摘要的部分(只剩系统消息 + 本轮用户消息):压不动。
+	/// 这时候不许把上游原文甩给用户,要给能读懂的原因(窗口可能设得比模型真实窗口大)。
+	/// </summary>
 	[Fact]
-	public void Scenario07_上下文溢出_反应式压缩一次后继续()
+	public void Scenario07_上下文溢出_压不动时给出明确失败文案()
+	{
+		using AiReplayHarness h = new AiReplayHarness();
+		h.Model.Then(ModelReply.StreamError("maximum context length exceeded"));
+		h.Model.Then(ModelReply.HttpError(400, "maximum context length exceeded"));
+		AIClientError err = Assert.Throws<AIClientError>(delegate
+		{
+			h.Send("讲个很长的问题");
+		});
+		Assert.Contains("窗口可能设得比模型真实窗口大", err.Message);
+		h.AssertSingleTurnEnd("error");
+	}
+
+	/// <summary>
+	/// 7b 上下文溢出且历史里确实有可摘要的部分:反应式压缩**一次**后重发该轮并继续。
+	/// 历史要足够长(超过 keep_tail_tokens)才压得动,所以这里用几条超长消息。
+	/// </summary>
+	[Fact]
+	public void Scenario07b_上下文溢出_反应式压缩一次后继续()
 	{
 		using AiReplayHarness h = new AiReplayHarness();
 		h.Model.Then(ModelReply.StreamError("maximum context length exceeded"));
 		h.Model.Then(ModelReply.Text("压缩完,继续。"));
-		AgentResult r = h.Send("讲个很长的问题");
+		string big = new string('字', 10000);
+		AgentResult r = h.Send("讲个很长的问题", History(big, big, big, big, big, big, big, big));
 		Assert.Equal(StopReason.COMPLETED, r.stop_reason);
 		Assert.Equal("压缩完,继续。", r.Text);
-		Assert.Equal(2, h.Model.Requests.Count);
+		// 流式请求两次(溢出那次 + 重发),摘要请求一次(不占脚本步,单独记一次请求)
+		Assert.Equal(2, h.Model.Requests.Count((ModelRequest q) => !q.IsSummarizer));
+		Assert.Equal(1, h.Model.Requests.Count((ModelRequest q) => q.IsSummarizer));
 		Assert.True(h.Model.Requests[0].Stream);
 		// 只做一次反应式压缩
 		Assert.Single(h.TraceEventsOf("reactive_compact"));
@@ -233,7 +258,6 @@ public class AiReplayLoopTests
 		Assert.Contains(h.StatusesOf("compact"), (PyDict p) => Py.S(p.Get("reason")) == "reactive");
 		h.AssertSingleTurnEnd("stop");
 	}
-
 	// ————————————————————— 8 finish_reason=length —————————————————————
 
 	[Fact]

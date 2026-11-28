@@ -60,7 +60,11 @@ public class AiCompactTests
 		var (kept, summary) = Agent._trim_history(h, _ => { calls++; return "S"; });
 		Assert.Equal(0, calls);
 		Assert.True(Py.Truthy(summary.Get("reused")));
-		Assert.Equal(26, kept.Count);
+		// 旧标记没有 keep 字段,改造前按「留 24 条」倒推(2 + 24 = 26);
+		// AI6 起改成按当前窗口的 token 预算从标记前的尾部倒推:窗口 204,800 → keep 51,200 token,
+		// 这里 60 条短消息(共约 420 token)全在预算内 ⇒ 全部保留,2 条新消息照样接在后面,共 62 条。
+		Assert.Equal(62, kept.Count);
+		// 断言的本意没变:旧标记仍然是「复用」,没有为它再调一次摘要
 	}
 
 	[Fact]

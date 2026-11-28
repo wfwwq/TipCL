@@ -154,7 +154,9 @@ public sealed partial class AiPage : PageBase
 
 	private ConfirmCard? _pendingConfirm;
 
-	private long _contextWindow = 131072L;
+	/// <summary>最近一次回合报告的有效上下文窗口(占用环的分母)。真值由后端账本随 usage 一起下发,
+	/// 这里只做兜底初值 —— 内置网关 264,192 / 自定义缺省 131,072,统一取 ContextWindow 的口径。</summary>
+	private long _contextWindow = TipCL.Core.Launcher.Ai.ContextWindow.DefaultCustomTokens;
 
 	private bool _histOpen = true;
 
@@ -2626,18 +2628,39 @@ public sealed partial class AiPage : PageBase
 			long num = GetNum("input_estimated");
 			long num2 = GetNum("input") + num;
 			long num3 = GetNum("output");
-			if (num2 != 0L || num3 != 0L)
+			// 占用环用「当前占用 / 窗口」:两个数都由后端账本随 usage 一起下发
+			long used = GetNum("used_tokens");
+			long window = GetNum("context_window");
+			if (window > 0L)
+			{
+				_contextWindow = window;
+			}
+			if (used <= 0L)
+			{
+				// 后端没给「当前占用」时退回本会话累计输入(仅兜底)
+				used = num2;
+			}
+			if (used != 0L || num3 != 0L)
 			{
 				JsonElement value;
 				long value2;
 				string arg = ((u.TryGetProperty("real_requests", out value) && value.TryGetInt64(out value2) && value2 > 0 && num == 0L) ? "" : I18n.L("（估算）"));
-				long requests = GetNum("requests");
-				double num4 = AiUiText.ContextRatio(num2, requests, _contextWindow);
+				double num4 = AiUiText.ContextRatio(used, _contextWindow);
 				_ringHost.Content = AiIcons.Ring(num4);
 				_usageLabel.Text = $"{num4 * 100.0:0}% · {AiUiText.Tokens(num2)}";
 				string toolTip = string.Format(I18n.L("本会话：输入 {0} / 输出 {1} tokens{2}"), Fmt(num2), Fmt(num3), arg) + "\n" + string.Format(I18n.L("上下文窗口 {0}，圆环为每轮平均占用的估算"), AiUiText.Tokens(_contextWindow));
+				string text2 = (string.IsNullOrEmpty(PayloadStr(ev, "window_source")) ? "builtin" : PayloadStr(ev, "window_source"));
+				string text3 = ((text2 == "builtin") ? I18n.L("内置网关固定 258K") : I18n.L("自定义端点"));
+				string source = PayloadStr(ev, "context_source");
+				string arg2 = ((source == "provider_usage") ? I18n.L("上游 usage 真值") : I18n.L("本地估算"));
+				toolTip = string.Format(I18n.L("本会话:输入 {0} / 输出 {1} tokens{2}"), Fmt(num2), Fmt(num3), arg) + "\n" + string.Format(I18n.L("当前占用 {0} / 窗口 {1}({2})"), Fmt(used), Fmt(_contextWindow), text3) + "\n" + string.Format(I18n.L("占用数据来源:{0}"), arg2);
 				_usageLabel.ToolTip = toolTip;
 				_ringHost.ToolTip = toolTip;
+				if (num4 >= 0.8)
+				{
+					// 快到窗口上限:只改文案(没有现成的警示色令牌,不硬塞颜色)
+					_usageLabel.Text = _usageLabel.Text + " · " + I18n.L("接近上限");
+				}
 			}
 		}
 		static string Fmt(long n)
