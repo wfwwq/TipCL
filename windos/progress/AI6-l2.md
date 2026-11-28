@@ -6,7 +6,7 @@
 
 ### 1.1 主区域怎么进布局系统
 
-- `LaunchZone` 新增类型 **`hero`(主区域)**,`Types` 里排第一(`Name = 主区域`,`Sizes = { l 宽, m 半 }`),`Multi = false`。
+- `LaunchZone` 新增类型 **`hero`(主区域)**,`Types` 里排第一(`Name = 主区域`,`Sizes = { hf 宽·铺满, h4 宽·4行, mf 半·铺满, m4 半·4行 }`),`Multi = false`。
   `ZoneItem` 多一个可选字段 **`Hidden`**(缺省 false,只有 true 才写进 JSON):「收起来」用标记而不是删项,
   这样「隐藏主区域」能落盘、能撤销、也能从组件库点「添加」放回来(不新建第二项)。
 - 主区域**不是新造一份内容**:`_hero`(LaunchPage.cs 里原有那个英雄区元素:实例名 + 标签 + 启动 / 配置 / 联机 + 状态)
@@ -23,15 +23,15 @@
 - `ColsFor(pageWidth)` 从「宽 4 / 窄 2」改成 `floor((可用宽度 + 间距) / (列宽 + 间距))`,夹在 1..32:
   1280 宽 → 14 列,1000 → 10,900 → 9,780 → 8,400 → 3。**列宽 74 / 行高 96 / 间距 12 一个数都没动**,所以块的大小观感不变,只是多了列。
 - 主区域的宽度是**相对网格**的:`l`(宽)= 总列数 − 4(右边 4 列留给组件 = R35 的右侧组件区),`m`(半)= 总列数/2;
-  列数太少(≤ 6)时 `l` 直接铺满一整行,免得主区域比半宽还窄;两档在当前列数下一样宽时算一档(点尺寸标签给「只有一种尺寸」)。
-  高度固定 4 行(见 §5 的取舍说明)。
+  列数太少(≤ 6)时「宽」直接铺满一整行,免得主区域比半宽还窄;两档宽高都一样时算一档(点尺寸标签给「只有一种尺寸」)。
+  高度两档:「铺满」= 看得见的行数(默认)/「4 行」;宽度两档,合计四档,点尺寸标签按 宽·铺满 → 宽·4行 → 半·铺满 → 半·4行 循环。
 
 ### 1.3 容量怎么放开
 
 - `Pack(list, cols, rows)` 的语义保留(显式给行上限时仍会 `Over`,旧用例继续有效),新增 **`PackFree(list, cols)`**(行上限 = `MaxFitRows = 64`)
   与 **`RowsUsed(pack)`**;界面所有排版 / 拖动 / 改尺寸都走 `PackFree`,于是 **`Over` 实际只在超过 64 行时才会出现**。
 - `RowsFor(pageHeight)` 不再夹到 4 行(只夹 1..64):700 高 → 6 行,1000 高 → 8 行。
-- 网格高度 = 实际用到的行数,外面是滚动条:内容超过一屏就滚,不再「放不下就提示」。
+- 网格高度 = max(可见行数, 实际用到行数),外面是滚动条:内容超过一屏就滚,不再「放不下就提示」。
   `ZoneAdd` 里原来那句「组件区放满了:先移除一个…」的硬失败整段删掉(现在每加一个只是多一行)。
 - `_zOver` chip 保留,只在真的放不进(超过 64 行)时出现,文案改成「另有 {0} 个组件放不进启动页,把窗口拉宽或先收起来一个」。
 
@@ -48,7 +48,7 @@
 
 | 文件 | 改了什么 |
 |---|---|
-| `windos/src/TipCL/Pages/LaunchZone.cs` | 新增 `HeroType` / `HeroReserveCols` / `HeroRows` / `MaxFitRows` / `Margin*`;`ZoneItem.Hidden`;`Types` 加 hero;`ColsFor` / `RowsFor` 重写;新增 `EffOf` / `HeroCols` / `ItemCols` / `ItemRows` / `PackFree` / `RowsUsed`;`Pack` 认 hero + 跳过 Hidden;`NextSize` 认 hero;`Defaults` / `FromLegacy` 首位加主区域;`ToJson`/`FromJson` 写读 `hidden`、补 hero |
+| `windos/src/TipCL/Pages/LaunchZone.cs` | 新增 `HeroType` / `HeroReserveCols` / `HeroRows` / `MaxFitRows` / `Margin*` / 主区域四档 `HeroWideFill`·`HeroWideShort`·`HeroHalfFill`·`HeroHalfShort`;`ZoneItem.Hidden`;`Types` 加 hero;`ColsFor` / `RowsFor` 重写;新增 `HeroSize` / `HeroFills` / `HeroCols` / `HeroRowSpan` / `NormSize` / `EffOf` / `ItemCols` / `ItemRows` / `PackFit` / `RowsUsed`(以及 `Pack` / `BestOrder` / `NextSize` 多一个 fillRows 入参的版本);`Defaults` / `FromLegacy` 首位加主区域;`ToJson`/`FromJson` 写读 `hidden`、补 hero |
 | `windos/src/TipCL/Pages/LaunchPage.cs` | `BuildHero` 不再造锁标记、`_hero` 不再带「右侧组件区宽」的 margin(改 0,位置交给排版);两处注释同步 |
 | `windos/src/TipCL/Pages/LaunchPage.Zone.cs` | `_zScroll` + 整页 `_zHost`;`ZoneMeasure` / `ZoneLayout` 重写(列按整页宽、行按需增、`ZoneDrawCells` 抽出);`ZoneFill(card, item, rect)` 认主区域、尺寸标签改显示真实 `W×H`;`ZoneTone` / `ZoneEditVisual` 加主区域分支;`ZoneAttachHero` / `ZoneHeroDetach` / `ZoneHeroVisible`;`ZoneRemove` 主区域改「收起」、`ZoneAdd` 支持放回 + 去掉硬失败;`ZoneSetMode` 删压暗 / 禁点 / 锁标记;组件库副标题、放不下文案改写;删 `BuildHeroLockChip` |
 | `windos/src/TipCL/Pages/SettingsLayoutPage.cs` | 只改两行注释(启动卡片仍按 `UiPrefs.LaunchZone` 判「已自定义」,逻辑没动) |
@@ -68,10 +68,10 @@
 3. **转绿**(`C:\tipcl-ai6\l2\windos`,Release):
    - 基线:`dotnet build` 0 错 / **2 警告**;`dotnet test` **1033 过 / 8 跳 / 1041**;exe **5,796,864 B**
    - 现在:`dotnet build` 0 错 / **2 警告**(仍是 `BridgeMutationAndLaunchGuardTests.cs:34,35` xUnit1031,没新增);
-     `dotnet test` **1046 过 / 8 跳 / 1054**;exe **5,799,424 B**(**+2,560 B**,红线 5,757,264 早在基线就已被超 39,600 B,见 D-87)
-   - 中途确实红过 4 次(都是我自己的期望值/字符写错:旧 JSON 补 hero 后的 `JsonRoundTrip`、`FromLegacy` 的 id 顺序、
-     「主区域消失后 b/c 会顶到第一行」、8 列时主区域两档一样宽应提示「只有一种尺寸」),逐个改对后转绿,没有放宽任何断言。
-
+     `dotnet test` **1049 过 / 8 跳 / 1057**;exe **5,800,448 B**(**+3,584 B**,红线 5,757,264 早在基线就已被超 39,600 B,见 D-87)
+   - 中途确实红过:第一轮 4 次(都是我自己的期望值/字符写错:旧 JSON 补 hero 后的 `JsonRoundTrip`、`FromLegacy` 的 id 顺序、
+     「主区域消失后 b/c 会顶到第一行」、8 列时主区域两档一样宽应提示「只有一种尺寸」),逐个改对后转绿,没有放宽任何断言;
+     第二轮(高度档 + 四档尺寸)测试一次通过,只有过 1 个编译错(合并 `Pack`/`RowsUsed` 重载时留下重复定义,已删)。
 命令(只在 `C:\tipcl-ai6\l2\windos` 里跑过,没启动过 `TipCL.exe`):
 ```powershell
 dotnet build TipCL.sln -c Release -p:UseSharedCompilation=false -p:DebugType=none -p:DebugSymbols=false -m:1 -nodeReuse:false
@@ -93,24 +93,25 @@ dotnet test  TipCL.sln -c Release --no-build -nodeReuse:false
 | `LegacyUserBlocksMapToWidgetsAndFitTheGrid` | 5 项、`z[4]` 是 ref、`Pack(z,4,4)` 无溢出 | 6 项、`z[5]` 是 ref、`PackFree(z,14)` 无溢出 | 同上;行数不再限 4 行 |
 | `LegacyHiddenBlocksStayOut` | `["tasks"]` | `["hero","tasks"]` | 隐藏的块照样不迁,但主区域永远在 |
 | `UnknownTypesAreDroppedAndIdsMadeUnique` | `play:l note:s` | `hero:l play:l note:s` | 同一份旧 JSON 现在会补 hero;丢未知类型的容错一字未改 |
-| `JsonRoundTrip` | 3 个项目 | 列表里加一项 `hero:l` | 新格式存档必然含主区域;读写 / 布局码往返断言不变 |
+| `JsonRoundTrip` | 3 个项目 | 列表里加一项 `hero:hf` | 新格式存档必然含主区域;读写 / 布局码往返断言不变 |
 | `MainAreaIsNotInTheLayoutSystem` → `MainAreaIsAnItemInTheLayoutSystem` | 断言主区域不进布局系统(只查 BlockHost / FitBox / `BuildZone(root)`) | 断言 `LaunchZone.HeroType` / `ZoneAttachHero(` 存在,且 `BuildHeroLockChip()` / `_heroLockChip` / `ZFade(_hero` 不再出现 | 本轮的核心语义翻转;从「锁死」改成「和别的块一样」 |
+| `TypesOnlyUseTheThreeSizes` | hero 也用 s/m/l 三档 | hero 用自己四档 `hf`/`h4`/`mf`/`m4`,其它类型仍是 s/m/l | 主区域要能改高度(用户验收口径:可拖动 / 改尺寸 / 可隐藏),它的两档高度表达不进 s/m/l |
 | `EditBarHasOnlyAddResetDoneAndMore` | 必须出现「主区域固定,不能拖动、隐藏或缩放」「点「添加」放进右侧组件区,放满了会提示」 | 改为必须出现「点「添加」放进启动页,想放哪就拖到哪」「已收起「{0}」 · Ctrl+Z 撤销」「另有 {0} 个组件放不进启动页…」「主区域」;并 `DoesNotContain`「主区域固定」「组件区放满了」「放进右侧组件区」 | 锁标记与硬失败提示按用户要求去掉,新文案要钉住不再回潮 |
 
 ## 5. 默认值 / 旧行为变了什么(逐条)
 
-1. **默认布局多了主区域一项**:`Defaults()` 首位 = `hero:l`(旧的 3 个组件不变),`UiPrefs.LaunchZone` 一旦存过,JSON 里就会带它。
-2. **主区域右边界不再由组件区宽度反推**(`_hero.Margin = 56,0,24+zw+40,70` 删除),改成网格里的 10 列 × 4 行(1280 宽时)。
-3. **主区域高度**:R35 里它是「左列里垂直居中、无卡片框、撑满页面高」;现在是 **4 行(420px)高的格子**,内容在格子里居中,
-   **不画卡片底**(常态看起来仍是页面本身)。→ 视觉差异:主区域内容比 R35 大约上移 130px(1280×700 下,R35 内容中心 ≈ y350,现在 ≈ y228)。
-   为什么是 4 行:这样「游戏时长 4×2 + 4 个 2×1」能一格不差地排在右边那 4 列里,和 R35 的右侧组件区逐格对齐。
-4. **主区域宽度**:1280 宽时 848px(R35 = 828,+20);右侧组件区左边缘 916(R35 = 924,−8),网格右边缘 1248(R35 = 1256,−8)。
-   原因是列宽固定 74 + 间距 12,整页可用宽度 1200 只能排 14 列(多出 8px 余量落在右边)。
+1. **默认布局多了主区域一项**:`Defaults()` 首位 = `hero:hf`(旧的 3 个组件不变),`UiPrefs.LaunchZone` 一旦存过,JSON 里就会带它。
+2. **主区域右边界不再由组件区宽度反推**(`_hero.Margin = 56,0,24+zw+40,70` 删除),改成网格里「宽」那一档(1280 宽时 10 列)+ 「铺满」那一档的高度。
+3. **主区域高度**:默认「铺满」= 高度跟可见行数走(1280×700 下是 6 行 636px),内容在这个格子里居中 —— 和 R35「无边框、撑满左列、内容垂直居中」的观感基本一致:
+   1280×700 下 R35 主区域内容中心 ≈ y350,现在 ≈ y336,**差约 14px**(仍不画卡片底,常态看起来就是页面本身)。另一档「4 行」= 420px,给想要紧凑排布的用户。
+   为什么默认是「铺满」:这样主区域内容还停在 R35 那个垂直位置(差 ~14px),不会一打开就看出「启动页变了」。
+4. **主区域新增四档尺寸**(`hf`/`h4`/`mf`/`m4`,原来是固定宽 + 固定 4 行):这是本轮唯一新增的「尺寸档」,其它组件仍是 s/m/l 三档。
+   尺寸标签显示的是真实格子(例如 `10×6`),点一下换下一档;「4 行」档 = 420px,给想要紧凑排布的用户。
 5. **「编辑组件」按钮位置**:从「组件区正下方」挪到**页面右下角、AI 条上方**(margins `0,0,24,68`),`_zOver` chip 在它左边。
    理由:组件区不再是一条固定宽度的边栏,按钮贴着它没有意义;右下角在正常态和编辑态都不会被卡片挤走。
 6. **放不下提示**:两句(宽窗口 / 窄窗口)合成一句,且只在超过 64 行时出现;「组件区放满了:先移除一个…」整句删除。
 7. **组件库副标题**:「点「添加」放进右侧组件区,放满了会提示」→「点「添加」放进启动页,想放哪就拖到哪」。
-8. **列数 / 行数**:列数二值变连续(1..32),行数上限 4 → 64(按页高算可见行,超出滚动)。
+8. **列数 / 行数**:列数二值变连续(1..32),行数上限 4 → 64(按页高算可见行 + 主区域「铺满」,超出滚动)。
 9. **没变的**:列宽 74 / 行高 96 / 间距 12;组件三档尺寸(2×1 / 2×2 / 4×2)与「窄窗口 4×2 按 2×2 摆」;
    拖动跟手 / 落点框 / 顺序重排 / 撤销重做 / 添加快捷键 / 进出编辑态不留痕 / 导入导出 / 布局码 / 存档 kind 与 version;
    新闻条与底部 AI 条仍是固定层(用户明确只要求主区域 + 组件区参与自定义;理由见 §7)。
@@ -162,13 +163,14 @@ dotnet test  TipCL.sln -c Release --no-build -nodeReuse:false
 ## 9. 待真机(用户不在场,未实测)
 
 1. 1280×700 默认观感:主区域在左、三个组件在右;与 R35 截图的 20px 级差异是否符合预期。
-2. 编辑态:主区域的虚线框 / 尺寸标签 / ✕ 是否好拖(拖动目标是整张卡片);极浅白底在明暗两主题、有/无截图背景下是否够看不见。
-3. 主区域拖到别的格子(顺序重排 + 落点框)、点尺寸标签在「宽 / 半」之间切换、✕ 收起后再从组件库「添加」放回来。
-4. 滚动:塞 20+ 个组件后滚轮能否滚到下面的行;滚动条出现时右侧组件区是否被挤(右侧 24px 留白)。
-5. 固定层的点击:新闻条、AI 按钮、右下「编辑组件」在整页网格透明底之上是否都点得动。
-6. 沉浸态(`IMMERSIVE`/`PREMIUM` 构建,compact 没有):有全幅背景时主区域搬进卡片后 `ApplyHeroTone` 的白字/柔光是否照旧。
-7. `--shot launch` / `--shot launch --edit` 存图(`windos/docs/ui-audit/`),及设置 → 布局里启动卡片的「已自定义」判定。
-8. 启动进行中(状态行出现)时主区域内容不被裁(`Glass.ClipToBounds = false` 只对主区域生效)。
+2. 编辑态:主区域的虚线框 / 尺寸标签(显示 `10×6` 这类真实格子)/ ✕ 是否好拖(拖动目标是整张卡片);极浅白底在明暗两主题、有/无截图背景下是否够看不见。
+3. 主区域拖到别的格子(顺序重排 + 落点框)、点尺寸标签在四档之间循环(宽·铺满 → 宽·4行 → 半·铺满 → 半·4行)、✕ 收起后再从组件库「添加」放回来。
+4. 主区域「铺满」档随窗口高度实时改:拉高 / 压低窗口看主区域是否跟着变、拉低到极限(1~2 行)时内容是否被压坏。
+5. 滚动:塞 20+ 个组件后滚轮能否滚到下面的行;滚动条出现时右侧组件区是否被挤(右侧 24px 留白)。
+6. 固定层的点击:新闻条、AI 按钮、右下「编辑组件」在整页网格透明底之上是否都点得动。
+7. 沉浸态(`IMMERSIVE`/`PREMIUM` 构建,compact 没有):有全幅背景时主区域搬进卡片后 `ApplyHeroTone` 的白字/柔光是否照旧。
+8. `--shot launch` / `--shot launch --edit` 存图(`windos/docs/ui-audit/`),及设置 → 布局里启动卡片的「已自定义」判定。
+9. 启动进行中(状态行出现)时主区域内容不被裁(`Glass.ClipToBounds = false` 只对主区域生效)。
 
 ## 10. 遗留风险
 
@@ -176,7 +178,7 @@ dotnet test  TipCL.sln -c Release --no-build -nodeReuse:false
    代码路径都覆盖了(页面根 → 卡片、卡片 → 卡片、卡片被拆 → 再建),但**没有实机跑过**,异常路径只在脑内推演;真机请重点看「恢复默认(ZoneReload)」和「撤销掉主区域再撤销回来」。
 2. `_zScroll` 铺满整页且带透明底(WPF 里透明 Background 也参与命中测试),所以它排在新闻条 / AI 条之下(ZIndex 2)。
    若真机上发现「滚轮在空白处不滚」或「新闻条偶尔点不动」,把 `_zScroll.Background` 改成 `null`(代价:只有鼠标在卡片上时才能滚)。
-3. 主区域 4 行高是**硬编码**(`HeroRows`):如果用户想要「主区域和组件一样可以改高度」,下一轮可以给主区域加第三档(比如 2 行)。
+3. 主区域的「铺满」档跟着**可见行数**走:窗口很矮时主区域只有 1~2 行高,如果用户想要固定高度,切到「4 行」档即可(这两档都不能输入任意行数)。
 4. 拖动时不做边缘自动滚动:把卡片拖到滚动区之外不会自动滚。
 5. `MaxFitRows = 64` 是内存兜底,不是产品意义上的上限;真到 64 行(约 6900px)仍会提示「放不进」。
 

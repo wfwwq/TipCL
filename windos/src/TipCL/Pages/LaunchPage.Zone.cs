@@ -558,7 +558,7 @@ public sealed partial class LaunchPage
 
 	private ZonePack ZoneLayout(List<ZoneItem> list, string? skip)
 	{
-		ZonePack p = LaunchZone.PackFree(list, _zCols);
+		ZonePack p = LaunchZone.PackFit(list, _zCols, _zRowsFit);
 		int used = LaunchZone.RowsUsed(p);
 		int rows = Math.Max(_zRowsFit, used);
 		if (_zCells.Children.Count != rows * Math.Max(1, _zCols))
@@ -920,7 +920,7 @@ public sealed partial class LaunchPage
 		ZMove(_zDragCard.Root, left, top, 0);
 		double cx = left + _zDragCard.Root.ActualWidth / 2.0;
 		double cy = top + _zDragCard.Root.ActualHeight / 2.0;
-		List<ZoneItem>? best = LaunchZone.BestOrder(_zItems, _zDragId, cx, cy, _zCols, LaunchZone.MaxFitRows, out var r);
+		List<ZoneItem>? best = LaunchZone.BestOrder(_zItems, _zDragId, cx, cy, _zCols, LaunchZone.MaxFitRows, _zRowsFit, out var r);
 		if (best != null)
 		{
 			_zDragOrder = best;
@@ -1015,7 +1015,7 @@ public sealed partial class LaunchPage
 
 	private void ZoneCycleSize(string id)
 	{
-		string? next = LaunchZone.NextSize(_zItems, id, _zCols, LaunchZone.MaxFitRows, RefTypeOf, out var msg);
+		string? next = LaunchZone.NextSize(_zItems, id, _zCols, LaunchZone.MaxFitRows, _zRowsFit, RefTypeOf, out var msg);
 		if (next == null)
 		{
 			if (msg == "one")
@@ -1107,7 +1107,7 @@ public sealed partial class LaunchPage
 				return;
 			}
 			// 主区域加回来用「宽」:它是页面主体,默认不该是半宽
-			it = new ZoneItem { Type = type, Size = ((type == LaunchZone.HeroType) ? LaunchZone.Large : LaunchZone.SmallestSize(t.Sizes)) };
+			it = new ZoneItem { Type = type, Size = ((type == LaunchZone.HeroType) ? LaunchZone.HeroWideFill : LaunchZone.SmallestSize(t.Sizes)) };
 			if (type == "note" && _zItems.Any((ZoneItem i) => i.Type == "note" && i.Text == null))
 			{
 				it.Text = ""; // 第二张起自带文字;第一张(旧版启动页那张)继续用 UiPrefs.Notes
@@ -1722,8 +1722,10 @@ public sealed partial class LaunchPage
 			tg.Children.Add(new Rectangle { Fill = ZSc(255, 0x1B, 0x22, 0x30) });
 		}
 		tg.Children.Add(new Rectangle { Fill = ZSc(115, 10, 14, 22) });
-		double w = LaunchZone.SpanW(LaunchZone.W(sample.Size));
-		double h = LaunchZone.SpanH(LaunchZone.H(sample.Size));
+		// 主区域有四档(宽 / 半 × 铺满 / 4 行),缩略图按「宽 + 3 行」示意;其它组件按自己的尺寸档
+		bool hero = (sample.Type == LaunchZone.HeroType);
+		double w = LaunchZone.SpanW(hero ? 4 : LaunchZone.W(sample.Size));
+		double h = LaunchZone.SpanH(hero ? 3 : LaunchZone.H(sample.Size));
 		double k = Math.Min(104.0 / w, 62.0 / h);
 		Border mini = new Border
 		{
@@ -1746,10 +1748,14 @@ public sealed partial class LaunchPage
 		TextBlock d = ZText(desc, 12.0);
 		d.Foreground = ZInk2;
 		li.Children.Add(d);
-		TextBlock dims = ZText(string.Join(" · ", sizes.Select(LaunchZone.DimLabel)), 12.0);
-		dims.Foreground = ZInk3;
-		dims.FontFamily = ZMono;
-		li.Children.Add(dims);
+		// 主区域那四档是「宽 / 半 × 铺满 / 4 行」,不是 2×1 这种尺寸 —— 那一档不印尺寸;其它组件照旧
+		if (!hero)
+		{
+			TextBlock dims = ZText(string.Join(" · ", sizes.Select(LaunchZone.DimLabel)), 12.0);
+			dims.Foreground = ZInk3;
+			dims.FontFamily = ZMono;
+			li.Children.Add(dims);
+		}
 		Border btn = new Border
 		{
 			Height = 28.0,
@@ -2419,7 +2425,7 @@ public sealed partial class LaunchPage
 		{
 			return;
 		}
-		ZonePack p = LaunchZone.PackFree(_zItems, _zCols);
+		ZonePack p = LaunchZone.PackFit(_zItems, _zCols, _zRowsFit);
 		foreach (ZoneItem it in _zItems)
 		{
 			if (types.Length > 0 && !types.Contains(it.Type) && !(it.Type == LaunchZone.TypeRef && (types.Contains("play") || types.Contains("clock"))))
