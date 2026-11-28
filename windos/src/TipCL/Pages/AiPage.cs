@@ -2648,7 +2648,6 @@ public sealed partial class AiPage : PageBase
 				double num4 = AiUiText.ContextRatio(used, _contextWindow);
 				_ringHost.Content = AiIcons.Ring(num4);
 				_usageLabel.Text = $"{num4 * 100.0:0}% · {AiUiText.Tokens(num2)}";
-				string toolTip = string.Format(I18n.L("本会话：输入 {0} / 输出 {1} tokens{2}"), Fmt(num2), Fmt(num3), arg) + "\n" + string.Format(I18n.L("上下文窗口 {0}，圆环为每轮平均占用的估算"), AiUiText.Tokens(_contextWindow));
 				string text2 = (string.IsNullOrEmpty(PayloadStr(ev, "window_source")) ? "builtin" : PayloadStr(ev, "window_source"));
 				string text3 = ((text2 == "builtin") ? I18n.L("内置网关固定 258K") : I18n.L("自定义端点"));
 				string source = PayloadStr(ev, "context_source");

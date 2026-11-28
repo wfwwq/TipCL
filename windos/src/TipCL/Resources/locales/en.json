@@ -2159,7 +2159,6 @@
  "已撤回：{0} 个文件的改动已还原": "Undone: changes in {0} file(s) restored",
  "已撤回：只回退了对话，这一轮没有可还原的磁盘改动": "Undone: only the conversation was rewound; no file changes to restore in this round",
  "上下文窗口（token）": "Context window (tokens)",
- "模型真实窗口未知时按 128k 保守压缩；实测后可改大": "Unknown model window: compact conservatively at 128k; adjust after measuring",
  "备用模型（可选）": "Fallback model (optional)",
  "主模型连续 429/5xx 时本回合自动切到它；留空不启用": "When the main model keeps returning 429/5xx, the turn switches to it; leave empty to disable",
  "已切换备用模型": "Switched to fallback model",
@@ -2724,7 +2723,6 @@
  "· 约 {0} MB": "· ~{0} MB",
  "…还有 {0} 行": "…{0} more lines",
  "一步配好 1.20.1 性能优化": "Set up 1.20.1 performance tweaks in one step",
- "上下文窗口 {0}，圆环为每轮平均占用的估算": "Context window {0}; the ring estimates average usage per turn",
  "上次游玩 {0:yyyy-MM-dd}": "Last played {0:yyyy-MM-dd}",
  "上次游玩 {0} 天前": "Last played {0} days ago",
  "上次游玩 今天 {0:H:mm}": "Last played today {0:H:mm}",
@@ -3345,5 +3343,16 @@
  "账号文件里是封存过的登录凭据,回退成旧文件会把之后登录的账号一起冲掉": "The account file holds sealed login credentials; restoring an old copy would also wipe accounts signed in later",
  "皮肤写在账号文件里,回退成旧文件会连带冲掉之后的账号改动": "The skin lives in the account file; restoring an old copy would also undo later account changes",
  "只启动游戏进程,不改动文件": "Only starts the game process; no files change",
- "记忆逐条增删,由记忆抽象自己管理,不做整文件快照": "Memories are added and removed one entry at a time by the memory abstraction; no whole-file snapshot"
+ "记忆逐条增删,由记忆抽象自己管理,不做整文件快照": "Memories are added and removed one entry at a time by the memory abstraction; no whole-file snapshot",
+ "当前占用 {0} / 窗口 {1}({2})": "Using {0} of a {1} window ({2})",
+ "占用数据来源:{0}": "Occupancy source: {0}",
+ "内置网关固定 258K": "builtin gateway, fixed at 258K",
+ "自定义端点": "custom endpoint",
+ "上游 usage 真值": "provider usage (exact)",
+ "本地估算": "local estimate",
+ "接近上限": "near the limit",
+ "输出上限(token)": "Max output tokens",
+ "默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048": "Defaults to 8192, clamped to 512-32768; falls back to 4096 / 2048 when the endpoint rejects it",
+ "内置网关固定 258K(264,192 tokens),不能改": "The built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed",
+ "窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改": "A too-large window either errors out or gets auto-shrunk; the built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed"
 }
