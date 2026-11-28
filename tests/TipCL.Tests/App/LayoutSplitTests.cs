@@ -55,6 +55,8 @@ public class SplitCatalogTests
 	{
 		// 形态判定逐条对齐 Windows:非两栏的 7 条形态
 		Assert.Equal(SplitKind.Rows, Site("instance:detail", "seg").Kind);
+		// [AI6-L1] 启动页英雄区现在进了布局系统(可拖动 / 改尺寸 / 隐藏),内容区那 62% 限高已删;
+		// 这一条留在表里是因为它仍是"不是左右分栏"的事实(英雄区 MaxWidth 680 的限宽),表本身归 Windows 转述,不在本包范围改。
 		Assert.Equal(SplitKind.HeightClamp, Site("launch", "hero").Kind);
 		Assert.Equal(SplitKind.ListRow, Site("download", "row").Kind);
 		Assert.Equal(SplitKind.GridCols, Site("plugins", "cols").Kind);

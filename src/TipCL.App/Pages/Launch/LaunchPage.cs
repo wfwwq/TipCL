@@ -15,7 +15,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using TipCL.App.Common;
 using TipCL.App.Shell;
 using TipCL.App.Ui;
@@ -321,8 +320,10 @@ public sealed partial class LaunchPage : PageBase
         _hero = UiClass.V(0, kicker, _titleRow, _chipRow, launchRow, statusRow);
         _hero.MaxWidth = 680;
         _hero.HorizontalAlignment = HorizontalAlignment.Left;
+        // 英雄区现在是布局里的一块(AI6-L1):左右留白由区块宿主的页边距给(56 / 24),
+        // 内容仍在这块里垂直居中 —— 放得下时它把页面剩余高度全吃掉,观感与改动前(英雄区在 * 行里居中)一致。
         _hero.VerticalAlignment = VerticalAlignment.Center;
-        _hero.Margin = new Thickness(56, 0, 24, 0);
+        TipCL.App.Pages.Layout.LayoutFill.SetFillsBody(_hero, true);
 
         // 底部新闻行：主色「新闻」标签 + 摘要 + 箭头，点击开公告浮层
         var tag = new Border
@@ -356,154 +357,47 @@ public sealed partial class LaunchPage : PageBase
             Config.CONFIG.Set("ui_notes", _notes.Text ?? "");
             Config.CONFIG.Save();
         };
-        // 边距同英雄区(左 56 / 右 24 / 下 18)
-        // [R35 lin-l5] §5.5:文档里还没有 launch 时默认 = 12 列网格,新闻整行;任务 / 时长 / 便签显示后两两并排、
-        // 日志占整行(PageDefaultLayouts.LaunchContent,四块仍默认隐藏)。英雄区仍然不进布局系统;
-        // 已经存过 launch 的用户完全照文档。
-        _blocks = new TipCL.App.Pages.Layout.BlockHost("launch", new List<TipCL.App.Pages.Layout.BlockSpec>
+        // 页边距(左 56 / 右 24 / 下 18):英雄区与内容区共用,英雄区自己的左右 Margin 已经去掉
+        // [AI6-L1] 整页可自定义:英雄区是第 0 块(Id = "hero",可拖动 / 改尺寸 / 隐藏),内容区 5 块照旧。
+        // 布局文档里还没有 launch 时默认 = 12 列网格(PageDefaultLayouts.LaunchContent:英雄区整行 + 新闻整行;
+        // 任务 / 时长 / 便签显示后两两并排、日志占整行,四块仍默认隐藏);存过 launch 的用户照文档,
+        // 只是文档里还没有英雄区块时读入会把 hero 排到首位(见 LayoutPageState.Load)。
+        _blocks = new TipCL.App.Pages.Layout.BlockHost(TipCL.App.Pages.Layout.LayoutEngine.LaunchHeroPageId, new List<TipCL.App.Pages.Layout.BlockSpec>
         {
+            // 英雄区(实例名 / 启动 / 联机 / 配置 + 背景):AI 预检条也在它里面,跟着这块一起走
+            new() { Id = TipCL.App.Pages.Layout.LayoutEngine.LaunchHeroBlockId, Title = I18nCore.Tr("主区域"), Content = _hero },
             new() { Id = "news", Title = I18nCore.Tr("新闻"), Content = _newsCard },
             new() { Id = "tasks", Title = I18nCore.Tr("下载任务"), Content = UiClass.Card(_taskHost), DefaultVisible = false },
             new() { Id = "playtime", Title = I18nCore.Tr("游戏时长"), Content = UiClass.Card(_playTotal), DefaultVisible = false },
             new() { Id = "notes", Title = I18nCore.Tr("便签"), Content = UiClass.Card(_notes), DefaultVisible = false },
             new() { Id = "log", Title = I18nCore.Tr("日志"), Content = logCard, DefaultVisible = false },
         }, new Thickness(56, 0, 24, 18), TipCL.App.Pages.Layout.PageDefaultLayouts.LaunchContent());
-        // [R35 lin-l5] §5.5:编辑态英雄区降到 45% 透明度、不接点击(防误点启动),右上角挂「🔒 主区域固定」
-        _heroLock = BuildHeroLock();
-        _blocks.EditingChanged += ApplyHeroEditLook;
-        // 多块同时展开时限高约 62% 页高,避免把上方英雄区挤没
-        PropertyChanged += (_, e) =>
-        {
-            if (e.Property == BoundsProperty && _blocks != null)
-                _blocks.MaxHeight = Math.Max(120, Bounds.Height * 0.62);
-        };
 
-        // 根布局：背景层铺满两行；英雄区 * / 新闻行 Auto
-        var root = UiClass.G("*,Auto");
+        // 根布局:背景层铺满整页(截图 / 内置 hero 是**页面背景**,不属于任何块、不会被布局吃掉),
+        // 区块宿主浮在它上面盖住整页内容区 —— 于是整页都能放自己的卡片(AI6-L1 之前宿主只占下方内容区,
+        // 英雄区被锁在布局系统之外)。滚轮:英雄区块现在是宿主的第 0 块,指针压在它上面也由宿主的滚动区接手,
+        // 页面不再需要那段“把滚轮转交给内容区”的转发(2026-11-19 修复 #2 随「内容区限高 62%」一起退场)。
+        var root = UiClass.G();
         root.ClipToBounds = true;
-        // 背景铺满整页(含新闻行):只铺第一行会让新闻行落在页面底色上,而新闻行按「有图」
-        // 规则用白字 → 白纸白字看不见。对齐 Windows 的整窗壁纸层。
-        Grid.SetRowSpan(_bgImage, 2);
-        Grid.SetRowSpan(_bgShade, 2);
         root.Add(_bgImage, 0, 0);
         root.Add(_bgShade, 0, 0);
-        Grid.SetColumnSpan(_bgImage, 2);
-        Grid.SetColumnSpan(_bgShade, 2);
-        root.Add(_hero, 0);
-        root.Add(_heroLock, 0);
-        root.Add(_blocks, 1);
+        root.Add(_blocks, 0, 0);
         Content = root;
-        // [2026-11-19 修复 #2] 非编辑态滚轮:指针在英雄区 / 背景图上(不在区块宿主里)时,把滚轮转交给
-        // 自定义布局区 —— 块多了被限高(62% 页高)之后,原来只有指针正好压在块上才滑得动。
-        root.Background = Brushes.Transparent; // 没截图时英雄区空白处也要能接到滚轮
-        root.PointerWheelChanged += (_, e) =>
-        {
-            if (e.Handled || _blocks == null)
-            {
-                return;
-            }
-            if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift)) != KeyModifiers.None)
-            {
-                return;
-            }
-            if (e.Source is Visual src && IsInside(src, _blocks))
-            {
-                return; // 区块里面:交给区块自己的滚动
-            }
-            if (_blocks.ScrollBy((int)e.Delta.Y))
-            {
-                e.Handled = true;
-            }
-        };
         ApplyHeroTone(onImage: false);
         SyncHero();
     }
 
-    // 指针源是否落在某个祖先里(Avalonia 没有 WPF 的 VisualTreeHelper.GetParent 统一入口)
-    private static bool IsInside(Visual? node, Visual ancestor)
-    {
-        for (Visual? cur = node; cur != null; cur = cur.GetVisualParent())
-        {
-            if (ReferenceEquals(cur, ancestor))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private Control? _statusRow;
 
-    // ——————————— [R35 lin-l5] 编辑态的英雄区(GOAL-layout-v3 §5.5,只属于区块宿主这一段) ———————————
+    // ——— [AI6-L1] 英雄区是布局里的一块(可拖动 / 改尺寸 / 隐藏),编辑态不再压暗、不再挂「主区域固定」标签 ———
+    // 编辑态不接点击(防误点「启动」)由 LayoutCard.SetEdit 统一处理:它把每一块的内容设成
+    // 不参与命中测试,所以本页不再需要自己的编辑态外观代码。
 
-    /// <summary>编辑态英雄区的不透明度(效果图 pages3:45%)。</summary>
-    internal const double HeroEditOpacity = 0.45;
-
-    // 「🔒 主区域固定,不能拖动或隐藏」标签(编辑态才显示,不接点击)
-    private Border _heroLock = null!;
-
-    /// <summary>英雄区标签(测试用:编辑态可见、常态隐藏)。</summary>
-    internal Border HeroLock => _heroLock;
-
-    /// <summary>英雄区本体(测试用:编辑态不透明度 0.45、不接点击)。</summary>
+    /// <summary>英雄区本体(测试用:常态可点、编辑态由卡片接管命中测试)。</summary>
     internal Control? Hero => _hero;
 
-    /// <summary>下方内容区的区块宿主(测试用)。</summary>
+    /// <summary>整页的区块宿主(测试用;英雄区 = 第 0 块)。</summary>
     internal TipCL.App.Pages.Layout.BlockHost? Blocks => _blocks;
-
-    private Border BuildHeroLock()
-    {
-        var text = UiClass.Txt("🔒 " + I18nCore.Tr("主区域固定，不能拖动或隐藏"), 12, bold: true);
-        text.Foreground = Brushes.White;
-        var badge = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(10, 5, 10, 6),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 14, 24, 0),
-            IsHitTestVisible = false,
-            IsVisible = false,
-            Child = text,
-        };
-        // 深色玻璃配色:令牌由 lin-l0 提供(B.EditDim / B.EditOutlineOnDark),找不到就用代码内兜底值,不抛异常
-        badge.Background = BrushOr("B.EditDim", Color.FromArgb(0x99, 0x10, 0x12, 0x18));
-        badge.BorderBrush = BrushOr("B.EditOutlineOnDark", Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
-        return badge;
-    }
-
-    private static IBrush BrushOr(string key, Color fallback)
-    {
-        try
-        {
-            if (Application.Current != null
-                && Application.Current.TryGetResource(key, Application.Current.ActualThemeVariant, out object? value)
-                && value is IBrush brush)
-            {
-                return brush;
-            }
-        }
-        catch
-        {
-            // 资源系统还没起来(无头测试早期):用兜底色
-        }
-        return new SolidColorBrush(fallback);
-    }
-
-    /// <summary>编辑态进出:英雄区压暗到 45% 并停止接点击,标签显隐。英雄区仍不进布局系统。</summary>
-    private void ApplyHeroEditLook(bool editing)
-    {
-        if (_hero != null)
-        {
-            _hero.Opacity = editing ? HeroEditOpacity : 1.0;
-            _hero.IsHitTestVisible = !editing;
-        }
-        if (_heroLock != null)
-        {
-            _heroLock.IsVisible = editing;
-        }
-    }
 
     // 半透明玻璃图标钮（48 高圆角 12）；label 为 null 即 48×48 图标钮
     private Border GlassButton(string iconKey, string? label, Action click)
