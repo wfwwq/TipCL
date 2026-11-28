@@ -724,7 +724,7 @@ public sealed partial class SettingsPage
 	{
 		bool custom = LayoutProfiles.IsPageCustomized(doc, entry.PageId);
 		LayoutThumbPlan plan = ThumbPlanOf(doc, entry);
-		// R35 启动页 v3:启动页的可调部分是右侧组件区(UiPrefs.LaunchZone),不再看旧版区块文档
+		// R36/AI6 起:启动页整页可自定义(UiPrefs.LaunchZone 存整页,含主区域),不再看旧版区块文档
 		if (entry.PageId == "launch")
 		{
 			string zone = PageBase.Win?.Prefs.LaunchZone ?? "";
@@ -788,7 +788,7 @@ public sealed partial class SettingsPage
 	{
 		if (pageId == "launch" && PageBase.Win != null)
 		{
-			// 组件区恢复成效果图默认(本周游戏时长 4×2 + 服务器 + 快捷入口);旧版区块文档不动
+			// 整页布局恢复成效果图默认(主区域 + 本周游戏时长 4×2 + 服务器 + 快捷入口);旧版区块文档不动
 			PageBase.Win.Prefs.LaunchZone = LaunchZone.ToJson(LaunchZone.Defaults());
 			PageBase.Win.SaveUiPrefs();
 			(PageBase.Win.PageInstance("launch") as LaunchPage)?.ZoneReload();

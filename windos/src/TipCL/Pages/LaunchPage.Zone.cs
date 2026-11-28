@@ -44,6 +44,9 @@ public sealed partial class LaunchPage
 
 		public string Key = "";
 
+		/// <summary>主区域那张卡:常态不画卡片底(主区域还是「页面本身」的样子),编辑态给极浅底接住拖动。</summary>
+		public bool Hero;
+
 		public ScaleTransform Scale = new ScaleTransform(1.0, 1.0);
 	}
 
@@ -123,13 +126,25 @@ public sealed partial class LaunchPage
 
 	private int _zCols = LaunchZone.WideCols;
 
-	private int _zRows = LaunchZone.MaxRows;
+	/// <summary>页面高度里能看到的行数(排版要的行更多时高度照涨,由 _zScroll 出滚动条)。</summary>
+	private int _zRowsFit = LaunchZone.MaxRows;
 
+	/// <summary>整页网格宿主(组件区 + 主区域都在里面)。左 / 上留白见 LaunchZone.Margin*,宽高由 ZoneMeasure / ZoneLayout 算。</summary>
 	private readonly Grid _zHost = new Grid
 	{
-		HorizontalAlignment = HorizontalAlignment.Right,
-		VerticalAlignment = VerticalAlignment.Top,
-		Margin = new Thickness(0.0, 18.0, 24.0, 0.0)
+		HorizontalAlignment = HorizontalAlignment.Left,
+		VerticalAlignment = VerticalAlignment.Top
+	};
+
+	/// <summary>网格超过一屏时滚动(行数按需增,不做「最多 4 行」的硬容量)。</summary>
+	private readonly ScrollViewer _zScroll = new ScrollViewer
+	{
+		VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+		HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+		VerticalAlignment = VerticalAlignment.Stretch,
+		HorizontalAlignment = HorizontalAlignment.Stretch,
+		Margin = new Thickness(LaunchZone.MarginLeft, LaunchZone.MarginTop, LaunchZone.MarginRight, LaunchZone.MarginBottom),
+		Background = Brushes.Transparent
 	};
 
 	private readonly Canvas _zCells = new Canvas { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
@@ -152,7 +167,8 @@ public sealed partial class LaunchPage
 	{
 		Orientation = Orientation.Horizontal,
 		HorizontalAlignment = HorizontalAlignment.Right,
-		VerticalAlignment = VerticalAlignment.Top
+		VerticalAlignment = VerticalAlignment.Bottom,
+		Margin = new Thickness(0.0, 0.0, 24.0, 68.0)
 	};
 
 	private readonly TextBlock _zOverText = new TextBlock { FontSize = 12.0 };
@@ -184,8 +200,6 @@ public sealed partial class LaunchPage
 	private Border? _zDim;
 
 	private Border? _aiPill;
-
-	private Border? _heroLockChip;
 
 	private readonly List<Tuple<Border, byte, byte, byte>> _zGlass = new List<Tuple<Border, byte, byte, byte>>();
 
@@ -311,11 +325,15 @@ public sealed partial class LaunchPage
 		_zToastText.Foreground = W100;
 		root.Children.Add(_zDim);
 		Panel.SetZIndex(_zDim, 1);
+		// 主区域也是网格里的一项(hero),它在 ZoneLayout 里被搬进自己的卡片;这里只是它进可视树的第一站
 		Panel.SetZIndex(_hero, 2);
 		root.Children.Add(_aiPill);
 		Panel.SetZIndex(_aiPill, 3);
-		root.Children.Add(_zHost);
-		Panel.SetZIndex(_zHost, 4);
+		_zScroll.Content = _zHost;
+		root.Children.Add(_zScroll);
+		// 2 = 在编辑态压暗层(_zDim,1)之上、固定层(新闻条 / AI 条,3)之下:
+		// 网格铺满整页且带透明底(为了整页都能滚轮滚动),但不能挡住新闻条和 AI 条的点击
+		Panel.SetZIndex(_zScroll, 2);
 		root.Children.Add(_zFoot);
 		Panel.SetZIndex(_zFoot, 4);
 		root.Children.Add(_zBar);
@@ -481,7 +499,7 @@ public sealed partial class LaunchPage
 		return I18n.L(LaunchZone.TypeOf(it.Type)?.Name ?? it.Type);
 	}
 
-	// 窗口变窄时减列数,不缩字:4 列 ↔ 2 列;主区域右边界 = 24 + 组件区宽 + 40(效果图 setWidth)
+	// 窗口变窄 / 变高时重算网格:列数按整页可用宽度(宽了就多列,不缩字),行数按页面高度(不再夹到 4 行)
 	private void ZoneMeasure(double width, double height, bool force)
 	{
 		if (width <= 0.0)
@@ -489,48 +507,49 @@ public sealed partial class LaunchPage
 			return;
 		}
 		int cols = LaunchZone.ColsFor(width);
-		int rows = LaunchZone.RowsFor(height);
-		bool changed = cols != _zCols || rows != _zRows;
+		int rowsFit = LaunchZone.RowsFor(height);
+		bool changed = cols != _zCols || rowsFit != _zRowsFit;
 		_zCols = cols;
-		_zRows = rows;
-		double zw = LaunchZone.SpanW(cols);
-		double zh = LaunchZone.SpanH(rows);
-		_zHost.Width = zw;
-		_zHost.Height = zh;
-		_zFoot.Margin = new Thickness(0.0, 18.0 + zh + 10.0, 24.0, 0.0);
-		if (_hero != null)
-		{
-			_hero.Margin = new Thickness(56.0, 0.0, 24.0 + zw + 40.0, 70.0);
-		}
+		_zRowsFit = rowsFit;
+		_zHost.Width = LaunchZone.SpanW(cols);
 		if (_newsCard != null)
 		{
-			_newsCard.MaxWidth = Math.Min(440.0, Math.Max(160.0, width - 56.0 - 24.0 - 160.0));
+			_newsCard.MaxWidth = Math.Min(440.0, Math.Max(160.0, width - LaunchZone.MarginLeft - LaunchZone.MarginRight - 160.0));
 		}
 		if (changed || force || _zCells.Children.Count == 0)
 		{
-			_zCells.Children.Clear();
-			for (int y = 0; y < rows; y++)
-			{
-				for (int x = 0; x < cols; x++)
-				{
-					Rectangle cell = new Rectangle
-					{
-						Width = LaunchZone.Col,
-						Height = LaunchZone.Row,
-						RadiusX = 8.0,
-						RadiusY = 8.0,
-						Stroke = White(46),
-						StrokeThickness = 1.0,
-						StrokeDashArray = new DoubleCollection { 3.0, 3.0 }
-					};
-					Canvas.SetLeft(cell, LaunchZone.Px(x));
-					Canvas.SetTop(cell, LaunchZone.Py(y));
-					_zCells.Children.Add(cell);
-				}
-			}
-			if (_zLoaded && changed)
+			if (_zLoaded)
 			{
 				ZoneLayout(_zItems, null);
+			}
+			else
+			{
+				ZoneDrawCells(rowsFit);
+			}
+		}
+	}
+
+	/// <summary>编辑态底纹:每格一个虚线圆角框(看得见的行都画上)。</summary>
+	private void ZoneDrawCells(int rows)
+	{
+		_zCells.Children.Clear();
+		for (int y = 0; y < rows; y++)
+		{
+			for (int x = 0; x < _zCols; x++)
+			{
+				Rectangle cell = new Rectangle
+				{
+					Width = LaunchZone.Col,
+					Height = LaunchZone.Row,
+					RadiusX = 8.0,
+					RadiusY = 8.0,
+					Stroke = White(46),
+					StrokeThickness = 1.0,
+					StrokeDashArray = new DoubleCollection { 3.0, 3.0 }
+				};
+				Canvas.SetLeft(cell, LaunchZone.Px(x));
+				Canvas.SetTop(cell, LaunchZone.Py(y));
+				_zCells.Children.Add(cell);
 			}
 		}
 	}
@@ -539,7 +558,14 @@ public sealed partial class LaunchPage
 
 	private ZonePack ZoneLayout(List<ZoneItem> list, string? skip)
 	{
-		ZonePack p = LaunchZone.Pack(list, _zCols, _zRows);
+		ZonePack p = LaunchZone.PackFit(list, _zCols, _zRowsFit);
+		int used = LaunchZone.RowsUsed(p);
+		int rows = Math.Max(_zRowsFit, used);
+		if (_zCells.Children.Count != rows * Math.Max(1, _zCols))
+		{
+			ZoneDrawCells(rows);
+		}
+		_zHost.Height = LaunchZone.SpanH(Math.Max(1, used));
 		foreach (ZoneItem it in list)
 		{
 			if (!_zEls.TryGetValue(it.Id, out var card))
@@ -553,10 +579,14 @@ public sealed partial class LaunchPage
 				continue;
 			}
 			card.Root.Visibility = Visibility.Visible;
-			string key = it.Type + "|" + it.Size + "|" + r.Eff + "|" + it.Ref;
+			string key = it.Type + "|" + it.Size + "|" + r.Eff + "|" + r.W + "|" + r.H + "|" + it.Ref;
 			if (card.Key != key)
 			{
-				ZoneFill(card, it, r.Eff);
+				ZoneFill(card, it, r);
+			}
+			else if (it.Type == LaunchZone.HeroType && !ReferenceEquals(card.Glass.Child, _hero))
+			{
+				ZoneAttachHero(card);
 			}
 			if (it.Id == skip)
 			{
@@ -570,17 +600,58 @@ public sealed partial class LaunchPage
 		{
 			if (!list.Any((ZoneItem i) => i.Id == id))
 			{
+				ZHeroDetach(_zEls[id]);
 				_zCanvas.Children.Remove(_zEls[id].Root);
 				_zEls.Remove(id);
 			}
 		}
+		ZoneHeroVisible(list, p);
 		int n = p.Over.Count;
 		if (_zOver != null)
 		{
 			_zOver.Visibility = (n > 0) ? Visibility.Visible : Visibility.Collapsed;
-			_zOverText.Text = (_zCols < LaunchZone.WideCols) ? I18n.L("另有 {0} 个组件放不下，窗口变宽后自动回来", n) : I18n.L("另有 {0} 个组件放不下，移除一个或换成小尺寸", n);
+			_zOverText.Text = I18n.L("另有 {0} 个组件放不进启动页,把窗口拉宽或先收起来一个", n);
 		}
 		return p;
+	}
+
+	/// <summary>主区域显示与否跟着列表走(收起来时它不能还挂在页面根上当固定层)。</summary>
+	private void ZoneHeroVisible(List<ZoneItem> list, ZonePack p)
+	{
+		if (_hero == null)
+		{
+			return;
+		}
+		bool shown = list.Any((ZoneItem i) => i.Type == LaunchZone.HeroType && p.Out.ContainsKey(i.Id));
+		_hero.Visibility = (shown ? Visibility.Visible : Visibility.Collapsed);
+	}
+
+	/// <summary>卡片要拆掉时把主区域摘下来(它只有一个实例,不能被带走的旧卡片继续占着)。</summary>
+	private void ZHeroDetach(ZoneCard card)
+	{
+		if (_hero != null && ReferenceEquals(card.Glass.Child, _hero))
+		{
+			card.Glass.Child = null;
+		}
+	}
+
+	/// <summary>把主区域搬进这张卡(同一个实例,内容 / 事件 / 主题配色全部复用)。</summary>
+	private void ZoneAttachHero(ZoneCard card)
+	{
+		if (_hero == null || ReferenceEquals(card.Glass.Child, _hero))
+		{
+			return;
+		}
+		object? parent = LogicalTreeHelper.GetParent(_hero);
+		if (parent is Panel panel)
+		{
+			panel.Children.Remove(_hero);
+		}
+		else if (parent is Decorator dec && ReferenceEquals(dec.Child, _hero))
+		{
+			dec.Child = null;
+		}
+		card.Glass.Child = _hero;
 	}
 
 	private void ZMove(UIElement el, double left, double top, int ms)
@@ -655,17 +726,28 @@ public sealed partial class LaunchPage
 		return c;
 	}
 
-	private void ZoneFill(ZoneCard c, ZoneItem it, string eff)
+	private void ZoneFill(ZoneCard c, ZoneItem it, ZoneRect r)
 	{
-		c.Key = it.Type + "|" + it.Size + "|" + eff + "|" + it.Ref;
-		c.Glass.Child = ZoneContent(it, eff, preview: false);
+		string eff = r.Eff;
+		c.Key = it.Type + "|" + it.Size + "|" + eff + "|" + r.W + "|" + r.H + "|" + it.Ref;
+		c.Hero = (it.Type == LaunchZone.HeroType);
+		if (c.Hero)
+		{
+			ZoneAttachHero(c);
+		}
+		else
+		{
+			c.Glass.Child = ZoneContent(it, eff, preview: false);
+		}
+		// 主区域常态不画卡片底(它还是「页面本身」的样子),内容也不裁:启动中多出来的进度行不能被切掉
+		c.Glass.ClipToBounds = !c.Hero;
 		c.Tools.Children.Clear();
 		string[] sizes = LaunchZone.SizesOf(it, RefTypeOf);
 		c.SizeBtn = null;
 		if (sizes.Length > 1)
 		{
 			string id = it.Id;
-			c.SizeBtn = ZToolBtn(ZText(LaunchZone.DimLabel(eff), 12.0, bold: true), I18n.L("切换尺寸"), del: false, delegate
+			c.SizeBtn = ZToolBtn(ZText(r.W + "×" + r.H, 12.0, bold: true), I18n.L("切换尺寸"), del: false, delegate
 			{
 				ZoneCycleSize(id);
 			});
@@ -678,6 +760,8 @@ public sealed partial class LaunchPage
 		});
 		del.Margin = new Thickness(4.0, 0.0, 0.0, 0.0);
 		c.Tools.Children.Add(del);
+		ZoneTone(c);
+		ZoneEditVisual(c);
 	}
 
 	// .tools button:22 高、最小 22 宽、左右 6、圆角 8、92% 白底、墨色 12 号粗体;移除钮悬停变主题色
@@ -731,6 +815,13 @@ public sealed partial class LaunchPage
 
 	private void ZoneTone(ZoneCard c)
 	{
+		if (c.Hero)
+		{
+			// 主区域:常态透明(和 R35 一样是「页面本身」),编辑态给极浅白底 —— 既能接住拖动,又不抢背景
+			c.Glass.Background = ((_zMode != 0) ? White(10) : Brushes.Transparent);
+			c.Glass.BorderBrush = Brushes.Transparent;
+			return;
+		}
 		if (_onImage)
 		{
 			c.Glass.Background = ZWg;
@@ -755,7 +846,16 @@ public sealed partial class LaunchPage
 		c.Root.Cursor = edit ? (drag ? Cursors.SizeAll : Cursors.Hand) : null;
 		if (c.Glass.Child is UIElement content)
 		{
+			// 编辑态内容不接点击(与其它块一致):拖动主区域时不会误触「启动游戏」
 			content.IsHitTestVisible = !edit;
+		}
+		if (c.Hero)
+		{
+			// 主区域:不压暗、不换边框(它本来就没有卡片底),只留虚线框 + 尺寸标签
+			c.Glass.BorderThickness = new Thickness(0.0);
+			c.Glass.Padding = new Thickness(0.0);
+			ZoneTone(c);
+			return;
 		}
 		if (drag)
 		{
@@ -820,7 +920,7 @@ public sealed partial class LaunchPage
 		ZMove(_zDragCard.Root, left, top, 0);
 		double cx = left + _zDragCard.Root.ActualWidth / 2.0;
 		double cy = top + _zDragCard.Root.ActualHeight / 2.0;
-		List<ZoneItem>? best = LaunchZone.BestOrder(_zItems, _zDragId, cx, cy, _zCols, _zRows, out var r);
+		List<ZoneItem>? best = LaunchZone.BestOrder(_zItems, _zDragId, cx, cy, _zCols, LaunchZone.MaxFitRows, _zRowsFit, out var r);
 		if (best != null)
 		{
 			_zDragOrder = best;
@@ -915,7 +1015,7 @@ public sealed partial class LaunchPage
 
 	private void ZoneCycleSize(string id)
 	{
-		string? next = LaunchZone.NextSize(_zItems, id, _zCols, _zRows, RefTypeOf, out var msg);
+		string? next = LaunchZone.NextSize(_zItems, id, _zCols, LaunchZone.MaxFitRows, _zRowsFit, RefTypeOf, out var msg);
 		if (next == null)
 		{
 			if (msg == "one")
@@ -950,14 +1050,46 @@ public sealed partial class LaunchPage
 			return;
 		}
 		ZPushHist();
+		if (it.Type == LaunchZone.HeroType)
+		{
+			// 主区域不删项:标记「收起来」(还能从组件库「添加」放回来),位置和尺寸一起留着
+			_zItems = _zItems.Select((ZoneItem i) => (i.Id == id) ? WithHidden(i, hidden: true) : i).ToList();
+			ZoneLayout(_zItems, null);
+			ZoneRenderLib();
+			ZToast(I18n.L("已收起「{0}」 · Ctrl+Z 撤销", ZName(it)));
+			return;
+		}
 		_zItems = _zItems.Where((ZoneItem i) => i.Id != id).ToList();
 		ZoneLayout(_zItems, null);
 		ZoneRenderLib();
 		ZToast(I18n.L("已移除「{0}」 · Ctrl+Z 撤销", ZName(it)));
 	}
 
+	/// <summary>复制一份并改「收起来」标记(列表按整份替换,撤销栈才干净)。</summary>
+	private static ZoneItem WithHidden(ZoneItem it, bool hidden)
+	{
+		ZoneItem c = it.Clone();
+		c.Hidden = hidden;
+		return c;
+	}
+
 	private void ZoneAdd(string type, string? refId)
 	{
+		// 主区域收起来过:从组件库点「添加」就是把它放回来(不新建第二项)
+		ZoneItem? back = ((type == LaunchZone.HeroType) ? _zItems.FirstOrDefault((ZoneItem i) => i.Type == LaunchZone.HeroType && i.Hidden) : null);
+		if (back != null)
+		{
+			ZPushHist();
+			_zItems = _zItems.Select((ZoneItem i) => (i.Id == back.Id) ? WithHidden(i, hidden: false) : i).ToList();
+			ZoneLayout(_zItems, null);
+			ZoneRenderLib();
+			if (_zEls.TryGetValue(back.Id, out var backCard))
+			{
+				ZFlash(backCard);
+			}
+			ZToast(I18n.L("已添加「{0}」", ZName(back)));
+			return;
+		}
 		ZoneItem it;
 		if (type == LaunchZone.TypeRef)
 		{
@@ -970,25 +1102,21 @@ public sealed partial class LaunchPage
 		else
 		{
 			ZoneType? t = LaunchZone.TypeOf(type);
-			if (t == null || (!t.Multi && _zItems.Any((ZoneItem i) => i.Type == type)))
+			if (t == null || (!t.Multi && _zItems.Any((ZoneItem i) => i.Type == type && !i.Hidden)))
 			{
 				return;
 			}
-			it = new ZoneItem { Type = type, Size = LaunchZone.SmallestSize(t.Sizes) };
+			// 主区域加回来用「宽」:它是页面主体,默认不该是半宽
+			it = new ZoneItem { Type = type, Size = ((type == LaunchZone.HeroType) ? LaunchZone.HeroWideFill : LaunchZone.SmallestSize(t.Sizes)) };
 			if (type == "note" && _zItems.Any((ZoneItem i) => i.Type == "note" && i.Text == null))
 			{
 				it.Text = ""; // 第二张起自带文字;第一张(旧版启动页那张)继续用 UiPrefs.Notes
 			}
 		}
 		it.Id = LaunchZone.NewId(_zItems);
-		List<ZoneItem> trial = new List<ZoneItem>(_zItems) { it };
-		if (LaunchZone.Pack(trial, _zCols, _zRows).Over.Contains(it.Id))
-		{
-			ZToast(I18n.L("组件区放满了：先移除一个，或把大组件换成小尺寸"));
-			return;
-		}
+		// 添加不再有硬失败:行数按需增(只有超过 MaxFitRows 才落到 Over),超出一屏靠滚动条兜住
 		ZPushHist();
-		_zItems = trial;
+		_zItems = new List<ZoneItem>(_zItems) { it };
 		ZoneLayout(_zItems, null);
 		ZoneRenderLib();
 		if (_zEls.TryGetValue(it.Id, out var card))
@@ -1080,15 +1208,8 @@ public sealed partial class LaunchPage
 			_zDim.Visibility = Visibility.Visible;
 			ZFade(_zDim, edit ? 1.0 : 0.0, 250, collapseAtZero: true);
 		}
-		if (_hero != null)
-		{
-			ZFade(_hero, edit ? 0.45 : 1.0, 250, collapseAtZero: false);
-			_hero.IsHitTestVisible = !edit;
-		}
-		if (_heroLockChip != null)
-		{
-			_heroLockChip.Visibility = edit ? Visibility.Visible : Visibility.Collapsed;
-		}
+		// 主区域不再是固定层:它跟组件一起进编辑态(压暗 / 禁点 / 锁标记都去掉了,由卡片自己的 ZoneEditVisual 管)。
+		// 新闻条与底部 AI 条仍然是固定层(用户没要求动它们),编辑态淡出。
 		foreach (FrameworkElement? f in new FrameworkElement?[2] { _newsCard, _aiPill })
 		{
 			if (f != null)
@@ -1505,7 +1626,7 @@ public sealed partial class LaunchPage
 	{
 		TextBlock h3 = ZText(I18n.L("组件库"), 15.0, bold: true);
 		h3.FontWeight = FontWeights.ExtraBold;
-		TextBlock p = ZText(I18n.L("点「添加」放进右侧组件区，放满了会提示"), 12.0);
+		TextBlock p = ZText(I18n.L("点「添加」放进启动页,想放哪就拖到哪"), 12.0);
 		p.Foreground = ZInk3;
 		p.Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
 		p.TextWrapping = TextWrapping.Wrap;
@@ -1555,7 +1676,7 @@ public sealed partial class LaunchPage
 		_zLibList.Children.Clear();
 		foreach (ZoneType t in LaunchZone.Types)
 		{
-			bool used = !t.Multi && _zItems.Any((ZoneItem i) => i.Type == t.Key);
+			bool used = !t.Multi && _zItems.Any((ZoneItem i) => i.Type == t.Key && !i.Hidden);
 			string key = t.Key;
 			ZoneItem sample = new ZoneItem { Id = "lib-" + t.Key, Type = t.Key, Size = t.Sizes.Contains(LaunchZone.Small) ? LaunchZone.Small : t.Sizes[0] };
 			_zLibList.Children.Add(ZLibRow(sample, I18n.L(t.Name), I18n.L(t.Desc), t.Sizes, used, delegate
@@ -1574,7 +1695,7 @@ public sealed partial class LaunchPage
 				}
 				string refId = LayoutEngine.CustomPrefix + w.Id;
 				string[] sizes = LaunchZone.RefSizes(w.Type);
-				bool used = _zItems.Any((ZoneItem i) => i.Ref == refId);
+				bool used = _zItems.Any((ZoneItem i) => i.Ref == refId && !i.Hidden);
 				ZoneItem sample = new ZoneItem { Id = "lib-" + refId, Type = LaunchZone.TypeRef, Ref = refId, Size = LaunchZone.SmallestSize(sizes) };
 				_zLibList.Children.Add(ZLibRow(sample, string.IsNullOrWhiteSpace(w.Title) ? I18n.L("自建组件") : w.Title, I18n.L("你建的组件"), sizes, used, delegate
 				{
@@ -1601,8 +1722,10 @@ public sealed partial class LaunchPage
 			tg.Children.Add(new Rectangle { Fill = ZSc(255, 0x1B, 0x22, 0x30) });
 		}
 		tg.Children.Add(new Rectangle { Fill = ZSc(115, 10, 14, 22) });
-		double w = LaunchZone.SpanW(LaunchZone.W(sample.Size));
-		double h = LaunchZone.SpanH(LaunchZone.H(sample.Size));
+		// 主区域有四档(宽 / 半 × 铺满 / 4 行),缩略图按「宽 + 3 行」示意;其它组件按自己的尺寸档
+		bool hero = (sample.Type == LaunchZone.HeroType);
+		double w = LaunchZone.SpanW(hero ? 4 : LaunchZone.W(sample.Size));
+		double h = LaunchZone.SpanH(hero ? 3 : LaunchZone.H(sample.Size));
 		double k = Math.Min(104.0 / w, 62.0 / h);
 		Border mini = new Border
 		{
@@ -1625,10 +1748,14 @@ public sealed partial class LaunchPage
 		TextBlock d = ZText(desc, 12.0);
 		d.Foreground = ZInk2;
 		li.Children.Add(d);
-		TextBlock dims = ZText(string.Join(" · ", sizes.Select(LaunchZone.DimLabel)), 12.0);
-		dims.Foreground = ZInk3;
-		dims.FontFamily = ZMono;
-		li.Children.Add(dims);
+		// 主区域那四档是「宽 / 半 × 铺满 / 4 行」,不是 2×1 这种尺寸 —— 那一档不印尺寸;其它组件照旧
+		if (!hero)
+		{
+			TextBlock dims = ZText(string.Join(" · ", sizes.Select(LaunchZone.DimLabel)), 12.0);
+			dims.Foreground = ZInk3;
+			dims.FontFamily = ZMono;
+			li.Children.Add(dims);
+		}
 		Border btn = new Border
 		{
 			Height = 28.0,
@@ -1696,6 +1823,9 @@ public sealed partial class LaunchPage
 		{
 			switch (it.Type)
 			{
+			case LaunchZone.HeroType:
+				// 真卡片由 ZoneFill 直接把主区域搬进来;这里只给组件库缩略图一个示意
+				return ZHeroPreview();
 			case "play":
 				return ZPlay(es);
 			case "server":
@@ -1730,6 +1860,12 @@ public sealed partial class LaunchPage
 		t.Opacity = 0.68;
 		t.TextTrimming = TextTrimming.CharacterEllipsis;
 		return t;
+	}
+
+	/// <summary>组件库里「主区域」的缩略图内容(真卡片不经过这里,由 ZoneFill 直接搬英雄区)。</summary>
+	private static FrameworkElement ZHeroPreview()
+	{
+		return ZStack(ZLabel(I18n.L("主区域")), ZBig(I18n.L("启动游戏"), null, xl: false));
 	}
 
 	// .big:21 号 800、行高 1.3;xl = 34 号、行高 1.2;small:13 号 400、70%
@@ -2289,7 +2425,7 @@ public sealed partial class LaunchPage
 		{
 			return;
 		}
-		ZonePack p = LaunchZone.Pack(_zItems, _zCols, _zRows);
+		ZonePack p = LaunchZone.PackFit(_zItems, _zCols, _zRowsFit);
 		foreach (ZoneItem it in _zItems)
 		{
 			if (types.Length > 0 && !types.Contains(it.Type) && !(it.Type == LaunchZone.TypeRef && (types.Contains("play") || types.Contains("clock"))))
@@ -2302,7 +2438,7 @@ public sealed partial class LaunchPage
 				{
 					continue;
 				}
-				ZoneFill(c, it, r.Eff);
+				ZoneFill(c, it, r);
 				ZoneEditVisual(c);
 			}
 		}
@@ -2608,25 +2744,5 @@ public sealed partial class LaunchPage
 			ZoneEditVisual(c);
 		}
 		ZoneRefreshContent("short", "server", "note");
-	}
-
-	// 编辑态主区域上方的「主区域固定，不能拖动、隐藏或缩放」(.lock:12 号、上下 4 左右 10、圆角 8、14% 白底 22% 描边、下 12)
-	private Border BuildHeroLockChip()
-	{
-		Border b = new Border
-		{
-			CornerRadius = new CornerRadius(8.0),
-			Padding = new Thickness(10.0, 4.0, 10.0, 4.0),
-			Background = W14,
-			BorderBrush = W22,
-			BorderThickness = new Thickness(1.0),
-			HorizontalAlignment = HorizontalAlignment.Left,
-			Margin = new Thickness(0.0, 0.0, 0.0, 12.0),
-			Visibility = Visibility.Collapsed,
-			IsHitTestVisible = false,
-			Child = ZRow(6.0, ZIcon(IcoLock, 13.0), ZText(I18n.L("主区域固定，不能拖动、隐藏或缩放"), 12.0))
-		};
-		b.SetValue(TextElement.ForegroundProperty, W100);
-		return b;
 	}
 }
