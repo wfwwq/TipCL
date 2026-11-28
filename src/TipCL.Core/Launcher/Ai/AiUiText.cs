@@ -162,7 +162,22 @@ public static class AiUiText
         return ((double)n / 1_000_000.0).ToString("0.##") + "M";
     }
 
-    /// <summary>上下文占用比(0..1)。</summary>
+    /// <summary>
+    /// AI6-A1(任务书 §2.7):当前占用 / 窗口(0..1)。
+    /// 与旧的三参数版差在口径:旧版算的是「本会话每轮平均输入 / 窗口」(要除 requests),不是当前占用。
+    /// 占用环现在读 <see cref="ContextBook.For(string)"/> 的 <see cref="ContextLedger.Ratio"/>,
+    /// 走的就是这一版;三参数版保留只为旧引用还能编译。
+    /// </summary>
+    public static double ContextRatio(long used, long window)
+    {
+        if (window <= 0 || used <= 0)
+        {
+            return 0;
+        }
+        return Math.Clamp((double)used / window, 0, 1);
+    }
+
+    /// <summary>上下文占用比(0..1);旧签名:按「每轮平均输入 / 窗口」算。</summary>
     public static double ContextRatio(long input, long requests, long window)
     {
         if (window <= 0 || input <= 0)

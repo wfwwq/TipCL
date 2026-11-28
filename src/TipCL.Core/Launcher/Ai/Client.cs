@@ -29,6 +29,18 @@ public static class Client
 		{
 			return "auth";
 		}
+		// AI6-A1(任务书 §2.4):上下文溢出单独成一类 —— 以前落在 unknown,既不重试也没人处理,
+		// 于是一句「超出模型窗口」就只是把这一轮判死;现在由 AiAgent 认出这一类去做反应式压缩。
+		if (IsContextOverflow(message))
+		{
+			return "context_overflow";
+		}
+		// AI6-A1(任务书 §2.5):输出上限被端点拒(400/422 + max_tokens 文案)单独成一类,
+		// 由 AiAgent 走「降一档 8192 → 4096 → 2048 再重发」,不再当普通失败。
+		if (IsOutputLimitRejection(message, status))
+		{
+			return "output_limit";
+		}
 		if (status == 429 || text.Contains("rate limit") || text.Contains("限制") || text.Contains("额度"))
 		{
 			return "rate_limited";
@@ -58,12 +70,34 @@ public static class Client
 		return _OVERFLOW_KEYS.Any((string k) => msg.Contains(Py.Lower(k)));
 	}
 
+	/// <summary>AI6-A1:「端点拒绝了这个 max_tokens」的文案特征(照任务书 §2.5 的匹配表)。</summary>
+	private static readonly string[] _OUTPUT_LIMIT_KEYS = new string[6]
+	{
+		"max_tokens", "max_output_tokens", "too large", "must be less than", "exceeds", "最大" // i18n:ignore(内部匹配串:比对上游报文,不能翻译)
+	};
+
+	/// <summary>400/422 且文案说输出上限太大(且**不是**上下文溢出)= 该把输出上限降一档。</summary>
+	public static bool IsOutputLimitRejection(string message, int status)
+	{
+		if (status != 400 && status != 422)
+		{
+			return false;
+		}
+		if (IsContextOverflow(message))
+		{
+			return false;
+		}
+		string text = Py.Lower(message ?? "");
+		return _OUTPUT_LIMIT_KEYS.Any((string k) => text.Contains(Py.Lower(k)));
+	}
+
+	/// <summary>默认 8192,夹在 512–32768(任务书 §2.5;以前只有下限,用户填多大都照发)。</summary>
 	public static long MaxOutputTokens(PyDict settings)
 	{
 		object a = (settings ?? new PyDict()).Get("ai_max_tokens");
 		try
 		{
-			return Math.Max(512L, Py.Int(Py.Or(a, 8192L)));
+			return Math.Clamp(Py.Int(Py.Or(a, 8192L)), 512L, 32768L);
 		}
 		catch (TypeError)
 		{
@@ -74,6 +108,73 @@ public static class Client
 			return 8192L;
 		}
 	}
+
+	// ——————— AI6-A1(任务书 §2.5):输出上限的进程内降级阶梯 8192 → 4096 → 2048 ———————
+
+	private static readonly object OutputLadderLock = new();
+
+	/// <summary>(baseUrl|model) → 降级后允许的上限;进程内记住,之后流式与非流式都用它。</summary>
+	private static readonly Dictionary<string, long> OutputLadder = new();
+
+	internal static void ResetOutputLadder()
+	{
+		lock (OutputLadderLock)
+		{
+			OutputLadder.Clear();
+		}
+	}
+
+	private static string LadderKey(PyDict ep)
+		=> Py.S(ep.Get("url")) + "|" + Py.S(ep.Get("model"));
+
+	/// <summary>这次请求实际要发的 max_tokens(命中降级阶梯时取更小的那一档)。</summary>
+	public static long EffectiveMaxOutputTokens(PyDict settings, PyDict ep)
+	{
+		long baseValue = MaxOutputTokens(settings);
+		if (ep == null)
+		{
+			return baseValue;
+		}
+		lock (OutputLadderLock)
+		{
+			if (OutputLadder.TryGetValue(LadderKey(ep), out long cap) && cap > 0 && cap < baseValue)
+			{
+				return cap;
+			}
+		}
+		return baseValue;
+	}
+
+	/// <summary>
+	/// 端点拒绝了当前输出上限 → 记住下一档并返回 true(8192 → 4096 → 2048,到底了返回 false)。
+	/// 键是 (baseUrl, model):换模型 / 换端点各算各的。
+	/// </summary>
+	public static bool TryDegradeOutput(PyDict settings, out long next)
+	{
+		next = 0;
+		PyDict ep;
+		try
+		{
+			ep = ResolveEndpoint(settings);
+		}
+		catch (AIClientError)
+		{
+			return false;
+		}
+		long current = EffectiveMaxOutputTokens(settings, ep);
+		long step = current > 4096 ? 4096 : (current > 2048 ? 2048 : 0);
+		if (step <= 0)
+		{
+			return false;
+		}
+		lock (OutputLadderLock)
+		{
+			OutputLadder[LadderKey(ep)] = step;
+		}
+		next = step;
+		return true;
+	}
+
 
 	public static string NormalizeBase(string url)
 	{
@@ -845,7 +946,9 @@ public static class Client
 		{
 			throw new AIClientError("还没选模型：到「设置 → AI 助手」刷新模型列表后选一个");
 		}
-		PyDict pyDict = PyDict.Of("model", ep["model"], "messages", PrepareMessages(settings, messages), "temperature", temperature, "stream", stream, "max_tokens", MaxOutputTokens(settings));
+		// AI6-A1(§2.5):max_tokens 走「有效输出上限」—— 端点拒过 8192 之后就按阶梯用 4096 / 2048,
+		// 流式与非流式共用同一个 Body,所以两边必定一致。
+		PyDict pyDict = PyDict.Of("model", ep["model"], "messages", PrepareMessages(settings, messages), "temperature", temperature, "stream", stream, "max_tokens", EffectiveMaxOutputTokens(settings, ep));
 		if (tools != null && tools.Count > 0)
 		{
 			pyDict["tools"] = tools;
