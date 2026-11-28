@@ -54,13 +54,25 @@
 
 ## 2. 设计的冻结项(各包必须按此对齐,不许各自发挥)
 
+### 2.0 最终裁决快照(2026-11-28 夜,用户拍板;与下面冲突时以本表为准)
+
+| # | 事项 | 裁决 |
+|---|---|---|
+| 1 | 基线 | **`ai5/agent-fixes`**(不是 main) |
+| 2 | 内置网关窗口 | **258 × 1024 = 264,192**,忽略用户设置 |
+| 3 | 自定义提供商未填窗口 | **204,800**(200 × 1024) |
+| 4 | 输出上限 | 默认 8192,端点拒绝时自动降级 4096;设置项**只在自定义模式暴露** |
+| 5 | 启动页 | 组件区保持可自定义 + **主区域纳入自定义**(整页可放卡片);默认观感**等同现状优先**;Windows 新闻条 / 底部 AI 条**保持固定层** |
+| 6 | 体积 | 如实记录即可,**不要求压回红线**(基线已超 39,600 B) |
+| 7 | 交付 | 只留在 `ai6/ctx-launch` 分支,**不合 main** |
+
 ### 2.1 `ContextWindow`(两棵树同名同语义,新增文件)
 
 ```csharp
 public static class ContextWindow
 {
     public const long BuiltinGatewayTokens = 258 * 1024; // 264,192 —— 内置网关唯一允许的窗口
-    public const long DefaultCustomTokens  = 131072;     // 自定义提供商未填时的保守默认
+    public const long DefaultCustomTokens  = 204800;     // 200k(200 × 1024):自定义提供商未填时的默认(2026-11-28 用户拍板)
     public const long MinTokens            = 8192;
     public const long MaxTokens            = 2000000;
 
@@ -143,7 +155,7 @@ public static class ContextBook   // chatId → ContextLedger(内存),并落进 
 2. **摘要失败 / 空摘要静默丢历史**(Windows `Agent.cs:229-247`:异常或空摘要时只留尾部 `keepN` 条、界面不提示):失败必须回滚到压缩前的历史并提示用户,不许静默丢。
 3. **压完不做预算校验**(Windows `Compact.cs:239` 算了 `post_token_count` 却从不与窗口比较):压完仍超阈值就继续收窄切点(或按失败处理),不许让下一轮立刻又触发。
 4. **摘要请求输入按字符截断**(Windows `_summary_input` 60000 字符 / 单条 4000;Linux 24000 字符):改成按 token 预算,且 `max_tokens + 摘要输入` 不得超过窗口的 80%。
-5. **`ModelCaps.contextWindow` 白解析**:解析了但从不用于窗口(只用于「能不能看图」)。内置网关按 264,192;自定义提供商若用户没设,允许把 `ModelCaps.contextWindow` 当默认值(候选,若实现顺利就做,做不到写进报告)。
+5. **`ModelCaps.contextWindow` 白解析**:解析了但从不用于窗口(只用于「能不能看图」)。**2026-11-28 用户拍板:自定义提供商未填窗口时默认 204,800;`ModelCaps.contextWindow` 本轮不参与窗口计算**(保持只用于看图),在报告里写明。
 6. **窗口默认值多处不一致**:配置种子 / 读路径兜底 / `AutoConfig` 兜底 / 设置页初值 / 占用环分母,五处口径统一到 `ContextWindow`。
 7. **`ai_max_tokens` 只有下限、无上限、界面不可见**:见 §2.5(界面可见 + 夹 512–32768)。
 
@@ -152,7 +164,7 @@ public static class ContextBook   // chatId → ContextLedger(内存),并落进 
 - `Client.MaxOutputTokens(settings)`:默认 **8192**,夹在 512–32768。
 - 新增降级阶梯 `8192 → 4096 → 2048`:HTTP 400/422 且错误文案匹配 `max_tokens|max_output_tokens|too large|must be less than|exceeds|最大`(且**不是**上下文溢出)
   → 进程内记住 `(baseUrl, model) → 下一档`,发一条 status「接口不支持 8192 的上限,已降到 4096 重试」,**同一轮重发一次**;之后所有请求(流式与非流式)都用降级后的值。
-- 设置页(自定义模式)新增「输出上限(token)」输入框,默认 8192;内置网关同样可用(它只是请求字段)。
+- 设置页(自定义模式)新增「输出上限(token)」输入框,默认 8192。**2026-11-28 用户拍板:只在自定义模式暴露**;内置网关不给改,固定 8192 + 失败自动降级。
 
 ### 2.6 `Store` 保留口径
 
@@ -181,7 +193,7 @@ public static class ContextBook   // chatId → ContextLedger(内存),并落进 
 
 1. 规则以 `docs/dev/交接必读.md`、`docs/DECISIONS.md` 为准。**禁止改版本号、禁止打 tag / 发 release / git push**(功能分支也不推)。
 2. Windows 树:TFM 保持 `net48` + 单 exe(Costura),**不新增 NuGet 包**;Linux 树同样不加包。C# 都是 `LangVersion 12.0`;net48 侧不得用 .NET Core 专有 API。
-3. compact 体积红线 **5,757,264 B** —— 基线已经 **5,759,488 B(超 2,224 B)**,见 D-87 的处置;本轮**不许再涨超过 4,096 B**;premium 也记实测。
+3. compact 体积红线 5,757,264 B,D-87 口径。**现状**:AI5 基线已 **5,796,864 B**(超 39,600 B)。**2026-11-28 用户拍板:本轮如实记录即可,不要求压回红线**;各包在报告里记实测值与增量,premium 也记。
 4. **向后兼容**:旧 `config.json`、旧 `ai_chats.json`、旧 `UiPrefs`、旧布局 JSON 都要能用;新增设置项一律给默认值,默认行为与现在一致 —— **例外**只有本任务书明写的行为变化(内置网关窗口、输出降级、占用环口径、启动页主区域可编辑)。
 5. 权限相关代码(确认卡、`PermissionRules`、MCP 外部确认)本轮**一个字都不改**。
 6. 不许为了让测试变绿而删测试;改断言的必须在报告里逐条说明。
