@@ -340,7 +340,7 @@ public static class LayoutShellHooks
 		}
 		if (pageKey == "launch")
 		{
-			return true; // 启动页 v3:主区域固定,右侧组件区由 LaunchPage 自己编辑(右下「编辑组件」)
+			return true; // 启动页:整页可自定义,由 LaunchPage 自己的组件区编辑态负责(右下「编辑组件」)
 		}
 		int count = LayoutEditor.SpecCountOf(pageKey);
 		if (count >= 0)
