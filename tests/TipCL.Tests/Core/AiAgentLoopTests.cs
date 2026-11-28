@@ -148,7 +148,9 @@ public class AiAgentLoopTests : IDisposable
             (200, SummaryJson("历史摘要正文")),                     // 压缩时请模型写摘要(非流式,一次)
             (200, TextSse("压缩之后正常回答了", "stop")));          // 重发该轮:成功
 
-        (AiAgent agent, List<AiAgentEvent> events) = await RunAsync(rounds: 2, withHistory: true);
+        // AI6-A1:尾部保留改成 token 预算(窗口 × 0.25)后,历史必须撑过这个预算才「有东西可压」——
+        // 所以这里把历史撑到 5 万 token 以上(仍低于触发线,不会先触发自动压缩)。
+        (AiAgent agent, List<AiAgentEvent> events) = await RunAsync(rounds: 2, withHistory: true, historyPadChars: 3500);
 
         Assert.Equal(StopReason.NO_TOOL_CALL, agent.stop_reason);   // 不是失败
         Assert.Equal("压缩之后正常回答了", agent.LastText);
@@ -168,11 +170,12 @@ public class AiAgentLoopTests : IDisposable
             (400, OverflowBody),      // 压完还是溢出:不再压第二次
             (400, OverflowBody));
 
-        (AiAgent agent, List<AiAgentEvent> events) = await RunAsync(rounds: 2, withHistory: true);
+        (AiAgent agent, List<AiAgentEvent> events) = await RunAsync(rounds: 2, withHistory: true, historyPadChars: 3500);
 
         Assert.Equal(StopReason.STREAM_FAILED, agent.stop_reason);
         AiAgentEvent error = Assert.Single(events, e => e.Kind == "error");
-        Assert.Contains("上下文太长", error.Text);
+        // AI6-A1(任务书 §2.4):压过 / 压不动之后的失败文案改成「窗口可能设得比模型真实窗口大」这一版
+        Assert.Contains("窗口可能设得比模型真实窗口大", error.Text);
         List<PyDict> session = Store.ReadEvents(agent.ChatId);
         Assert.Single(session, e => Py.S(e.Get("event")) == "CompactBoundary" && Py.S(e.Get("trigger")) == "reactive");
     }
@@ -759,7 +762,7 @@ public class AiAgentLoopTests : IDisposable
         return agent;
     }
 
-    private async Task<(AiAgent Agent, List<AiAgentEvent> Events)> RunAsync(int? rounds = null, bool withHistory = false)
+    private async Task<(AiAgent Agent, List<AiAgentEvent> Events)> RunAsync(int? rounds = null, bool withHistory = false, int historyPadChars = 0)
     {
         var events = new List<AiAgentEvent>();
         AiAgent agent = NewAgent(events, rounds);
@@ -769,10 +772,13 @@ public class AiAgentLoopTests : IDisposable
         };
         if (withHistory)
         {
+            // AI6-A1:尾部保留改成 token 预算后,「历史」必须真的占够 token 才值得摘要 ——
+            // 溢出类用例用 historyPadChars 把每轮撑到几百 token,否则压不动(没东西可压)。
+            string pad = historyPadChars > 0 ? new string('中', historyPadChars) : "";
             for (int i = 0; i < 8; i++)
             {
-                messages.Add(PyDict.Of("role", "user", "content", "历史问题 " + i));
-                messages.Add(PyDict.Of("role", "assistant", "content", "历史回答 " + i));
+                messages.Add(PyDict.Of("role", "user", "content", "历史问题 " + i + pad));
+                messages.Add(PyDict.Of("role", "assistant", "content", "历史回答 " + i + pad));
             }
         }
         messages.Add(PyDict.Of("role", "user", "content", "帮我看看实例列表"));

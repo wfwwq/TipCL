@@ -131,6 +131,9 @@ public sealed class AiAgent
     /// <summary>AI5-A6:已经续写了几次。</summary>
     private int _continuations;
 
+    /// <summary>AI6-A1(任务书 §2.4):本回合已经做过几次反应式压缩(每回合最多 2 次)。</summary>
+    private int _reactiveCompacts;
+
     /// <summary>AI5-A6:续写拼起来的正文(续写成功后首尾相接,不重复拼接)。</summary>
     private readonly List<string> _continuationParts = new();
 
@@ -155,8 +158,30 @@ public sealed class AiAgent
     /// <summary>本轮最后一段助手文本(子代理把结论带回去时读它)。</summary>
     public string LastText { get; private set; } = "";
 
-    /// <summary>token 状态(provider 基准 + 本地估算)。</summary>
-    public TokenState TokenState { get; } = new();
+    /// <summary>
+    /// AI6-A1(任务书 §2.2):上下文账本 —— 按 ChatId 记账,跨轮、跨重启都保留 provider 真值锚点。
+    /// 原来这里是 `new TokenState()`:而 AiAgent **每一轮都新建**,真值锚点每轮丢一次,
+    /// 压缩触发只能退回整体估算。现在改用 <see cref="ContextBook"/> 里那一份(换 ChatId 时自动换账本)。
+    /// </summary>
+    public ContextLedger Ledger
+    {
+        get
+        {
+            if (_ledger == null || _ledgerChat != ChatId)
+            {
+                _ledger = ContextBook.For(ChatId);
+                _ledgerChat = ChatId;
+            }
+            return _ledger;
+        }
+    }
+
+    private ContextLedger? _ledger;
+
+    private string _ledgerChat = "";
+
+    /// <summary>token 状态(兼容旧签名:账本的只读视图;校准与记账都走 <see cref="Ledger"/>)。</summary>
+    public TokenState TokenState => Ledger.View();
 
     /// <summary>压缩状态(连续失败 / 快速回填计数)。</summary>
     public CompactState CompactState { get; } = new();
@@ -227,6 +252,12 @@ public sealed class AiAgent
         // AI5-A6/S:续写与统计每次 Run 都从零开始(同一个 AiAgent 可能被复用跑多轮)
         _continuationParts.Clear();
         _continuations = 0;
+        _reactiveCompacts = 0;
+        // AI6-A1(任务书 §2.4.1 第 1 条):新回合重新起算压缩熔断计数 —— 旧口径把 rapid_refills
+        // 当历史累计,同一会话三次「压完又满」之后**此后每次压缩都直接失败**,直到进程重启。
+        Compact.Reset(CompactState);
+        // AI6-A1:本轮的窗口与预留按当前设置解析一遍(内置网关强制 258K;用户改设置后立刻生效)
+        Ledger.Configure(Config.CONFIG.data);
         ToolsUsed.Clear();
         RoundsUsed = 0;
         Truncated = false;
@@ -667,25 +698,20 @@ public sealed class AiAgent
         try
         {
             AutoConfig cfg = Compact.AutoConfigFromSettings(Config.CONFIG.data);
-            (bool should, string _) = Compact.ShouldAutocompact(messages, cfg, CompactState, TokenState);
+            // AI6-A1(§2.3):判定走账本(provider 真值锚点跨轮保留),门槛全部按 token,不再看消息条数
+            (bool should, string _) = Compact.ShouldAutocompactLedger(messages, cfg, CompactState, Ledger);
             if (!should)
             {
                 return false;
             }
             Compact.CheckRapidRefill(CompactState, cfg);
             _emit(new AiAgentEvent { Kind = "compact", Text = "正在压缩历史...", Round = round });
-            CompactionResult result = Compact.CompactConversation(messages, cfg, Summarize);
-            messages.Clear();
-            messages.AddRange(result.messages);
-            Compact.NoteCompactSuccess(CompactState);
-            Store.LogEvent(ChatId, "CompactBoundary", PyDict.Of(
-                "turn_id", TurnId,
-                "round", (long)round,
-                "trigger", "auto",
-                "pre", result.pre_token_count,
-                "post", result.post_token_count,
-                "summarized", result.summarized_message_count));
-            return false;
+            if (CompactInto(messages, cfg, round, "auto"))
+            {
+                return false;
+            }
+            // 压不动:连续失败到熔断阈值才中止本轮(单次失败下一轮还会再试,与旧口径一致)
+            return CompactState.consecutive_failures >= cfg.max_consecutive_failures;
         }
         catch (RapidRefillBlocked)
         {
@@ -699,19 +725,90 @@ public sealed class AiAgent
     }
 
     /// <summary>
+    /// AI6-A1(任务书 §2.4.1 第 2/3 条):真正压一次,并把结果落到 <paramref name="messages"/> 上。
+    /// 与旧实现的差别:
+    ///   · **失败回滚**:摘要请求抛异常 / 摘要为空时,把消息恢复成压缩前的样子再报错 ——
+    ///     旧行为是只留尾部若干条(静默丢历史),用户完全不知道;
+    ///   · 压完做预算校验:仍高于触发线时 <see cref="Compact.CompactConversation"/> 会收窄切点再压一次,
+    ///     这里再把「压完还是逼近窗口」如实告诉用户;
+    ///   · 成功时按「压出余量」决定是否清掉 rapid_refills 连击。
+    /// 返回 true = 这次确实换掉了历史。
+    /// </summary>
+    private bool CompactInto(List<object> messages, AutoConfig cfg, int round, string trigger)
+    {
+        var snapshot = new List<object>(messages);
+        try
+        {
+            CompactionResult result = Compact.CompactConversation(messages, cfg, Summarize);
+            messages.Clear();
+            messages.AddRange(result.messages);
+            // 消息被重写:旧的真值锚点不再对应这份历史,丢掉退回本地估算(下一轮 provider 会给新真值)
+            Ledger.InvalidateAnchor();
+            bool freed = result.post_token_count < Compact.AutoThreshold(cfg);
+            Compact.NoteCompactSuccess(CompactState, freed);
+            Store.LogEvent(ChatId, "CompactBoundary", PyDict.Of(
+                "turn_id", TurnId,
+                "round", (long)round,
+                "trigger", trigger,
+                "pre", result.pre_token_count,
+                "post", result.post_token_count,
+                "summarized", result.summarized_message_count));
+            if (!freed)
+            {
+                // 收窄过切点还是逼近窗口:如实说,并提示窗口可能设得比模型真实窗口大
+                _emit(new AiAgentEvent
+                {
+                    Kind = "status",
+                    Text = Tr("压缩后仍接近窗口上限,窗口可能设得比模型真实窗口大,请到设置里调小"),
+                    Round = round,
+                });
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            messages.Clear();
+            messages.AddRange(snapshot);
+            Trace.Record("compact_failed", round, "", "", ex);
+            bool blocked = Compact.NoteCompactFailure(CompactState, cfg);
+            _emit(new AiAgentEvent
+            {
+                Kind = "status",
+                Text = Tr("压缩失败,已保留完整历史:{reason}").Replace("{reason}", Py.Slice(Py.ExcStr(ex), null, 120)),
+                Round = round,
+            });
+            return false;
+        }
+    }
+
+    /// <summary>
     /// AI5-A4:反应式压缩(照参考版 _force_compact,Agent.cs:1532-1559)。
     /// 与 <see cref="MaybeCompact"/> 的区别:这里不做「该不该压」的判断(上游已经用溢出错误告诉我们该压了),
     /// 直接压一次;成功换掉对话并重置 token 状态,返回 true 让调用方重发这一轮。
     /// </summary>
     private bool ReactiveCompact(int round)
     {
+        AutoConfig cfg = Compact.AutoConfigFromSettings(Config.CONFIG.data);
+        List<object>? target = _reactiveMessages;
+        if (target == null)
+        {
+            return false;
+        }
+        // AI6-A1(§2.4):先用「这次失败时的占用」实测出一个更小的真实窗口 ——
+        // 上游说溢出,说明我们以为的窗口偏大;记下来,下一次触发线就按实测窗口算。
+        Ledger.ObserveOverflow(Ledger.Used(target));
+        _reactiveCompacts++;
+        _emit(new AiAgentEvent { Kind = "compact", Text = Tr("上下文超出模型窗口,正在压缩历史..."), Round = round });
+        var snapshot = new List<object>(target);
         try
         {
-            AutoConfig cfg = Compact.AutoConfigFromSettings(Config.CONFIG.data);
-            _emit(new AiAgentEvent { Kind = "compact", Text = Tr("上下文超出模型窗口,正在压缩历史..."), Round = round });
-            CompactionResult result = Compact.CompactConversation(_reactiveMessages!, cfg, Summarize);
-            _reactiveMessages!.Clear();
-            _reactiveMessages.AddRange(result.messages);
+            // force:反应式压缩不看阈值也不受「尾部一条就装得下」的约束 —— 至少摘要掉一条,别空转
+            CompactionResult result = Compact.CompactConversation(target, cfg, Summarize, force: true);
+            target.Clear();
+            target.AddRange(result.messages);
+            Ledger.InvalidateAnchor();
+            bool freed = result.post_token_count < Compact.AutoThreshold(cfg);
+            Compact.NoteCompactSuccess(CompactState, freed);
             Store.LogEvent(ChatId, "CompactBoundary", PyDict.Of(
                 "turn_id", TurnId,
                 "round", (long)round,
@@ -719,14 +816,17 @@ public sealed class AiAgent
                 "pre", result.pre_token_count,
                 "post", result.post_token_count,
                 "summarized", result.summarized_message_count));
-            Compact.NoteCompactSuccess(CompactState);
             Trace.Record("reactive_compact", round, "", "", null, null, null,
-                "pre", result.pre_token_count, "post", result.post_token_count);
+                "pre", result.pre_token_count, "post", result.post_token_count,
+                "learned_window", Ledger.learned_window);
             return true;
         }
         catch (Exception ex)
         {
-            Compact.NoteCompactFailure(CompactState, Compact.AutoConfigFromSettings(Config.CONFIG.data));
+            // 失败回滚:宁可不换上下文,也不静默丢历史(§2.4.1 第 2 条)
+            target.Clear();
+            target.AddRange(snapshot);
+            Compact.NoteCompactFailure(CompactState, cfg);
             Trace.Record("reactive_compact_failure", round, "", "", ex);
             return false;
         }
@@ -742,13 +842,26 @@ public sealed class AiAgent
     /// </summary>
     internal MicroConfig? MicroConfigOverride { get; set; }
 
-    /// <summary>把一段历史交给模型摘要(照参考版 _summarize:一次非流式请求)。</summary>
-    private string Summarize(List<object> slice)
+    /// <summary>
+    /// 把一段历史交给模型摘要(照参考版 _summarize:一次非流式请求)。
+    /// AI6-A1(§2.4.1 第 4 条):摘要输入改成**按 token 预算**截,不再是「按 24000 字符」——
+    /// 小窗口下 24000 字符本身就可能撑爆窗口;预算是 max(reserve / 2, 8192),并且
+    /// 「输出上限 + 摘要输入」不超过有效窗口的 80%。
+    /// <paramref name="prior"/> 是上一条历史摘要的正文(可能为空),它原样并进输入,不会被再摘要一遍。
+    /// </summary>
+    private string Summarize(string prior, List<object> slice)
     {
+        AutoConfig cfg = Compact.AutoConfigFromSettings(Config.CONFIG.data);
+        long budget = Math.Max(cfg.buffer_tokens / 2, 8192);
+        long cap = cfg.context_window * 80 / 100 - Client.MaxOutputTokens(Config.CONFIG.data);
+        if (cap > 0)
+        {
+            budget = Math.Min(budget, cap);
+        }
         var msgs = new List<object>
         {
             PyDict.Of("role", "system", "content", Compact.SummaryPrompt),
-            PyDict.Of("role", "user", "content", SummaryInput(slice)),
+            PyDict.Of("role", "user", "content", SummaryInput(prior, slice, Math.Max(1024, budget))),
         };
         PyDict reply = Client.ChatOnce(Config.CONFIG.data, msgs, null, 0.3, new HttpCancel());
         return Py.S(reply.Get("content"));
@@ -794,14 +907,7 @@ public sealed class AiAgent
     }
 
     /// <summary>微压缩配置:阈值照参考版(整段压缩阈值减 16000,最少 4000),其余用默认(保留最近 5 条工具结果)。</summary>
-    private static MicroConfig MicroConfigFromSettings(PyDict? settings)
-    {
-        AutoConfig auto = Compact.AutoConfigFromSettings(settings);
-        return new MicroConfig
-        {
-            threshold_tokens = Math.Max(4000L, Compact.AutoThreshold(auto) - 16000),
-        };
-    }
+    private static MicroConfig MicroConfigFromSettings(PyDict? settings) => Compact.MicroConfigFromSettings(settings);
 
     /// <summary>AI5-A5:算出这一轮真正要下发的工具表。子代理只读过滤也在这里(兜底复用同一份)。</summary>
     private List<object>? RoundTools(List<object> messages, RoundState state, List<object> mcpSchemas, bool forceAll = false)
@@ -946,7 +1052,7 @@ public sealed class AiAgent
         }
         if (reply.Get("usage") is PyDict usage && usage.Count > 0)
         {
-            Tokens.UpdateFromUsage(TokenState, usage, 1);
+            Ledger.Observe(usage, 1);
             Usage.Add(ChatId, usage, Tokens.EstimateMessages(new List<object>()), 0);
             _emit(new AiAgentEvent { Kind = "usage", Round = state.Round, Usage = Usage.Get(ChatId) });
         }
@@ -1068,28 +1174,68 @@ public sealed class AiAgent
         return settings;
     }
 
-    private static string SummaryInput(List<object> slice)
+    /// <summary>
+    /// 摘要输入:把要压的消息铺成「role: content」。
+    /// AI6-A1:按 **token 预算** 从尾部保留最新内容(<paramref name="tokenBudget"/>),
+    /// 而不是按字符数截 —— 字符截断在小窗口下必然溢出;有既有摘要时把它放在最前面(原样,
+    /// 不再作为普通消息被重摘要一遍)。工具结果只保留开头一段,避免一条超长结果吃掉整个预算。
+    /// </summary>
+    private static string SummaryInput(string prior, List<object> slice, long tokenBudget)
     {
         var sb = new StringBuilder();
-        foreach (object raw in slice)
+        string head = "";
+        if (Py.Strip(prior ?? "").Length > 0)
         {
-            if (raw is not PyDict m)
+            // i18n:ignore(给模型看的摘要输入标注,界面上不会出现)
+            head = "【已有摘要(更早的对话)】\n" + Py.Strip(prior) + "\n【以下是需要并入摘要的新增对话】\n";
+        }
+        long used = Tokens.EstimateText(head);
+        // 从尾部(最新)往前装,装不下就停;这样最接近当前任务的内容一定进得去
+        int start = slice.Count;
+        for (int i = slice.Count - 1; i >= 0; i--)
+        {
+            string part = SummaryLine(slice[i]);
+            if (part.Length == 0)
             {
+                start = i;
                 continue;
             }
-            string role = Py.S(m.Get("role"));
-            string content = Py.S(m.Get("content"));
-            if (Py.Truthy(m.Get("tool_calls")))
+            long cost = Tokens.EstimateText(part);
+            if (used + cost > tokenBudget && start < slice.Count)
             {
-                var names = Py.ListOr(m.Get("tool_calls"))
-                    .Select(c => Py.S(Py.DictOr(Tools.DGet(c, "function")).Get("name")))
-                    .Where(n => n.Length > 0);
-                content += " [调用工具: " + string.Join(",", names) + "]";
+                break;
             }
-            sb.Append(role).Append(": ").Append(content).Append('\n');
+            used += cost;
+            start = i;
         }
-        string text = sb.ToString();
-        return text.Length > 24000 ? text.Substring(text.Length - 24000) : text;
+        for (int i = start; i < slice.Count; i++)
+        {
+            sb.Append(SummaryLine(slice[i]));
+        }
+        return head + sb;
+    }
+
+    /// <summary>一条消息铺成摘要输入的一行(工具调用附带名字;内容过长按字符兜一层)。</summary>
+    private static string SummaryLine(object raw)
+    {
+        if (raw is not PyDict m)
+        {
+            return "";
+        }
+        string role = Py.S(m.Get("role"));
+        string content = Py.S(m.Get("content"));
+        if (content.Length > 8000)
+        {
+            content = content.Substring(0, 8000) + "...(已截断)"; // i18n:ignore(给模型看的摘要输入,界面上不会出现)
+        }
+        if (Py.Truthy(m.Get("tool_calls")))
+        {
+            var names = Py.ListOr(m.Get("tool_calls"))
+                .Select(c => Py.S(Py.DictOr(Tools.DGet(c, "function")).Get("name")))
+                .Where(n => n.Length > 0);
+            content += " [调用工具: " + string.Join(",", names) + "]";
+        }
+        return role + ": " + content + "\n";
     }
 
     /// <summary>
@@ -1298,6 +1444,8 @@ public sealed class AiAgent
         int reactiveBudget = 1;
         // AI5-C2:tool_schema_miss 全量重发每轮最多 1 次(防死循环)
         bool schemaMissRetried = false;
+        // AI6-A1(§2.5):输出上限降级只在本轮做一次(8192 → 4096 → 2048 是跨轮记住的阶梯)
+        bool outputDegraded = false;
         while (true)
         {
             // 这一轮尝试开始时的已生成文本长度:流断在半途、稍后整轮重试时,必须回到这个位置再重写,
@@ -1350,22 +1498,39 @@ public sealed class AiAgent
                     state.Text.Length = textBase;
                     continue;
                 }
-                // AI5-A4:上下文溢出 = 反应式压缩。强制压一次(不调模型的判断,直接压),压成功就重发这一轮;
-                // 每轮最多 1 次(压完还溢出就照失败报错,不再无限压 —— 见 reactiveBudget)。
-                if (Client.IsContextOverflow(attempt.Error))
+                // AI6-A1(§2.5):端点拒绝了这个输出上限(400/422 + max_tokens 文案,且不是上下文溢出)
+                // → 降一档(8192 → 4096 → 2048)并**在同一轮重发一次**;降级按 (baseUrl, model)
+                // 记在进程内,之后流式与非流式都用降级后的值。
+                if (!outputDegraded && Client.IsOutputLimitRejection(attempt.Error, attempt.ClientError?.Status ?? 0)
+                    && Client.TryDegradeOutput(RequestSettings(), out long degradedTo))
                 {
-                    if (reactiveBudget > 0 && ReactiveCompact(state.Round))
+                    outputDegraded = true;
+                    _emit(new AiAgentEvent
+                    {
+                        Kind = "status",
+                        Text = Tr("接口不支持这么高的输出上限,已降到 {n} 重试").Replace("{n}", degradedTo.ToString()),
+                        Round = state.Round,
+                    });
+                    Store.LogEvent(ChatId, "OutputLimitDegraded", PyDict.Of(
+                        "turn_id", TurnId, "round", (long)state.Round, "max_tokens", degradedTo));
+                    state.Text.Length = textBase;
+                    retries = 0;
+                    continue;
+                }
+                // AI5-A4:上下文溢出 = 反应式压缩。强制压一次(不调模型的判断,直接压),压成功就重发这一轮;
+                // AI6-A1:每轮最多 1 次、每回合最多 2 次(压完还溢出就照失败报错,不再无限压)。
+                if (attempt.ClientError?.Category == "context_overflow" || Client.IsContextOverflow(attempt.Error))
+                {
+                    if (reactiveBudget > 0 && _reactiveCompacts < 2 && ReactiveCompact(state.Round))
                     {
                         reactiveBudget--;
                         state.Text.Length = textBase;   // 溢出的那一轮白吐的增量不要留在上下文里
                         retries = 0;
                         continue;
                     }
-                    if (reactiveBudget == 0)
-                    {
-                        // 已经压过一次还是溢出:把话说清楚,别让用户看到一句看不懂的上游报文
-                        state.Error = Tr("上下文太长,压缩一次后仍然超出模型窗口,请开新对话或减少附件");
-                    }
+                    // 压过还是溢出(或压不动):把话说清楚,别让用户看到一句看不懂的上游报文 ——
+                    // 任务书 §2.4 要求能读懂「窗口可能设得比模型真实窗口大」。
+                    state.Error = Tr("上下文仍超出窗口,窗口可能设得比模型真实窗口大,请到设置里调小(或开新对话)");
                 }
                 // AI5-A2:这里不再自己发 error 事件 —— 从前这里发一条(上游原文)、RunAsync 收尾又发一条
                 // (内部代号 stream_failed),页面渲染成两个气泡 + 两次 toast。现在只把报文带回去,
@@ -1475,8 +1640,9 @@ public sealed class AiAgent
                         case "usage":
                         {
                             // provider 给了真值就校准 TokenState，并把这轮的用量记进 Usage(页面画占用环)
+                            // AI6-A1:provider 给了真值就校准**账本**(跨轮保留;页面占用环也读它)
                             PyDict usage = ev.Get("usage") is PyDict u ? u : new PyDict();
-                            Tokens.UpdateFromUsage(TokenState, usage, messages.Count);
+                            Ledger.Observe(usage, messages.Count);
                             Usage.Add(ChatId, usage, Tokens.EstimateMessages(messages), 0);
                             // AI5-O:provider 的真值顺带落一条会话事件(字段口径照 Windows 版 Agent.cs 的 Usage 事件)。
                             // 内存里的 Usage 表只活到本进程结束,重启后诊断导出就读不到 token 了,落盘才留得住。

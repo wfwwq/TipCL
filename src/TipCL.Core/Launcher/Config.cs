@@ -120,7 +120,8 @@ public static class Config
 		pyDict["ai_permission_mode"] = "default";
 		pyDict["ai_permission_rules"] = new List<object>();
 		pyDict["ai_permission_dont_ask"] = false;
-		pyDict["ai_context_window"] = 200000L;
+		// AI6:自定义提供商没填时的保守默认 128k(ContextWindow.DefaultCustomTokens);内置网关一律 258K,不看这个键。
+		pyDict["ai_context_window"] = 204800L;
 		pyDict["ai_max_tokens"] = 8192L;
 		// AI5-A7:主对话的轮数上限(AiAgent 不显式指定 MaxRounds 时读它)。默认 20 与 Windows 侧对齐。
 		pyDict["ai_max_rounds"] = 20L;

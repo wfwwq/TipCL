@@ -524,32 +524,44 @@ public sealed partial class AiPage : PageBase
 
     // ───────────────────────────── 上下文占用环 ─────────────────────────────
 
-    /// <summary>按本会话的用量与上下文窗口画占用环(照 Windows 版 AiPage.ShowUsage)。</summary>
+    /// <summary>
+    /// AI6-A1(任务书 §2.7):占用环 = **当前占用 / 窗口**,不再是「本会话每轮平均输入 / 窗口」。
+    /// 当前占用读 <see cref="ContextBook"/> 的账本(有 provider 真值锚点就按真值往后加,否则本地估算),
+    /// 窗口读 <see cref="ContextWindow.Resolve"/>(内置网关固定 258K;自定义按用户设置)。
+    /// tooltip 写明窗口来源与数据来源;占用 ≥ 80% 时标签带警示。
+    /// </summary>
     private void RefreshUsage(PyDict? usage, List<object> messages)
     {
-        long window = Compact.AutoConfigFromSettings(TipCL.Core.Launcher.Config.CONFIG.data).context_window;
+        PyDict settings = TipCL.Core.Launcher.Config.CONFIG.data;
+        long window = ContextWindow.Resolve(settings);
+        ContextLedger ledger = ContextBook.For(EnsureChatId()).Configure(settings);
+        long used = ledger.Used(messages);
         long input = 0;
         long output = 0;
-        long requests = 0;
         if (usage != null)
         {
             input = Py.Int(usage.Get("input")) + Py.Int(usage.Get("input_estimated"));
             output = Py.Int(usage.Get("output"));
-            requests = Py.Int(usage.Get("requests"));
         }
-        if (input == 0 && output == 0)
-        {
-            // 还没跑过请求:用本地估算给个初值，用户能看到环随上下文生长
-            input = Tokens.EstimateMessages(messages);
-            requests = input > 0 ? 1 : 0;
-        }
-        double ratio = AiUiText.ContextRatio(input, requests, window);
+        double ratio = AiUiText.ContextRatio(used, window);
         _ringHost.Child = AiIcons.Ring(ratio);
-        _usageLabel.Text = $"{ratio * 100.0:0}% · {AiUiText.Tokens(input)}";
-        string source = usage != null && Py.S(usage.Get("source")) == "provider_usage" ? "" : "(估算)";
+        string warn = ratio >= 0.8 ? " ⚠" : "";
+        _usageLabel.Text = $"{ratio * 100.0:0}% · {AiUiText.Tokens(used)} / {AiUiText.Tokens(window)}{warn}";
+        string windowSource = ContextWindow.IsBuiltin(settings)
+            ? I18nCore.Tr("内置网关固定 258K")
+            : I18nCore.Tr("自定义提供商设置");
+        string dataSource = ledger.source == "provider_usage"
+            ? I18nCore.Tr("数据来源:provider 真值")
+            : I18nCore.Tr("数据来源:本地估算");
         ToolTip.SetTip(_usageLabel,
-            $"本会话:输入 {AiUiText.Tokens(input)} / 输出 {AiUiText.Tokens(output)} tokens{source}\n" +
-            $"上下文窗口 {AiUiText.Tokens(window)},圆环为每轮平均占用的估算");
+            I18nCore.Tr("当前占用 {used} / 窗口 {window}({source})")
+                .Replace("{used}", AiUiText.Tokens(used))
+                .Replace("{window}", AiUiText.Tokens(window))
+                .Replace("{source}", windowSource) + "\n" +
+            dataSource + "\n" +
+            I18nCore.Tr("本会话累计:输入 {input} / 输出 {output} tokens")
+                .Replace("{input}", AiUiText.Tokens(input))
+                .Replace("{output}", AiUiText.Tokens(output)));
         ToolTip.SetTip(_ringHost, ToolTip.GetTip(_usageLabel) as string);
     }
 

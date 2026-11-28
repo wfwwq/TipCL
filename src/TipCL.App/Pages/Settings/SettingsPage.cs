@@ -25,6 +25,7 @@ using TipCL.App.Ui;
 using UiClass = TipCL.App.Ui.Ui;
 using ToastKind = TipCL.App.Common.ToastKind;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Layout;
 
 namespace TipCL.App.Pages.Settings;
@@ -179,10 +180,15 @@ public sealed partial class SettingsPage : PageBase
     private readonly TextBox _aiBase = UiClass.Input("https://api.openai.com/v1");
     private readonly TextBox _aiKey = UiClass.Input("sk-…");
     private readonly ComboBox _aiModel = new ComboBox { Width = 220 };
-    private readonly TextBox _aiCtx = UiClass.Input("131072");
+    private readonly TextBox _aiCtx = UiClass.Input("204800");
+    // AI6-A1(任务书 §2.5/§2.7):输出上限(token)——默认 8192,夹在 512–32768;端点不支持时会自动降级重试。
+    private readonly TextBox _aiMaxTokens = UiClass.Input("8192");
     private readonly TextBox _aiFallback = UiClass.Input(I18nCore.Tr("留空不启用"));
     private readonly Button _aiKeyReset;
     private readonly List<Control> _aiCustomRows = new();
+
+    /// <summary>AI6:自定义模式下的窗口设置值(内置模式显示只读的 264,192,不能把它写回配置)</summary>
+    private string _aiCtxCustom = "204800";
 
     // ── 角落:排障小开关(埋在左导航栏最底部,不占任何设置区块、不进布局方案) ──
     private readonly CheckBox _fps = UiClass.Switch();
@@ -329,13 +335,15 @@ public sealed partial class SettingsPage : PageBase
         var aiBaseRow = UiClass.Field(I18nCore.Tr("端点地址"), _aiBase, I18nCore.Tr("OpenAI 兼容的 base_url，到 /v1 为止"));
         var aiKeyRow = UiClass.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18nCore.Tr("留空不修改；本地端点不需要可不填"));
         var aiModelRow = UiClass.Field(I18nCore.Tr("模型"), UiClass.H(8, _aiModel), "填好地址和令牌后到 AI 对话里测试；拉不到可直接手填");
-        var aiCtxRow = UiClass.Field(I18nCore.Tr("上下文窗口（token）"), _aiCtx, I18nCore.Tr("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
-        var aiFallbackRow = UiClass.Field(I18nCore.Tr("备用模型（可选）"), _aiFallback, I18nCore.Tr("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
-        _aiCustomRows.AddRange(new Control[] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
+        var aiCtxRow = UiClass.Field(I18nCore.Tr("上下文窗口(token)"), _aiCtx, I18nCore.Tr("内置网关固定 258K(264,192 tokens);自定义模式可编辑,设大了会在超限时报错或被自动压小"));
+        var aiMaxRow = UiClass.Field(I18nCore.Tr("输出上限(token)"), _aiMaxTokens, I18nCore.Tr("默认 8192;接口不支持时会自动降到 4096 / 2048 重试"));
+        var aiFallbackRow = UiClass.Field(I18nCore.Tr("备用模型(可选)"), _aiFallback, I18nCore.Tr("主模型连续 429/5xx 时本回合自动切到它;留空不启用"));
+        // AI6-A1(§2.0 裁决 2):输出上限只在自定义模式暴露;窗口行内置模式也显示(只读的 264,192)
+        _aiCustomRows.AddRange(new Control[] { aiBaseRow, aiKeyRow, aiModelRow, aiFallbackRow, aiMaxRow });
         var aiCard = UiClass.Card(UiClass.V(4, UiClass.Small(I18nCore.Tr("对话里下游戏、装模组、读崩溃日志")).Wrap(),
             Rows(
                 UiClass.Field(I18nCore.Tr("接入方式"), _aiMode),
-                aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow,
+                aiBaseRow, aiKeyRow, aiModelRow, aiFallbackRow, aiCtxRow, aiMaxRow,
                 UiClass.Field(I18nCore.Tr("权限"), UiClass.Muted(I18nCore.Tr("在 AI 对话界面的输入框上方设置"))),
                 UiClass.Field("MCP Server", BuildMcpRow(), I18nCore.Tr("把 AI 助手的工具开放给本机的 Claude / Cursor 等外部 agent;只监听 127.0.0.1,写操作每次都会弹确认")),
                 AiPreflightField(),
