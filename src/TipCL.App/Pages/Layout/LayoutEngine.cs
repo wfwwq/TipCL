@@ -382,8 +382,42 @@ public sealed class LayoutPageState
 				}
 			}
 		}
+		// [AI6-L1] 启动页整页可自定义:英雄区成了普通块(block id = "hero")。改动前的存档里**没有**这个块,
+		// 而上面"缺失的内置块追加到末尾"的规则会把它排到页面最下面 —— 那不是启动页该有的样子。
+		// 这里在读入时把 hero 提到顺序首位(纯内存推导:磁盘上的文档一个字不动,用户真正编辑过之后才按新顺序落盘)。
+		// 文档里**已经**有 hero 时完全照文档 —— 被隐藏 / 被排到别处都是用户自己的选择,不许覆盖。
+		if (string.Equals(state.PageId, LayoutEngine.LaunchHeroPageId, StringComparison.Ordinal)
+			&& state.Order.Contains(LayoutEngine.LaunchHeroBlockId)
+			&& !DocHasBlock(page, LayoutEngine.LaunchHeroBlockId))
+		{
+			state.Order.Remove(LayoutEngine.LaunchHeroBlockId);
+			state.Order.Insert(0, LayoutEngine.LaunchHeroBlockId);
+			state.Hidden.Remove(LayoutEngine.LaunchHeroBlockId);
+			// 整行:英雄区横跨整页(12 列制;本页列数更少时由 Plan / Pack 钳回本页列数)
+			if (!state.Spans.ContainsKey(LayoutEngine.LaunchHeroBlockId))
+			{
+				state.Spans[LayoutEngine.LaunchHeroBlockId] = LayoutSchema.ColsDefault;
+			}
+		}
 		state.RebuildPage();
 		return state;
+	}
+
+	// 文档里的块表是否已经有这一块([AI6-L1] 只用它判"旧存档里还没有 hero")
+	private static bool DocHasBlock(PageLayoutV2? page, string blockId)
+	{
+		if (page?.Blocks == null)
+		{
+			return false;
+		}
+		foreach (BlockLayout block in page.Blocks)
+		{
+			if (block != null && string.Equals(block.Id, blockId, StringComparison.Ordinal))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>按白名单重建默认布局(= 重置本页;语义等价 PageLayoutDoc.Default)。
@@ -680,6 +714,15 @@ public static class LayoutEngine
 
 	/// <summary>插件区块的 id 前缀(<c>plugin:&lt;plugin&gt;:&lt;blockId&gt;</c>)。</summary>
 	public const string PluginPrefix = "plugin:";
+
+	/// <summary>[AI6-L1] 启动页 id(英雄区进布局系统的那一页)。</summary>
+	public const string LaunchHeroPageId = "launch";
+
+	/// <summary>
+	/// [AI6-L1] 启动页英雄区的块 id。改动前英雄区不在布局系统里(锁死、不进文档),现在它是启动页最上面那块:
+	/// 可拖动 / 改尺寸 / 隐藏,卡片也能放进它所在的区域(整页可自定义)。
+	/// </summary>
+	public const string LaunchHeroBlockId = "hero";
 
 	/// <summary>块 id 的命名空间分类。</summary>
 	public static LayoutContentKind Classify(string? blockId)

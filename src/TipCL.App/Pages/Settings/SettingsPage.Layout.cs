@@ -73,7 +73,8 @@ public sealed partial class SettingsPage
     /// <summary>缩略图的「出厂样子」(6 列网格:跨列数 / 高度 / 种类);只是示意,没有的页面用通用三条。</summary>
     private static readonly Dictionary<string, (int Span, double H, string Kind)[]> LayoutDefaultThumbs = new(StringComparer.Ordinal)
     {
-        ["launch"] = new[] { (6, 44.0, "hero"), (3, 14.0, ""), (3, 14.0, "") },
+        // [AI6-L1] 启动页整页可自定义:默认 = 英雄区整行 + 新闻整行(AI6-L1 之前英雄区不进布局,缩略图是「英雄 + 两个半栏」)
+        ["launch"] = new[] { (6, 44.0, "hero"), (6, 14.0, "") },
         ["download"] = new[] { (6, 14.0, ""), (6, 52.0, "") },
         // 实例库:12 列网格 4+8(文件夹列表 / 版本选择),实例状态默认隐藏
         ["library:main"] = new[] { (2, 70.0, ""), (4, 70.0, "") },
