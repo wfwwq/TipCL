@@ -3905,5 +3905,17 @@
  "上下文反复逼近窗口上限,已中断本轮以保护额度": "The context kept approaching the window limit; the turn was stopped to protect your quota",
  "兜底返回的内容与已显示的不一致,正在重试(已换成非流式重新回答)": "The fallback answer did not match what was already shown; retrying with a fresh non-streaming reply",
  "当前模型名 {model} 可能不被接口接受:到「设置 → AI 助手」把「模型」和「备用模型」清空即可恢复默认。": "The model name {model} may not be accepted by the API; clear Model and Fallback model under Settings → AI assistant to restore the default",
- "主区域": "Main area"
+ "主区域": "Main area",
+ "内置网关固定 258K": "builtin gateway, fixed at 258K",
+ "自定义提供商设置": "Custom provider settings",
+ "数据来源:provider 真值": "Source: provider usage (exact)",
+ "数据来源:本地估算": "Source: local estimate",
+ "当前占用 {used} / 窗口 {window}({source})": "Using {used} of a {window} window ({source})",
+ "本会话累计:输入 {input} / 输出 {output} tokens": "This chat: {input} in / {output} out tokens",
+ "上下文窗口(token)": "Context window (tokens)",
+ "内置网关固定 258K(264,192 tokens);自定义模式可编辑,设大了会在超限时报错或被自动压小": "The built-in gateway is fixed at 258K (264,192 tokens); custom mode is editable - a too-large window errors out or gets auto-shrunk",
+ "输出上限(token)": "Max output tokens",
+ "默认 8192;接口不支持时会自动降到 4096 / 2048 重试": "Defaults to 8192; falls back to 4096 / 2048 when the endpoint rejects it",
+ "备用模型(可选)": "Fallback model (optional)",
+ "主模型连续 429/5xx 时本回合自动切到它;留空不启用": "Switches to it for this turn when the primary keeps returning 429/5xx; leave empty to disable"
 }
