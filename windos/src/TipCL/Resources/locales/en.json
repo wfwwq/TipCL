@@ -3238,13 +3238,10 @@
  "还没有创建组件": "No widgets created yet",
  "陶瓦联机暂未提供此架构的官方内核;项目地址可以直接复制。": "Terracotta has no official core for this architecture yet; you can copy the project link instead.",
  "编辑组件": "Edit widgets",
- "另有 {0} 个组件放不下，窗口变宽后自动回来": "{0} more widget(s) don't fit; they come back when the window is wider",
- "另有 {0} 个组件放不下，移除一个或换成小尺寸": "{0} more widget(s) don't fit; remove one or switch to a smaller size",
  "切换尺寸": "Change size",
  "窄窗口下这个组件只有一种尺寸": "This widget has only one size in a narrow window",
  "这里放不下 {0}，先挪开或移除别的组件": "No room for {0} here; move or remove another widget first",
  "已移除「{0}」 · Ctrl+Z 撤销": "Removed \"{0}\" · Ctrl+Z to undo",
- "组件区放满了：先移除一个，或把大组件换成小尺寸": "The widget area is full: remove one, or make a large widget smaller",
  "已添加「{0}」": "Added \"{0}\"",
  "已恢复默认布局 · Ctrl+Z 撤销": "Default layout restored · Ctrl+Z to undo",
  "编辑启动页": "Edit launch page",
@@ -3265,7 +3262,6 @@
  "已导入布局 · Ctrl+Z 撤销": "Layout imported · Ctrl+Z to undo",
  "导入失败：": "Import failed: ",
  "组件库": "Widget library",
- "点「添加」放进右侧组件区，放满了会提示": "Click \"Add\" to put it in the widget area on the right; you'll be told when it's full",
  "你建的组件": "A widget you made",
  "组件暂时不可用：": "Widget unavailable: ",
  "本周游戏时长": "Play time this week",
@@ -3290,7 +3286,6 @@
  "还没有截图，游戏里按 F2": "No screenshots yet; press F2 in game",
  "游戏日志": "Game log",
  "还没有日志，启动游戏后这里显示输出": "No log yet; output shows here after you launch",
- "主区域固定，不能拖动、隐藏或缩放": "The main area is fixed: it can't be moved, hidden or resized",
  "在线人数、延迟、一键加入": "Players online, ping, one-click join",
  "模组、截图、日志、存档文件夹": "Mods, screenshots, logs, saves folders",
  "最近截图": "Recent screenshots",
@@ -3354,5 +3349,7 @@
  "输出上限(token)": "Max output tokens",
  "默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048": "Defaults to 8192, clamped to 512-32768; falls back to 4096 / 2048 when the endpoint rejects it",
  "内置网关固定 258K(264,192 tokens),不能改": "The built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed",
- "窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改": "A too-large window either errors out or gets auto-shrunk; the built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed"
+ "窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改": "A too-large window either errors out or gets auto-shrunk; the built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed",
+ "主区域": "Main area",
+ "点「添加」放进启动页,想放哪就拖到哪": "Click \"Add\" to put it on the launch page, then drag it wherever you like"
 }

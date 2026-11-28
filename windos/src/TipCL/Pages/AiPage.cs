@@ -2652,7 +2652,7 @@ public sealed partial class AiPage : PageBase
 				string text3 = ((text2 == "builtin") ? I18n.L("内置网关固定 258K") : I18n.L("自定义端点"));
 				string source = PayloadStr(ev, "context_source");
 				string arg2 = ((source == "provider_usage") ? I18n.L("上游 usage 真值") : I18n.L("本地估算"));
-				toolTip = string.Format(I18n.L("本会话:输入 {0} / 输出 {1} tokens{2}"), Fmt(num2), Fmt(num3), arg) + "\n" + string.Format(I18n.L("当前占用 {0} / 窗口 {1}({2})"), Fmt(used), Fmt(_contextWindow), text3) + "\n" + string.Format(I18n.L("占用数据来源:{0}"), arg2);
+				toolTip = string.Format(I18n.L("本会话：输入 {0} / 输出 {1} tokens{2}"), Fmt(num2), Fmt(num3), arg) + "\n" + string.Format(I18n.L("当前占用 {0} / 窗口 {1}({2})"), Fmt(used), Fmt(_contextWindow), text3) + "\n" + string.Format(I18n.L("占用数据来源:{0}"), arg2);
 				_usageLabel.ToolTip = toolTip;
 				_ringHost.ToolTip = toolTip;
 				if (num4 >= 0.8)
