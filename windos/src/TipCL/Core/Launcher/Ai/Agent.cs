@@ -130,13 +130,8 @@ public static class Agent
 	/// <summary>压完后保留原文的最近消息，token 不超过窗口的这个比例。</summary>
 	public const double HISTORY_KEEP_RATIO = 0.25;
 
-	/// <summary>无论多大，至少留最近这么多条原文。</summary>
-	public const int HISTORY_MIN_KEEP = 4;
-
-	/// <summary>旧版摘要标记没有 keep 字段，当年固定留 24 条。</summary>
-	private const int LEGACY_KEEP = 24;
-
-	/// <summary>从尾部往前数，token 累计不超过 budget 的条数（至少 HISTORY_MIN_KEEP 条）。</summary>
+	/// <summary>从尾部往前数,token 累计不超过 budget 的条数(至少留最近 1 条)。
+	/// 改造前这里还有「至少 4 条」的条数门槛,按任务书 §2.3 已整个去掉:少量超长消息与大量短消息都只认 token。</summary>
 	private static int _keep_count_by_tokens(List<object> msgs, long budget)
 	{
 		long sum = 0L;
@@ -144,7 +139,7 @@ public static class Agent
 		for (int i = msgs.Count - 1; i >= 0; i--)
 		{
 			long t = Tokens.EstimateMessages(new object[1] { msgs[i] });
-			if (n >= HISTORY_MIN_KEEP && sum + t > budget)
+			if (n >= 1 && sum + t > budget)
 			{
 				break;
 			}
@@ -160,16 +155,25 @@ public static class Agent
 	/// 现在：找到最近一条摘要标记，它之前已被摘要的部分直接用这条摘要代替（reused，不提示、不重复落盘）；
 	/// 按实际上下文占用触发：摘要 + 未摘要消息的估算 token 超过窗口的 <see cref="HISTORY_TRIGGER_RATIO"/> 才再压一次，
 	/// 压完保留的原文控制在窗口的 <see cref="HISTORY_KEEP_RATIO"/> 以内（单轮里的 token 级兜底仍由 autocompact 负责）。
-	/// 摘要标记带 keep = 它前面保留原文的条数；旧标记没有 keep，按当年的 24 条算。
+	/// 摘要标记带 keep = 它前面保留原文的条数;旧标记没有 keep,按当前窗口的 token 预算从标记前的尾部倒推。
 	/// </summary>
-	public static (List<object> kept, PyDict summary) _trim_history(List<object> history0, Func<List<object>, string> summarize, long contextWindow = 131072L)
+	public static (List<object> kept, PyDict summary) _trim_history(List<object> history0, Func<List<object>, string> summarize, long contextWindow = ContextWindow.DefaultCustomTokens)
+	{
+		(List<object> kept, PyDict summary, string status) r = _trim_history_ex(history0, summarize, contextWindow);
+		return (kept: r.kept, summary: r.summary);
+	}
+
+	/// <summary>同上,多回一个 status(摘要失败 / 空摘要时非 null,调用方据此回滚并提示用户)。</summary>
+	internal static (List<object> kept, PyDict summary, string status) _trim_history_ex(List<object> history0, Func<List<object>, string> summarize, long contextWindow = ContextWindow.DefaultCustomTokens)
 	{
 		if (contextWindow <= 0)
 		{
-			contextWindow = 131072L;
+			contextWindow = ContextWindow.DefaultCustomTokens;
 		}
-		long triggerTokens = (long)(contextWindow * HISTORY_TRIGGER_RATIO);
-		long keepTokens = (long)(contextWindow * HISTORY_KEEP_RATIO);
+		long triggerTokens = (long)((double)contextWindow * HISTORY_TRIGGER_RATIO);
+		// 尾部保留:窗口的 HISTORY_KEEP_RATIO(至少 1 条)。这里不设 token 下限 ——
+		// 「按比例保留」就是这套设计本身,再加个下限会把小窗口整段保留、等于不压。
+		long keepTokens = (long)((double)contextWindow * HISTORY_KEEP_RATIO);
 		List<object> list = new List<object>(history0 ?? new List<object>());
 		int markerIdx = -1;
 		for (int i = 0; i < list.Count; i++)
@@ -183,18 +187,30 @@ public static class Agent
 		int coveredEnd = 0;
 		if (marker != null)
 		{
-			long keep = LEGACY_KEEP;
-			try
+			// 新标记自带 keep(写的时候按当时的 token 预算算好);旧标记没有这个字段,
+			// 按当前窗口的 token 预算从「标记之前的尾部」倒推 —— 以前写死留 24 条。
+			object rawKeep = marker.Get("keep");
+			bool hasKeep = rawKeep != null;
+			long keep = 0L;
+			if (hasKeep)
 			{
-				if (marker.Get("keep") != null)
+				try
 				{
-					keep = Py.Int(marker.Get("keep"));
+					keep = Py.Int(rawKeep);
+				}
+				catch (Exception)
+				{
+					keep = 0L;
 				}
 			}
-			catch (Exception)
+			if (hasKeep)
 			{
+				coveredEnd = (int)Math.Max(0L, Math.Min(markerIdx, markerIdx - keep));
 			}
-			coveredEnd = (int)Math.Max(0L, Math.Min(markerIdx, markerIdx - keep));
+			else if (markerIdx > 0)
+			{
+				coveredEnd = markerIdx - _keep_count_by_tokens(list.GetRange(0, markerIdx), keepTokens);
+			}
 		}
 		List<object> uncovered = new List<object>();
 		for (int j = coveredEnd; j < list.Count; j++)
@@ -215,7 +231,7 @@ public static class Agent
 				reused["reused"] = true;
 			}
 			List<object> keptAll = (summarize == null && used > triggerTokens) ? uncovered.Skip(uncovered.Count - keepN).ToList() : uncovered;
-			return (kept: _drop_orphan_tool_head(keptAll), summary: reused);
+			return (kept: _drop_orphan_tool_head(keptAll), summary: reused, status: null);
 		}
 		List<object> toSummarize = uncovered.Take(uncovered.Count - keepN).ToList();
 		List<object> item = _drop_orphan_tool_head(uncovered.Skip(uncovered.Count - keepN).ToList());
@@ -247,11 +263,19 @@ public static class Agent
 			{
 				fallback["reused"] = true;
 			}
-			return (kept: item, summary: fallback);
+			// 摘要失败:**不丢历史**。原来这里只返回被保留的尾部队,前面整段无声丢掉。
+			// 现在把「未被旧摘要覆盖的部分」整段原样喂回去,配合 status 让界面提示这轮没压成。
+			return (kept: _drop_orphan_tool_head(new List<object>(uncovered)), summary: fallback, status: "history_trim_failed");
 		}
 		if (Py.Strip(text ?? "").Length == 0)
 		{
-			return (kept: item, summary: null);
+			PyDict emptyFallback = marker?.Copy();
+			if (emptyFallback != null)
+			{
+				emptyFallback["reused"] = true;
+			}
+			Trace.Record("history_trim_summary_empty", null, "", "", null, null, (long)toSummarize.Count);
+			return (kept: _drop_orphan_tool_head(new List<object>(uncovered)), summary: emptyFallback, status: "history_trim_empty");
 		}
 		// keep 按原始历史里落在新标记之前、没被摘要的条数算（含其中的旧标记，下轮按位置倒推）
 		int keepRaw = 0;
@@ -264,7 +288,7 @@ public static class Agent
 				seen++;
 			}
 		}
-		return (kept: item, summary: PyDict.Of("role", "user", "content", "[历史摘要]\n" + Py.Strip(text) + "\n（以上是更早对话的摘要，继续当前任务。）", "id", "compact_h" + list.Count, "keep", (long)keepRaw));
+		return (kept: item, summary: PyDict.Of("role", "user", "content", "[历史摘要]\n" + Py.Strip(text) + "\n（以上是更早对话的摘要，继续当前任务。）", "id", "compact_h" + list.Count, "keep", (long)keepRaw), status: null);
 	}
 
 	private static string _current_instance()
@@ -301,7 +325,7 @@ public static class Agent
 		return true;
 	}
 
-	private static string _summary_input(List<object> slice, int limit = 60000)
+	private static string _summary_input(List<object> slice, int tokenBudget = 8192)
 	{
 		List<object> list = new List<object>();
 		foreach (object item in slice ?? new List<object>())
@@ -338,14 +362,19 @@ public static class Agent
 			list.Add(pyDict2);
 		}
 		string text2 = PyJson.Dumps(list, null, ensureAscii: false);
-		while (text2.Length > limit && list.Count > 2)
+		while (Tokens.EstimateText(text2) > tokenBudget && list.Count > 2)
 		{
 			list.RemoveAt(1);
 			text2 = PyJson.Dumps(list, null, ensureAscii: false);
 		}
-		if (text2.Length > limit)
+		if (Tokens.EstimateText(text2) > tokenBudget)
 		{
-			return Py.Slice(text2, null, limit);
+			// 还是超预算:从尾部保留最新内容(CJK 1 字符约等于 1 token,按预算当字符数用是保守估计)
+			int keepChars = (int)Math.Max(200L, (long)tokenBudget);
+			if (text2.Length > keepChars)
+			{
+				return text2.Substring(text2.Length - keepChars);
+			}
 		}
 		return text2;
 	}
@@ -777,10 +806,20 @@ public static class Agent
 		PluginTurn pturn = Py.Truthy(settings.Get("ai_subagent")) ? null : PluginAgentBridge.Current;
 		long roundNo = 0L;
 		string sessionId = Py.Str(Py.Or(settings.Get("ai_session_id"), "active"));
-		(List<object>, PyDict) tuple = _trim_history(history, _summarize, Compact.AutoConfigFromSettings(settings).context_window);
-		List<object> item = tuple.Item1;
-		PyDict trimSummary = tuple.Item2;
+		// 上下文账本:每会话一本(跨轮、跨重启保留 provider 真值锚点),窗口与预留按本次设置刷新
+		ContextLedger ledger = ContextBook.For(sessionId);
+		ledger.Configure(settings);
+		(List<object> kept, PyDict summary, string textStatus) trim = _trim_history_ex(history, _summarize, ledger.EffectiveWindow);
+		List<object> item = trim.kept;
+		PyDict trimSummary = trim.summary;
 		List<object> messages = _system_messages(backend, settings);
+		if (trim.textStatus != null)
+		{
+			// 摘要失败 / 空摘要:历史已整段按原样回滚(见 _trim_history_ex),这里只负责说出来,不许静默丢
+			string warn = ((trim.textStatus == "history_trim_empty") ? "这次没能压缩历史(摘要为空),已按原样继续,上下文可能很快又满" : "这次没能压缩历史(摘要失败),已按原样继续,上下文可能很快又满");
+			_status("compact_warn", PyDict.Of("reason", trim.textStatus, "label", warn, "message", warn));
+			Store.LogEvent(sessionId, "CompactFailed", PyDict.Of("trigger", "history_trim", "reason", trim.textStatus));
+		}
 		if (trimSummary != null)
 		{
 			messages.Add(trimSummary);
@@ -821,18 +860,20 @@ public static class Agent
 		int num = 0;
 		TurnState turn = new TurnState(Guid.NewGuid().ToString("N").Substring(0, 12), "active", 1L);
 		AutoConfig autoCfg = Compact.AutoConfigFromSettings(settings);
+		// 微压缩:触发与保留都按 token 预算(旧的 threshold_tokens / keep_recent_tool_results 不再参与判定)
 		MicroConfig cfg = new MicroConfig
 		{
-			threshold_tokens = Math.Max(4000L, Compact.AutoThreshold(autoCfg) - 16000)
+			trigger_ratio = 0.6,
+			min_token_savings = Compact.MinTokenSavings
 		};
 		CompactState cstate = _compact_state_for(sessionId);
-		cstate.consecutive_failures = 0L;
+		// 新回合复位:失败连击与连击计数清零(tool_turns_since_compact 保留,它是距上次压缩的时钟)
+		Compact.ResetCompactState(cstate);
 		double idleSeconds = 0.0;
 		if (_LAST_ACTIVITY_TS > 0.0)
 		{
 			idleSeconds = Math.Max(0.0, Py.Time() - _LAST_ACTIVITY_TS);
 		}
-		TokenState tokenState = new TokenState();
 		bool usageGot = false;
 		// 没有 provider usage 时按估算兜底的基准下标:只估算本轮**新增**的消息(D7)
 		long usageEstBase = 0L;
@@ -878,6 +919,8 @@ public static class Agent
 		}
 		Store.LogEvent(sessionId, "TurnStarted", PyDict.Of("turn_id", turn.id, "user_len", (long)(userText ?? "").Length));
 		long num2 = 0L;
+		// 每回合最多反应式压 2 次(每轮上限由轮内的 flag6 保证)
+		int reactiveCompacts = 0;
 		try
 		{
 			turn.Transition("processing_input");
@@ -940,7 +983,7 @@ public static class Agent
 					((PyDict)messages[1])["content"] = text + text5;
 				}
 				_status("think", PyDict.Of("after_tools", messages.Any((object m) => Py.Eq(DGet(m, "role"), "tool"))));
-				(bool, string) tuple2 = Compact.ShouldAutocompact(messages, autoCfg, cstate, tokenState);
+				(bool, string) tuple2 = Compact.ShouldAutocompact(messages, autoCfg, cstate, ledger);
 				if (tuple2.Item1)
 				{
 					try
@@ -957,12 +1000,21 @@ public static class Agent
 					}
 					try
 					{
-						CompactionResult compactionResult = Compact.CompactConversation(messages, autoCfg, _summarize);
+						CompactionResult compactionResult = Compact.CompactToBudget(messages, autoCfg, _summarize, _compactTarget());
 						messages.Clear();
 						messages.AddRange(compactionResult.messages);
-						tokenState = new TokenState();
+						// 消息表换了:旧的真值锚点作废,等下一次 provider usage 重新锚上
+						ledger.ResetAnchor();
 						compacted = true;
 						Compact.NoteCompactSuccess(cstate);
+						if (compactionResult.post_token_count > _compactTarget())
+						{
+							// 压完了还是超:按这次压缩失败计(不许让下一轮立刻又触发),并把原因说清楚
+							Compact.NoteCompactFailure(cstate, autoCfg);
+							string warn = "压缩后上下文仍超出窗口:窗口可能设得比模型真实窗口大,请到设置里调小";
+							_status("compact_warn", PyDict.Of("reason", "post_over_budget", "label", warn, "message", warn, "pre", compactionResult.pre_token_count, "post", compactionResult.post_token_count, "window", ledger.EffectiveWindow));
+							Store.LogEvent(sessionId, "CompactFailed", PyDict.Of("turn_id", turn.id, "round", roundNo, "trigger", "auto", "reason", "post_over_budget", "post", compactionResult.post_token_count, "window", ledger.EffectiveWindow));
+						}
 						_status("compact", PyDict.Of("reason", tuple2.Item2, "pre", compactionResult.pre_token_count, "post", compactionResult.post_token_count, "summarized", compactionResult.summarized_message_count));
 						object round_3 = roundNo;
 						object[] extra = new object[4] { "pre", compactionResult.pre_token_count, "post", compactionResult.post_token_count };
@@ -992,16 +1044,21 @@ public static class Agent
 				}
 				else
 				{
-					MicroResult microResult = Compact.Microcompact(messages, cfg, idleSeconds);
+					MicroResult microResult = Compact.Microcompact(messages, cfg, idleSeconds, ledger);
 					if (microResult.changed)
 					{
 						messages.Clear();
 						messages.AddRange(microResult.messages);
+						// 工具结果被换成占位串:消息表变了,旧锚点作废
+						ledger.ResetAnchor();
 						// 微压缩只是清掉很久以前的工具输出，不是「对话被摘要」，不在界面上画分隔线
 						_status("microcompact", PyDict.Of("reason", "microcompact", "cleared", microResult.cleared_count, "saved", microResult.tokens_saved));
+						Store.LogEvent(sessionId, "Microcompact", PyDict.Of("turn_id", turn.id, "round", roundNo, "cleared", microResult.cleared_count, "saved", microResult.tokens_saved));
 					}
 				}
 				bool flag6 = false;
+				// 输出上限降级:同一轮只降一次(降到下一档后重发该轮)
+				bool maxTokensTried = false;
 				int num4 = 0;
 				List<object> list6 = new List<object>();
 				List<string> list7 = new List<string>();
@@ -1030,6 +1087,8 @@ public static class Agent
 					long num6 = messages.Count;
 					PyDict pyDict = null;
 					string message = "";
+					// 本轮失败的错误类别(反应式压缩按 context_overflow 判定;状态 413 时文案里没有关键字,只能靠它)
+					string errCategory = "";
 					PluginAgentBridge.NewRequest(pturn);
 					Store.LogEvent(sessionId, "ModelRequest", PyDict.Of("turn_id", turn.id, "round", roundNo, "attempt", (long)num5, "msg_count", num6, "tools", (long)list4.Count));
 					bool flag9 = false;
@@ -1072,6 +1131,20 @@ public static class Agent
 						{
 							throw;
 						}
+						// 输出上限被端点拒绝(400/422 + max_tokens 文案):降到下一档,同一轮重发一次。
+						// 记住的是 (baseUrl, model),之后的流式与非流式请求都会用降级后的值。
+						if (!maxTokensTried)
+						{
+							long downgraded = Client.DowngradeMaxTokens(_request_settings(), aIClientError.Status, aIClientError.Message);
+							if (downgraded > 0L)
+							{
+								maxTokensTried = true;
+								string note = "接口不支持这个输出上限,已降到 " + downgraded + " 重试";
+								_status("max_tokens_downgrade", PyDict.Of("max_tokens", downgraded, "label", note, "message", note, "error", Py.Slice(aIClientError.Message, null, 160)));
+								Trace.Record("max_tokens_downgrade", roundNo, "", "", aIClientError, null, null, new object[2] { "max_tokens", downgraded });
+								continue;
+							}
+						}
 						if (aIClientError.Retryable() && string.Concat(list7).Length == 0 && list7.Count == 0 && list6.Count == 0 && num4 < 3)
 						{
 							num4++;
@@ -1093,6 +1166,7 @@ public static class Agent
 						}
 						flag8 = true;
 						message = aIClientError.Message;
+						errCategory = aIClientError.Category;
 						object round_7 = roundNo;
 						bool? stream_failed = true;
 						text_len = null;
@@ -1111,7 +1185,7 @@ public static class Agent
 					{
 						_record_usage(pyDict, num6);
 					}
-					if (Client.IsContextOverflow(message) && !flag6)
+					if ((errCategory == "context_overflow" || Client.IsContextOverflow(message)) && !flag6)
 					{
 						flag6 = true;
 						if (_force_compact(roundNo))
@@ -1119,6 +1193,8 @@ public static class Agent
 							Store.LogEvent(sessionId, "CompactBoundary", PyDict.Of("turn_id", turn.id, "round", roundNo, "trigger", "reactive"));
 							continue;
 						}
+						// 压不动(或这次回合的额度已用完):把失败原因换成能读懂的说明,原文用户看不懂
+						message = "上下文仍超出窗口,窗口可能设得比模型真实窗口大,请到设置里调小";
 					}
 					if (list6.Count != 0 || (!flag8 && string.Concat(list7).Length != 0))
 					{
@@ -1138,12 +1214,35 @@ public static class Agent
 						{
 							throw;
 						}
-						if (Client.IsContextOverflow(aIClientError2.Message) && !flag6)
+						// 输出上限降级:非流式这条路上也要走同一阶梯(用户点了停止/忽略也照样记住)
+						if (!maxTokensTried)
 						{
-							flag6 = true;
-							if (_force_compact(roundNo))
+							long downgraded2 = Client.DowngradeMaxTokens(_request_settings(), aIClientError2.Status, aIClientError2.Message);
+							if (downgraded2 > 0L)
 							{
+								maxTokensTried = true;
+								string note2 = "接口不支持这个输出上限,已降到 " + downgraded2 + " 重试";
+								_status("max_tokens_downgrade", PyDict.Of("max_tokens", downgraded2, "label", note2, "message", note2, "error", Py.Slice(aIClientError2.Message, null, 160)));
+								Trace.Record("max_tokens_downgrade", roundNo, "", "", aIClientError2, null, null, new object[2] { "max_tokens", downgraded2 });
 								flag9 = true;
+								pyDict2 = null;
+								continue;
+							}
+						}
+						if (Client.IsContextOverflow(aIClientError2.Message) || aIClientError2.Category == "context_overflow")
+						{
+							if (!flag6)
+							{
+								flag6 = true;
+								if (_force_compact(roundNo))
+								{
+									flag9 = true;
+								}
+							}
+							if (!flag9)
+							{
+								// 压过了还是溢出(或根本压不动):换成能读懂的说明
+								throw new AIClientError("上下文仍超出窗口,窗口可能设得比模型真实窗口大,请到设置里调小", aIClientError2.Status, aIClientError2);
 							}
 						}
 						if (!flag9 && _maybe_fallback(aIClientError2))
@@ -1839,12 +1938,22 @@ public static class Agent
 				Trace.Record("on_delta_error", roundNo, "", "", exc5, null, null);
 			}
 		}
+		/// <summary>
+		/// 反应式压缩:本轮报告溢出且还没压过时调一次。先按实测把有效窗口压到这次占用的 90%
+		/// (<see cref="ContextLedger.ObserveOverflow"/>),再忽略阈值强压一次;压不动返回 false,
+		/// 由调用方换成能读懂的失败文案。每轮最多 1 次(调用方 flag6 保证),每回合最多 2 次。
+		/// </summary>
 		bool _force_compact(long num8)
 		{
+			if (reactiveCompacts >= 2)
+			{
+				return false;
+			}
+			ledger.ObserveOverflow(ledger.Used(messages));
 			CompactionResult compactionResult2;
 			try
 			{
-				compactionResult2 = Compact.CompactConversation(messages, autoCfg, _summarize);
+				compactionResult2 = Compact.CompactToBudget(messages, autoCfg, _summarize, _compactTarget());
 			}
 			catch (AgentCancelled)
 			{
@@ -1856,16 +1965,31 @@ public static class Agent
 				Trace.Record("reactive_compact_failure", num8, "", "", exc5, null, null);
 				return false;
 			}
+			if (compactionResult2.summarized_message_count <= 0L)
+			{
+				// 没有可摘要的部分(只剩系统消息 / 不足以压):别假装成功
+				Trace.Record("reactive_compact_noop", num8, "", "", null, null, null);
+				return false;
+			}
 			messages.Clear();
 			messages.AddRange(compactionResult2.messages);
-			tokenState = new TokenState();
+			// 消息表换了:旧锚点作废
+			ledger.ResetAnchor();
 			compacted = true;
+			reactiveCompacts++;
 			Compact.NoteCompactSuccess(cstate);
 			_status("compact", PyDict.Of("reason", "reactive", "pre", compactionResult2.pre_token_count, "post", compactionResult2.post_token_count));
 			object round_12 = num8;
 			object[] extra6 = new object[4] { "pre", compactionResult2.pre_token_count, "post", compactionResult2.post_token_count };
 			Trace.Record("reactive_compact", round_12, "", "", null, null, null, extra6);
 			return true;
+		}
+
+		/// <summary>压缩后允许占到的上限 = 有效窗口 − 预留(不低于 1024,极小窗口时也要能往下压)。</summary>
+		long _compactTarget()
+		{
+			long target = ledger.EffectiveWindow - autoCfg.buffer_tokens;
+			return Math.Max(1024L, target);
 		}
 		string _full(string text18)
 		{
@@ -1922,7 +2046,7 @@ public static class Agent
 				{
 					usageGot = true;
 				}
-				Tokens.UpdateFromUsage(tokenState, usage, nReq);
+				ledger.Observe(usage, nReq);
 				Usage.Add(sessionId, usage, 0L, 0L);
 				object[] extra6 = new object[6] { "prompt_tokens", num8, "completion_tokens", num9, "cached_tokens", num10 };
 				Trace.Record("usage", null, "", "", null, null, null, extra6);
@@ -1972,9 +2096,15 @@ public static class Agent
 			}
 			AgentResult agentResult = new AgentResult(text19, text18, detail, pendingTasks?.Cast<object>().ToList(), roundsUsed2)
 			{
-				usage_source = tokenState.source,
+				usage_source = ledger.source,
 				usage = Usage.Get(sessionId)
 			};
+			// 占用环要的是「当前占用 / 窗口」,不是「本会话每轮平均输入」:
+			// used/window 取自本会话账本,context_source 说明是真值锚点还是本地估算,window_source 说明窗口是内置还是自定义。
+			agentResult.usage["used_tokens"] = ledger.Used(messages);
+			agentResult.usage["context_window"] = ledger.EffectiveWindow;
+			agentResult.usage["context_source"] = ledger.source;
+			agentResult.usage["window_source"] = (ContextWindow.IsBuiltin(settings) ? "builtin" : "custom");
 			List<object> usedTools = new List<object>();
 			foreach (ToolCall called in turn.tool_calls)
 			{
@@ -2061,10 +2191,28 @@ public static class Agent
 				Trace.Record("on_status_error", round_12, "", "", exc5, null, null, extra6);
 			}
 		}
+		/// <summary>
+		/// 摘要请求自己的输入预算:max(预留/2, 8192);且「输出上限 + 摘要输入」不超过有效窗口的 80%
+		/// (以前按字符截 60000,小窗口下必然溢出)。
+		/// </summary>
+		int _summaryBudget()
+		{
+			long budget = Math.Max(ledger.reserve / 2L, 8192L);
+			long cap = (long)((double)ledger.EffectiveWindow * 0.8) - Client.MaxOutputTokens(settings);
+			if (cap > 0L && cap < budget)
+			{
+				budget = Math.Max(1024L, cap);
+			}
+			if (budget > int.MaxValue)
+			{
+				budget = int.MaxValue;
+			}
+			return (int)budget;
+		}
 		string _summarize(List<object> slice)
 		{
 			_check();
-			List<object> messages2 = Py.L(PyDict.Of("role", "system", "content", Compact._SUMMARY_PROMPT), PyDict.Of("role", "user", "content", _summary_input(slice)));
+			List<object> messages2 = Py.L(PyDict.Of("role", "system", "content", Compact._SUMMARY_PROMPT), PyDict.Of("role", "user", "content", _summary_input(slice, _summaryBudget())));
 			PyDict pyDict5 = Client.ChatOnce(settings, messages2, null, 0.3, httpCancel);
 			_check();
 			return Py.S(pyDict5.Get("content"));

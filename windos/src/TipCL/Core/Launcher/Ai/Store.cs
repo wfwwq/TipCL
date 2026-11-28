@@ -10,7 +10,14 @@ public static class Store
 {
 	public const int MAX_CHATS = 40;
 
+	/// <summary>@deprecated 只保留符号:单对话保留不再按条数砍,改用 <see cref="MAX_HISTORY_TOKENS"/>。</summary>
 	public const int MAX_MESSAGES = 200;
+
+	/// <summary>单对话保留尾部的 token 预算(估算值,和压缩看得是同一套估算)。</summary>
+	public const long MAX_HISTORY_TOKENS = 300000L;
+
+	/// <summary>不管 token 多少都留这么多条兜底,防估算失真时把历史砍光。</summary>
+	public const int HARD_MAX_MESSAGES = 2000;
 
 	private static readonly string[] _KEEP_FIELDS = new string[7] { "tool_calls", "tool_call_id", "name", "id", "note", "images", "keep" };
 
@@ -76,6 +83,42 @@ public static class Store
 		return l.GetRange(l.Count - n, n);
 	}
 
+	/// <summary>
+	/// 单对话的保留口径:从尾部往前留,直到估算 token 超过 <see cref="MAX_HISTORY_TOKENS"/>;
+	/// <see cref="HARD_MAX_MESSAGES"/> 条兜底。以前是「只留最近 200 条」,长对话会平白丢掉仍在校验范围内的历史。
+	/// 截断可能把 assistant.tool_calls 和它的 tool 结果切开,故再丢掉开头的孤立 tool 消息。
+	/// </summary>
+	public static List<object> TrimHistory(List<object> l)
+	{
+		List<object> list = l ?? new List<object>();
+		if (list.Count > HARD_MAX_MESSAGES)
+		{
+			list = list.GetRange(list.Count - HARD_MAX_MESSAGES, HARD_MAX_MESSAGES);
+		}
+		long sum = 0L;
+		int n = 0;
+		for (int i = list.Count - 1; i >= 0; i--)
+		{
+			long t = Tokens.EstimateMessages(new object[1] { list[i] });
+			if (sum + t > MAX_HISTORY_TOKENS)
+			{
+				break;
+			}
+			sum += t;
+			n++;
+		}
+		if (n < list.Count)
+		{
+			list = list.GetRange(list.Count - n, n);
+		}
+		List<object> result = new List<object>(list);
+		while (result.Count > 0 && result[0] is PyDict pyDict && Py.Eq(pyDict.Get("role"), "tool"))
+		{
+			result.RemoveAt(0);
+		}
+		return result;
+	}
+
 	public static PyDict Load()
 	{
 		if (!(Utils.ReadJson(STORE_FILE) is PyDict pyDict) || !(pyDict.Get("chats") is List<object> { Count: not 0 } list))
@@ -99,7 +142,13 @@ public static class Store
 					list3.Add(_LoadMessage(pyDict4));
 				}
 			}
-			PyDict pyDict5 = PyDict.Of("id", Py.Str(pyDict3["id"]), "title", Py.Slice(Py.Str(Py.Or(pyDict3.Get("title"), "对话")), null, 40), "updated", Py.Int(Py.Or(pyDict3.Get("updated"), 0L)), "messages", Tail(list3, 200));
+			PyDict pyDict5 = PyDict.Of("id", Py.Str(pyDict3["id"]), "title", Py.Slice(Py.Str(Py.Or(pyDict3.Get("title"), "对话")), null, 40), "updated", Py.Int(Py.Or(pyDict3.Get("updated"), 0L)), "messages", TrimHistory(list3));
+			// 上下文账本(可选键 ctx):有存档就恢复,老存档没有这个键照常走估算
+			ContextBook.Load(Py.Str(pyDict3["id"]), pyDict3.Get("ctx") as PyDict);
+			if (pyDict3.Get("ctx") is PyDict pyDictCtx && !(pyDict5.Get("ctx") is PyDict))
+			{
+				pyDict5["ctx"] = pyDictCtx;
+			}
 			if (pyDict3.Get("plan") is PyDict)
 			{
 				pyDict5["plan"] = pyDict3["plan"];
@@ -138,6 +187,19 @@ public static class Store
 		{
 			active = Py.Str(((PyDict)list2[0])["id"]);
 			data["active_id"] = active;
+		}
+		// 落盘前把内存里的上下文账本刷进 chat 行(可选键 ctx):真值锚点跨重启不丢。
+		// 没被 ContextBook 跟踪过的对话照原样写回,不动已有键的语义。
+		foreach (object item in list2)
+		{
+			if (item is PyDict chat)
+			{
+				PyDict ctx = ContextBook.Save(Py.S(chat.Get("id")));
+				if (ctx != null)
+				{
+					chat["ctx"] = ctx;
+				}
+			}
 		}
 		Utils.WriteJson(STORE_FILE, PyDict.Of("active_id", (list2.Count > 0) ? active : "", "chats", list2));
 	}
@@ -283,7 +345,7 @@ public static class Store
 			return;
 		}
 		List<object> l = (messages ?? new List<object>()).Select((object m) => (m is PyDict m2) ? _LoadMessage(m2) : m).ToList();
-		chat["messages"] = Tail(l, 200);
+		chat["messages"] = TrimHistory(l);
 		chat["updated"] = (long)Py.Time();
 		if (!string.IsNullOrEmpty(title))
 		{
@@ -327,6 +389,7 @@ public static class Store
 
 	public static PyDict DeleteChat(PyDict data, object cid)
 	{
+		ContextBook.Forget(Py.S(cid));
 		data["chats"] = (from c in Py.ListOr(Py.Or(data.Get("chats"), new List<object>()))
 			where !Py.Eq(((PyDict)c).Get("id"), cid)
 			select c).ToList();

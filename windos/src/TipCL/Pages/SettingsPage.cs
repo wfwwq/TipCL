@@ -230,7 +230,15 @@ public sealed partial class SettingsPage : PageBase
 	/// <summary>上次自动拉模型用的「地址 + 令牌」，没变就不重复拉。</summary>
 	private string _aiFetchedFor = "";
 
-	private readonly TextBox _aiCtx = Ui.Input("131072");
+	private readonly TextBox _aiCtx = Ui.Input("204800");
+
+	private readonly TextBlock _aiCtxNote = Ui.Muted("");
+
+	/// <summary>自定义模式时填的窗口值(内置模式那行显示只读的固定值,切回来还要用用户原来填的)。</summary>
+	private string _aiCtxCustom = "";
+
+	/// <summary>输出上限(token):只在自定义模式暴露,内置网关固定 8192 + 接口拒绝时自动降级。</summary>
+	private readonly TextBox _aiMaxTok = Ui.Input("8192");
 
 	private readonly TextBox _aiFallback = Ui.Input(I18n.L("留空不启用"));
 
@@ -709,10 +717,12 @@ public sealed partial class SettingsPage : PageBase
 		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
 		Grid aiKeyRow = Ui.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
 		Grid aiModelRow = Ui.Field(I18n.L("模型"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
-		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口（token）"), _aiCtx, I18n.L("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
+		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口(token)"), Ui.H(8.0, _aiCtx, _aiCtxNote.VCenter()), I18n.L("窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改"));
 		Grid aiFallbackRow = Ui.Field(I18n.L("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
-		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
+		Grid aiMaxTokRow = Ui.Field(I18n.L("输出上限(token)"), _aiMaxTok, I18n.L("默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048"));
+		// 窗口行两种模式都显示(内置模式只读),输出上限行只在自定义模式暴露
+		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiMaxTokRow, aiFallbackRow });
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
@@ -1175,6 +1185,32 @@ public sealed partial class SettingsPage : PageBase
 		{
 			aiCustomRow.Visibility = visibility;
 		}
+		// 上下文窗口行两种模式都显示:内置模式只读展示内置网关的固定值(用户填什么都不作数),
+		// 自定义模式可编辑。切换模式时把用户填的值记住,切回来还在。
+		if (IsBuiltinAi)
+		{
+			string current = _aiCtx.Text?.Trim() ?? "";
+			long builtin = TipCL.Core.Launcher.Ai.ContextWindow.BuiltinGatewayTokens;
+			if (current.Length > 0 && current != builtin.ToString())
+			{
+				_aiCtxCustom = current;
+			}
+			_aiCtx.Text = builtin.ToString();
+			_aiCtx.IsReadOnly = true;
+			_aiCtxNote.Text = I18n.L("内置网关固定 258K(264,192 tokens),不能改");
+			_aiMaxTok.Text = "8192";
+			_aiMaxTok.IsReadOnly = true;
+		}
+		else
+		{
+			_aiCtx.IsReadOnly = false;
+			if (_aiCtxCustom.Length > 0)
+			{
+				_aiCtx.Text = _aiCtxCustom;
+			}
+			_aiCtxNote.Text = "";
+			_aiMaxTok.IsReadOnly = false;
+		}
 		if (!_sync)
 		{
 			AutoFetchAiModels();
@@ -1360,7 +1396,10 @@ public sealed partial class SettingsPage : PageBase
 				SelectKey(_aiMode, AiModeFromBackend(dictionary));
 				_aiBase.Text = GetStr(dictionary, "ai_base_url");
 				SetAiModel(GetStr(dictionary, "ai_model"));
-				_aiCtx.Text = GetStr(dictionary, "ai_context_window", "131072");
+				_aiCtx.Text = GetStr(dictionary, "ai_context_window", "204800");
+				// 记住自定义模式填的窗口值:内置模式那行展示只读的固定值,切回自定义时要还原
+				_aiCtxCustom = (_aiCtx.Text?.Trim() ?? "");
+				_aiMaxTok.Text = GetStr(dictionary, "ai_max_tokens", "8192");
 				_aiFallback.Text = GetStr(dictionary, "ai_fallback_model");
 				_aiConfirm.IsChecked = GetBool(dictionary, "ai_confirm_writes", def: true);
 				_gameDir0 = GetStr(dictionary, "game_dir");
@@ -1483,7 +1522,7 @@ public sealed partial class SettingsPage : PageBase
 			item3.ValueChanged += delegate { QueueSave(); };
 		}
 		// 文本框打字时不存，离开输入框（或回车）再存，免得存进半截路径
-		foreach (TextBox item4 in new TextBox[13] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiFallback, _cfKey, _bgPath, _bgFolder })
+		foreach (TextBox item4 in new TextBox[14] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiMaxTok, _aiFallback, _cfKey, _bgPath, _bgFolder })
 		{
 			item4.LostFocus += delegate { QueueSave(); };
 			item4.KeyDown += delegate(object _, System.Windows.Input.KeyEventArgs e)
@@ -1618,7 +1657,13 @@ public sealed partial class SettingsPage : PageBase
 		dictionary["ai_mode"] = AiModeWire();
 		dictionary["ai_base_url"] = _aiBase.Text?.Trim() ?? "";
 		dictionary["ai_model"] = AiModelValue();
-		dictionary["ai_context_window"] = (int.TryParse(_aiCtx.Text?.Trim(), out var result) ? Clamp.Of(result, 8192, 2000000) : 131072);
+		// 内置模式下「上下文窗口」那行是只读展示(264,192),不写回设置:切回自定义时用户原来的值还在
+		if (!IsBuiltinAi)
+		{
+			dictionary["ai_context_window"] = (int.TryParse(_aiCtx.Text?.Trim(), out var result) ? Clamp.Of(result, 8192, 2000000) : 204800);
+		}
+		// 输出上限默认 8192,夹在 512–32768(界面只在自定义模式暴露,内置网关也用这个字段)
+		dictionary["ai_max_tokens"] = (int.TryParse(_aiMaxTok.Text?.Trim(), out var maxTok) ? Clamp.Of(maxTok, 512, 32768) : 8192);
 		dictionary["ai_fallback_model"] = _aiFallback.Text?.Trim() ?? "";
 		dictionary["ui_background"] = _bgPath.Text?.Trim() ?? "";
 		dictionary["ui_background_folder"] = _bgFolder.Text?.Trim() ?? "";
