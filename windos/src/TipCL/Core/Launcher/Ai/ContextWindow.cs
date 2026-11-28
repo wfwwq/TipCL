@@ -50,7 +50,7 @@ public static class ContextWindow
 		return Clamp(value);
 	}
 
-	/// <summary>夹到 [8,192, 2,000,000];<= 0 或认不出来按自定义默认 131,072。</summary>
+	/// <summary>夹到 [8,192, 2,000,000];<= 0 或认不出来按自定义默认 <see cref="DefaultCustomTokens"/>(204,800)。</summary>
 	public static long Clamp(long v)
 	{
 		if (v <= 0L)

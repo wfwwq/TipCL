@@ -116,7 +116,8 @@ public static class Config
 		pyDict["ai_permission_mode"] = "default";
 		pyDict["ai_permission_rules"] = new List<object>();
 		pyDict["ai_permission_dont_ask"] = false;
-		pyDict["ai_context_window"] = 200000L;
+		// AI6:自定义提供商的缺省窗口跟 ContextWindow.DefaultCustomTokens 对齐(200 × 1024);内置网关一律 258 × 1024,不看这个值
+		pyDict["ai_context_window"] = 204800L;
 		pyDict["ai_max_tokens"] = 8192L;
 		pyDict["ai_model_caps_overrides"] = new PyDict();
 		pyDict["terracotta_extra_nodes"] = Py.L("https://terracotta.glavo.site/acebc7d8-1208-47fd-b212-d03ac49e36e0");
