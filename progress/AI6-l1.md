@@ -25,7 +25,7 @@
 | `src/TipCL.App/Pages/Layout/LayoutFill.cs` | 只改文档注释(说明 grid 软填充) | 零代码改动 |
 | `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs` | 「启动」页缩略图:英雄 + 两个半栏 → 英雄整行 + 新闻整行(示意) | 默认布局变了,缩略图必须跟着,否则设置页画的是旧形状 |
 | `tests/TipCL.Tests/Layout/PageDefaultsV3Tests.cs` | 5 处旧断言改新语义(见 §5) | 钉死「英雄区固定 / 内容区 5 块」的用例 |
-| `tests/TipCL.Tests/Layout/LaunchWholePageTests.cs` | **新增 9 条**(5 纯模型 + 4 无头真宿主) | 本轮新增覆盖 |
+| `tests/TipCL.Tests/Layout/LaunchWholePageTests.cs` | **新增 10 条**(5 纯模型 + 5 无头真宿主) | 本轮新增覆盖 |
 | `tests/TipCL.Tests/App/LayoutSplitTests.cs` | 只加一条注释(说明 62% 限高已删、`SplitCatalog` 那行仍成立) | 事实表本身归 `Controls/PageLayoutHost.cs`(不在本包范围) |
 
 **没有碰**:`src/TipCL.Core/**`(含 A1 的 `Launcher/Ai/**` 与 `Launcher/Config.cs`)、`Pages/Ai/**`、`SettingsPage.cs` / `SettingsPage.SaveLoad.cs`、`Resources/locales/*.json`、`docs/**`、`windos/**`、版本号。
@@ -47,9 +47,9 @@
    - `LayoutMenuRule_...`:启动页块数 5 → 6。
 3. 转绿:`TipCL.Tests.Layout` 78 过 / 1 跳;App 批 494 过 / 5 跳。
 
-**证据 3(新覆盖 9 条全绿)** `--filter FullyQualifiedName~LaunchWholePage` → **9 过 / 0 跳**
+**证据 3(新覆盖 10 条全绿)** `--filter FullyQualifiedName~LaunchWholePage` → **10 过 / 0 跳**
 - 纯模型:旧 stack 文档缺 hero → 插首位且文档本身一个字节没变;旧 grid 文档 → hero 坐第 0 行、其余下移不重叠;文档里已有 hero(隐藏)→ 完全照文档;默认形状 = hero 第 0 行 + news 第 1 行;别的页不受这条规则影响。
-- 无头真宿主:宿主盖住整页(根只剩 3 个子元素、`Grid.Row==0`)、英雄区是第 0 块、AI 预检条挂在英雄区里;英雄区可隐藏 / 找回;可移到第 2 行且不重叠;**默认观感**:英雄区填满剩余高度(实测 > 120px)且内容在该块里**垂直居中(上下差 ≤ 2px)**、新闻块不压在英雄区上;把 4 块隐藏块显示出来后内容放不下 ⇒ **还能往下滚**,英雄区收回内容高(实测 `natural < filled`)。
+- 无头真宿主:宿主盖住整页(根只剩 3 个子元素、`Grid.Row==0`)、英雄区是第 0 块、AI 预检条挂在英雄区里;英雄区可隐藏 / 找回;可移到第 2 行且不重叠;**编辑态英雄区内容不接点击**(内容体 `IsHitTestVisible==false`,退出编辑恢复 true,且不再有 45% 压暗);**默认观感**:英雄区填满剩余高度(实测 > 120px)且内容在该块里**垂直居中(上下差 ≤ 2px)**、新闻块不压在英雄区上;把 4 块隐藏块显示出来后内容放不下 ⇒ **还能往下滚**,英雄区收回内容高(实测 `natural < filled`)。
 
 ## 4. 构建与测试数字(改动前后)
 
@@ -57,7 +57,7 @@
 |---|---|---|
 | `dotnet build src/TipCL.App -c Release` | 0 错误 / **1 警告**(`Pages/Layout/LayoutEditor.cs:196` CS0649) | 0 错误 / **1 警告**(同一条,没新增) |
 | `dotnet test --filter TipCL.Tests.App` | 494 过 / 5 跳 / 499 | **494 过 / 5 跳 / 499** |
-| `dotnet test --filter !~TipCL.Tests.App` | 1230 过 / 6 跳 / 1236 | **1239 过 / 6 跳 / 1245**(+9 = 本轮新增) |
+| `dotnet test --filter !~TipCL.Tests.App` | 1230 过 / 6 跳 / 1236 | **1240 过 / 6 跳 / 1246**(+10 = 本轮新增) |
 | 体积 | — | 未测(不跑程序;Windows 侧 compact 红线与本包无关) |
 
 命令一律 `-nodeReuse:false`;没有跑任何程序(`--shot` / `--smoke` / `--visual` 都没跑)。

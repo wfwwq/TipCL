@@ -197,6 +197,52 @@ public class LaunchWholePageHostTests
     private static PyDict PyDictOf() => new() { ["error_count"] = 0L, ["warn_count"] = 1L };
 
     [Fact]
+    public void Hero_ContentDoesNotTakeClicksInEditMode()
+    {
+        using LayoutStoreDir dir = new("l1hit");
+        TestApp.Run(() =>
+        {
+            var page = new LaunchPage();
+            var win = new Window { Content = page, Width = 900, Height = 550 };
+            win.Show();
+            try
+            {
+                BlockHost host = page.Blocks!;
+                Render();
+                Assert.True(host.EnterEdit());
+                Render();
+                // 编辑态:每一块的内容都不接点击(拖动时不会误点「启动游戏」等)——
+                // 英雄区走的就是其它块同一条路(LayoutCard.SetEdit 把内容体设成不参与命中测试)
+                ContentControl? body = ContentHost(page.Hero!);
+                Assert.NotNull(body);
+                Assert.False(body!.IsHitTestVisible);
+                Assert.Equal(1.0, page.Hero!.Opacity);   // 不再有 45% 压暗
+
+                host.Editor.ExitEdit();
+                Render();
+                Assert.True(body.IsHitTestVisible);
+            }
+            finally
+            {
+                win.Close();
+            }
+        });
+    }
+
+    // 块内容体的宿主:从内容元素往上找第一个 ContentControl(= LayoutCard 的 _body)
+    private static ContentControl? ContentHost(Control content)
+    {
+        for (Visual? cur = content.GetVisualParent(); cur != null; cur = cur.GetVisualParent())
+        {
+            if (cur is ContentControl cc)
+            {
+                return cc;
+            }
+        }
+        return null;
+    }
+
+    [Fact]
     public void Hero_CanBeHiddenAndRestored_RendersStably()
     {
         using LayoutStoreDir dir = new("l1hide");
