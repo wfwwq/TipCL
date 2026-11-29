@@ -321,9 +321,32 @@ public static class Modpack
 		return PPath.Norm(text);
 	}
 
-	private static void _copy_tree_over(string src, string dest)
+	private static void _copy_tree_over(string src, string dest, Instance instance)
 	{
+		// 覆盖前把将被覆盖的文件备份到 <实例>/.backup/<时间戳>/<目标相对路径>:
+		// 装包到已有实例时 overrides 里的 config / 资源包会静默盖掉用户自己的文件，留一份可回溯的副本。
+		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		string relDest = new PPath(dest).IsRelativeTo(instance.path) ? new PPath(dest).RelativeTo(instance.path).ToString() : new PPath(dest).Name;
+		string backupRoot = PPath.Join(instance.path, ".backup", stamp);
+		if (relDest.Length > 0 && relDest != ".")
+		{
+			backupRoot = PPath.Join(backupRoot, relDest);
+		}
+		if (LocalFs.Exists(backupRoot))
+		{
+			int n = 2;
+			while (LocalFs.Exists(backupRoot + "-" + n))
+			{
+				n++;
+			}
+			backupRoot += "-" + n;
+		}
+		int backed = 0;
 		Walk(src);
+		if (backed > 0)
+		{
+			Utils.log.Info("整合包覆盖了 %d 个已有文件，原文件已备份到 %s", backed, backupRoot); // i18n:ignore(写进日志文件,界面不显示)
+		}
 		void Walk(string d)
 		{
 			foreach (string item in LocalFs.Children(d))
@@ -337,6 +360,13 @@ public static class Modpack
 				else if (LocalFs.IsFile(item))
 				{
 					Directory.CreateDirectory(PPath.Abs(new PPath(text2).Parent.ToString()));
+					if (LocalFs.IsFile(text2))
+					{
+						string text3 = PPath.Join(backupRoot, text);
+						Directory.CreateDirectory(PPath.Abs(new PPath(text3).Parent.ToString()));
+						LocalFs.Copy2(text2, text3);
+						backed++;
+					}
 					LocalFs.Copy2(item, text2);
 				}
 			}
@@ -816,7 +846,7 @@ public static class Modpack
 				if (LocalFs.IsDir(text17))
 				{
 					_emit(on_progress, "复制 " + text16);
-					_copy_tree_over(text17, text13);
+					_copy_tree_over(text17, text13, instance);
 					break;
 				}
 			}
@@ -981,7 +1011,7 @@ public static class Modpack
 				string text14 = PPath.Join(text5, Py.Str(o));
 				if (LocalFs.IsDir(text14))
 				{
-					_copy_tree_over(text14, text12);
+					_copy_tree_over(text14, text12, instance);
 				}
 			}
 			PyDict pyDict4 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict.ContainsKey("version") ? pyDict["version"] : "?", "mc_version", text7, "version_id", text11, "loader", text9, "source", "curseforge", "instance", instance.name);

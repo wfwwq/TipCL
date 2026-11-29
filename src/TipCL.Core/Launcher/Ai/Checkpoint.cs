@@ -94,24 +94,118 @@ public static partial class Checkpoint
         }
     }
 
-    /// <summary>把某个内容块写回文件（含 mtime）。</summary>
-    private static void RestoreFile(string chatId, PyDict entry)
+    /// <summary>
+    /// 一个待恢复的文件：恢复内容先落到目标同目录的临时文件（同盘 rename 才是原子的），
+    /// 提交前把目标原内容备份一份，任一环节失败都能把这一轮退回操作前的样子。
+    /// </summary>
+    private sealed class PendingRestore
+    {
+        public string Target = "";
+        public string Tmp = "";
+        public string? Backup;
+        public DateTime BackupMTime;
+        public bool Committed;
+    }
+
+    private static DateTime Epoch(double mtime)
+        => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks((long)(mtime * 10000000.0));
+
+    /// <summary>
+    /// 准备恢复：只写临时文件，目标一个字节都不动（返回时目标仍是操作前的内容）。
+    /// 旧写法直接 File.WriteAllBytes 覆盖目标，写到一半失败/断电就把玩家文件留成半个。
+    /// </summary>
+    private static PendingRestore PrepareRestore(string chatId, PyDict entry)
     {
         string path = Py.Str(entry.Req("path"));
         byte[] bytes = File.ReadAllBytes(Abs(PPath.Join(FilesDir(chatId), Py.Str(entry.Req("sha256")) + ".bin")));
         string full = Path.GetFullPath(Abs(path));
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllBytes(Abs(path), bytes);
+        var pending = new PendingRestore { Target = full };
         try
         {
+            pending.Tmp = AiFs.WriteTempBytes(full, bytes);
+            // mtime 先设在临时文件上：rename 之后目标一出现就是对的，不会留下「新内容 + 旧 mtime」的中间态。
             double mtime = Py.Float(Py.Or(entry.Get("mtime"), 0L));
             if (mtime > 0)
             {
-                File.SetLastWriteTimeUtc(Abs(path), new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks((long)(mtime * 10000000.0)));
+                try
+                {
+                    File.SetLastWriteTimeUtc(pending.Tmp, Epoch(mtime));
+                }
+                catch (Exception)
+                {
+                }
             }
+            if (File.Exists(full))
+            {
+                // 备份用复制而不是改名：复制期间目标一直在，进程这时崩了最多留个多余临时文件，不会少文件。
+                pending.BackupMTime = File.GetLastWriteTimeUtc(full);
+                string backup = AiFs.TempPathFor(full, ".bak");
+                File.Copy(full, backup, overwrite: true);
+                pending.Backup = backup;
+            }
+            return pending;
         }
         catch (Exception)
         {
+            UndoRestore(pending);
+            throw;
+        }
+    }
+
+    /// <summary>提交：原子替换。替换前目标一直是旧内容，替换后一直是新内容，不存在半个文件。</summary>
+    private static void CommitRestore(PendingRestore pending)
+    {
+        AiFs.ReplaceAtomic(pending.Tmp, pending.Target);
+        pending.Committed = true;
+    }
+
+    /// <summary>退回一条恢复：提交过就从备份还原（或删掉操作前不存在的文件），没提交过就只清临时文件。</summary>
+    private static void UndoRestore(PendingRestore pending)
+    {
+        try
+        {
+            if (pending.Committed)
+            {
+                if (pending.Backup != null)
+                {
+                    AiFs.ReplaceAtomic(pending.Backup, pending.Target);
+                    pending.Backup = null;
+                    try
+                    {
+                        File.SetLastWriteTimeUtc(pending.Target, pending.BackupMTime);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                else
+                {
+                    File.Delete(pending.Target);
+                }
+            }
+        }
+        finally
+        {
+            AiFs.TryDelete(pending.Tmp);
+            if (pending.Backup != null)
+            {
+                AiFs.TryDelete(pending.Backup);
+            }
+        }
+    }
+
+    /// <summary>批量退回：单条失败不阻断其余（操作本身已经记为失败并留在流水里，重试时会再来一遍）。</summary>
+    private static void UndoAll(List<PendingRestore> pending)
+    {
+        foreach (PendingRestore item in pending)
+        {
+            try
+            {
+                UndoRestore(item);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -211,16 +305,28 @@ public static partial class Checkpoint
                 {
                     failures++;
                 }
-                continue;
             }
-            try
+        }
+        // 有内容的文件分两阶段恢复：先把所有恢复内容写成临时文件（目标一个字节都不动），
+        // 全部就绪再逐个原子替换。任一文件准备失败就整体退回——不会出现「前几个文件已经换新、
+        // 后面还是 AI 改过的内容」这种半截回滚，操作留在流水里等下次重试。
+        var restorable = files.Where(f => Py.Truthy(f.Get("sha256"))).ToList();
+        var pending = new List<PendingRestore>();
+        try
+        {
+            foreach (PyDict entry in restorable)
             {
-                RestoreFile(chatId, entry);
+                pending.Add(PrepareRestore(chatId, entry));
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is KeyError || ex is ValueError)
+            foreach (PendingRestore item in pending)
             {
-                failures++;
+                CommitRestore(item);
             }
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PyException)
+        {
+            UndoAll(pending);
+            return failures + restorable.Count;
         }
         return failures;
     }

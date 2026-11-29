@@ -56,6 +56,9 @@ public static class AiFsTools
     /// <summary>分页读日志时最多读末尾这么多字节(再大的日志只看最后 4 MB,结果里会说明)。</summary>
     private const long LOG_PAGE_BYTES = 4L * 1024 * 1024;
 
+    /// <summary>权限确认卡做 diff 时,旧文件最多读这么多(1 MB):预览只是给人看一眼,不该为它整读一个几百 MB 的旧文件。</summary>
+    private const long PREVIEW_MAX_READ_BYTES = 1024L * 1024;
+
     /// <summary>不按文本读的后缀(照 Windows 版 _FS_BINARY_SUFFIX)。</summary>
     public static readonly HashSet<string> BinarySuffix = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -601,9 +604,10 @@ public static class AiFsTools
             return "写入内容太大(" + (bytes.Length / 1024) + " KB,上限 256 KB),拒绝了。";
         }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (append && File.Exists(path))
+        if (append)
         {
-            AiFs.WriteText(path, AiFs.ReadText(path, replace: true) + text);
+            // 流式追加:不把原文件读进内存(几百 MB 的日志读一次就把进程顶爆),单次追加量由 AiFs.MaxAppendBytes 兜底。
+            AiFs.AppendText(path, text);
         }
         else
         {
@@ -650,11 +654,15 @@ public static class AiFsTools
         }
         bool existed = File.Exists(target);
         string old = "";
+        bool clipped = false;
         if (existed)
         {
             try
             {
-                old = AiFs.ReadText(target, replace: true);
+                // 只读尾部:旧文件可能是几百 MB 的日志,整读只为了给权限卡看一眼 diff 不值当。
+                (string tail, bool truncated) = AiFs.ReadTextTail(target, PREVIEW_MAX_READ_BYTES);
+                old = tail;
+                clipped = truncated;
             }
             catch (Exception)
             {
@@ -674,6 +682,11 @@ public static class AiFsTools
         else if (append)
         {
             lines.Add(I18nCore.Tr("（追加到文件末尾）"));
+        }
+        if (clipped)
+        {
+            lines.Add(I18nCore.Tr("（原文件超过 {n} MB，预览只比对最后 {n} MB）", dflt: "(original file is larger than {n} MB; the preview compares only the last {n} MB)")
+                .Replace("{n}", (PREVIEW_MAX_READ_BYTES / 1024 / 1024).ToString()));
         }
         lines.Add(target);
         bool tooLarge = false;
@@ -753,28 +766,27 @@ public static class AiFsTools
         }
         bool paged = offsetLine != null || maxLines != null;
         long bytes = paged ? LOG_PAGE_BYTES : LOG_READ_BYTES;
-        string text = Crash.ReadText(path, bytes);
+        // 只读尾部：Crash.ReadText 会先 ReadAllBytes 整个文件再切，latest.log 涨到几百 MB 时这一下就顶爆内存。
+        (string text, bool truncated) = AiFs.ReadTextTail(path, bytes);
         if (text.Length == 0)
         {
             return "没有 " + kind + " 日志";
         }
         if (!paged)
         {
-            return "文件: " + path + "\n\n" + Py.Slice(text, -LOG_TAIL_CHARS);
+            // 截断了必须说明：模型会拿这段当全文推理，不说它会以为日志就这么长。
+            string note = truncated
+                ? I18nCore.Tr("(文件太大,只读了最后 {kb} KB)", dflt: "(file too large; only the last {kb} KB was read)")
+                    .Replace("{kb}", (LOG_READ_BYTES / 1024).ToString()) + "\n\n"
+                : "\n";
+            return "文件: " + path + "\n" + note + Py.Slice(text, -LOG_TAIL_CHARS);
         }
-        string note = "";
-        try
-        {
-            if (new FileInfo(PPath.Abs(path)).Length > LOG_PAGE_BYTES)
-            {
-                note = "(文件超过 4 MB,只读了最后 4 MB,行号从这一段开头算)\n";
-            }
-        }
-        catch (Exception)
-        {
-            note = "";
-        }
-        return "文件: " + path + "\n" + note + LineWindow(text, offsetLine, maxLines);
+        string pageNote = truncated
+            ? I18nCore.Tr("(文件超过 {mb} MB,只读了最后 {mb} MB,行号从这一段开头算)",
+                    dflt: "(file larger than {mb} MB; only the last {mb} MB was read, line numbers start from this excerpt)")
+                .Replace("{mb}", (LOG_PAGE_BYTES / 1024 / 1024).ToString()) + "\n"
+            : "";
+        return "文件: " + path + "\n" + pageNote + LineWindow(text, offsetLine, maxLines);
     }
 
     // ───────────────────────────── open_folder ─────────────────────────────

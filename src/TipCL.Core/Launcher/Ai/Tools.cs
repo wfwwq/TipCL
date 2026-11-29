@@ -109,6 +109,7 @@ public static class Tools
                 cached.AddRange(ModpackTools.Schemas()); // AI2-modpack:整合包制作 4 条(表数据在 ModpackTools)
                 cached.AddRange(ContentTools.Schemas()); // AI2-content:数据包 / 资源包 / KubeJS / 加载检查 4 条
                 cached.AddRange(ModDevSchemas.Schemas()); // AI2-moddev-mcp:模组开发测试环境 5 个工具
+                cached.AddRange(WorkshopSchemas.Schemas()); // AI-workshop:模组工坊 5 个工具
                 _schemas = cached;
             }
             return cached;

@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -61,6 +62,18 @@ public abstract class PageBase : UserControl
     /// <summary>外壳事件流透传（progress/finished/login_* 等），默认忽略。</summary>
     protected virtual void OnEvent(ApiEvent ev)
     {
+    }
+
+    /// <summary>
+    /// F5 刷新钩子（对齐 Windows 版 PageBase.RefreshAsync，windos/src/TipCL/Pages/PageBase.cs:62）。
+    /// 默认重跑本页的「成为当前页」钩子：各页的 OnActivate 本来就是自己的重新拉数据入口
+    /// （启动页刷背景/版本、账号页重读账号…），这样外壳不必认识每一种页面类型；
+    /// 刷新语义不是「重新激活」的页面可以 override（实例库就是直接重新 LoadAsync）。
+    /// </summary>
+    public virtual Task RefreshAsync()
+    {
+        OnActivate();
+        return Task.CompletedTask;
     }
 
     /// <summary>外壳接线入口：首次挂载触发 OnCreate，之后每次激活触发 OnActivate。</summary>

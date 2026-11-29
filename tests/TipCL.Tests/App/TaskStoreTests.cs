@@ -162,11 +162,15 @@ public class TaskStoreTests
         const int Rounds = 120;
         var errors = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
         var workers = new Task[Workers];
+        // 工作线程等 UI 线程先读到第一轮再开跑:机器忙的时候 4 个线程池任务可能在 UI 线程恢复前
+        // 就全跑完了,读循环一次都没进(实测撞过:"读循环一次都没跑到"),用例就失去意义。
+        using var started = new ManualResetEventSlim(false);
         for (int w = 0; w < Workers; w++)
         {
             int id = w;
             workers[w] = Task.Run(() =>
             {
+                started.Wait();
                 try
                 {
                     for (int i = 0; i < Rounds; i++)
@@ -188,7 +192,7 @@ public class TaskStoreTests
 
         // UI 线程这一侧持续读:只要队列的遍历被工作线程的增删撞上,这里就会抛。
         int reads = 0;
-        while (!Task.WhenAll(workers).IsCompleted)
+        while (true)
         {
             _ = TaskStore.RunningCount;
             foreach (TaskRow r in TaskStore.Rows)
@@ -199,8 +203,17 @@ public class TaskStoreTests
             _ = TaskStore.Newest;
             _ = TaskStore.Get("race-0-0");
             reads++;
+            if (reads == 1)
+            {
+                started.Set();
+            }
+            if (Task.WhenAll(workers).IsCompleted)
+            {
+                break;
+            }
             await Task.Delay(1);
         }
+        started.Set();
 
         await Task.WhenAll(workers);
         TaskStore.ClearFinished();

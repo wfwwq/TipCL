@@ -350,6 +350,8 @@ public static class Source
 			{
 				return new List<string> { text };
 			}
+			// 官方地址由 GithubCandidates 固定排在第一位；配置里的第三方 ghproxy 只作为可选回退，
+			// 下载器按列表顺序尝试，官方直连失败后才轮到镜像（旧顺序是 5 个镜像先上，镜像挂掉要等满读超时）。
 			return Mirrors.GithubCandidates(text);
 		}
 		string text2 = RewriteToBmcl(text);

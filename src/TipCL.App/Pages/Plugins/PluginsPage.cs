@@ -51,6 +51,9 @@ public sealed partial class PluginsPage : PageBase
     private Tab _tab;
 
     private readonly UniformGrid _installedHost = new UniformGrid { Margin = new Thickness(15, 0, 15, 16) };
+    /// <summary>「已安装」分段的容器:只在第一次进分段时建一次 —— 每次重建会把 _installedHost 从旧父节点上摘下来,
+    /// 旧容器仍持有它,再 Add 就抛「already has a visual parent」(切走再切回必崩)。</summary>
+    private Control _installedView = null!;
     private List<PluginInfo> _installed = new List<PluginInfo>();
 
     private TextBox _search = null!;
@@ -193,7 +196,8 @@ public sealed partial class PluginsPage : PageBase
         switch (tab)
         {
             case Tab.Installed:
-                _body.Content = new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                _installedView ??= new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                _body.Content = _installedView;
                 _ = LoadInstalledAsync();
                 break;
             case Tab.Market:
