@@ -854,6 +854,9 @@ public static class Utils
 			{
 				try
 				{
+					// 只读 / 系统属性的文件在 Windows 上 Delete 会报 UnauthorizedAccessException(拒绝访问),
+					// 先把属性清成 Normal 再删(.instance.json、被同步盘 / 解压工具标了只读的 config 等)
+					ClearBlockingAttributes(item);
 					if (item is DirectoryInfo directoryInfo && !IsLink(directoryInfo))
 					{
 						RmTreeIgnore(directoryInfo);
@@ -871,10 +874,114 @@ public static class Utils
 				{
 				}
 			}
+			ClearBlockingAttributes(dir);
 			dir.Delete(recursive: false);
 		}
 		catch (Exception)
 		{
+		}
+	}
+
+	/// <summary>去掉 ReadOnly / System / Hidden,让 Delete / 覆盖写不再因为属性被拒绝访问。失败静默。</summary>
+	public static void ClearBlockingAttributes(FileSystemInfo item)
+	{
+		try
+		{
+			FileAttributes a = item.Attributes;
+			FileAttributes blocking = FileAttributes.ReadOnly | FileAttributes.System | FileAttributes.Hidden;
+			if ((a & blocking) != 0)
+			{
+				item.Attributes = a & ~blocking;
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	/// <summary>
+	/// 尽力删除整棵目录:清属性 + 删,删不掉就短暂等一下再试(杀软 / 索引服务刚扫描时会短暂占住文件)。
+	/// 删干净返回 null;仍有残留时返回 (第一个删不掉的路径, 原因)。
+	/// </summary>
+	public static (string path, Exception error)? ForceRemoveTree(string path, int attempts = 4)
+	{
+		string abs = AbsPath(path);
+		for (int i = 0; i < attempts; i++)
+		{
+			RemoveTree(abs);
+			if (!Directory.Exists(abs) && !File.Exists(abs))
+			{
+				return null;
+			}
+			Thread.Sleep(150 * (i + 1));
+		}
+		return FirstUndeletable(new DirectoryInfo(abs));
+	}
+
+	private static (string path, Exception error)? FirstUndeletable(DirectoryInfo dir)
+	{
+		try
+		{
+			if (!dir.Exists)
+			{
+				if (File.Exists(dir.FullName))
+				{
+					try
+					{
+						File.Delete(dir.FullName);
+					}
+					catch (Exception ex)
+					{
+						return (dir.FullName, ex);
+					}
+				}
+				return null;
+			}
+			if (!IsLink(dir))
+			{
+				foreach (FileSystemInfo item in dir.EnumerateFileSystemInfos())
+				{
+					if (item is DirectoryInfo sub && !IsLink(sub))
+					{
+						(string path, Exception error)? r = FirstUndeletable(sub);
+						if (r.HasValue)
+						{
+							return r;
+						}
+						continue;
+					}
+					try
+					{
+						ClearBlockingAttributes(item);
+						if (item is DirectoryInfo link)
+						{
+							link.Delete(recursive: false);
+						}
+						else
+						{
+							item.Delete();
+						}
+					}
+					catch (Exception ex2)
+					{
+						return (item.FullName, ex2);
+					}
+				}
+			}
+			try
+			{
+				ClearBlockingAttributes(dir);
+				dir.Delete(recursive: false);
+			}
+			catch (Exception ex3)
+			{
+				return (dir.FullName, ex3);
+			}
+			return null;
+		}
+		catch (Exception ex4)
+		{
+			return (dir.FullName, ex4);
 		}
 	}
 
