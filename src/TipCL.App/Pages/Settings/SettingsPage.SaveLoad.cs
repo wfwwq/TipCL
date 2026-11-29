@@ -16,6 +16,7 @@ using TipCL.App.Ui;
 using UiClass = TipCL.App.Ui.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 
 namespace TipCL.App.Pages.Settings;
 
@@ -126,7 +127,9 @@ public sealed partial class SettingsPage
                 SelectKey(_aiMode, S("ai_mode", "builtin").Trim().ToLowerInvariant() == "custom" ? "custom" : "builtin");
                 _aiBase.Text = S("ai_base_url");
                 SetAiModel(S("ai_model"));
-                _aiCtx.Text = S("ai_context_window", "131072");
+                _aiCtxCustom = S("ai_context_window", "204800");
+                _aiCtx.Text = _aiCtxCustom;
+                _aiMaxTokens.Text = S("ai_max_tokens", "8192");
                 _aiFallback.Text = S("ai_fallback_model");
                 _gameDir0 = S("game_dir");
                 if (string.IsNullOrEmpty(_gameDir0))
@@ -342,7 +345,10 @@ public sealed partial class SettingsPage
             ["ai_mode"] = AiModeWire(),
             ["ai_base_url"] = (_aiBase.Text ?? "").Trim(),
             ["ai_model"] = AiModelValue(),
-            ["ai_context_window"] = Py.Box(int.TryParse((_aiCtx.Text ?? "").Trim(), out var ctx) ? Math.Clamp(ctx, 8192, 2000000) : 131072),
+            // AI6-A1:窗口按 ContextWindow 的口径夹取(内置网关强制 264,192,不看这个键)
+            ["ai_context_window"] = Py.Box(int.TryParse((_aiCtxCustom ?? "").Trim(), out var ctx) ? ContextWindow.Clamp(ctx) : ContextWindow.DefaultCustomTokens),
+            // AI6-A1(§2.5):输出上限夹在 512-32768(端点不支持时运行时自动降级到 4096 / 2048)
+            ["ai_max_tokens"] = Py.Box(int.TryParse((_aiMaxTokens.Text ?? "").Trim(), out var outTok) ? Math.Clamp(outTok, 512, 32768) : 8192),
             ["ai_fallback_model"] = (_aiFallback.Text ?? "").Trim(),
             ["ai_confirm_writes"] = Py.Box(true),
             ["ui_background"] = (_bgPath.Text ?? "").Trim(),
@@ -493,13 +499,29 @@ public sealed partial class SettingsPage
         }
     }
 
-    private void SyncAiRows()
+private void SyncAiRows()
     {
         bool custom = KeyOf(_aiMode) == "custom";
         foreach (var row in _aiCustomRows)
             row.IsVisible = custom;
         foreach (var row in _aiBuiltinRows)
             row.IsVisible = !custom;
+        // AI6-A1(任务书 §2.7):内置网关的窗口是**固定**的,显示成只读的 264,192;
+        // 自定义模式可编辑,并且要提醒「窗口设大了会在超限时报错 / 被自动压小」。
+        if (custom)
+        {
+            string cur = (_aiCtx.Text ?? "").Trim();
+            if (cur.Length > 0 && cur != ContextWindow.BuiltinGatewayTokens.ToString())
+                _aiCtxCustom = cur;
+            _aiCtx.IsReadOnly = false;
+            _aiCtx.Text = _aiCtxCustom;
+        }
+        else
+        {
+            _aiCtx.IsReadOnly = true;
+            _aiCtx.Text = ContextWindow.BuiltinGatewayTokens.ToString();
+        }
+        _aiMaxTokens.IsReadOnly = false;
     }
 
     /// <summary>内置线路状态行:当前走 CF 还是直连 + 探到的出口 IP。

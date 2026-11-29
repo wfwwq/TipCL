@@ -51,7 +51,7 @@ public static class ModpackTools
     private static string InstanceOf(PyDict args, string instance)
     {
         string name = Py.S(Py.Or(args.Get("instance"), instance));
-        return name.Length > 0 ? name : Py.S(Config.CONFIG.Get("default_instance", "default"));
+        return name.Length > 0 ? name : Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
     }
 
     // ───────────────────────────── 导出参数 ─────────────────────────────

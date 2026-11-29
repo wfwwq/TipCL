@@ -235,7 +235,15 @@ public sealed partial class SettingsPage : PageBase
 	/// <summary>上次自动拉模型用的「地址 + 令牌」，没变就不重复拉。</summary>
 	private string _aiFetchedFor = "";
 
-	private readonly TextBox _aiCtx = Ui.Input("131072");
+	private readonly TextBox _aiCtx = Ui.Input("204800");
+
+	private readonly TextBlock _aiCtxNote = Ui.Muted("");
+
+	/// <summary>自定义模式时填的窗口值(内置模式那行显示只读的固定值,切回来还要用用户原来填的)。</summary>
+	private string _aiCtxCustom = "";
+
+	/// <summary>输出上限(token):只在自定义模式暴露,内置网关固定 8192 + 接口拒绝时自动降级。</summary>
+	private readonly TextBox _aiMaxTok = Ui.Input("8192");
 
 	private readonly TextBox _aiFallback = Ui.Input(I18n.L("留空不启用"));
 
@@ -283,6 +291,11 @@ public sealed partial class SettingsPage : PageBase
 	private readonly Button _bgUndo;
 
 	private readonly Button _clean;
+
+	// R36-F5:清理应用数据(缓存/日志/临时;不动游戏目录与存档)的入口与状态
+	private readonly Button _cleanApp;
+
+	private readonly TextBlock _cleanAppInfo = Ui.Small(I18n.L(""));
 
 	private readonly Button _testAi;
 
@@ -565,6 +578,10 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(CleanAsync, I18n.L("清理失败"));
 		}, "\uea99");
+		_cleanApp = Ui.Btn(I18n.L("清理应用数据"), BtnKind.Chip, delegate
+		{
+			PageBase.Run(CleanAppDataAsync, I18n.L("清理失败"));
+		}, "\uea99");
 		_testAi = Ui.Btn(I18n.L("测试 AI 连接"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(TestAiAsync, I18n.L("AI 连接失败"));
@@ -710,18 +727,20 @@ public sealed partial class SettingsPage : PageBase
 		}, "\uede1")))), _themeInfo));
 		Border border4 = Ui.Card(Rows(Ui.Field(I18n.L("下载并发线程数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), Ui.Field(I18n.L("单文件分片数"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), Ui.Field(I18n.L("文件下载源"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), Ui.Field(I18n.L("社区资源源"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), Ui.Field(I18n.L("跟随系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), Ui.Field(I18n.L("下载限速 (KB/s)"), _limit.Left(), I18n.L("0 表示不限制")), Ui.Field("CurseForge Key", SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
 		Border border5 = Ui.Card(Rows(Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
-		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))));
+		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", Ui.Field(I18n.L("应用数据"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
 		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
 		Grid aiKeyRow = Ui.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
 		Grid aiModelRow = Ui.Field(I18n.L("模型"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
-		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口（token）"), _aiCtx, I18n.L("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
+		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口(token)"), Ui.H(8.0, _aiCtx, _aiCtxNote.VCenter()), I18n.L("窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改"));
 		Grid aiFallbackRow = Ui.Field(I18n.L("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
-		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
+		Grid aiMaxTokRow = Ui.Field(I18n.L("输出上限(token)"), _aiMaxTok, I18n.L("默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048"));
+		// 窗口行两种模式都显示(内置模式只读),输出上限行只在自定义模式暴露
+		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiMaxTokRow, aiFallbackRow });
 		// 内置线路只读状态行:两条内置线(国际出口走 CF、大陆出口走直连)按出口 IP 自动择优,
 		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
 		Grid aiLineRow = Ui.Field(I18n.L("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
@@ -1211,6 +1230,32 @@ public sealed partial class SettingsPage : PageBase
 			aiBuiltinRow.Visibility = builtinVisibility;
 		}
 		RefreshAiLine();
+		// 上下文窗口行两种模式都显示:内置模式只读展示内置网关的固定值(用户填什么都不作数),
+		// 自定义模式可编辑。切换模式时把用户填的值记住,切回来还在。
+		if (IsBuiltinAi)
+		{
+			string current = _aiCtx.Text?.Trim() ?? "";
+			long builtin = TipCL.Core.Launcher.Ai.ContextWindow.BuiltinGatewayTokens;
+			if (current.Length > 0 && current != builtin.ToString())
+			{
+				_aiCtxCustom = current;
+			}
+			_aiCtx.Text = builtin.ToString();
+			_aiCtx.IsReadOnly = true;
+			_aiCtxNote.Text = I18n.L("内置网关固定 258K(264,192 tokens),不能改");
+			_aiMaxTok.Text = "8192";
+			_aiMaxTok.IsReadOnly = true;
+		}
+		else
+		{
+			_aiCtx.IsReadOnly = false;
+			if (_aiCtxCustom.Length > 0)
+			{
+				_aiCtx.Text = _aiCtxCustom;
+			}
+			_aiCtxNote.Text = "";
+			_aiMaxTok.IsReadOnly = false;
+		}
 		if (!_sync)
 		{
 			AutoFetchAiModels();
@@ -1396,7 +1441,10 @@ public sealed partial class SettingsPage : PageBase
 				SelectKey(_aiMode, AiModeFromBackend(dictionary));
 				_aiBase.Text = GetStr(dictionary, "ai_base_url");
 				SetAiModel(GetStr(dictionary, "ai_model"));
-				_aiCtx.Text = GetStr(dictionary, "ai_context_window", "131072");
+				_aiCtx.Text = GetStr(dictionary, "ai_context_window", "204800");
+				// 记住自定义模式填的窗口值:内置模式那行展示只读的固定值,切回自定义时要还原
+				_aiCtxCustom = (_aiCtx.Text?.Trim() ?? "");
+				_aiMaxTok.Text = GetStr(dictionary, "ai_max_tokens", "8192");
 				_aiFallback.Text = GetStr(dictionary, "ai_fallback_model");
 				_aiConfirm.IsChecked = GetBool(dictionary, "ai_confirm_writes", def: true);
 				_gameDir0 = GetStr(dictionary, "game_dir");
@@ -1519,7 +1567,7 @@ public sealed partial class SettingsPage : PageBase
 			item3.ValueChanged += delegate { QueueSave(); };
 		}
 		// 文本框打字时不存，离开输入框（或回车）再存，免得存进半截路径
-		foreach (TextBox item4 in new TextBox[13] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiFallback, _cfKey, _bgPath, _bgFolder })
+		foreach (TextBox item4 in new TextBox[14] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiMaxTok, _aiFallback, _cfKey, _bgPath, _bgFolder })
 		{
 			item4.LostFocus += delegate { QueueSave(); };
 			item4.KeyDown += delegate(object _, System.Windows.Input.KeyEventArgs e)
@@ -1654,7 +1702,13 @@ public sealed partial class SettingsPage : PageBase
 		dictionary["ai_mode"] = AiModeWire();
 		dictionary["ai_base_url"] = _aiBase.Text?.Trim() ?? "";
 		dictionary["ai_model"] = AiModelValue();
-		dictionary["ai_context_window"] = (int.TryParse(_aiCtx.Text?.Trim(), out var result) ? Clamp.Of(result, 8192, 2000000) : 131072);
+		// 内置模式下「上下文窗口」那行是只读展示(264,192),不写回设置:切回自定义时用户原来的值还在
+		if (!IsBuiltinAi)
+		{
+			dictionary["ai_context_window"] = (int.TryParse(_aiCtx.Text?.Trim(), out var result) ? Clamp.Of(result, 8192, 2000000) : 204800);
+		}
+		// 输出上限默认 8192,夹在 512–32768(界面只在自定义模式暴露,内置网关也用这个字段)
+		dictionary["ai_max_tokens"] = (int.TryParse(_aiMaxTok.Text?.Trim(), out var maxTok) ? Clamp.Of(maxTok, 512, 32768) : 8192);
 		dictionary["ai_fallback_model"] = _aiFallback.Text?.Trim() ?? "";
 		dictionary["ui_background"] = _bgPath.Text?.Trim() ?? "";
 		dictionary["ui_background_folder"] = _bgFolder.Text?.Trim() ?? "";
@@ -1945,6 +1999,33 @@ public sealed partial class SettingsPage : PageBase
 			_cleanInfo.Text = I18n.L("已清理 {0} 个文件 · {1}", cleanerResult?.Removed ?? 0, Fmt.Size(cleanerResult?.Bytes ?? 0));
 			PageBase.Toast(I18n.L("清理完成"), _cleanInfo.Text, ToastKind.Success);
 		}
+	}
+
+	// R36-F5:清理应用数据 = 缓存 / 日志 / 临时文件;后端双红线保证不触碰游戏目录与存档。
+	private async Task CleanAppDataAsync()
+	{
+		AppDataInfo info = await PageBase.Api.TryCallAsync("app_data_info", null, new AppDataInfo());
+		long count = info?.Count ?? 0;
+		long bytes = info?.Bytes ?? 0;
+		SPanel body = Ui.V(8.0,
+			Ui.Muted(I18n.L("将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。")),
+			Ui.Muted(I18n.L("游戏目录、存档、截图、模组等一概不动。")),
+			Ui.Muted(I18n.L("共 {0} 个文件,约 {1}。", count, Fmt.Size(bytes))),
+			Ui.Muted(I18n.L("目录:{0}", info?.Root ?? "")));
+		if (!(await Dlg.Ask(I18n.L("清理应用数据"), body, I18n.L("开始清理"), I18n.L("取消"), danger: true)))
+		{
+			return;
+		}
+		CleanerResult res;
+		using (Dlg.Busy(I18n.L("正在清理...")))
+		{
+			res = await PageBase.Api.CallAsync<CleanerResult>("clean_app_data", new
+			{
+				scope = "all_but_games"
+			});
+		}
+		_cleanAppInfo.Text = I18n.L("已清理 {0} 个文件 · {1}", res?.Removed ?? 0, Fmt.Size(res?.Bytes ?? 0));
+		PageBase.Toast(I18n.L("清理完成"), _cleanAppInfo.Text, ToastKind.Success);
 	}
 
 	private async Task RecommendAsync()

@@ -4,7 +4,7 @@
 //                                 + 「≥2 块才给自定义布局」的纯规则;
 //   2 PageDefaultsV3HostTests  —— 无头真宿主:4 页在布局文档里**没有**条目时渲染新默认、**有**条目时完全照文档;
 //                                 单块页(settings:network / feedback)右键没有「自定义布局...」;
-//                                 启动页编辑态英雄区压暗 + 「主区域固定」标签;改名后的块标题。
+//                                 启动页整页 6 块(英雄区是第 0 块;AI6-L1 起不再压暗、不再挂「主区域固定」);改名后的块标题。
 // 夹具:LayoutStoreDir(LayoutMoreTests.cs)把布局存储指到临时目录,不碰真实数据根;
 // 碰 LayoutStoreV2 静态状态的用例同属「TipCL 真机交互回归」集合(不并行)。
 // 无头派发次数刻意压到最少(见 LayoutMoreTests 第 7 节的说明:派发过多会让共享会话不稳)。
@@ -109,11 +109,14 @@ public class PageDefaultsV3ModelTests
     }
 
     [Fact]
-    public void Launch_NewsFull_OthersHidden()
+    public void Launch_HeroAndNewsFull_OthersHidden()
     {
+        // [AI6-L1] 改前:英雄区不进布局,默认只有新闻一块(0,0,12)。改后:英雄区是第 0 块(整行),
+        // 新闻下移到第 1 行 —— 断言的语义从「内容区 5 块」改成「整页 6 块、英雄区在最上面」。
         PageLayoutV2 p = PageDefaultLayouts.LaunchContent();
-        Assert.Equal(new[] { "news", "tasks", "playtime", "notes", "log" }, p.Blocks.Select(b => b.Id).ToArray());
-        AssertAt(p, "news", 0, 0, 12);
+        Assert.Equal(new[] { "hero", "news", "tasks", "playtime", "notes", "log" }, p.Blocks.Select(b => b.Id).ToArray());
+        AssertAt(p, "hero", 0, 0, 12);
+        AssertAt(p, "news", 0, 1, 12);
         AssertOff(p, "tasks", 6);
         AssertOff(p, "playtime", 6);
         AssertOff(p, "notes", 6);
@@ -121,17 +124,18 @@ public class PageDefaultsV3ModelTests
     }
 
     [Fact]
-    public void Launch_ShowingAllHidden_PairsSideBySide_LogFullRow_NoOverlap()
+    public void Launch_ShowingAllHidden_HeroNewsFull_PairsSideBySide_LogFullRow_NoOverlap()
     {
         PageLayoutV2 p = PageDefaultLayouts.LaunchContent();
         foreach (BlockLayout b in p.Blocks) b.Hidden = false;
         List<LayoutCell> cells = LayoutGrid.Pack(p);
         LayoutCell C(string id) => cells.Single(c => c.Id == id);
-        Assert.Equal((0, 0, 12), (C("news").X, C("news").Y, C("news").W));
-        Assert.Equal((0, 1, 6), (C("tasks").X, C("tasks").Y, C("tasks").W));
-        Assert.Equal((6, 1, 6), (C("playtime").X, C("playtime").Y, C("playtime").W));
-        Assert.Equal((0, 2, 6), (C("notes").X, C("notes").Y, C("notes").W));
-        Assert.Equal((0, 3, 12), (C("log").X, C("log").Y, C("log").W));
+        Assert.Equal((0, 0, 12), (C("hero").X, C("hero").Y, C("hero").W));
+        Assert.Equal((0, 1, 12), (C("news").X, C("news").Y, C("news").W));
+        Assert.Equal((0, 2, 6), (C("tasks").X, C("tasks").Y, C("tasks").W));
+        Assert.Equal((6, 2, 6), (C("playtime").X, C("playtime").Y, C("playtime").W));
+        Assert.Equal((0, 3, 6), (C("notes").X, C("notes").Y, C("notes").W));
+        Assert.Equal((0, 4, 12), (C("log").X, C("log").Y, C("log").W));
         AssertNoOverlap(cells);
     }
 
@@ -223,8 +227,8 @@ public class PageDefaultsV3ModelTests
         Assert.False(BlockHostRules.OffersLayoutMenu("settings:network", 1));
         Assert.False(BlockHostRules.OffersLayoutMenu("settings:network", 3));
         Assert.False(BlockHostRules.OffersLayoutMenu("feedback", 2));
-        // 普通页按块数
-        Assert.True(BlockHostRules.OffersLayoutMenu("launch", 5));
+        // 普通页按块数(启动页 = 英雄区 + 内容区 5 块 = 6 块)
+        Assert.True(BlockHostRules.OffersLayoutMenu("launch", 6));
         Assert.True(BlockHostRules.OffersLayoutMenu("multiplayer", 6));
         Assert.False(BlockHostRules.OffersLayoutMenu("somepage", 1));
         Assert.True(BlockHostRules.OffersLayoutMenu(null, 2));
@@ -326,9 +330,11 @@ public class PageDefaultsV3HostTests
             AssertGridAt(jv, "list", 0, 1, 12);
             Assert.Equal(new[] { "intro" }, jv.Hidden.ToArray());
 
+            // [AI6-L1] 启动页:英雄区是第 0 块(整行),新闻第 1 行 —— 整页 6 块,不是"内容区 5 块"
             LayoutPageState la = fresh["launch"].Editor.State;
-            AssertGridAt(la, "news", 0, 0, 12);
-            Assert.Equal(new[] { "news" }, la.VisibleIds().ToArray());
+            AssertGridAt(la, "hero", 0, 0, 12);
+            AssertGridAt(la, "news", 0, 1, 12);
+            Assert.Equal(new[] { "hero", "news" }, la.VisibleIds().ToArray());
             Assert.Equal(new[] { "log", "notes", "playtime", "tasks" }, la.Hidden.OrderBy(x => x, StringComparer.Ordinal).ToArray());
 
             // 只是读到空气时的默认值:没有写进任何文件
@@ -371,6 +377,15 @@ public class PageDefaultsV3HostTests
             {
                 LayoutPageState st = pair.Value.Editor.State;
                 Assert.True(st.ExistedInDoc, pair.Key);
+                if (pair.Key == "launch")
+                {
+                    // [AI6-L1] 启动页是唯一例外:旧存档里没有英雄区块 ⇒ 读入时把 hero 排到首位,
+                    // 并按 12 列网格呈现(整页可自定义)。文档里的其它顺序 / 显隐一个字不动。
+                    Assert.Equal(LayoutSchema.ModeGrid, st.Page.Mode);
+                    Assert.Equal(new[] { "hero", "log", "news", "tasks", "playtime", "notes" }, st.Order.ToArray());
+                    Assert.Equal(new[] { "news" }, st.Hidden.ToArray());
+                    continue;
+                }
                 Assert.Equal(LayoutSchema.ModeStack, st.Page.Mode);
                 Assert.Equal(docOrders[pair.Key], st.Order.ToArray());
                 Assert.Equal(new[] { docHidden[pair.Key] }, st.Hidden.ToArray());
@@ -378,13 +393,13 @@ public class PageDefaultsV3HostTests
             // 默认里隐藏的「概览 / 说明」在文档里是可见的 ⇒ 照文档显示
             Assert.Contains("header", saved["playtime"].Editor.State.VisibleIds());
             Assert.Contains("intro", saved["java"].Editor.State.VisibleIds());
-            // 启动页文档里把日志排第一、新闻藏起来 ⇒ 照文档
-            Assert.Equal("log", saved["launch"].Editor.State.VisibleIds()[0]);
+            // 启动页文档里把日志排第一、新闻藏起来 ⇒ 照文档(英雄区被提到首位,其余顺序不动)
+            Assert.Equal(new[] { "hero", "log", "tasks", "playtime", "notes" }, saved["launch"].Editor.State.VisibleIds().ToArray());
         });
     }
 
     [Fact]
-    public void SingleBlockPages_HaveNoLayoutMenu_MultiBlockPagesDo_RenamedTitles_LaunchHeroEditLook()
+    public void SingleBlockPages_HaveNoLayoutMenu_MultiBlockPagesDo_RenamedTitles_LaunchHeroIsABlock()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("v3single");
         TestApp.Run(() =>
@@ -448,30 +463,29 @@ public class PageDefaultsV3HostTests
             BlockHost ac = FindHost(new AccountPage(), "account");
             Assert.Equal("账号列表", TitleOf(ac, "list"));
 
-            // —— 启动页:内容区 5 块(只有新闻可见)仍可编辑;编辑态英雄区 45% + 「主区域固定」 ——
+            // —— [AI6-L1] 启动页:整页 6 块(英雄区 + 内容区 5 块),英雄区是普通块 ——
+            // 改前这里断言「英雄区 45% 压暗 + 右上角『主区域固定』标签 + 不接点击」;改后英雄区进了布局系统,
+            // 那三样整体退场:编辑态外观与其它块一致(不压暗、不挂标签),内容不接点击由 LayoutCard.SetEdit 统一做。
             var launch = new LaunchPage();
             BlockHost blocks = launch.Blocks!;
-            Assert.Equal(5, blocks.SpecCount);
+            Assert.Equal(6, blocks.SpecCount);
             Assert.True(blocks.OffersLayoutMenu);
-            Assert.False(launch.HeroLock.IsVisible);
+            Assert.Equal("主区域", TitleOf(blocks, "hero"));
+            Assert.Equal("hero", blocks.Editor.State.Order[0]);
+            Assert.NotNull(launch.Hero);
             Assert.Equal(1.0, launch.Hero!.Opacity);
             var seen = new List<bool>();
             blocks.EditingChanged += seen.Add;
             Assert.True(blocks.EnterEdit());
             Assert.Equal(new[] { true }, seen.ToArray());
-            Assert.Equal(LaunchPage.HeroEditOpacity, launch.Hero!.Opacity);
-            Assert.Equal(0.45, LaunchPage.HeroEditOpacity);
-            Assert.False(launch.Hero!.IsHitTestVisible);
-            Assert.True(launch.HeroLock.IsVisible);
-            Assert.False(launch.HeroLock.IsHitTestVisible);
-            Assert.Contains("主区域固定", ((TextBlock)launch.HeroLock.Child!).Text);
-            // 编辑条「完成」/ Esc / 全局右键「完成编辑」都直接调编辑器:下一次同步就还原
+            // 编辑态英雄区不再被本页改外观:不压暗;它是「吃剩余高度」的主体块(整页可自定义的关键)
+            Assert.Equal(1.0, launch.Hero!.Opacity);
+            Assert.True(TipCL.App.Pages.Layout.LayoutFill.GetFillsBody(launch.Hero!));
+            // 编辑条「完成」/ Esc / 全局右键「完成编辑」都直接调编辑器:下一次同步就复原
             blocks.Editor.ExitEdit();
             blocks.SyncEditing();
             Assert.Equal(new[] { true, false }, seen.ToArray());
             Assert.Equal(1.0, launch.Hero!.Opacity);
-            Assert.True(launch.Hero!.IsHitTestVisible);
-            Assert.False(launch.HeroLock.IsVisible);
             // 幂等
             blocks.SyncEditing();
             Assert.Equal(2, seen.Count);

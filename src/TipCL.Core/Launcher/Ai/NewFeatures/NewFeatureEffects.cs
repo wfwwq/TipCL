@@ -22,7 +22,7 @@ public static class NewFeatureEffects
     private static string InstanceOf(PyDict args, string instance)
     {
         string name = Py.S(Py.Or(args.Get("instance"), instance));
-        return name.Length > 0 ? name : Py.S(Config.CONFIG.Get("default_instance", "default"));
+        return name.Length > 0 ? name : Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
     }
 
     /// <summary>检查点要快照的路径(Tools.AffectedPaths 转过来)。认不出返回空清单 = 不做检查点。</summary>

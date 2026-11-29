@@ -82,7 +82,9 @@ public sealed class InstallPage : UserControl
 	public InstallPage(string version, string typeLabel, Action back)
 	{
 		_ver = version;
-		_name = Ui.Input("", version);
+		// R36-F4:名字框不再默认填版本号——那会让每次下载都以版本号新建一个实例。
+		// 版本号只作为占位提示(新建实例时的建议名);加载后回填“当前实例”,默认装入已有实例。
+		_name = Ui.Input(version, "");
 		_name.Height = 38.0;
 		_name.Padding = new Thickness(10.0, 3.0, 10.0, 3.0);
 		_name.FontWeight = FontWeights.SemiBold;
@@ -284,6 +286,7 @@ public sealed class InstallPage : UserControl
 		_infos = infos;
 #endif
 		_instances = infos.Select((InstanceInfo i) => i.Name).ToList();
+		await ApplyDefaultInstanceAsync();
 		SyncName();
 		string[] keys = new string[6] { "fabric", "forge", "neoforge", "quilt", "optifine", "liteloader" };
 		List<LoaderVer>[] res = await Task.WhenAll(keys.Select((string k) => AppServices.Client.TryCallAsync("list_loader_versions", new
@@ -381,10 +384,8 @@ public sealed class InstallPage : UserControl
 		}
 		_ofName.Opacity = ofOk ? 1.0 : 0.5;
 		_ofWhy.Text = ofOk ? "" : (!_hasOf ? I18n.L("此版本没有可用的 OptiFine") : I18n.L("与 {0} 不兼容，可改装 Sodium + Iris", Names[k]));
-		if (_autoName)
-		{
-			_name.Text = (k == 0) ? _ver : (Names[k] + " " + _ver);
-		}
+		// R36-F4:不再随加载器选择把名字改成“加载器 + 版本号”。名字保持为加载时回填的当前实例,
+		// 只有用户手动改过(_autoName=false)或显式新建实例时才由用户自己填。
 		Sync();
 	}
 
@@ -454,6 +455,30 @@ public sealed class InstallPage : UserControl
 		_pathHint.Visibility = (p == null) ? Visibility.Collapsed : Visibility.Visible;
 	}
 #endif
+
+	// R36-F4:回填“当前实例”作为默认装入目标(已有实例),避免默认按版本号新建实例。
+	// 当前实例 = default_instance 指向的实例;若它失效/不在列表里,则回落到游戏根目录。
+	private async Task ApplyDefaultInstanceAsync()
+	{
+		if (!_autoName)
+		{
+			return;
+		}
+		string def = (await AppServices.Client.TryCallAsync("get_setting", new { key = "default_instance" }, "")) ?? "";
+		if (def.Length == 0 || !_instances.Contains(def))
+		{
+			def = (await AppServices.Client.TryCallAsync("game_root_name", null, "")) ?? "";
+		}
+		if (def.Length > 0 && _instances.Contains(def))
+		{
+			_name.Text = def;
+		}
+		else
+		{
+			// 一个可用实例都没有时退回版本号,至少不是空名(正常环境下根实例恒在,走不到这里)
+			_name.Text = _ver;
+		}
+	}
 
 	private async Task InstallAsync()
 	{

@@ -25,6 +25,7 @@ using TipCL.App.Ui;
 using UiClass = TipCL.App.Ui.Ui;
 using ToastKind = TipCL.App.Common.ToastKind;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Layout;
 
 namespace TipCL.App.Pages.Settings;
@@ -165,6 +166,9 @@ public sealed partial class SettingsPage : PageBase
     private readonly TextBlock _cleanInfo = UiClass.Small(I18nCore.Tr("还没扫描"));
     private readonly Button _clean;
     private readonly Button _rec;
+    // R36-F5:清理应用数据(缓存/日志/临时;不动游戏目录与存档)
+    private readonly TextBlock _cleanAppInfo = UiClass.Small("");
+    private readonly Button _cleanApp;
 
     // ── 启动器 ──
     private readonly ComboBox _vis = KeyCombo(VisOpts);
@@ -179,13 +183,18 @@ public sealed partial class SettingsPage : PageBase
     private readonly TextBox _aiBase = UiClass.Input("https://api.openai.com/v1");
     private readonly TextBox _aiKey = UiClass.Input("sk-…");
     private readonly ComboBox _aiModel = new ComboBox { Width = 220 };
-    private readonly TextBox _aiCtx = UiClass.Input("131072");
+    private readonly TextBox _aiCtx = UiClass.Input("204800");
+    // AI6-A1(任务书 §2.5/§2.7):输出上限(token)——默认 8192,夹在 512–32768;端点不支持时会自动降级重试。
+    private readonly TextBox _aiMaxTokens = UiClass.Input("8192");
     private readonly TextBox _aiFallback = UiClass.Input(I18nCore.Tr("留空不启用"));
     private readonly Button _aiKeyReset;
     private readonly List<Control> _aiCustomRows = new();
     // 内置网关那条线现在走哪条(CF / 直连)+ 探到的出口 IP:只读状态行,自定义模式下不显示
     private readonly TextBlock _aiLine = UiClass.Small("");
     private readonly List<Control> _aiBuiltinRows = new();
+
+    /// <summary>AI6:自定义模式下的窗口设置值(内置模式显示只读的 264,192,不能把它写回配置)</summary>
+    private string _aiCtxCustom = "204800";
 
     // ── 角落:排障小开关(埋在左导航栏最底部,不占任何设置区块、不进布局方案) ──
     private readonly CheckBox _fps = UiClass.Switch();
@@ -220,6 +229,7 @@ public sealed partial class SettingsPage : PageBase
     {
         _bgUndo = UiClass.Btn(I18nCore.Tr("撤销上一次"), BtnKind.Chip, (_, _) => Toast(I18nCore.Tr("撤销失败"), "壁纸历史后端 M3 接入", ToastKind.Warning));
         _clean = UiClass.Btn(I18nCore.Tr("扫描并清理"), BtnKind.Chip, (_, _) => Run(CleanAsync, I18nCore.Tr("清理失败")));
+        _cleanApp = UiClass.Btn(I18nCore.Tr("清理应用数据"), BtnKind.Chip, (_, _) => Run(CleanAppDataAsync, I18nCore.Tr("清理失败")));
         _rec = UiClass.Btn(I18nCore.Tr("查看推荐"), BtnKind.Chip, (_, _) => Run(RecommendAsync, I18nCore.Tr("检测失败")));
 
         // 滑块联动标签
@@ -327,14 +337,17 @@ public sealed partial class SettingsPage : PageBase
         var storageCard = UiClass.Card(Rows(
             UiClass.Field(I18nCore.Tr("共享 libraries"), _shareLib, I18nCore.Tr("所有实例共享依赖库（节省空间，降低隔离性）")),
             UiClass.Field(I18nCore.Tr("共享 assets 资源"), _shareAssets, I18nCore.Tr("所有实例共享资源文件（节省空间，降低隔离性）")),
-            UiClass.Field(I18nCore.Tr("空间清理"), UiClass.H(8, _clean, _cleanInfo.VCenter()), I18nCore.Tr("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))));
+            UiClass.Field(I18nCore.Tr("空间清理"), UiClass.H(8, _clean, _cleanInfo.VCenter()), I18nCore.Tr("扫描未引用的依赖库、残留 .part 与更新缓存,确认后再删")),
+            UiClass.Field(I18nCore.Tr("应用数据"), UiClass.H(8, _cleanApp, _cleanAppInfo.VCenter()), I18nCore.Tr("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))));
 
         var aiBaseRow = UiClass.Field(I18nCore.Tr("端点地址"), _aiBase, I18nCore.Tr("OpenAI 兼容的 base_url，到 /v1 为止"));
         var aiKeyRow = UiClass.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18nCore.Tr("留空不修改；本地端点不需要可不填"));
         var aiModelRow = UiClass.Field(I18nCore.Tr("模型"), UiClass.H(8, _aiModel), "填好地址和令牌后到 AI 对话里测试；拉不到可直接手填");
-        var aiCtxRow = UiClass.Field(I18nCore.Tr("上下文窗口（token）"), _aiCtx, I18nCore.Tr("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
-        var aiFallbackRow = UiClass.Field(I18nCore.Tr("备用模型（可选）"), _aiFallback, I18nCore.Tr("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
-        _aiCustomRows.AddRange(new Control[] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
+        var aiCtxRow = UiClass.Field(I18nCore.Tr("上下文窗口(token)"), _aiCtx, I18nCore.Tr("内置网关固定 258K(264,192 tokens);自定义模式可编辑,设大了会在超限时报错或被自动压小"));
+        var aiMaxRow = UiClass.Field(I18nCore.Tr("输出上限(token)"), _aiMaxTokens, I18nCore.Tr("默认 8192;接口不支持时会自动降到 4096 / 2048 重试"));
+        var aiFallbackRow = UiClass.Field(I18nCore.Tr("备用模型(可选)"), _aiFallback, I18nCore.Tr("主模型连续 429/5xx 时本回合自动切到它;留空不启用"));
+        // AI6-A1(§2.0 裁决 2):输出上限只在自定义模式暴露;窗口行内置模式也显示(只读的 264,192)
+        _aiCustomRows.AddRange(new Control[] { aiBaseRow, aiKeyRow, aiModelRow, aiFallbackRow, aiMaxRow });
         // 内置线路只读状态行:两条内置线(国际出口走 CF、大陆出口走直连)按出口 IP 自动择优,
         // 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
         var aiLineRow = UiClass.Field(I18nCore.Tr("内置网关"), _aiLine, I18nCore.Tr("自动"));
@@ -343,7 +356,7 @@ public sealed partial class SettingsPage : PageBase
             Rows(
                 UiClass.Field(I18nCore.Tr("接入方式"), _aiMode),
                 aiLineRow,
-                aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow,
+                aiBaseRow, aiKeyRow, aiModelRow, aiFallbackRow, aiCtxRow, aiMaxRow,
                 UiClass.Field(I18nCore.Tr("权限"), UiClass.Muted(I18nCore.Tr("在 AI 对话界面的输入框上方设置"))),
                 UiClass.Field("MCP Server", BuildMcpRow(), I18nCore.Tr("把 AI 助手的工具开放给本机的 Claude / Cursor 等外部 agent;只监听 127.0.0.1,写操作每次都会弹确认")),
                 AiPreflightField(),

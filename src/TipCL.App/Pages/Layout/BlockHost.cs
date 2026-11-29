@@ -48,7 +48,8 @@ public sealed class BlockSpec
 /// [R35 lin-l5] 各页「页面默认布局」(GOAL-layout-v3 §5.5 / D-81 Q4;语义照 Windows r34/l5 的 PageDefaultLayouts):
 /// 布局文档里**还没有**这一页时,宿主用它代替「白名单纵向流」;文档里有这一页(用户存过 / 导入过 / 应用过方案)
 /// 就完全照文档,这里不参与(判定在 LayoutEditor.LoadFromStore:page ?? defaultPage)。
-/// 只管联机 / 游戏时长 / Java / 启动下方内容区这 4 页;实例库的默认仍在 LibraryPage 里。
+/// 只管联机 / 游戏时长 / Java / 启动页这 4 页(启动页自 AI6-L1 起是**整页**可自定义:英雄区也是一块);
+/// 实例库的默认仍在 LibraryPage 里。
 /// 约定:
 ///   • 网格一律 12 列(= LayoutSchema.ColsDefault,与实例库同制;编辑态把 stack 折成网格时也是 12 列),效果图里的 6 列只是示意;
 ///   • 可见块写显式坐标(x / y / w = span),和 LibraryPage 的默认同一种写法;
@@ -83,10 +84,15 @@ public static class PageDefaultLayouts
         return Grid(SettingsSubPad(), At("install", 0, 0, 6), At("defaults", 6, 0, 6), At("list", 0, 1, 12), Off("intro", 12));
     }
 
-    /// <summary>启动页下方内容区(英雄区不进布局):新闻整行;下载任务 / 游戏时长 / 便签显示后两两并排,日志占整行,四块都默认隐藏。</summary>
+    /// <summary>
+    /// 启动页(整页可自定义,AI6-L1):英雄区(块 id = "hero",可拖动 / 改尺寸 / 隐藏)整行排在最上面,
+    /// 新闻整行第二行;下载任务 / 游戏时长 / 便签显示后两两并排,日志占整行,四块都默认隐藏。
+    /// 英雄区块是唯一的「主体块」(内容挂了 LayoutFill.FillsBody),放得下就把剩余高度全吃掉(内容仍垂直居中),
+    /// 放不下就保持内容高、照常滚动。
+    /// </summary>
     public static PageLayoutV2 LaunchContent()
     {
-        return Grid(null, At("news", 0, 0, 12), Off("tasks", 6), Off("playtime", 6), Off("notes", 6), Off("log", 12));
+        return Grid(null, At("hero", 0, 0, 12), At("news", 0, 1, 12), Off("tasks", 6), Off("playtime", 6), Off("notes", 6), Off("log", 12));
     }
 
     /// <summary>按页面 id 取默认布局;不在这 4 页里的返回 null(= 白名单纵向流,或页面自己给的默认)。</summary>
@@ -164,7 +170,7 @@ public static class BlockHostRules
     /// <summary>
     /// 只有一块内容的页(设置里的「下载与网络」、Linux 的「反馈与帮助」)没什么可排的,右键不给「自定义布局...」。
     /// <paramref name="blockCount"/> = 页面交给宿主的内置块数(含默认隐藏的块,不含文档里的自建 / 插件块) ——
-    /// 与 Windows BlockHost 的 specs.Count 同一口径:启动页内容区 5 块里只有新闻可见,仍然算可编辑。
+    /// 与 Windows BlockHost 的 specs.Count 同一口径:启动页 6 块(英雄区 + 内容区 5 块)里只有 2 块可见,仍然算可编辑。
     /// </summary>
     public static bool OffersLayoutMenu(int blockCount)
     {
@@ -343,8 +349,10 @@ public sealed class BlockHost : UserControl
     public bool IsEditing => _editor.IsEditing;
 
     /// <summary>
-    /// [R35 lin-l5] 编辑态进出(参数 = 现在是否在编辑)。启动页用它把英雄区压暗并挂「主区域固定」标签(§5.5)。
-    /// 进:EnterEdit 当场同步触发;出:下一次布局刷新时触发(编辑条「完成」/ Esc / 全局右键「完成编辑」/ 切走页面)。
+    /// [R35 lin-l5] 编辑态进出(参数 = 现在是否在编辑)。进:EnterEdit 当场同步触发;
+    /// 出:下一次布局刷新时触发(编辑条「完成」/ Esc / 全局右键「完成编辑」/ 切走页面)。
+    /// [AI6-L1] 启动页不再用它做「英雄区压暗 + 主区域固定」—— 英雄区已是普通块,编辑态外观与其它块一致
+    /// (内容不接点击由 LayoutCard.SetEdit 统一处理)。事件本身保留给页面 / 测试用。
     /// </summary>
     public event Action<bool>? EditingChanged;
 

@@ -184,6 +184,17 @@ public sealed class GridCanvasPanel : Decorator
 	/// </summary>
 	public string? FillId { get; set; }
 
+	/// <summary>
+	/// [AI6-L1]「吃掉剩余高度」的**软**填充(启动页英雄区块用;标记 = <see cref="LayoutFill.FillsBody"/>):
+	/// 与 <see cref="FillId"/> 的硬填充(吃满视口、外层滚动关掉)不同 —— 软填充**只长大不缩小**:
+	/// 有富余时把该块拉满到剩余高度,内容本来放不下时保持内容高度、行高合计超出视口,
+	/// 外层滚动条照常出现(用户加满卡片之后仍然全都滚得到)。
+	/// </summary>
+	public bool FillSoft { get; set; }
+
+	// 上一次测量实际用的"可用高"(= limit):软填充在 Arrange 拿到真实可见高时据此判断要不要补一趟测量
+	private double _softFillLimit = -1.0;
+
 	/// <summary>[layout-fix 第三批] 吃满视口块的最小高度(视口太矮时宁可整体被裁,也不把对话区压没)。</summary>
 	public const double MinFillHeight = 120.0;
 
@@ -701,8 +712,12 @@ public sealed class GridCanvasPanel : Decorator
 		_columnWidth = LayoutGrid.ColumnWidth(width, Cols, Gap);
 		Dictionary<string, double> desired = new Dictionary<string, double>(StringComparer.Ordinal);
 		HashSet<string> noMin = new HashSet<string>(StringComparer.Ordinal);
+		// [AI6-L1] 软填充(启动页英雄区块)的可用高:外层滚动条开着时 Measure 拿到的可用高是无限,
+		// 这时先不填充;宿主在 Arrange 拿到真实可见高后会带着它再量一趟(见 ArrangeOverride)。
+		double limit = availableHeight;
+		_softFillLimit = limit;
 		// [layout-fix 第三批] 吃满视口块:先跳过,等其它块量完、行高算出来再按剩余高度量它
-		bool fillOpen = RowH <= 0.0 && !string.IsNullOrEmpty(FillId) && !double.IsInfinity(availableHeight) && availableHeight > 0.0;
+		bool fillOpen = RowH <= 0.0 && !string.IsNullOrEmpty(FillId) && !double.IsInfinity(limit) && limit > 0.0;
 		Control? fillChild = null;
 		LayoutCell? fillCell = null;
 		double fillWidth = 0.0;
@@ -721,7 +736,11 @@ public sealed class GridCanvasPanel : Decorator
 				fillChild = child;
 				fillCell = cell;
 				fillWidth = cellWidth;
-				desired[id] = 0.0;
+				if (!FillSoft)
+				{
+					// 硬填充:这块先不量,等其它块量完、行高算出来再按剩余高度量它
+					desired[id] = 0.0;
+				}
 				noMin.Add(cell.Id);
 				continue;
 			}
@@ -777,9 +796,17 @@ public sealed class GridCanvasPanel : Decorator
 		{
 			// 不计填充块时的行高 → 它该拿的高度 → 按这个有限高度量它(它自带的滚动条因此有界)→ 重算行高
 			double[] without = LayoutGrid.RowHeights(WithoutCell(rowCells, fillCell.Id), _rows, RowH, desired, RowFallback);
-			double fillHeight = LayoutGrid.FillHeight(without, fillCell.Y, fillCell.H, Gap, availableHeight, MinFillHeight);
+			double fillHeight = LayoutGrid.FillHeight(without, fillCell.Y, fillCell.H, Gap, limit, MinFillHeight);
+			if (FillSoft)
+			{
+				// [AI6-L1] 软填充:先按无限高量出"内容自然高",再取 max(自然高, 剩余高) —— 只长大、不缩小。
+				// 内容本来放不下(其它块已经占满视口)时保持自然高,行高合计 > 视口 ⇒ 外层滚动条照常出现,
+				// 加满卡片之后照样滚得到;放得下时正好填满视口、不出滚动条。
+				fillChild.Measure(new Size(Math.Max(1.0, fillWidth), double.PositiveInfinity));
+				fillHeight = Math.Max(fillHeight, fillChild.DesiredSize.Height);
+			}
 			fillChild.Measure(new Size(Math.Max(1.0, fillWidth), fillHeight));
-			desired[fillCell.Id] = fillHeight;
+			desired[fillCell.Id] = (FillSoft ? Math.Max(fillHeight, fillChild.DesiredSize.Height) : fillHeight);
 			_rowHeights = LayoutGrid.RowHeights(rowCells, _rows, RowH, desired, RowFallback);
 		}
 		RebuildGridRects();
@@ -854,23 +881,43 @@ public sealed class GridCanvasPanel : Decorator
 			double height = ResolveCanvasHeight(final.Height);
 			RebuildCanvasRects(width, height);
 		}
-		else if (Math.Abs(width - _measuredWidth) > 0.5)
-		{
-			// [audit/B] Arrange 宽 ≠ 测量宽(滚动条出现 / 父级换了宽度):行高按新宽重量一遍。
-			// 只在"更窄"且内容总高确实变了时补一次 InvalidateMeasure(更宽时内容只会变矮,不存在裁切;
-			// 同一宽度只补一次,避免两趟布局之间来回抖动 —— 与 Windows 参考件的 _remeasureWidths 守卫同口径)。
-			double before = RowTotalHeight();
-			double previousWidth = _measuredWidth;
-			double total = MeasureGridChildren(width, final.Height);
-			if (Math.Abs(total - before) > 0.5 && width < previousWidth && _remeasureWidths.Add(Math.Round(width, 1)))
-			{
-				InvalidateMeasure();
-			}
-		}
 		else
 		{
-			_columnWidth = LayoutGrid.ColumnWidth(width, Cols, Gap);
-			RebuildGridRects();
+			bool remeasured = false;
+			if (Math.Abs(width - _measuredWidth) > 0.5)
+			{
+				// [audit/B] Arrange 宽 ≠ 测量宽(滚动条出现 / 父级换了宽度):行高按新宽重量一遍。
+				// 只在"更窄"且内容总高确实变了时补一次 InvalidateMeasure(更宽时内容只会变矮,不存在裁切;
+				// 同一宽度只补一次,避免两趟布局之间来回抖动 —— 与 Windows 参考件的 _remeasureWidths 守卫同口径)。
+				double before = RowTotalHeight();
+				double previousWidth = _measuredWidth;
+				double total = MeasureGridChildren(width, final.Height);
+				if (Math.Abs(total - before) > 0.5 && width < previousWidth && _remeasureWidths.Add(Math.Round(width, 1)))
+				{
+					InvalidateMeasure();
+				}
+				remeasured = true;
+			}
+			// [AI6-L1] 软填充(启动页英雄区块):外层是 Auto 滚动区时 Measure 的量高约束是无限,软填充不生效;
+			// Arrange 这里拿到的是真实可见高 —— 它和上一趟测量用的可用高不一样就按它补量一趟,
+			// 于是"放得下就填满、放不下就保持内容高照常滚动"在第一趟布局里就成立(不会先闪一帧未填充的样子)。
+			// 收敛:填满之后行高合计 = 可见高,下一趟 Arrange 的条件不再成立;内容放不下时合计 = 内容高,同样稳定。
+			if (FillSoft && !remeasured && final.Height > 0.0 && !double.IsInfinity(final.Height)
+				&& Math.Abs(_softFillLimit - final.Height) > 0.5)
+			{
+				double beforeFill = RowTotalHeight();
+				double totalFill = MeasureGridChildren(width, final.Height);
+				if (Math.Abs(totalFill - beforeFill) > 0.5)
+				{
+					InvalidateMeasure();
+				}
+				remeasured = true;
+			}
+			if (!remeasured)
+			{
+				_columnWidth = LayoutGrid.ColumnWidth(width, Cols, Gap);
+				RebuildGridRects();
+			}
 		}
 		bool flip = _flipArmed;
 		_flipArmed = false;

@@ -1315,7 +1315,79 @@
   - 不跑实机:用户不在场时不启动 `TipCL.exe`(含 `--shot / --smoke / --i18n-check / --design-sheet`),只允许 `dotnet build` / `dotnet test`;截图与自检列入「待真机」。
   - 并行对接只靠运行时资源键与三处约定(任务书 §6.4),合并后由主 agent 接线;各包的新决定写在自己的报告里,合并时统一编号 D-82 起。
 - 可回滚:是。删除 `_r34\` 下的工作区与 `r34/*` 分支即完全撤销,`main` 不受影响。
-### D-86 · 内置 AI 网关改双线(国内直连 / Cloudflare)+ 出口 IP 多来源择优(2026-11-29,用户指定:换 baseurl、按出口 IP 择优、别让机器人扫到)
+### D-86 · AI5:内置 agent 缺陷修复与测试安全网的六项裁决(2026-11-28,用户拍板)
+
+- 处境:a1(Linux 为主的缺陷审核)与 a2(Windows 为主的优化任务书)合并为
+  `windos/docs/改造工程:2611/AI-agent-合并任务书.md`,其中六处冲突或待定项需要拍板。
+- 决定:
+  1. 双实现收敛:本轮只做差异调研(docs/ai-agent-parity.md),合并与主循环拆分另立任务书;
+  2. plan 模式计划审批改为**先审批再执行**,驳回后不执行任何写操作(Windows `Agent.cs` 原先是先执行、后审批);
+  3. 未声明 `sideEffect` 的旧插件工具:方案 A,行为不变、仍然放行,结果统一标「内容不可信」;
+  4. 验证在本机做:补 .NET Framework 4.8 Developer Pack、修 testhost 启动;「禁止 git push」不变;
+  5. 分支沿用 `ai5/agent-fixes`,提交信息写成 `<type>(agent): AI5-<包号> <摘要>`;
+  6. 「不询问」(dontAsk)由 ask→deny 改为 ask→allow;删除类仍拒绝,显式 deny 规则仍优先。
+- 影响:第 2、6 条是有意的行为变化,单独成一组提交;完工后在本条补上实测结论。
+
+
+### D-87 · AI5 执行期:体积红线的既有偏差与工具选择优化方向(2026-11-28,用户拍板)
+
+- 处境:
+  1. 开工前基线 compact `TipCL.exe` 实测 5,759,488 B,已超 D-19 红线 5,757,264 B 共 **2,224 B**。三方独立复现(裸 `dotnet build`、`tools/build-both.ps1 -Compact`、两个干净 worktree)结果**逐字节相同**;`pack-core-resources.ps1 -Check` 15 条全 ok,排除了资源重复嵌入。**与 AI5 任何改动无关**。任务书 §1 引用的「余量 224,080 B」是 D-38(2026-11-14)的旧记录,被误当成最近一次记录;最新记录实为 **5,534,208 B**(v1.2.0 / `25c4e64` / 余量 223,056)。
+  2. 本轮各工作包必然新增体积(实测:win-perm +2,048、win-rollback +10,752、t-win +512、observ-o +8,704)。
+- 决定:
+  - a) **体积**:沿用 **D-11 / D-28 先例** —— 本轮**不回收**,各包如实记录改动前后字节数,体积回收**另立包**统一处理。不做「零增长」要求。
+  - b) **工具选择**:采用**方案 1(补关键词 / 并入 CORE)的 1b 档(只补关键词)**。实测对比:1b 的 tools token **+0.4%**、1a' +4.1%、1a +9.2%(离验收线 +10% 仅剩 0.8 个点);方案 2(一行目录 + `find_tools`/`load_tools`)常驻表 **−19.9%**,但 92.5% 请求需额外一次往返,折算**净多花约 17.3 万 token/百回合**,仅当 prompt caching 生效时才转为净省。漏选成本基准:合并漏选率 23.5/百回合,一次漏选的全量重发 ≈1.2 万 token → 21.2 万/百回合。
+  - c) `ACTION_RE` 命中即下发 33 个写工具这一支(收掉可让 tools token **−44.9%**,5150.8 → 2838.8),**另立包**处理,本轮不做。
+  - d) C3 用的**离线回放探针入库到 `tools/`**,作为 C3 验收判据(漏选率下降 + 平均请求 token ≤ 现状 +10%)的**复核工具**。
+  - e) **CI 补体积门禁:本轮不做**。CI 构建参数与 `build-both.ps1` 差 **+512 B**,且基线已超线、premium 未在 CI 构建,现在加会成为**不可信 / 常红**门禁。待体积回收包一并处理。
+- 影响:DoD §10「compact 体积检查通过」在本轮按「**如实记录 + 既有超线豁免**」执行。
+- 可回滚:是(验收门槛改回即可,代码不受影响)。
+### D-88 · AI5:记忆容量上限统一为 200 与「不询问」豁免范围(2026-11-28,用户拍板)
+
+- 处境：
+  1. AI5-B1 把长期记忆统一到 FileMemory 后，容量上限由 Linux 原有的 `AiMemory.MaxItems = 200`
+     变成 `FileMemory.MaxEntries = 80`(Windows 一直是 80)。旧记忆超过 80 条的用户,
+     迁移后超出部分（最旧的那些）不再出现在记忆面板里；原 ai-memory.json 已改名为
+     `.migrated` 完整留档，数据未销毁但需人工找回。
+  2. 「不询问」(dontAsk)档在 D-87 改为放行、仅删除类除外,`launch_game` 等启动类工具
+     在该档下也会被自动放行。
+- 决定：
+  - a) **两棵树 `FileMemory.MaxEntries` 统一提到 200**(Linux 与 Windows 同步改),
+    以保住 B1 迁移前的用户数据，不出现「统一记忆抽象导致容量缩水」的回归。
+    上下文开销不变:`MaxLoadChars = 4000` 才是加载上限，多存的条目不会进提示词。
+  - b) **「不询问」只豁免删除类，维持不变**:`launch_game` 等启动类在该档下继续自动放行;
+    不放宽到「启动类也拒绝」。
+- 影响:`AiMemory.MaxItems` 自动跟随 `FileMemory.MaxEntries`;迁移的 evicted 计数与
+  `ai_memory_migrate` 轨迹保留，超过 200 条时仍然会裁最旧的。
+- 可回滚：是（改常量即可，文件格式不变）。
+
+### D-89 · AI5:内置网关(builtin)档也认设置里的模型名与备用模型(2026-11-28,用户拍板)
+
+- 处境:AI5-A8 做完粘性 fallback 后,我在实现里加了一道「诚实性闸门」——只在自定义端点(custom)档做降级。
+  理由是查证发现 `Client.ResolveEndpoint` 的内置分支把请求体里的 model **写死**成
+  `Defaults.DEFAULT_MODEL`(`deepseek-v4-flash`),`ai_model` / `ai_fallback_model` 在内置档
+  根本不参与请求;在这一档降级只会出现「界面说已切到备用模型、实际发的还是内置默认模型」的假承诺。
+  上报后用户裁决:**把内置档也扩展成支持**。
+- 决定:
+  - a) `Client` 新增 `EffectiveModel(settings)`:custom 档取 `ai_model`;builtin 档在 `ai_model` 非空时
+    取它、为空时取 `Defaults.DEFAULT_MODEL`。`ResolveEndpoint` 的内置分支、`CurrentModel`、`ModelCaps`
+    三处统一改用它,保证「实际发出去的模型 / 界面显示的模型 / 能力判断用的模型」是同一个名字。
+  - b) `ai_fallback_model` 因此在两档都生效(粘性切换,见 `AiAgent.ShouldTryFallback`)。
+  - c) 删掉 `AiAgent.FallbackApplies`(它唯一的存在理由就是「builtin 档改不了模型」,前提已不存在)。
+  - d) 模型名被接口拒绝时,终态报错追加一句可读提示(报出该名字 + 指路「设置 → AI 助手」清空即可恢复默认),
+    不再只甩「接口出错」。
+- 风险(用户已知并接受):
+  1. **破坏「内置网关什么都不让用户改」的既有设计**:模型名现在由用户设置决定,可以指向网关不认识的模型。
+  2. **内置网关是否接受非默认模型名,我们没有验证手段** —— 它指向后端服务,本轮不许联网实测。
+     若网关只认自己的模型名,用户设了别的名字会导致请求失败(D-89 d 的提示会指路改回去)。
+  3. 视觉能力判断(`VisionCaps` → `CurrentModel`/`ModelCaps`)会跟着用户填的名字走:
+     填了不存在的名字时,判断结果也以那个名字为准。
+- 向后兼容:`ai_model` 与 `ai_fallback_model` 都为空时,请求体与旧行为**逐字节一致**
+  (仍是 `Defaults.DEFAULT_MODEL`),有 `AiAgentLoopTests.BuiltinGateway_ResolvesTheConfiguredModelName` 钉住。
+- 可回滚:是(把内置分支的 model 改回 `Defaults.DEFAULT_MODEL`、恢复 custom-only 闸门即可)。
+
+
+### D-90 · 内置 AI 网关改双线(国内直连 / Cloudflare)+ 出口 IP 多来源择优(2026-11-29,用户指定:换 baseurl、按出口 IP 择优、别让机器人扫到)
 
 - **需求**:用户要求把内置助手的 baseurl 改成 `https://api.luminaai.dpdns.org/`(CF 线路,国际出口用)或
   `http://new.3q.hair/`(国内直连),"内置多个 IP 来源检测、根据出口 IP 择优选择",并换一份新令牌,
@@ -1335,6 +1407,9 @@
   (`deepseek-v4-flash` 会回 "This token has no access to model ...",旧令牌已 `Invalid token`),
   所以 `Defaults.DEFAULT_MODEL` 一并改成 `deepseek-v4.1-flash:free`。Windows 侧 `model_rules.json`
   已有 `.*deepseek-v4[.-]1-flash(?:[.\-:/\[].*)?` 规则(1M 上下文 / 支持看图),不用改规则表。
+- **补 D-89「风险 2」的实测证据**:内置网关确实只认**令牌有权限**的模型名 —— 设成没有权限的名字
+  会回 `This token has no access to model <name>`(本次真机实测);所以 D-89 (d) 的可读提示是必要的,
+  而内置默认模型名也必须跟令牌权限同批换(见决定五)。
 - **决定六(防扫口径 = 延续既有做法,不加花样)**:地址与令牌继续以**单字节 XOR 字节数组**存放
   (两条线各一段 + 令牌一段),源码、文档、测试里不出现明文;实测 `TipCL.Core.dll` / `TipCL.exe`
   里搜 `luminaai` / `3q.hair` / `sk-10B6` 全无命中。轮换手续固化成 `tools/ai-endpoint-mask.py`

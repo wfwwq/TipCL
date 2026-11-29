@@ -55,7 +55,7 @@ public static class McpServerHost
     /// <summary>每次外部 tools/call 用一个新执行器(互不共享「以后都允许」之类的会话状态)。</summary>
     public static ToolRunner CreateRunner() => new(new ApiBackend())
     {
-        Instance = Py.S(Config.CONFIG.Get("default_instance", "default")),
+        Instance = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault()),
         Confirm = ConfirmAsync,
         ForceConfirmWrites = true,
     };

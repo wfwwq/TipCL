@@ -75,15 +75,37 @@ public static class Instances
 
 	public static List<object> ListInstances()
 	{
-		List<object> list = ListLegacyInstances();
-		if (SingleRootMode() || list.Count == 0)
+		// R36-F2:根实例(.minecraft 本体)永远排在列表首位,其后接子实例(去重)。
+		// 旧逻辑“根未标记且有子实例 → 只返回子实例”会让根的版本从列表里消失。
+		string root = RootName();
+		List<object> list = new List<object> { root };
+		foreach (object item in ListLegacyInstances())
 		{
-			List<object> list2 = new List<object>();
-			list2.Add(RootName());
-			list2.AddRange(list);
-			return list2;
+			string text = Py.Str(item);
+			if (text.Length > 0 && text != root)
+			{
+				list.Add(text);
+			}
 		}
 		return list;
+	}
+
+	public static string EffectiveDefault()
+	{
+		// R36-F3:默认实例为空、或指向的目录已不在实例列表里(被删/改名)→ 回落到游戏根目录。
+		// 绝不返回 "default" 之类的字面量名——那会去建一个名为 default 的子实例。
+		string text = Py.SS(Config.CONFIG.Get("default_instance", ""));
+		if (text.Length > 0)
+		{
+			foreach (object item in ListInstances())
+			{
+				if (Py.Str(item) == text)
+				{
+					return text;
+				}
+			}
+		}
+		return RootName();
 	}
 
 	public static string ResolveName(object name)

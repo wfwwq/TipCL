@@ -1,7 +1,7 @@
 # i18n 接线基线(未接线的用户可见 CJK 字面量)
 
 > 自动生成,**不要手改**:`python tools/i18n-audit.py --baseline progress/I18N-BASELINE.md`
-> 生成时间:2026-11-21 15:10:26
+> 生成时间:2026-11-29 17:59:04
 >
 > 判据(与 `tools/i18n-audit.py --help` 顶部同一份口径):
 >   * **已接线(wrapped)** = 字面量是 `I18nCore.Tr(...)` 的实参 —— 切语言**能**改变它;
@@ -12,12 +12,12 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| CJK 字面量(分母) | 5941 |
-| 已接线(wrapped) | 2615(44.02%) |
-| 未接线(unwrapped) | 3211 |
-| 其中**词表里已有 en 译文**(只差接线) | 296 |
-| 涉及的 .cs 文件 | 177 |
-| 词表条目(en / zh_CN) | 3451 / 3451 |
+| CJK 字面量(分母) | 6204 |
+| 已接线(wrapped) | 2851(45.95%) |
+| 未接线(unwrapped) | 3210 |
+| 其中**词表里已有 en 译文**(只差接线) | 300 |
+| 涉及的 .cs 文件 | 176 |
+| 词表条目(en / zh_CN) | 3715 / 3715 |
 
 ## 按文件聚合(未接线条数降序)
 
@@ -28,37 +28,36 @@
 | 153 | 9 | `src/TipCL.Core/Launcher/Modpack.cs` |
 | 122 | 2 | `src/TipCL.Core/Launcher/Installer.cs` |
 | 117 | 9 | `src/TipCL.Core/Launcher/Ai/AiSelfTest.cs` |
+| 98 | 0 | `src/TipCL.App/Session/SmokeRunner.cs` |
 | 80 | 4 | `src/TipCL.Core/Launcher/Mods.cs` |
-| 77 | 0 | `src/TipCL.App/Session/SmokeRunner.cs` |
 | 77 | 13 | `src/TipCL.Core/Launcher/Ai/AiData.cs` |
 | 76 | 14 | `src/TipCL.Core/Launcher/Terracotta.cs` |
 | 69 | 10 | `src/TipCL.App/Common/Api.cs` |
-| 61 | 0 | `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs` |
+| 64 | 8 | `src/TipCL.Core/Launcher/Ai/Tools.cs` |
 | 61 | 3 | `src/TipCL.Core/Launcher/DownloadManager.cs` |
-| 61 | 23 | `src/TipCL.Core/Launcher/Ai/ToolRunner.cs` |
+| 59 | 21 | `src/TipCL.Core/Launcher/Ai/ToolRunner.cs` |
+| 51 | 13 | `src/TipCL.Core/Launcher/Ai/Client.cs` |
 | 49 | 0 | `src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs` |
-| 47 | 11 | `src/TipCL.Core/Launcher/Ai/Client.cs` |
 | 45 | 0 | `src/TipCL.App/Ui/ThemeGalleryPage.cs` |
 | 44 | 4 | `src/TipCL.Core/Plugins/PluginManifest.cs` |
 | 42 | 4 | `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs` |
 | 41 | 3 | `src/TipCL.Core/Launcher/Ai/ToolRunner.AcctLayoutMp.cs` |
 | 40 | 1 | `src/TipCL.Core/Launcher/Ai/LayoutTools.cs` |
-| 37 | 0 | `src/TipCL.App/Pages/Ai/AiPage.cs` |
 | 37 | 0 | `src/TipCL.App/Pages/Version/VersionManagePage.cs` |
-| 32 | 2 | `src/TipCL.Core/Launcher/Ai/AiAgent.cs` |
+| 34 | 0 | `src/TipCL.App/Pages/Ai/AiPage.cs` |
+| 33 | 3 | `src/TipCL.Core/Launcher/Ai/AiAgent.cs` |
 | 30 | 4 | `src/TipCL.Core/Launcher/DownloadTracker.cs` |
 | 29 | 0 | `src/TipCL.Core/Launcher/Java.cs` |
-| 29 | 7 | `src/TipCL.Core/Launcher/Ai/Tools.cs` |
 | 27 | 0 | `src/TipCL.App/Common/FileKinds.cs` |
 | 26 | 7 | `src/TipCL.App/Pages/Feedback/FeedbackView.cs` |
 | 25 | 0 | `src/TipCL.App/Pages/Download/CatalogPage.cs` |
-| 25 | 8 | `src/TipCL.Core/Launcher/Ai/AcctLayoutMpTools.cs` |
+| 25 | 9 | `src/TipCL.Core/Launcher/Ai/AcctLayoutMpTools.cs` |
 | 25 | 7 | `src/TipCL.Core/Launcher/Ai/NewFeatures/InstanceUpgrade.cs` |
 | 24 | 4 | `src/TipCL.Core/Launcher/Ai/AiFixChat.cs` |
 | 23 | 0 | `src/TipCL.App/Pages/AccountPage.cs` |
 | 22 | 0 | `src/TipCL.App/Pages/Plugins/PluginsPage.Dev.cs` |
 | 22 | 0 | `src/TipCL.App/Pages/Settings/PhoneSyncPanel.cs` |
-| 22 | 1 | `src/TipCL.App/Pages/Settings/SettingsSubs.cs` |
+| 22 | 2 | `src/TipCL.App/Pages/Settings/SettingsSubs.cs` |
 | 22 | 2 | `src/TipCL.Core/Launcher/DownloadStatus.cs` |
 | 21 | 0 | `src/TipCL.App/Pages/Plugins/PluginsPage.Market.cs` |
 | 21 | 1 | `src/TipCL.Core/Launcher/Optifine.cs` |
@@ -113,11 +112,11 @@
 | 10 | 0 | `src/TipCL.Core/Launcher/Ai/AiSelfTestEngineMcp.cs` |
 | 10 | 2 | `src/TipCL.Core/Launcher/Ai/ToolRunner.NewFeatures.cs` |
 | 9 | 0 | `src/TipCL.App/Pages/Plugins/PluginModels.cs` |
+| 9 | 0 | `src/TipCL.Core/Platform/UnixSecretStore.cs` |
 | 8 | 0 | `src/TipCL.App/Pages/Plugins/PluginSettingsCard.cs` |
 | 8 | 3 | `src/TipCL.Core/Launcher/FeedbackDefaults.cs` |
 | 8 | 0 | `src/TipCL.Core/Launcher/Ai/Compact.cs` |
 | 7 | 1 | `src/TipCL.App/Pages/Ai/AiFixView.cs` |
-| 7 | 0 | `src/TipCL.App/Pages/Layout/LayoutBlockEntryCatalog.cs` |
 | 7 | 0 | `src/TipCL.App/Session/AiSelfTestCli.cs` |
 | 7 | 4 | `src/TipCL.Core/Launcher/Instances.cs` |
 | 7 | 5 | `src/TipCL.Core/Launcher/VersionSettings.cs` |
@@ -153,6 +152,7 @@
 | 3 | 0 | `src/TipCL.Core/Launcher/News.cs` |
 | 3 | 0 | `src/TipCL.Core/Launcher/RsaLite.cs` |
 | 3 | 0 | `src/TipCL.Core/Launcher/SkinServer.cs` |
+| 3 | 0 | `src/TipCL.Core/Launcher/Ai/AiMemory.cs` |
 | 3 | 0 | `src/TipCL.Core/Launcher/Ai/Mcp.cs` |
 | 3 | 3 | `src/TipCL.Core/Launcher/Ai/Store.cs` |
 | 3 | 3 | `src/TipCL.Core/Launcher/Ai/NewFeatures/AiPreflight.cs` |
@@ -193,7 +193,6 @@
 | 1 | 1 | `src/TipCL.Core/Launcher/Preflight.cs` |
 | 1 | 0 | `src/TipCL.Core/Launcher/RSAKey.cs` |
 | 1 | 1 | `src/TipCL.Core/Launcher/UiLayout.cs` |
-| 1 | 0 | `src/TipCL.Core/Launcher/Ai/AiMemory.cs` |
 | 1 | 0 | `src/TipCL.Core/Launcher/Ai/AiResponse.cs` |
 | 1 | 0 | `src/TipCL.Core/Launcher/Ai/Rewind.cs` |
 | 1 | 0 | `src/TipCL.Core/Launcher/Ai/Scheduler.cs` |
@@ -453,6 +452,51 @@
 - `src/TipCL.Core/Launcher/Ai/AiSelfTest.cs:127` 只看不动 `[已有译文]`
 - …… 另有 77 条(见 `--list-unwrapped` 全量输出)
 
+### `src/TipCL.App/Session/SmokeRunner.cs`(98 条)
+
+- `src/TipCL.App/Session/SmokeRunner.cs:73` 安装 26.3(冒烟)
+- `src/TipCL.App/Session/SmokeRunner.cs:76` 下载 client.jar
+- `src/TipCL.App/Session/SmokeRunner.cs:78` 下载 client.jar …
+校验 sha1 …
+- `src/TipCL.App/Session/SmokeRunner.cs:79` 安装 fabric-loader(冒烟)
+- `src/TipCL.App/Session/SmokeRunner.cs:80` 连接超时
+- `src/TipCL.App/Session/SmokeRunner.cs:87` SMOKE-SHOT 参数: 
+- `src/TipCL.App/Session/SmokeRunner.cs:150` --smoke：未能捕获渲染帧
+- `src/TipCL.App/Session/SmokeRunner.cs:157` --smoke：已输出 {}
+- `src/TipCL.App/Session/SmokeRunner.cs:163` --smoke 失败: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:216` SMOKE-SHOT NOTE: 不认识设置子页「{}」,停在设置页首屏
+- `src/TipCL.App/Session/SmokeRunner.cs:234` SMOKE-SHOT: 已打开 设置 → 布局 并展开「高级」
+- `src/TipCL.App/Session/SmokeRunner.cs:238` SMOKE-SHOT NOTE: 设置页没起来,无法展开「高级」
+- `src/TipCL.App/Session/SmokeRunner.cs:249` SMOKE-SHOT NOTE: 当前页没有可编辑的区块宿主(单块页 / 页面还没上屏),--edit / --select / --pop 跳过
+- `src/TipCL.App/Session/SmokeRunner.cs:253` SMOKE-SHOT: 已进入编辑态 page={}
+- `src/TipCL.App/Session/SmokeRunner.cs:261` SMOKE-SHOT: 已模拟选中 {}
+- `src/TipCL.App/Session/SmokeRunner.cs:262` SMOKE-SHOT NOTE: 没能选中 {}(选中入口未接线或块 id 不在本页)
+- `src/TipCL.App/Session/SmokeRunner.cs:272` SMOKE-SHOT: 已打开「添加」抽屉
+- `src/TipCL.App/Session/SmokeRunner.cs:273` SMOKE-SHOT NOTE: 没能打开「添加」抽屉(抽屉入口未接线)
+- `src/TipCL.App/Session/SmokeRunner.cs:279` SMOKE-SHOT NOTE: 摆拍步骤抛异常(忽略,照常截图): {}: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:319` SMOKE-SHOT NOTE: 钩子抛异常: {}: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:350` SMOKE-SHOT NOTE: 反射选中失败: {}: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:380` SMOKE-SHOT NOTE: 反射打开抽屉失败: {}: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:419` --smoke:丢弃的首帧捕获失败(忽略): {}: {}
+- `src/TipCL.App/Session/SmokeRunner.cs:459` DIALOG-CLOSE: 宿主窗口已显示
+- `src/TipCL.App/Session/SmokeRunner.cs:467` 探针自身抛异常: 
+- `src/TipCL.App/Session/SmokeRunner.cs:477` 只关窗(WM_DELETE_WINDOW)
+- `src/TipCL.App/Session/SmokeRunner.cs:477` 点「{}」
+- `src/TipCL.App/Session/SmokeRunner.cs:478` 探针
+- `src/TipCL.App/Session/SmokeRunner.cs:478` {}应关窗
+- `src/TipCL.App/Session/SmokeRunner.cs:482` {}:对话框窗口没弹出来(ShowDialog 没跑起来)
+- `src/TipCL.App/Session/SmokeRunner.cs:495` {}:对话框里找不到文案为「{}」的按钮
+- `src/TipCL.App/Session/SmokeRunner.cs:499` DIALOG-CLOSE: 找到「{}」按钮 bounds={}x{}@{},{} enabled={}
+- `src/TipCL.App/Session/SmokeRunner.cs:504` {}:Task 超时没返回(await 卡住;窗口可见={})
+- `src/TipCL.App/Session/SmokeRunner.cs:506` {}:Task 返回 {},应为 {}
+- `src/TipCL.App/Session/SmokeRunner.cs:511` DIALOG-CLOSE: {}后窗口已关闭
+- `src/TipCL.App/Session/SmokeRunner.cs:513` {}:窗口没关(IsVisible 仍为 true)
+- `src/TipCL.App/Session/SmokeRunner.cs:516` {}:Dlg.AnyOpen 仍为 true,模态状态没退出
+- `src/TipCL.App/Session/SmokeRunner.cs:519` {}:窗口还挂在宿主 OwnedWindows 上
+- `src/TipCL.App/Session/SmokeRunner.cs:617` 启动页没起来(CurrentPage 不是 LaunchPage),探针没法继续
+- `src/TipCL.App/Session/SmokeRunner.cs:623` 启动页根内容不是 Panel,探针没法挂对照组
+- …… 另有 58 条(见 `--list-unwrapped` 全量输出)
+
 ### `src/TipCL.Core/Launcher/Mods.cs`(80 条)
 
 - `src/TipCL.Core/Launcher/Mods.cs:283`  返回空响应
@@ -496,51 +540,6 @@
 - `src/TipCL.Core/Launcher/Mods.cs:847` 前置 
 - `src/TipCL.Core/Launcher/Mods.cs:847`  下载失败,请到模组列表手动补装
 - …… 另有 40 条(见 `--list-unwrapped` 全量输出)
-
-### `src/TipCL.App/Session/SmokeRunner.cs`(77 条)
-
-- `src/TipCL.App/Session/SmokeRunner.cs:72` 安装 26.3(冒烟)
-- `src/TipCL.App/Session/SmokeRunner.cs:75` 下载 client.jar
-- `src/TipCL.App/Session/SmokeRunner.cs:77` 下载 client.jar …
-校验 sha1 …
-- `src/TipCL.App/Session/SmokeRunner.cs:78` 安装 fabric-loader(冒烟)
-- `src/TipCL.App/Session/SmokeRunner.cs:79` 连接超时
-- `src/TipCL.App/Session/SmokeRunner.cs:134` --smoke：未能捕获渲染帧
-- `src/TipCL.App/Session/SmokeRunner.cs:141` --smoke：已输出 {}
-- `src/TipCL.App/Session/SmokeRunner.cs:147` --smoke 失败: {}
-- `src/TipCL.App/Session/SmokeRunner.cs:193` --smoke:丢弃的首帧捕获失败(忽略): {}: {}
-- `src/TipCL.App/Session/SmokeRunner.cs:233` DIALOG-CLOSE: 宿主窗口已显示
-- `src/TipCL.App/Session/SmokeRunner.cs:241` 探针自身抛异常: 
-- `src/TipCL.App/Session/SmokeRunner.cs:251` 只关窗(WM_DELETE_WINDOW)
-- `src/TipCL.App/Session/SmokeRunner.cs:251` 点「{}」
-- `src/TipCL.App/Session/SmokeRunner.cs:252` 探针
-- `src/TipCL.App/Session/SmokeRunner.cs:252` {}应关窗
-- `src/TipCL.App/Session/SmokeRunner.cs:256` {}:对话框窗口没弹出来(ShowDialog 没跑起来)
-- `src/TipCL.App/Session/SmokeRunner.cs:269` {}:对话框里找不到文案为「{}」的按钮
-- `src/TipCL.App/Session/SmokeRunner.cs:273` DIALOG-CLOSE: 找到「{}」按钮 bounds={}x{}@{},{} enabled={}
-- `src/TipCL.App/Session/SmokeRunner.cs:278` {}:Task 超时没返回(await 卡住;窗口可见={})
-- `src/TipCL.App/Session/SmokeRunner.cs:280` {}:Task 返回 {},应为 {}
-- `src/TipCL.App/Session/SmokeRunner.cs:285` DIALOG-CLOSE: {}后窗口已关闭
-- `src/TipCL.App/Session/SmokeRunner.cs:287` {}:窗口没关(IsVisible 仍为 true)
-- `src/TipCL.App/Session/SmokeRunner.cs:290` {}:Dlg.AnyOpen 仍为 true,模态状态没退出
-- `src/TipCL.App/Session/SmokeRunner.cs:293` {}:窗口还挂在宿主 OwnedWindows 上
-- `src/TipCL.App/Session/SmokeRunner.cs:391` 启动页没起来(CurrentPage 不是 LaunchPage),探针没法继续
-- `src/TipCL.App/Session/SmokeRunner.cs:397` 启动页根内容不是 Panel,探针没法挂对照组
-- `src/TipCL.App/Session/SmokeRunner.cs:402` === POPUP-THEME 探针:浮层里靠隐式 ControlTheme 取模板的控件 ===
-- `src/TipCL.App/Session/SmokeRunner.cs:403` 列含义:主题=显式(控件自带 Theme)/隐式(靠 FluentTheme 隐式查找);
-- `src/TipCL.App/Session/SmokeRunner.cs:404` 模板=模板有没有套上;隐式主题查找=控件现在的查找链能否拿到 {x:Type 控件} 的 ControlTheme;
-- `src/TipCL.App/Session/SmokeRunner.cs:405` OK=有模板+有高度+可见
-- `src/TipCL.App/Session/SmokeRunner.cs:415` POPUP-THEME A 组裸 TextBox 的隐式主题查找={}
-- `src/TipCL.App/Session/SmokeRunner.cs:416`  [拿到 {}]
-- `src/TipCL.App/Session/SmokeRunner.cs:416`  [没拿到]
-- `src/TipCL.App/Session/SmokeRunner.cs:427` 真实配置浮层里没找到「更多设置」按钮,内存/分辨率那几行还是折叠的
-- `src/TipCL.App/Session/SmokeRunner.cs:438` 显式主题控件(正对照)
-- `src/TipCL.App/Session/SmokeRunner.cs:459` 组  控件                 类型         主题  模板  隐式主题查找 Bounds(WxH)   Desired(WxH)  可见/有效  视觉根  判定
-- `src/TipCL.App/Session/SmokeRunner.cs:470` POPUP-THEME 结论 {}: {}/{} 个控件「有模板 + 有高度 + 可见」
-- `src/TipCL.App/Session/SmokeRunner.cs:476` 组 {} 有控件没画出模板/尺寸({})
-- `src/TipCL.App/Session/SmokeRunner.cs:480` POPUP-THEME 注意:组 C(不挂树的 Popup)竟然全绿 —— 说明本机平台上未挂树也继承到了宿主链,根因结论需要重判
-- `src/TipCL.App/Session/SmokeRunner.cs:484` POPUP-THEME 宿主: 页面根 Bounds={}x{} 
-- …… 另有 37 条(见 `--list-unwrapped` 全量输出)
 
 ### `src/TipCL.Core/Launcher/Ai/AiData.cs`(77 条)
 
@@ -678,91 +677,92 @@
 
 ### `src/TipCL.App/Common/Api.cs`(69 条)
 
-- `src/TipCL.App/Common/Api.cs:119` API {} 返回 {},无法转为 {}
-- `src/TipCL.App/Common/Api.cs:135` TryCall {} 失败,回落默认值: {}: {}
-- `src/TipCL.App/Common/Api.cs:157` 任务开始 {} {}
-- `src/TipCL.App/Common/Api.cs:162` 任务完成 {} {}
-- `src/TipCL.App/Common/Api.cs:168` 任务取消 {} {}
-- `src/TipCL.App/Common/Api.cs:169` 已取消 `[已有译文]`
-- `src/TipCL.App/Common/Api.cs:174` 任务失败 {} {}
-- `src/TipCL.App/Common/Api.cs:265` 没有可用的下载地址
-- `src/TipCL.App/Common/Api.cs:407` 已保存 (
-- `src/TipCL.App/Common/Api.cs:447` 下载 Java 
-- `src/TipCL.App/Common/Api.cs:450` 下载 Adoptium Java 
-- `src/TipCL.App/Common/Api.cs:452`  就绪: 
-- `src/TipCL.App/Common/Api.cs:515` 已是最新版本 `[已有译文]`
-- `src/TipCL.App/Common/Api.cs:518` 下载更新 `[已有译文]`
-- `src/TipCL.App/Common/Api.cs:520` 更新包已下载: 
-- `src/TipCL.App/Common/Api.cs:638` 请打开 {} 并输入代码 {}
-- `src/TipCL.App/Common/Api.cs:647` 登录成功:
-- `src/TipCL.App/Common/Api.cs:658` 皮肤站登录成功:
-- `src/TipCL.App/Common/Api.cs:667` 统一通行证登录成功:
-- `src/TipCL.App/Common/Api.cs:953`  · 独立 mods
-- `src/TipCL.App/Common/Api.cs:960` 大锅饭(所有版本共用)
-- `src/TipCL.App/Common/Api.cs:965`  · 独立存档
-- `src/TipCL.App/Common/Api.cs:1142` 修复版本 
-- `src/TipCL.App/Common/Api.cs:1145` 修复 
-- `src/TipCL.App/Common/Api.cs:1145` :校验并补全缺失文件
-- `src/TipCL.App/Common/Api.cs:1152` 导出启动脚本 
-- `src/TipCL.App/Common/Api.cs:1160` 已写入 
-- `src/TipCL.App/Common/Api.cs:1180` 导出整合包 
-- `src/TipCL.App/Common/Api.cs:1188` 已导出 
-- `src/TipCL.App/Common/Api.cs:1192` 检查模组更新 
-- `src/TipCL.App/Common/Api.cs:1226` 正在从  `[已有译文]`
-- `src/TipCL.App/Common/Api.cs:1226`  迁移...
-- `src/TipCL.App/Common/Api.cs:1238` 已导入 {} 个版本(含各版本用到的 libraries)
-- `src/TipCL.App/Common/Api.cs:1239` 已导入账号: 
-- `src/TipCL.App/Common/Api.cs:1239` 、 `[已有译文]`
-- `src/TipCL.App/Common/Api.cs:1258` 备份存档 
-- `src/TipCL.App/Common/Api.cs:1262` 存档备份完成
-- `src/TipCL.App/Common/Api.cs:1333` IApi 尚未实现方法 {}(M2-B0 方法表之外,属 M3 或未搬后端能力)
-- `src/TipCL.App/Common/Api.cs:1466` 安装模组: 
-- `src/TipCL.App/Common/Api.cs:1476` 从 CurseForge 安装模组 id=
+- `src/TipCL.App/Common/Api.cs:124` API {} 返回 {},无法转为 {}
+- `src/TipCL.App/Common/Api.cs:140` TryCall {} 失败,回落默认值: {}: {}
+- `src/TipCL.App/Common/Api.cs:162` 任务开始 {} {}
+- `src/TipCL.App/Common/Api.cs:167` 任务完成 {} {}
+- `src/TipCL.App/Common/Api.cs:173` 任务取消 {} {}
+- `src/TipCL.App/Common/Api.cs:174` 已取消 `[已有译文]`
+- `src/TipCL.App/Common/Api.cs:179` 任务失败 {} {}
+- `src/TipCL.App/Common/Api.cs:331` 没有可用的下载地址
+- `src/TipCL.App/Common/Api.cs:473` 已保存 (
+- `src/TipCL.App/Common/Api.cs:513` 下载 Java 
+- `src/TipCL.App/Common/Api.cs:516` 下载 Adoptium Java 
+- `src/TipCL.App/Common/Api.cs:518`  就绪: 
+- `src/TipCL.App/Common/Api.cs:581` 已是最新版本 `[已有译文]`
+- `src/TipCL.App/Common/Api.cs:584` 下载更新 `[已有译文]`
+- `src/TipCL.App/Common/Api.cs:586` 更新包已下载: 
+- `src/TipCL.App/Common/Api.cs:704` 请打开 {} 并输入代码 {}
+- `src/TipCL.App/Common/Api.cs:713` 登录成功:
+- `src/TipCL.App/Common/Api.cs:724` 皮肤站登录成功:
+- `src/TipCL.App/Common/Api.cs:733` 统一通行证登录成功:
+- `src/TipCL.App/Common/Api.cs:1044`  · 独立 mods
+- `src/TipCL.App/Common/Api.cs:1051` 大锅饭(所有版本共用)
+- `src/TipCL.App/Common/Api.cs:1056`  · 独立存档
+- `src/TipCL.App/Common/Api.cs:1233` 修复版本 
+- `src/TipCL.App/Common/Api.cs:1236` 修复 
+- `src/TipCL.App/Common/Api.cs:1236` :校验并补全缺失文件
+- `src/TipCL.App/Common/Api.cs:1243` 导出启动脚本 
+- `src/TipCL.App/Common/Api.cs:1251` 已写入 
+- `src/TipCL.App/Common/Api.cs:1271` 导出整合包 
+- `src/TipCL.App/Common/Api.cs:1279` 已导出 
+- `src/TipCL.App/Common/Api.cs:1309` 检查模组更新 
+- `src/TipCL.App/Common/Api.cs:1343` 正在从  `[已有译文]`
+- `src/TipCL.App/Common/Api.cs:1343`  迁移...
+- `src/TipCL.App/Common/Api.cs:1355` 已导入 {} 个版本(含各版本用到的 libraries)
+- `src/TipCL.App/Common/Api.cs:1356` 已导入账号: 
+- `src/TipCL.App/Common/Api.cs:1356` 、 `[已有译文]`
+- `src/TipCL.App/Common/Api.cs:1375` 备份存档 
+- `src/TipCL.App/Common/Api.cs:1379` 存档备份完成
+- `src/TipCL.App/Common/Api.cs:1450` IApi 尚未实现方法 {}(M2-B0 方法表之外,属 M3 或未搬后端能力)
+- `src/TipCL.App/Common/Api.cs:1583` 安装模组: 
+- `src/TipCL.App/Common/Api.cs:1593` 从 CurseForge 安装模组 id=
 - …… 另有 29 条(见 `--list-unwrapped` 全量输出)
 
-### `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs`(61 条)
+### `src/TipCL.Core/Launcher/Ai/Tools.cs`(64 条)
 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:199` 页签显示:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:203` 「设置」页签始终显示,否则没有入口改回来
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:216` 上移页签:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:217` 下移页签:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:234` Linux 标题栏没有桥接药丸钮:开关会写入文档,但本树无宿主可显隐
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:253` 标题栏:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:266` 标题栏:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:297` 自定义布局:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:300` 单块页(下载与网络)也能进编辑态:可以调外观、标题或先隐藏
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:418` 恢复默认分栏:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:420` 当前 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:429` 全部复位分栏
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:444` 已复位 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:444`  处
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:455` 星号 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:457` 现状:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:457`  · 留白 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:492` 自建区块加到页面
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:493` 加到页面
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:493` 选一个页面;添加后会自动跳过去,区块立刻上屏
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:506` 添加部件:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:508` 可选部件
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:514` 还没有自建区块:上面任意一行点「添加」即可
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:526` 删除部件:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:546` 不支持的部件类型
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:551` 写盘失败
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:585` 区块已写入布局文档,下次打开该页生效
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:592` 区块已出现在当前页,可在右键「自定义布局...」里拖动
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:624` 写盘失败
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:627` 已删除自建区块
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:649` 导入布局文件
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:650` 导出布局文件
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:652` 当前方案:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:690` 应用方案:
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:699` 我的布局 
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:710` 布局方案「
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:710` 」已保存
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:722` 布局方案「
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:722` 」已应用
-- `src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs:722` 原来的布局已存为方案「
-- …… 另有 21 条(见 `--list-unwrapped` 全量输出)
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:25` [
+        {"type":"function","function":{"name":"ask_user","description":"向用户弹出结构化选择题。需要用户选实例、加载器、搜到多个结果、冲突留哪个时必须用这个,不要只在文字里问。界面会自动加「其他」让用户自己填。没选完之前不要调用 install
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:33` {"type":"function","function":{"name":"search_mods","description":"搜索模组(支持中文名)。同一轮用户请求只调用一次;搜完必须 ask_user 让用户选,禁止换词再搜。","parameters":{"type":"object","propertie
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:41` {"type":"function","function":{"name":"install_game","description":"真正开始下载/安装 Minecraft。用户已选定版本后必须调用这个,否则不会下载。纯原版 loader 填「无」。","parameters":{"type":"object","p
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:50` {"type":"function","function":{"name":"create_instance","description":"新建隔离实例,装整合包前建议先建","parameters":{"type":"object","properties":{"name":{"type":"string"}},"
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:60` {"type":"function","function":{"name":"plan_instance_upgrade","description":"升级整合包/实例前先出计划(只读,联网):逐个检查已装模组在 Modrinth/CurseForge 上有没有目标 MC 版本+加载器的版本,列出可升级/缺失/替代建
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:71` {"type":"function","function":{"name":"diagnose_launch","description":"分析启动失败:规则扫 latest.log 和崩溃报告","parameters":{"type":"object","properties":{"instance":{"typ
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:307` 停用
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:307` 别加载
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:307` 不加载
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:307` 模组关掉
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:307` 关掉这个模组
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:310` 卸了
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:310` 卸掉
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发到群里
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发给群里
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发给作者
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发给开发
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发给管理员
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发我一份
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发你一份
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 发给我一份
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 整理一份
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 整理一下发
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:312` 导出一下
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 建个文件
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 写个说明
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 写点说明
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 写进文件
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 存到文件
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:315` 保存到文件
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 是什么模组
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 哪个模组
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 这个 jar
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 这个jar
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` jar 是什么
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 装的是哪个版本
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:318` 装的哪个版本
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:321` 运行环境 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:321` 运行库
+- `src/TipCL.Core/Launcher/Ai/Tools.cs:321` java 环境
+- …… 另有 24 条(见 `--list-unwrapped` 全量输出)
 
 ### `src/TipCL.Core/Launcher/DownloadManager.cs`(61 条)
 
@@ -808,49 +808,93 @@
 - `src/TipCL.Core/Launcher/DownloadManager.cs:763` 分片下载 %s：%d 段，共 %s
 - …… 另有 21 条(见 `--list-unwrapped` 全量输出)
 
-### `src/TipCL.Core/Launcher/Ai/ToolRunner.cs`(61 条)
+### `src/TipCL.Core/Launcher/Ai/ToolRunner.cs`(59 条)
 
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:89` 用户开启了「不询问」模式 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:103` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:111` 规则允许 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:112` 这条操作被你的规则禁止 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:113` 规则要求先询问 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:121` 未知工具 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:125` 只读操作
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:133` 免确认模式 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:135` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:137` 删除操作仍需确认 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:138` 写操作直接执行
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:140` 删除/启动操作仍需确认 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:141` 安装/下载类直接执行
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:143` 文件类修改直接执行
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:144` 这类操作需要确认
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:147` 用户开启了「不询问」模式 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:150` 高风险操作需要确认 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:151` 写操作需要确认 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:196` [权限设置] 用户选了「全自动」：写操作直接执行，不会弹确认。你仍要先用一句话说明将要做什么。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:197` [权限设置] 用户选了「只看不动」：你只能查看和诊断，不能安装/删除/改配置。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:198` [权限设置] 写操作会直接执行；删除实例、删除模组前仍会先询问，要等用户点了才执行。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:199` [权限设置] 用户选了「不询问」：需要确认的写操作会被直接拒绝，只读查看照常。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:200` [权限设置] 文件类修改直接执行；安装、删除、启动前会弹确认，要等用户点了才执行。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:201` [权限设置] 安装、删除、禁用、改配置、启动这类写操作执行前都会弹确认，用户点了才会真的执行；查看类操作不弹。被拒绝时不要重复发起同一操作，改为说明原因。
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:262` 未知工具 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:263` 没有这个工具: 
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:270` [钩子] 已拦截:
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:271` 这一步被工具钩子拦下了:
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:283` 已拒绝:
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:285` 当前是「只看不动」档位,不能执行写操作
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:285` 当前权限档位不允许这一步
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:291` 需要用户确认
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:292` 这一步需要用户确认,但界面没有接确认回调
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:311` 用户拒绝
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:312` 用户拒绝了这一步
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:328` 已停止 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:329` 用户停止了这次操作
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:335` 失败: 
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:344` 免确认模式 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:345` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
-- …… 另有 21 条(见 `--list-unwrapped` 全量输出)
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:129` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:137` 规则允许 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:138` 这条操作被你的规则禁止 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:139` 规则要求先询问 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:147` 未知工具 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:151` 只读操作
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:159` 免确认模式 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:161` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:163` 删除操作仍需确认 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:164` 写操作直接执行
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:166` 删除/启动操作仍需确认 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:167` 安装/下载类直接执行
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:169` 文件类修改直接执行
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:170` 这类操作需要确认
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:179` 高风险操作需要确认 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:180` 写操作需要确认 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:231` [权限设置] 用户选了「全自动」：写操作直接执行，不会弹确认。你仍要先用一句话说明将要做什么。
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:232` [权限设置] 用户选了「只看不动」：你只能查看和诊断，不能安装/删除/改配置。
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:233` [权限设置] 写操作会直接执行；删除实例、删除模组前仍会先询问，要等用户点了才执行。
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:237` [权限设置] 文件类修改直接执行；安装、删除、启动前会弹确认，要等用户点了才执行。
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:238` [权限设置] 安装、删除、禁用、改配置、启动这类写操作执行前都会弹确认，用户点了才会真的执行；查看类操作不弹。被拒绝时不要重复发起同一操作，改为说明原因。
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:302` 未知工具 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:303` 没有这个工具: 
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:310` [钩子] 已拦截:
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:311` 这一步被工具钩子拦下了:
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:323` 已拒绝:
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:325` 当前是「只看不动」档位,不能执行写操作
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:325` 当前权限档位不允许这一步
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:331` 需要用户确认
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:332` 这一步需要用户确认,但界面没有接确认回调
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:359` 用户拒绝
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:360` 用户拒绝了这一步
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:381` 失败: 
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:389` 已停止 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:390` 用户停止了这次操作
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:396` 失败: 
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:405` 免确认模式 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:406` 当前是「只看不动」模式，不能执行这类操作 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:407` 外部 MCP 工具能力未知，需确认
+- `src/TipCL.Core/Launcher/Ai/ToolRunner.cs:546` 全部 `[已有译文]`
+- …… 另有 19 条(见 `--list-unwrapped` 全量输出)
+
+### `src/TipCL.Core/Launcher/Ai/Client.cs`(51 条)
+
+- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 上下文长度
+- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 上下文过长
+- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 输入过长
+- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 请求过长
+- `src/TipCL.Core/Launcher/Ai/Client.cs:22` 超出长度
+- `src/TipCL.Core/Launcher/Ai/Client.cs:28` 令牌无效 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:44` 限制
+- `src/TipCL.Core/Launcher/Ai/Client.cs:44` 额度
+- `src/TipCL.Core/Launcher/Ai/Client.cs:48` 超时
+- `src/TipCL.Core/Launcher/Ai/Client.cs:52` 连不上
+- `src/TipCL.Core/Launcher/Ai/Client.cs:52` 网络
+- `src/TipCL.Core/Launcher/Ai/Client.cs:198` 自定义 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:268` 请在设置里填写「自定义 OpenAI 兼容端点」的地址（到 /v1 为止）
+- `src/TipCL.Core/Launcher/Ai/Client.cs:281` 这个版本没有内置 AI 网关，请到「设置 → AI 助手」切到「自定义 OpenAI 兼容端点」
+- `src/TipCL.Core/Launcher/Ai/Client.cs:335` 已连通
+- `src/TipCL.Core/Launcher/Ai/Client.cs:339` 内置网关正常，模型 
+- `src/TipCL.Core/Launcher/Ai/Client.cs:344` 自定义端点正常，可用模型 
+- `src/TipCL.Core/Launcher/Ai/Client.cs:344`  个，例如 
+- `src/TipCL.Core/Launcher/Ai/Client.cs:346` 自定义端点已连通
+- `src/TipCL.Core/Launcher/Ai/Client.cs:389` 模型列表接口返回的不是 JSON（可能网关未启用该接口）
+- `src/TipCL.Core/Launcher/Ai/Client.cs:393` 模型列表接口返回格式不对
+- `src/TipCL.Core/Launcher/Ai/Client.cs:438` 接口错误
+- `src/TipCL.Core/Launcher/Ai/Client.cs:480` 接口错误
+- `src/TipCL.Core/Launcher/Ai/Client.cs:483` 接口错误
+- `src/TipCL.Core/Launcher/Ai/Client.cs:636` 接口超时，正在换一次非流式
+- `src/TipCL.Core/Launcher/Ai/Client.cs:672` 工具参数不完整，正在换一次非流式
+- `src/TipCL.Core/Launcher/Ai/Client.cs:774` 工具参数不完整，正在换一次非流式
+- `src/TipCL.Core/Launcher/Ai/Client.cs:806` 工具参数不完整，正在换一次非流式
+- `src/TipCL.Core/Launcher/Ai/Client.cs:831` 接口没有返回内容
+- `src/TipCL.Core/Launcher/Ai/Client.cs:848` 已停止 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:850` 连不上接口: 
+- `src/TipCL.Core/Launcher/Ai/Client.cs:909` ： `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:913` ： `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:922` （这些图片没能附上：
+- `src/TipCL.Core/Launcher/Ai/Client.cs:922` ； `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:922` ） `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/Client.cs:935` （用户附了 
+- `src/TipCL.Core/Launcher/Ai/Client.cs:935`  张图片，但当前模型不支持看图，已省略。如需识别图片，请在设置里换成支持图片的模型。）
+- `src/TipCL.Core/Launcher/Ai/Client.cs:947` 还没选模型：到「设置 → AI 助手」刷新模型列表后选一个
+- `src/TipCL.Core/Launcher/Ai/Client.cs:979` 已停止 `[已有译文]`
+- …… 另有 11 条(见 `--list-unwrapped` 全量输出)
 
 ### `src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs`(49 条)
 
@@ -896,50 +940,6 @@
 
 - `src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs:232` 不包含账号密码、存档内容与聊天记录。
 - …… 另有 9 条(见 `--list-unwrapped` 全量输出)
-
-### `src/TipCL.Core/Launcher/Ai/Client.cs`(47 条)
-
-- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 上下文长度
-- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 上下文过长
-- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 输入过长
-- `src/TipCL.Core/Launcher/Ai/Client.cs:21` 请求过长
-- `src/TipCL.Core/Launcher/Ai/Client.cs:22` 超出长度
-- `src/TipCL.Core/Launcher/Ai/Client.cs:28` 令牌无效 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:32` 限制
-- `src/TipCL.Core/Launcher/Ai/Client.cs:32` 额度
-- `src/TipCL.Core/Launcher/Ai/Client.cs:36` 超时
-- `src/TipCL.Core/Launcher/Ai/Client.cs:40` 连不上
-- `src/TipCL.Core/Launcher/Ai/Client.cs:40` 网络
-- `src/TipCL.Core/Launcher/Ai/Client.cs:97` 自定义 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:161` 请在设置里填写「自定义 OpenAI 兼容端点」的地址（到 /v1 为止）
-- `src/TipCL.Core/Launcher/Ai/Client.cs:174` 这个版本没有内置 AI 网关，请到「设置 → AI 助手」切到「自定义 OpenAI 兼容端点」
-- `src/TipCL.Core/Launcher/Ai/Client.cs:227` 已连通
-- `src/TipCL.Core/Launcher/Ai/Client.cs:231` 内置网关正常，模型 
-- `src/TipCL.Core/Launcher/Ai/Client.cs:236` 自定义端点正常，可用模型 
-- `src/TipCL.Core/Launcher/Ai/Client.cs:236`  个，例如 
-- `src/TipCL.Core/Launcher/Ai/Client.cs:238` 自定义端点已连通
-- `src/TipCL.Core/Launcher/Ai/Client.cs:281` 模型列表接口返回的不是 JSON（可能网关未启用该接口）
-- `src/TipCL.Core/Launcher/Ai/Client.cs:285` 模型列表接口返回格式不对
-- `src/TipCL.Core/Launcher/Ai/Client.cs:330` 接口错误
-- `src/TipCL.Core/Launcher/Ai/Client.cs:372` 接口错误
-- `src/TipCL.Core/Launcher/Ai/Client.cs:375` 接口错误
-- `src/TipCL.Core/Launcher/Ai/Client.cs:503` 接口超时，正在换一次非流式
-- `src/TipCL.Core/Launcher/Ai/Client.cs:539` 工具参数不完整，正在换一次非流式
-- `src/TipCL.Core/Launcher/Ai/Client.cs:641` 工具参数不完整，正在换一次非流式
-- `src/TipCL.Core/Launcher/Ai/Client.cs:673` 工具参数不完整，正在换一次非流式
-- `src/TipCL.Core/Launcher/Ai/Client.cs:698` 接口没有返回内容
-- `src/TipCL.Core/Launcher/Ai/Client.cs:715` 已停止 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:717` 连不上接口: 
-- `src/TipCL.Core/Launcher/Ai/Client.cs:776` ： `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:780` ： `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:789` （这些图片没能附上：
-- `src/TipCL.Core/Launcher/Ai/Client.cs:789` ； `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:789` ） `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/Client.cs:802` （用户附了 
-- `src/TipCL.Core/Launcher/Ai/Client.cs:802`  张图片，但当前模型不支持看图，已省略。如需识别图片，请在设置里换成支持图片的模型。）
-- `src/TipCL.Core/Launcher/Ai/Client.cs:814` 还没选模型：到「设置 → AI 助手」刷新模型列表后选一个
-- `src/TipCL.Core/Launcher/Ai/Client.cs:845` 已停止 `[已有译文]`
-- …… 另有 7 条(见 `--list-unwrapped` 全量输出)
 
 ### `src/TipCL.App/Ui/ThemeGalleryPage.cs`(45 条)
 
@@ -1053,24 +1053,24 @@
 - `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:215` - 模组 
 - `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:215`  个(✗ = 已禁用):
 - `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:224` - 读取模组清单失败:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:229` ## 四、硬件摘要
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:232` - 内存:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:232`  MB(可用 
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:233` - 显卡:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:233` 未识别
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:233`  MB 显存)
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:236` - 概要:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:238` - 分配给游戏:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:238` 默认 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:243` ## 五、日志关键片段
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:256` (没找到 latest.log / 崩溃报告)
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:301` - **用户**:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:311` - 调用工具:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:311` 、 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:315` - **助手**:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:322`   - 结果:
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:327` - …(更早的对话省略)
-- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:388` TipCL-诊断报告-
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:247` 口径:rounds = 各次 TurnSummary 的 rounds 之和;tool_calls = ToolStarted 事件数;
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:248` tool_failure_rate = 失败 / 调用;compacts = 主动(auto)+ 被动(reactive);
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:265` - 内存:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:265`  MB(可用 
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:266` - 显卡:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:266` 未识别
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:266`  MB 显存)
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:269` - 概要:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:271` - 分配给游戏:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:271` 默认 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:289` (没找到 latest.log / 崩溃报告)
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:334` - **用户**:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:344` - 调用工具:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:344` 、 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:348` - **助手**:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:355`   - 结果:
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:360` - …(更早的对话省略)
+- `src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs:439` TipCL-诊断报告-
 - …… 另有 2 条(见 `--list-unwrapped` 全量输出)
 
 ### `src/TipCL.Core/Launcher/Ai/ToolRunner.AcctLayoutMp.cs`(41 条)
@@ -1165,48 +1165,6 @@
 - `src/TipCL.Core/Launcher/Ai/LayoutTools.cs:471` 、 `[已有译文]`
 - `src/TipCL.Core/Launcher/Ai/LayoutTools.cs:471`  按安全规定先保持关闭,要用的话请用户自己到 设置 → 布局 → 自建区块 里开启。
 
-### `src/TipCL.App/Pages/Ai/AiPage.cs`(37 条)
-
-- `src/TipCL.App/Pages/Ai/AiPage.cs:36` 帮我看一下这次崩溃是什么原因
-- `src/TipCL.App/Pages/Ai/AiPage.cs:37` Fabric 和 Forge 有什么区别,我该选哪个
-- `src/TipCL.App/Pages/Ai/AiPage.cs:38` 这个版本装了什么模组,有冲突吗
-- `src/TipCL.App/Pages/Ai/AiPage.cs:39` 内存设多少合适
-- `src/TipCL.App/Pages/Ai/AiPage.cs:103` 上下文占用:按本会话每轮平均输入估算
-- `src/TipCL.App/Pages/Ai/AiPage.cs:105` 问启动、模组、崩溃都行;输入 / 看命令
-- `src/TipCL.App/Pages/Ai/AiPage.cs:124` 附一张图(也可以直接粘贴或拖进来)
-- `src/TipCL.App/Pages/Ai/AiPage.cs:212` 自定义端点
-- `src/TipCL.App/Pages/Ai/AiPage.cs:230` 还没配置 AI 接入方式:到「设置 → 通用」填好地址与密钥后即可对话
-- `src/TipCL.App/Pages/Ai/AiPage.cs:236` 下面几句最常问,点一下直接发
-- `src/TipCL.App/Pages/Ai/AiPage.cs:280` 助手记忆
-- `src/TipCL.App/Pages/Ai/AiPage.cs:351` 这条命令还没接上
-- `src/TipCL.App/Pages/Ai/AiPage.cs:417` 对话没存下来
-- `src/TipCL.App/Pages/Ai/AiPage.cs:467` 已开新对话
-- `src/TipCL.App/Pages/Ai/AiPage.cs:467` 上一段对话还在存档里
-- `src/TipCL.App/Pages/Ai/AiPage.cs:475` 正在生成中
-- `src/TipCL.App/Pages/Ai/AiPage.cs:491` 没有可撤回的一轮
-- `src/TipCL.App/Pages/Ai/AiPage.cs:491` 这个对话还没有你发的消息
-- `src/TipCL.App/Pages/Ai/AiPage.cs:496` 没有可撤回的一轮
-- `src/TipCL.App/Pages/Ai/AiPage.cs:515` 已还原 
-- `src/TipCL.App/Pages/Ai/AiPage.cs:515`  个改过的文件
-- `src/TipCL.App/Pages/Ai/AiPage.cs:516` 这一轮没有改过文件
-- `src/TipCL.App/Pages/Ai/AiPage.cs:516` 这一轮没有磁盘改动
-- `src/TipCL.App/Pages/Ai/AiPage.cs:517` 已撤回上一轮
-- `src/TipCL.App/Pages/Ai/AiPage.cs:545` (估算)
-- `src/TipCL.App/Pages/Ai/AiPage.cs:547` 本会话:输入 {} / 输出 {} tokens{}
-
-- `src/TipCL.App/Pages/Ai/AiPage.cs:548` 上下文窗口 {},圆环为每轮平均占用的估算
-- `src/TipCL.App/Pages/Ai/AiPage.cs:579` 
-点击清空
-- `src/TipCL.App/Pages/Ai/AiPage.cs:593` 先写点内容
-- `src/TipCL.App/Pages/Ai/AiPage.cs:610` 还没配置 AI
-- `src/TipCL.App/Pages/Ai/AiPage.cs:610` 到「设置 → 通用」填好接入方式与密钥
-- `src/TipCL.App/Pages/Ai/AiPage.cs:632` 图片会被省略。
-- `src/TipCL.App/Pages/Ai/AiPage.cs:650` 正在生成...
-- `src/TipCL.App/Pages/Ai/AiPage.cs:699` 上下文太长
-- `src/TipCL.App/Pages/Ai/AiPage.cs:699` 已把较早的对话压成摘要,继续问就行
-- `src/TipCL.App/Pages/Ai/AiPage.cs:893` 正在重试
-- `src/TipCL.App/Pages/Ai/AiPage.cs:941` 刚才那一步失败了,再试一次
-
 ### `src/TipCL.App/Pages/Version/VersionManagePage.cs`(37 条)
 
 - `src/TipCL.App/Pages/Version/VersionManagePage.cs:100` 点左侧「添加或导入」,或到「下载」页装一个
@@ -1250,42 +1208,84 @@
 - `src/TipCL.App/Pages/Version/VersionManagePage.cs:826` 可导入 {} 个版本:{}
 - `src/TipCL.App/Pages/Version/VersionManagePage.cs:856` 版本管理操作失败: 
 
-### `src/TipCL.Core/Launcher/Ai/AiAgent.cs`(32 条)
+### `src/TipCL.App/Pages/Ai/AiPage.cs`(34 条)
 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:112` # 当前状态
+- `src/TipCL.App/Pages/Ai/AiPage.cs:36` 帮我看一下这次崩溃是什么原因
+- `src/TipCL.App/Pages/Ai/AiPage.cs:37` Fabric 和 Forge 有什么区别,我该选哪个
+- `src/TipCL.App/Pages/Ai/AiPage.cs:38` 这个版本装了什么模组,有冲突吗
+- `src/TipCL.App/Pages/Ai/AiPage.cs:39` 内存设多少合适
+- `src/TipCL.App/Pages/Ai/AiPage.cs:107` 上下文占用:按本会话每轮平均输入估算
+- `src/TipCL.App/Pages/Ai/AiPage.cs:109` 问启动、模组、崩溃都行;输入 / 看命令
+- `src/TipCL.App/Pages/Ai/AiPage.cs:128` 附一张图(也可以直接粘贴或拖进来)
+- `src/TipCL.App/Pages/Ai/AiPage.cs:216` 自定义端点
+- `src/TipCL.App/Pages/Ai/AiPage.cs:234` 还没配置 AI 接入方式:到「设置 → 通用」填好地址与密钥后即可对话
+- `src/TipCL.App/Pages/Ai/AiPage.cs:240` 下面几句最常问,点一下直接发
+- `src/TipCL.App/Pages/Ai/AiPage.cs:284` 助手记忆
+- `src/TipCL.App/Pages/Ai/AiPage.cs:355` 这条命令还没接上
+- `src/TipCL.App/Pages/Ai/AiPage.cs:421` 对话没存下来
+- `src/TipCL.App/Pages/Ai/AiPage.cs:471` 已开新对话
+- `src/TipCL.App/Pages/Ai/AiPage.cs:471` 上一段对话还在存档里
+- `src/TipCL.App/Pages/Ai/AiPage.cs:479` 正在生成中
+- `src/TipCL.App/Pages/Ai/AiPage.cs:495` 没有可撤回的一轮
+- `src/TipCL.App/Pages/Ai/AiPage.cs:495` 这个对话还没有你发的消息
+- `src/TipCL.App/Pages/Ai/AiPage.cs:500` 没有可撤回的一轮
+- `src/TipCL.App/Pages/Ai/AiPage.cs:519` 已还原 
+- `src/TipCL.App/Pages/Ai/AiPage.cs:519`  个改过的文件
+- `src/TipCL.App/Pages/Ai/AiPage.cs:520` 这一轮没有改过文件
+- `src/TipCL.App/Pages/Ai/AiPage.cs:520` 这一轮没有磁盘改动
+- `src/TipCL.App/Pages/Ai/AiPage.cs:521` 已撤回上一轮
+- `src/TipCL.App/Pages/Ai/AiPage.cs:595` 
+点击清空
+- `src/TipCL.App/Pages/Ai/AiPage.cs:609` 先写点内容
+- `src/TipCL.App/Pages/Ai/AiPage.cs:626` 还没配置 AI
+- `src/TipCL.App/Pages/Ai/AiPage.cs:626` 到「设置 → 通用」填好接入方式与密钥
+- `src/TipCL.App/Pages/Ai/AiPage.cs:648` 图片会被省略。
+- `src/TipCL.App/Pages/Ai/AiPage.cs:666` 正在生成...
+- `src/TipCL.App/Pages/Ai/AiPage.cs:717` 上下文太长
+- `src/TipCL.App/Pages/Ai/AiPage.cs:717` 已把较早的对话压成摘要,继续问就行
+- `src/TipCL.App/Pages/Ai/AiPage.cs:911` 正在重试
+- `src/TipCL.App/Pages/Ai/AiPage.cs:959` 刚才那一步失败了,再试一次
 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:113` - 默认实例: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:113` (无)
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:114` - 本次会话实例: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:115` - 本次会话版本: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:115` (未指定)
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:116` - 数据目录: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:117` - 时间: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:149` messages 不能为空
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:184` 上下文反复逼近窗口上限,已中断本轮以保护额度
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:252` 正在整理...
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:264` 步骤太多,正在收尾...
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:265` 工具轮数已达上限。请直接用已有信息回答用户,不要再调用工具。
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:343` 这一步的改动无法回退:
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:366` 正在压缩历史...
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:420`  [调用工具: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:436` [子任务] 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:436` 
+### `src/TipCL.Core/Launcher/Ai/AiAgent.cs`(33 条)
+
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:202` # 当前状态
+
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:203` - 默认实例: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:203` (无)
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:204` - 本次会话实例: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:205` - 本次会话版本: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:205` (未指定)
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:206` - 数据目录: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:207` - 时间: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:239` messages 不能为空
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:351` 已停止 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:486` 正在整理...
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:492` 步骤太多,正在收尾...
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:493` 工具轮数已达上限。请直接用已有信息回答用户,不要再调用工具。
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:684` 这一步的改动无法回退:
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:708` 正在压缩历史...
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1190` 【已有摘要(更早的对话)】
+
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1190` 
+【以下是需要并入摘要的新增对话】
+
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1236`  [调用工具: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1249` [子任务] 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1249` 
 相关背景:
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:466` 子代理执行失败: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:471` 子代理未得出结论(停止原因: 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:538` 限流
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:539` 超时
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:540` 网络异常
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:541` 连接中断
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:542` 出错 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:544` 接口
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:544` ,正在重试(第 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:544`  次,约 
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:545`  秒后)
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:574` 已停止 `[已有译文]`
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:696` AI 接口出错
-- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:723` AI 对话异常:
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1283` 子代理执行失败: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1290` 子代理未得出结论(停止原因: 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1417` 限流
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1418` 超时
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1419` 网络异常
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1420` 连接中断
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1421` 出错 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1423` 接口
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1423` ,正在重试(第 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1423`  次,约 
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1424`  秒后)
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1669` AI 接口出错 `[已有译文]`
+- `src/TipCL.Core/Launcher/Ai/AiAgent.cs:1696` AI 对话异常:
 
 ### `src/TipCL.Core/Launcher/DownloadTracker.cs`(30 条)
 
@@ -1356,6 +1356,6 @@
 
 <!-- I18N-GUARD-BEGIN -->
 ```json
-{"cjk_literals": 5941, "files": 177, "generated": "2026-11-21T15:10:26", "per_file": {"src/TipCL.App/Common/AccountGate.cs": 2, "src/TipCL.App/Common/Ai/AiService.cs": 2, "src/TipCL.App/Common/Api.cs": 69, "src/TipCL.App/Common/AppLog.cs": 2, "src/TipCL.App/Common/Dlg.cs": 5, "src/TipCL.App/Common/FeedbackConsent.cs": 2, "src/TipCL.App/Common/FileDrop.cs": 11, "src/TipCL.App/Common/FileKinds.cs": 27, "src/TipCL.App/Common/FpsOverlay.cs": 2, "src/TipCL.App/Common/ImportBatch.cs": 2, "src/TipCL.App/Common/Launch/LaunchCore.cs": 17, "src/TipCL.App/Common/Motion.cs": 1, "src/TipCL.App/Common/SelfUpdate.cs": 2, "src/TipCL.App/Common/TaskStore.cs": 1, "src/TipCL.App/Controls/PageLayoutHost.cs": 14, "src/TipCL.App/Pages/AccountPage.cs": 23, "src/TipCL.App/Pages/Ai/AiBubble.cs": 3, "src/TipCL.App/Pages/Ai/AiChatOps.cs": 10, "src/TipCL.App/Pages/Ai/AiFixView.cs": 7, "src/TipCL.App/Pages/Ai/AiImages.cs": 1, "src/TipCL.App/Pages/Ai/AiMemoryPanel.cs": 14, "src/TipCL.App/Pages/Ai/AiPage.cs": 37, "src/TipCL.App/Pages/Ai/AskCard.cs": 1, "src/TipCL.App/Pages/Ai/ChatInput.cs": 1, "src/TipCL.App/Pages/Ai/SlashMenu.cs": 1, "src/TipCL.App/Pages/Ai/TaskCard.cs": 1, "src/TipCL.App/Pages/Download/CatalogModels.cs": 2, "src/TipCL.App/Pages/Download/CatalogPage.cs": 25, "src/TipCL.App/Pages/Download/DownloadPage.cs": 4, "src/TipCL.App/Pages/Download/LoaderIcons.cs": 1, "src/TipCL.App/Pages/Feedback/CrashUi.cs": 3, "src/TipCL.App/Pages/Feedback/FeedbackView.cs": 26, "src/TipCL.App/Pages/Feedback/FirstRunWizard.cs": 19, "src/TipCL.App/Pages/Install/InstallPage.cs": 6, "src/TipCL.App/Pages/Launch/LaunchPage.cs": 6, "src/TipCL.App/Pages/Launch/LaunchPopups.cs": 12, "src/TipCL.App/Pages/Layout/LayoutBlockEntryCatalog.cs": 7, "src/TipCL.App/Pages/Layout/LayoutWidgetOps.cs": 1, "src/TipCL.App/Pages/Library/InstanceDetailPage.cs": 6, "src/TipCL.App/Pages/Library/LibraryPage.cs": 17, "src/TipCL.App/Pages/MultiplayerPage.cs": 17, "src/TipCL.App/Pages/PlaceholderPage.cs": 1, "src/TipCL.App/Pages/Plugins/PluginHostPage.cs": 11, "src/TipCL.App/Pages/Plugins/PluginModels.cs": 9, "src/TipCL.App/Pages/Plugins/PluginSettingsCard.cs": 8, "src/TipCL.App/Pages/Plugins/PluginsPage.Dev.cs": 22, "src/TipCL.App/Pages/Plugins/PluginsPage.Installed.cs": 16, "src/TipCL.App/Pages/Plugins/PluginsPage.Market.cs": 21, "src/TipCL.App/Pages/Plugins/PluginsPage.Settings.cs": 10, "src/TipCL.App/Pages/Plugins/PluginsPage.cs": 6, "src/TipCL.App/Pages/Settings/PhoneSyncPanel.cs": 22, "src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs": 49, "src/TipCL.App/Pages/Settings/SettingsPage.Layout.cs": 61, "src/TipCL.App/Pages/Settings/SettingsPage.SaveLoad.cs": 11, "src/TipCL.App/Pages/Settings/SettingsPage.Update.cs": 5, "src/TipCL.App/Pages/Settings/SettingsPage.cs": 10, "src/TipCL.App/Pages/Settings/SettingsSubs.cs": 22, "src/TipCL.App/Pages/TasksPage.cs": 2, "src/TipCL.App/Pages/Version/ModsDialog.cs": 10, "src/TipCL.App/Pages/Version/SavesDialog.cs": 1, "src/TipCL.App/Pages/Version/VersionManagePage.cs": 37, "src/TipCL.App/Program.cs": 3, "src/TipCL.App/Session/AiSelfTestCli.cs": 7, "src/TipCL.App/Session/CommandLine.cs": 18, "src/TipCL.App/Session/SmokeRunner.cs": 77, "src/TipCL.App/Shell/MainWindow.axaml.cs": 17, "src/TipCL.App/Ui/ThemeGalleryPage.cs": 45, "src/TipCL.Core/BackendWorker.cs": 4, "src/TipCL.Core/Launcher/AccountManager.cs": 2, "src/TipCL.Core/Launcher/Ai/AcctLayoutMpTools.cs": 25, "src/TipCL.Core/Launcher/Ai/AiAgent.cs": 32, "src/TipCL.Core/Launcher/Ai/AiData.cs": 77, "src/TipCL.Core/Launcher/Ai/AiFixChat.cs": 24, "src/TipCL.Core/Launcher/Ai/AiMemory.cs": 1, "src/TipCL.Core/Launcher/Ai/AiResponse.cs": 1, "src/TipCL.Core/Launcher/Ai/AiSelfTest.cs": 117, "src/TipCL.Core/Launcher/Ai/AiSelfTestEngineMcp.cs": 10, "src/TipCL.Core/Launcher/Ai/AiToolRefs.cs": 18, "src/TipCL.Core/Launcher/Ai/AiUiText.cs": 14, "src/TipCL.Core/Launcher/Ai/Artifacts.cs": 13, "src/TipCL.Core/Launcher/Ai/Checkpoint.cs": 6, "src/TipCL.Core/Launcher/Ai/Client.cs": 47, "src/TipCL.Core/Launcher/Ai/Compact.cs": 8, "src/TipCL.Core/Launcher/Ai/FileMemory.cs": 13, "src/TipCL.Core/Launcher/Ai/Images.cs": 11, "src/TipCL.Core/Launcher/Ai/LayoutTools.cs": 40, "src/TipCL.Core/Launcher/Ai/Mcp.cs": 3, "src/TipCL.Core/Launcher/Ai/McpClient.cs": 5, "src/TipCL.Core/Launcher/Ai/McpServer.cs": 6, "src/TipCL.Core/Launcher/Ai/NewFeatures/AiPreflight.cs": 3, "src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs": 42, "src/TipCL.Core/Launcher/Ai/NewFeatures/InstanceUpgrade.cs": 25, "src/TipCL.Core/Launcher/Ai/NewFeatures/NewFeaturesSelfTest.cs": 17, "src/TipCL.Core/Launcher/Ai/NewFeatures/ServerPing.cs": 14, "src/TipCL.Core/Launcher/Ai/NewFeatures/ShaderAdvisor.cs": 16, "src/TipCL.Core/Launcher/Ai/Rewind.cs": 1, "src/TipCL.Core/Launcher/Ai/Scheduler.cs": 1, "src/TipCL.Core/Launcher/Ai/Store.cs": 3, "src/TipCL.Core/Launcher/Ai/ToolRunner.AcctLayoutMp.cs": 41, "src/TipCL.Core/Launcher/Ai/ToolRunner.LogsFs.cs": 1, "src/TipCL.Core/Launcher/Ai/ToolRunner.NewFeatures.cs": 10, "src/TipCL.Core/Launcher/Ai/ToolRunner.cs": 61, "src/TipCL.Core/Launcher/Ai/Tools.cs": 29, "src/TipCL.Core/Launcher/Ai/VisionCaps.cs": 12, "src/TipCL.Core/Launcher/AppInfo.cs": 1, "src/TipCL.Core/Launcher/Auth.cs": 12, "src/TipCL.Core/Launcher/Authlib.cs": 10, "src/TipCL.Core/Launcher/Catalog.cs": 330, "src/TipCL.Core/Launcher/CatalogFiles.cs": 20, "src/TipCL.Core/Launcher/Cleaner.cs": 1, "src/TipCL.Core/Launcher/ContentExport.cs": 4, "src/TipCL.Core/Launcher/Crash.cs": 162, "src/TipCL.Core/Launcher/DownloadManager.cs": 61, "src/TipCL.Core/Launcher/DownloadSnapshot.cs": 4, "src/TipCL.Core/Launcher/DownloadStatus.cs": 22, "src/TipCL.Core/Launcher/DownloadTracker.cs": 30, "src/TipCL.Core/Launcher/Downloader.cs": 4, "src/TipCL.Core/Launcher/Feedback.cs": 11, "src/TipCL.Core/Launcher/FeedbackDefaults.cs": 8, "src/TipCL.Core/Launcher/GameCrashError.cs": 1, "src/TipCL.Core/Launcher/GameInstall.cs": 10, "src/TipCL.Core/Launcher/Gc.cs": 3, "src/TipCL.Core/Launcher/GlobalMods.cs": 2, "src/TipCL.Core/Launcher/HelpContent.cs": 12, "src/TipCL.Core/Launcher/I18nCore.cs": 1, "src/TipCL.Core/Launcher/Installer.cs": 122, "src/TipCL.Core/Launcher/Instance.cs": 11, "src/TipCL.Core/Launcher/Instances.cs": 7, "src/TipCL.Core/Launcher/Java.cs": 29, "src/TipCL.Core/Launcher/Lan.cs": 1, "src/TipCL.Core/Launcher/LaunchFlow.cs": 4, "src/TipCL.Core/Launcher/LauncherConfig.cs": 3, "src/TipCL.Core/Launcher/Liteloader.cs": 6, "src/TipCL.Core/Launcher/LoaderMeta.cs": 1, "src/TipCL.Core/Launcher/Manifest.cs": 10, "src/TipCL.Core/Launcher/McLauncher.cs": 14, "src/TipCL.Core/Launcher/MicrosoftAuthenticator.cs": 18, "src/TipCL.Core/Launcher/ModUpdate.cs": 4, "src/TipCL.Core/Launcher/Modpack.cs": 153, "src/TipCL.Core/Launcher/Mods.cs": 80, "src/TipCL.Core/Launcher/News.cs": 3, "src/TipCL.Core/Launcher/Nide8.cs": 11, "src/TipCL.Core/Launcher/OfficialMigrate.cs": 4, "src/TipCL.Core/Launcher/Optifine.cs": 21, "src/TipCL.Core/Launcher/Playtime.cs": 10, "src/TipCL.Core/Launcher/Preflight.cs": 1, "src/TipCL.Core/Launcher/RSAKey.cs": 1, "src/TipCL.Core/Launcher/Repair.cs": 6, "src/TipCL.Core/Launcher/RsaLite.cs": 3, "src/TipCL.Core/Launcher/Saves.cs": 20, "src/TipCL.Core/Launcher/Servers.cs": 11, "src/TipCL.Core/Launcher/Shortcut.cs": 4, "src/TipCL.Core/Launcher/Skin.cs": 4, "src/TipCL.Core/Launcher/SkinServer.cs": 3, "src/TipCL.Core/Launcher/Source.cs": 6, "src/TipCL.Core/Launcher/Sync/LevelDat.cs": 2, "src/TipCL.Core/Launcher/Sync/PhoneClient.cs": 12, "src/TipCL.Core/Launcher/Sync/PhoneLink.cs": 21, "src/TipCL.Core/Launcher/Sync/SaveSync.cs": 3, "src/TipCL.Core/Launcher/Sysinfo.cs": 14, "src/TipCL.Core/Launcher/Terracotta.cs": 76, "src/TipCL.Core/Launcher/Themes.cs": 6, "src/TipCL.Core/Launcher/UiLayout.cs": 1, "src/TipCL.Core/Launcher/UiPrefs.cs": 2, "src/TipCL.Core/Launcher/Updater.cs": 14, "src/TipCL.Core/Launcher/Utils.cs": 12, "src/TipCL.Core/Launcher/VersionOps.cs": 6, "src/TipCL.Core/Launcher/VersionSettings.cs": 7, "src/TipCL.Core/Launcher/Worlds.cs": 10, "src/TipCL.Core/Layout/PageLayoutStore.cs": 2, "src/TipCL.Core/Plugins/PluginDirs.cs": 1, "src/TipCL.Core/Plugins/PluginHost.cs": 14, "src/TipCL.Core/Plugins/PluginInstaller.cs": 2, "src/TipCL.Core/Plugins/PluginManifest.cs": 44, "src/TipCL.Core/Plugins/PluginMarket.cs": 14, "src/TipCL.Core/Plugins/SemVer.cs": 1, "src/TipCL.Core/Tests/CoreReuseSmokeTests.cs": 3}, "unwrapped_total": 3211, "unwrapped_with_en_key": 296, "wrapped": 2615}
+{"cjk_literals": 6204, "files": 176, "generated": "2026-11-29T17:59:04", "per_file": {"src/TipCL.App/Common/AccountGate.cs": 2, "src/TipCL.App/Common/Ai/AiService.cs": 2, "src/TipCL.App/Common/Api.cs": 69, "src/TipCL.App/Common/AppLog.cs": 2, "src/TipCL.App/Common/Dlg.cs": 5, "src/TipCL.App/Common/FeedbackConsent.cs": 2, "src/TipCL.App/Common/FileDrop.cs": 11, "src/TipCL.App/Common/FileKinds.cs": 27, "src/TipCL.App/Common/FpsOverlay.cs": 2, "src/TipCL.App/Common/ImportBatch.cs": 2, "src/TipCL.App/Common/Launch/LaunchCore.cs": 17, "src/TipCL.App/Common/Motion.cs": 1, "src/TipCL.App/Common/SelfUpdate.cs": 2, "src/TipCL.App/Common/TaskStore.cs": 1, "src/TipCL.App/Controls/PageLayoutHost.cs": 14, "src/TipCL.App/Pages/AccountPage.cs": 23, "src/TipCL.App/Pages/Ai/AiBubble.cs": 3, "src/TipCL.App/Pages/Ai/AiChatOps.cs": 10, "src/TipCL.App/Pages/Ai/AiFixView.cs": 7, "src/TipCL.App/Pages/Ai/AiImages.cs": 1, "src/TipCL.App/Pages/Ai/AiMemoryPanel.cs": 14, "src/TipCL.App/Pages/Ai/AiPage.cs": 34, "src/TipCL.App/Pages/Ai/AskCard.cs": 1, "src/TipCL.App/Pages/Ai/ChatInput.cs": 1, "src/TipCL.App/Pages/Ai/SlashMenu.cs": 1, "src/TipCL.App/Pages/Ai/TaskCard.cs": 1, "src/TipCL.App/Pages/Download/CatalogModels.cs": 2, "src/TipCL.App/Pages/Download/CatalogPage.cs": 25, "src/TipCL.App/Pages/Download/DownloadPage.cs": 4, "src/TipCL.App/Pages/Download/LoaderIcons.cs": 1, "src/TipCL.App/Pages/Feedback/CrashUi.cs": 3, "src/TipCL.App/Pages/Feedback/FeedbackView.cs": 26, "src/TipCL.App/Pages/Feedback/FirstRunWizard.cs": 19, "src/TipCL.App/Pages/Install/InstallPage.cs": 6, "src/TipCL.App/Pages/Launch/LaunchPage.cs": 6, "src/TipCL.App/Pages/Launch/LaunchPopups.cs": 12, "src/TipCL.App/Pages/Layout/LayoutWidgetOps.cs": 1, "src/TipCL.App/Pages/Library/InstanceDetailPage.cs": 6, "src/TipCL.App/Pages/Library/LibraryPage.cs": 17, "src/TipCL.App/Pages/MultiplayerPage.cs": 17, "src/TipCL.App/Pages/PlaceholderPage.cs": 1, "src/TipCL.App/Pages/Plugins/PluginHostPage.cs": 11, "src/TipCL.App/Pages/Plugins/PluginModels.cs": 9, "src/TipCL.App/Pages/Plugins/PluginSettingsCard.cs": 8, "src/TipCL.App/Pages/Plugins/PluginsPage.Dev.cs": 22, "src/TipCL.App/Pages/Plugins/PluginsPage.Installed.cs": 16, "src/TipCL.App/Pages/Plugins/PluginsPage.Market.cs": 21, "src/TipCL.App/Pages/Plugins/PluginsPage.Settings.cs": 10, "src/TipCL.App/Pages/Plugins/PluginsPage.cs": 6, "src/TipCL.App/Pages/Settings/PhoneSyncPanel.cs": 22, "src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs": 49, "src/TipCL.App/Pages/Settings/SettingsPage.SaveLoad.cs": 11, "src/TipCL.App/Pages/Settings/SettingsPage.Update.cs": 5, "src/TipCL.App/Pages/Settings/SettingsPage.cs": 10, "src/TipCL.App/Pages/Settings/SettingsSubs.cs": 22, "src/TipCL.App/Pages/TasksPage.cs": 2, "src/TipCL.App/Pages/Version/ModsDialog.cs": 10, "src/TipCL.App/Pages/Version/SavesDialog.cs": 1, "src/TipCL.App/Pages/Version/VersionManagePage.cs": 37, "src/TipCL.App/Program.cs": 3, "src/TipCL.App/Session/AiSelfTestCli.cs": 7, "src/TipCL.App/Session/CommandLine.cs": 18, "src/TipCL.App/Session/SmokeRunner.cs": 98, "src/TipCL.App/Shell/MainWindow.axaml.cs": 17, "src/TipCL.App/Ui/ThemeGalleryPage.cs": 45, "src/TipCL.Core/BackendWorker.cs": 4, "src/TipCL.Core/Launcher/AccountManager.cs": 2, "src/TipCL.Core/Launcher/Ai/AcctLayoutMpTools.cs": 25, "src/TipCL.Core/Launcher/Ai/AiAgent.cs": 33, "src/TipCL.Core/Launcher/Ai/AiData.cs": 77, "src/TipCL.Core/Launcher/Ai/AiFixChat.cs": 24, "src/TipCL.Core/Launcher/Ai/AiMemory.cs": 3, "src/TipCL.Core/Launcher/Ai/AiResponse.cs": 1, "src/TipCL.Core/Launcher/Ai/AiSelfTest.cs": 117, "src/TipCL.Core/Launcher/Ai/AiSelfTestEngineMcp.cs": 10, "src/TipCL.Core/Launcher/Ai/AiToolRefs.cs": 18, "src/TipCL.Core/Launcher/Ai/AiUiText.cs": 14, "src/TipCL.Core/Launcher/Ai/Artifacts.cs": 13, "src/TipCL.Core/Launcher/Ai/Checkpoint.cs": 6, "src/TipCL.Core/Launcher/Ai/Client.cs": 51, "src/TipCL.Core/Launcher/Ai/Compact.cs": 8, "src/TipCL.Core/Launcher/Ai/FileMemory.cs": 13, "src/TipCL.Core/Launcher/Ai/Images.cs": 11, "src/TipCL.Core/Launcher/Ai/LayoutTools.cs": 40, "src/TipCL.Core/Launcher/Ai/Mcp.cs": 3, "src/TipCL.Core/Launcher/Ai/McpClient.cs": 5, "src/TipCL.Core/Launcher/Ai/McpServer.cs": 6, "src/TipCL.Core/Launcher/Ai/NewFeatures/AiPreflight.cs": 3, "src/TipCL.Core/Launcher/Ai/NewFeatures/DiagnosticReport.cs": 42, "src/TipCL.Core/Launcher/Ai/NewFeatures/InstanceUpgrade.cs": 25, "src/TipCL.Core/Launcher/Ai/NewFeatures/NewFeaturesSelfTest.cs": 17, "src/TipCL.Core/Launcher/Ai/NewFeatures/ServerPing.cs": 14, "src/TipCL.Core/Launcher/Ai/NewFeatures/ShaderAdvisor.cs": 16, "src/TipCL.Core/Launcher/Ai/Rewind.cs": 1, "src/TipCL.Core/Launcher/Ai/Scheduler.cs": 1, "src/TipCL.Core/Launcher/Ai/Store.cs": 3, "src/TipCL.Core/Launcher/Ai/ToolRunner.AcctLayoutMp.cs": 41, "src/TipCL.Core/Launcher/Ai/ToolRunner.LogsFs.cs": 1, "src/TipCL.Core/Launcher/Ai/ToolRunner.NewFeatures.cs": 10, "src/TipCL.Core/Launcher/Ai/ToolRunner.cs": 59, "src/TipCL.Core/Launcher/Ai/Tools.cs": 64, "src/TipCL.Core/Launcher/Ai/VisionCaps.cs": 12, "src/TipCL.Core/Launcher/AppInfo.cs": 1, "src/TipCL.Core/Launcher/Auth.cs": 12, "src/TipCL.Core/Launcher/Authlib.cs": 10, "src/TipCL.Core/Launcher/Catalog.cs": 330, "src/TipCL.Core/Launcher/CatalogFiles.cs": 20, "src/TipCL.Core/Launcher/Cleaner.cs": 1, "src/TipCL.Core/Launcher/ContentExport.cs": 4, "src/TipCL.Core/Launcher/Crash.cs": 162, "src/TipCL.Core/Launcher/DownloadManager.cs": 61, "src/TipCL.Core/Launcher/DownloadSnapshot.cs": 4, "src/TipCL.Core/Launcher/DownloadStatus.cs": 22, "src/TipCL.Core/Launcher/DownloadTracker.cs": 30, "src/TipCL.Core/Launcher/Downloader.cs": 4, "src/TipCL.Core/Launcher/Feedback.cs": 11, "src/TipCL.Core/Launcher/FeedbackDefaults.cs": 8, "src/TipCL.Core/Launcher/GameCrashError.cs": 1, "src/TipCL.Core/Launcher/GameInstall.cs": 10, "src/TipCL.Core/Launcher/Gc.cs": 3, "src/TipCL.Core/Launcher/GlobalMods.cs": 2, "src/TipCL.Core/Launcher/HelpContent.cs": 12, "src/TipCL.Core/Launcher/I18nCore.cs": 1, "src/TipCL.Core/Launcher/Installer.cs": 122, "src/TipCL.Core/Launcher/Instance.cs": 11, "src/TipCL.Core/Launcher/Instances.cs": 7, "src/TipCL.Core/Launcher/Java.cs": 29, "src/TipCL.Core/Launcher/Lan.cs": 1, "src/TipCL.Core/Launcher/LaunchFlow.cs": 4, "src/TipCL.Core/Launcher/LauncherConfig.cs": 3, "src/TipCL.Core/Launcher/Liteloader.cs": 6, "src/TipCL.Core/Launcher/LoaderMeta.cs": 1, "src/TipCL.Core/Launcher/Manifest.cs": 10, "src/TipCL.Core/Launcher/McLauncher.cs": 14, "src/TipCL.Core/Launcher/MicrosoftAuthenticator.cs": 18, "src/TipCL.Core/Launcher/ModUpdate.cs": 4, "src/TipCL.Core/Launcher/Modpack.cs": 153, "src/TipCL.Core/Launcher/Mods.cs": 80, "src/TipCL.Core/Launcher/News.cs": 3, "src/TipCL.Core/Launcher/Nide8.cs": 11, "src/TipCL.Core/Launcher/OfficialMigrate.cs": 4, "src/TipCL.Core/Launcher/Optifine.cs": 21, "src/TipCL.Core/Launcher/Playtime.cs": 10, "src/TipCL.Core/Launcher/Preflight.cs": 1, "src/TipCL.Core/Launcher/RSAKey.cs": 1, "src/TipCL.Core/Launcher/Repair.cs": 6, "src/TipCL.Core/Launcher/RsaLite.cs": 3, "src/TipCL.Core/Launcher/Saves.cs": 20, "src/TipCL.Core/Launcher/Servers.cs": 11, "src/TipCL.Core/Launcher/Shortcut.cs": 4, "src/TipCL.Core/Launcher/Skin.cs": 4, "src/TipCL.Core/Launcher/SkinServer.cs": 3, "src/TipCL.Core/Launcher/Source.cs": 6, "src/TipCL.Core/Launcher/Sync/LevelDat.cs": 2, "src/TipCL.Core/Launcher/Sync/PhoneClient.cs": 12, "src/TipCL.Core/Launcher/Sync/PhoneLink.cs": 21, "src/TipCL.Core/Launcher/Sync/SaveSync.cs": 3, "src/TipCL.Core/Launcher/Sysinfo.cs": 14, "src/TipCL.Core/Launcher/Terracotta.cs": 76, "src/TipCL.Core/Launcher/Themes.cs": 6, "src/TipCL.Core/Launcher/UiLayout.cs": 1, "src/TipCL.Core/Launcher/UiPrefs.cs": 2, "src/TipCL.Core/Launcher/Updater.cs": 14, "src/TipCL.Core/Launcher/Utils.cs": 12, "src/TipCL.Core/Launcher/VersionOps.cs": 6, "src/TipCL.Core/Launcher/VersionSettings.cs": 7, "src/TipCL.Core/Launcher/Worlds.cs": 10, "src/TipCL.Core/Layout/PageLayoutStore.cs": 2, "src/TipCL.Core/Platform/UnixSecretStore.cs": 9, "src/TipCL.Core/Plugins/PluginDirs.cs": 1, "src/TipCL.Core/Plugins/PluginHost.cs": 14, "src/TipCL.Core/Plugins/PluginInstaller.cs": 2, "src/TipCL.Core/Plugins/PluginManifest.cs": 44, "src/TipCL.Core/Plugins/PluginMarket.cs": 14, "src/TipCL.Core/Plugins/SemVer.cs": 1, "src/TipCL.Core/Tests/CoreReuseSmokeTests.cs": 3}, "unwrapped_total": 3210, "unwrapped_with_en_key": 300, "wrapped": 2851}
 ```
 <!-- I18N-GUARD-END -->
