@@ -236,27 +236,33 @@ public class UpdateTargetIsolationTests
     }
 
     [Fact]
-    public async Task ApplyStaged_WithTheProcessSandbox_WritesInsideTheIsolationRootOnly()
+    public void ApplyStaged_WithTheProcessSandbox_WritesInsideTheIsolationRootOnly()
     {
-        await DrainPendingUiWritesAsync(TestWriteGuard.UpdateTargetSandbox);
-
-        string pkg = Path.Combine(Utils.ROOT, "cache", "TipCL-ciflake-apply.bin");
-        Directory.CreateDirectory(Path.GetDirectoryName(pkg)!);
-        File.WriteAllBytes(pkg, Encoding.UTF8.GetBytes("R31-CIFLAKE-APPLIED"));
-        try
+        // 必须走会话:排空循环里要 RunJobs(),而 UI 调度器属于会话线程。
+        // 直接写成 async Task 会在 xUnit 的线程池线程上跑,RunJobs() 当场抛
+        // 「Call from invalid thread」(CI windows-latest 实测),这正是本条用例此前红的形态。
+        TestApp.RunAsync(async () =>
         {
-            PyDict res = Updater.ApplyStaged(pkg, restart: false);
+            await DrainPendingUiWritesAsync(TestWriteGuard.UpdateTargetSandbox);
 
-            Assert.True(Py.Truthy(res["ok"]), "替换没成功:" + Py.S(res["message"]));
-            string target = Py.S(res["target"]);
-            TestWriteGuard.AssertInsideIsolation(target, "apply_update 的替换目标");
-            Assert.Equal(TestWriteGuard.UpdateTargetSandbox, target);
-            Assert.Equal("R31-CIFLAKE-APPLIED", File.ReadAllText(target));
-            Assert.False(File.Exists(target + ".new"), "临时文件没清干净");
-        }
-        finally
-        {
-            TestWriteGuard.RestoreProcessSandbox();
-        }
+            string pkg = Path.Combine(Utils.ROOT, "cache", "TipCL-ciflake-apply.bin");
+            Directory.CreateDirectory(Path.GetDirectoryName(pkg)!);
+            File.WriteAllBytes(pkg, Encoding.UTF8.GetBytes("R31-CIFLAKE-APPLIED"));
+            try
+            {
+                PyDict res = Updater.ApplyStaged(pkg, restart: false);
+
+                Assert.True(Py.Truthy(res["ok"]), "替换没成功:" + Py.S(res["message"]));
+                string target = Py.S(res["target"]);
+                TestWriteGuard.AssertInsideIsolation(target, "apply_update 的替换目标");
+                Assert.Equal(TestWriteGuard.UpdateTargetSandbox, target);
+                Assert.Equal("R31-CIFLAKE-APPLIED", File.ReadAllText(target));
+                Assert.False(File.Exists(target + ".new"), "临时文件没清干净");
+            }
+            finally
+            {
+                TestWriteGuard.RestoreProcessSandbox();
+            }
+        });
     }
 }
