@@ -115,8 +115,10 @@ public sealed partial class LayoutEditor
 	// canvas 吸附档(px;编辑态可切 {0,4,8,16,24})
 	private double _snapStep = LayoutCanvas.DefaultStep;
 
-	// v3(GOAL §5.2):「自动靠拢」界面已删,固定为开(LayoutEditPrefs.AutoPack 仍可读,只是编辑器不再看它)
-	private static bool AutoPackOn => true;
+	// v3(GOAL §5.2):「自动靠拢」界面已删(LayoutEditPrefs.AutoPack 仍可读,只是编辑器不再看它)。
+	// build13(用户要求「自由摆放」):网格固定为「不上浮」—— 拖到哪停在哪(允许留空),压到别的块只把它往下推;
+	// 存档格式不变(仍是 X / Y / W / H 格子),旧布局原样读;只是编辑时不再把别的块往上压紧。
+	private static bool AutoPackOn => false;
 
 	// 一次画布手势:起手时的槽位快照 + 指针起点(用绝对值算位移,避免逐帧累积误差)
 	private string _gesture = "";
@@ -2024,7 +2026,8 @@ public sealed partial class LayoutEditor
 		_gestureHandle = handle;
 		_pixelHeightGesture = false;
 		// 只有"行高跟随内容"的网格才用像素高度;固定行高的页面仍然按行缩放(规范:行步长用真实行高)
-		if (IsBoxMode && !_box.IsCanvas && handle == "s" && _state.Page.RowH <= 0.0)
+		// 右下角(se)在这种网格里同样是「宽度按列 + 高度按像素」
+		if (IsBoxMode && !_box.IsCanvas && (handle == "s" || handle == "se") && _state.Page.RowH <= 0.0)
 		{
 			_pixelHeightGesture = true;
 			LayoutRect? rect = _box.RectOf(card.Spec.Id);
@@ -2313,8 +2316,10 @@ public sealed partial class LayoutEditor
 		bool pixelHeight = _pixelHeightGesture;
 		string kind = _gesture;
 		string? primary = PrimaryId();
+		// 右下角只横向拖了(高度没动够一格 4px):不把「跟随内容」的自动高度改成固定像素
+		bool cornerKeepsAutoHeight = _gestureHandle == "se" && Math.Abs(_lastSnapPx - _gestureStartHeight) < 4.0;
 		// 像素高度:拖动中只预览(占位框显示吸附后的高度,其它块不动),松手才写进槽位,再统一压紧 + 让位动画
-		if (active && persist && moved && pixelHeight && primary != null && !double.IsNaN(_lastSnapPx))
+		if (active && persist && moved && pixelHeight && primary != null && !double.IsNaN(_lastSnapPx) && !cornerKeepsAutoHeight)
 		{
 			LayoutCell? lead = _box.CellOf(primary);
 			if (lead != null)
@@ -2457,7 +2462,8 @@ public sealed partial class LayoutEditor
 		{
 			LayoutGuideResult guides = LayoutGuides.Align(rect.Value, OtherRects(primary, true), LayoutGuides.Threshold);
 			// 「自动靠拢」关:只画对齐辅助线,不做磁性吸附(不再"自动靠到旁边的块上")
-			bool magnet = AutoPackOn && _gesture == "move" && guides.HasSnap;
+			// (画布的磁性对齐与网格「不上浮」无关,保持开)
+			bool magnet = _gesture == "move" && guides.HasSnap;
 			// 磁性吸附"吸上 / 松开 / 换线"的那一下:不硬跳,被拖块用 90ms 短动画从上一帧的位置滑过去
 			double snapDx = (magnet ? guides.Dx : 0.0);
 			double snapDy = (magnet ? guides.Dy : 0.0);
@@ -2518,11 +2524,41 @@ public sealed partial class LayoutEditor
 			{
 				// 下边整条边 = 像素高度(4px 吸附,最小 56):占位框显示吸附后的高度;其它块松手后再让位
 				double px = LayoutMotion.SnapPixelHeight(_gestureStartHeight, dy);
-				if (px != _lastSnapPx)
+				bool corner = _gestureHandle.IndexOf('e') >= 0;
+				if (!corner)
 				{
-					_lastSnapPx = px;
-					_box.SetPlaceholderRect(primary, new LayoutRect(_gestureAnchor.X, _gestureAnchor.Y, _gestureAnchor.W, px));
+					if (px != _lastSnapPx)
+					{
+						_lastSnapPx = px;
+						_box.SetPlaceholderRect(primary, new LayoutRect(_gestureAnchor.X, _gestureAnchor.Y, _gestureAnchor.W, px));
+					}
+					return;
 				}
+				// 右下角:宽度按整列对齐(其它块实时让位),高度同下边缘按像素预览,松手一起写入
+				LayoutCell wide = from.Clone();
+				LayoutGrid.ResizeCell(wide, "e", (int)Math.Round(dx / columnStep), 0, cols);
+				ClampMinWidth(wide, cols);
+				if (px == _lastSnapPx && wide.W == _lastSnapW)
+				{
+					return;
+				}
+				_lastSnapPx = px;
+				if (wide.W != _lastSnapW)
+				{
+					_lastSnapW = wide.W;
+					ShowV3SpanTip(wide.W, cols);
+					RestoreGestureSnapshot();
+					LayoutCell? leadW = _box.CellOf(primary);
+					if (leadW != null)
+					{
+						leadW.X = wide.X;
+						leadW.W = wide.W;
+					}
+					CompactAroundGesture(primary, false);
+				}
+				double phX = _gestureAnchor.X + (wide.X - from.X) * columnStep;
+				double phW = _box.ColumnWidthValue * wide.W + _box.Gap * Math.Max(0, wide.W - 1);
+				_box.SetPlaceholderRect(primary, new LayoutRect(phX, _gestureAnchor.Y, phW, px));
 				return;
 			}
 			// 按格缩放:列按列宽折,行按真实行高折(以前用被拖卡片自身高度,高卡片几乎拖不动)

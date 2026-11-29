@@ -1248,6 +1248,9 @@ internal sealed partial class LayoutCard
 	// 下边缘把手(GOAL Q3:网格保留右边缘 + 下边缘,悬停或选中才出现)
 	private readonly Border _v3GripS = new Border();
 
+	// 右下角把手(build13):同时改宽(按列)和高,网格模式悬停或选中才出现
+	private readonly Border _v3GripSE = new Border();
+
 	/// <summary>
 	/// 编辑态整卡命中层(R35 win-fix2):透明底 = 参与命中测试;按下冒泡到卡片 → 开始拖动,滚轮冒泡给页面滚动。
 	/// 常态折叠,内容照常可点。internal 只为测试能断言它的存在与层级。
@@ -1409,6 +1412,37 @@ internal sealed partial class LayoutCard
 		};
 		Panel.SetZIndex(_v3GripS, 60);
 		grid.Add(_v3GripS, 0, 0, 3, 1);
+		// 6) 右下角把手:拖动同时改宽度(整列对齐)和高度(走既有 se 向缩放手势)
+		System.Windows.Shapes.Path seMark = new System.Windows.Shapes.Path
+		{
+			Data = Geometry.Parse("M9 2 L2 9 M9 6 L6 9"),
+			StrokeThickness = 1.4,
+			StrokeStartLineCap = PenLineCap.Round,
+			StrokeEndLineCap = PenLineCap.Round,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Center,
+			IsHitTestVisible = false
+		};
+		seMark.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "B.InkFaint");
+		_v3GripSE.Child = seMark;
+		_v3GripSE.Width = 16.0;
+		_v3GripSE.Height = 16.0;
+		_v3GripSE.CornerRadius = new CornerRadius(5.0);
+		_v3GripSE.BorderThickness = new Thickness(1.0);
+		_v3GripSE.HorizontalAlignment = HorizontalAlignment.Right;
+		_v3GripSE.VerticalAlignment = VerticalAlignment.Bottom;
+		_v3GripSE.Margin = new Thickness(0.0, 0.0, -9.0, -9.0);
+		_v3GripSE.Cursor = Cursors.SizeNWSE;
+		_v3GripSE.ToolTip = I18n.L("拖动改大小");
+		_v3GripSE.SetResourceReference(Border.BackgroundProperty, "B.Paper");
+		_v3GripSE.SetResourceReference(Border.BorderBrushProperty, "B.Line");
+		_v3GripSE.Visibility = Visibility.Collapsed;
+		_v3GripSE.PreviewMouseLeftButtonDown += delegate(object _, MouseButtonEventArgs e)
+		{
+			_host.BeginBoxResize(this, "se", e);
+		};
+		Panel.SetZIndex(_v3GripSE, 61);
+		grid.Add(_v3GripSE, 0, 0, 3, 1);
 		MouseEnter += delegate
 		{
 			_v3Hover = true;
@@ -1436,6 +1470,7 @@ internal sealed partial class LayoutCard
 			_v3Acts.Visibility = Visibility.Collapsed;
 			_v3Grip.Visibility = Visibility.Collapsed;
 			_v3GripS.Visibility = Visibility.Collapsed;
+			_v3GripSE.Visibility = Visibility.Collapsed;
 			return;
 		}
 		_v3Outline.Visibility = Visibility.Visible;
@@ -1458,6 +1493,7 @@ internal sealed partial class LayoutCard
 		_v3Acts.Visibility = chrome ? Visibility.Visible : Visibility.Collapsed;
 		_v3Grip.Visibility = (chrome && _boxMode == LayoutSchema.ModeGrid) ? Visibility.Visible : Visibility.Collapsed;
 		_v3GripS.Visibility = (chrome && _boxMode == LayoutSchema.ModeGrid) ? Visibility.Visible : Visibility.Collapsed;
+		_v3GripSE.Visibility = (chrome && _boxMode == LayoutSchema.ModeGrid) ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	/// <summary>新块落位后闪一下主题色光晕(约 0.9 秒淡出;关闭动效时只做滚动不闪)。</summary>
