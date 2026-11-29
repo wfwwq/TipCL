@@ -247,6 +247,15 @@ public static class FileDrop
 			@default = ""
 		}, "")) ?? "";
 		bool hadFolder = !string.IsNullOrWhiteSpace(value);
+		// 拖进来的壁纸也收进壁纸库,之后在「编辑组件 → 更改壁纸」里能找回来;复制失败就直接用原路径
+		try
+		{
+			string src = path;
+			path = await Task.Run(() => TipCL.Pages.LaunchPage.ImportToWallpaperLibrary(src));
+		}
+		catch
+		{
+		}
 		await AppServices.Client.CallAsync<object>("save_settings", new
 		{
 			data = new

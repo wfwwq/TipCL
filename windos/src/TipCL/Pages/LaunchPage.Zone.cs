@@ -1231,10 +1231,17 @@ public sealed partial class LaunchPage
 		{
 			if (m == 2)
 			{
+				_zDrawer.Child = _zLibDock;
 				ZoneRenderLib();
 				_zDrawer.Visibility = Visibility.Visible;
 			}
-			ZSlideDrawer(m == 2);
+			else if (m == 3)
+			{
+				_zDrawer.Child = _zWpDock;
+				ZoneRenderWallpapers();
+				_zDrawer.Visibility = Visibility.Visible;
+			}
+			ZSlideDrawer(m == 2 || m == 3);
 		}
 		foreach (ZoneCard c in _zEls.Values)
 		{
@@ -1280,7 +1287,7 @@ public sealed partial class LaunchPage
 		else if (k == Key.Escape)
 		{
 			e.Handled = true;
-			ZoneSetMode((_zMode == 2) ? 1 : 0);
+			ZoneSetMode((_zMode == 2 || _zMode == 3) ? 1 : 0);
 		}
 	}
 
@@ -1328,7 +1335,7 @@ public sealed partial class LaunchPage
 		{
 			a.Completed += delegate
 			{
-				if (_zMode != 2 && _zDrawer != null)
+				if (_zMode != 2 && _zMode != 3 && _zDrawer != null)
 				{
 					_zDrawer.Visibility = Visibility.Collapsed;
 				}
@@ -1371,6 +1378,10 @@ public sealed partial class LaunchPage
 		{
 			ZoneSetMode(2);
 		});
+		Border wallpaper = ZBarBtn(I18n.L("更改壁纸"), IcoImage, 0, delegate
+		{
+			ZoneSetMode(3);
+		});
 		Border reset = ZBarBtn(I18n.L("重置"), null, 0, ZoneReset);
 		Border done = ZBarBtn(I18n.L("完成"), null, 2, delegate
 		{
@@ -1386,7 +1397,7 @@ public sealed partial class LaunchPage
 		_zMoreBtn.ToolTip = I18n.L("更多");
 		StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
 		row.Children.Add(h3);
-		foreach (Border b in new Border[4] { add, reset, done, _zMoreBtn })
+		foreach (Border b in new Border[5] { add, wallpaper, reset, done, _zMoreBtn })
 		{
 			b.Margin = new Thickness((row.Children.Count > 1) ? 8.0 : 0.0, 0.0, 0.0, 0.0);
 			row.Children.Add(b);
@@ -1652,6 +1663,8 @@ public sealed partial class LaunchPage
 		DockPanel.SetDock(head, Dock.Top);
 		dock.Children.Add(head);
 		dock.Children.Add(sv);
+		_zLibDock = dock;
+		_zWpDock = BuildWallpaperDock();
 		Border drawer = new Border
 		{
 			Width = 344.0,
