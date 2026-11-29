@@ -28,7 +28,7 @@ public sealed record WorkshopCombo(
 }
 
 /// <summary>装好的一套工具链：JDK 目录 + Gradle 目录（都在工坊缓存下）。</summary>
-public sealed record WorkshopToolchain(string Home, string JavaHome, string GradleHome)
+public sealed record WorkshopToolchain(string Home, string JavaHome, string GradleHome, string? GradleUserHome = null)
 {
     public string JavaExe => System.IO.Path.Combine(JavaHome, "bin",
         Utils.IS_WINDOWS ? "java.exe" : "java");
@@ -41,13 +41,19 @@ public sealed record WorkshopToolchain(string Home, string JavaHome, string Grad
     {
         string sep = Utils.IS_WINDOWS ? ";" : ":";
         string path = System.IO.Path.Combine(JavaHome, "bin") + sep + (Environment.GetEnvironmentVariable("PATH") ?? "");
-        return new Dictionary<string, string>
+        var env = new Dictionary<string, string>
         {
             ["JAVA_HOME"] = JavaHome,
             ["PATH"] = path,
             // Gradle 自己的 daemon 也要跟着这套 JDK；关掉 daemon 让一次构建结束就释放内存（本机常是低配）。
             ["GRADLE_OPTS"] = "-Dorg.gradle.daemon=false -Dorg.gradle.java.home=" + JavaHome,
         };
+        // 依赖缓存也放进工坊：否则「清理工坊」清不掉 ~/.gradle 里的几百 MB，用户看到的占用和实际不符。
+        if (!string.IsNullOrEmpty(GradleUserHome))
+        {
+            env["GRADLE_USER_HOME"] = GradleUserHome;
+        }
+        return env;
     }
 }
 

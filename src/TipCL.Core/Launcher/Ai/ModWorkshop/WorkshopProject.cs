@@ -47,21 +47,21 @@ public static class WorkshopProject
             case "fabric":
                 Write("build.gradle", FabricBuildGradle(combo));
                 Write("gradle.properties", GradleProperties(combo, modId, modName));
-                Write("settings.gradle", SettingsGradle(modId));
+                Write("settings.gradle", SettingsGradle(combo, modId));
                 Write("src/main/java/com/example/" + modId + "/ExampleMod.java", FabricModJava(pkg, modId, modName));
                 Write("src/main/resources/fabric.mod.json", FabricModJson(combo, modId, modName, description, pkg));
                 break;
             case "forge":
                 Write("build.gradle", ForgeBuildGradle(combo, modId));
                 Write("gradle.properties", GradleProperties(combo, modId, modName));
-                Write("settings.gradle", SettingsGradle(modId));
+                Write("settings.gradle", SettingsGradle(combo, modId));
                 Write("src/main/java/com/example/" + modId + "/ExampleMod.java", ForgeModJava(pkg, modId, modName, neo: false));
                 Write("src/main/resources/META-INF/mods.toml", ForgeModsToml(combo, modId, modName, description));
                 break;
             case "neoforge":
                 Write("build.gradle", NeoForgeBuildGradle(combo, modId));
                 Write("gradle.properties", GradleProperties(combo, modId, modName));
-                Write("settings.gradle", SettingsGradle(modId));
+                Write("settings.gradle", SettingsGradle(combo, modId));
                 Write("src/main/java/com/example/" + modId + "/ExampleMod.java", ForgeModJava(pkg, modId, modName, neo: true));
                 Write("src/main/resources/META-INF/neoforge.mods.toml", NeoForgeModsToml(combo, modId, modName, description));
                 break;
@@ -149,8 +149,23 @@ public static class WorkshopProject
 
     // ─────────────────────────────── 模板 ───────────────────────────────
 
-    private static string SettingsGradle(string modId) =>
-        "rootProject.name = '" + modId + "'\n";
+    /// <summary>
+    /// pluginManagement 必须显式写：Gradle 默认只查 Plugin Portal，而 loom / ForgeGradle / ModDevGradle
+    /// 都不在那里 —— 少了这段，构建会在第 2 行报 UnknownPluginException（实测踩过一次）。
+    /// </summary>
+    private static string SettingsGradle(WorkshopCombo combo, string modId)
+    {
+        string repo = combo.Loader switch
+        {
+            "fabric" => "maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }",
+            "forge" => "maven { name = 'MinecraftForge'; url = 'https://maven.minecraftforge.net/' }",
+            "neoforge" => "maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases' }",
+            _ => "",
+        };
+        return "pluginManagement {\n    repositories {\n        " + repo +
+               "\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\n\n" +
+               "rootProject.name = '" + modId + "'\n";
+    }
 
     private static string GradleProperties(WorkshopCombo combo, string modId, string name) =>
         """

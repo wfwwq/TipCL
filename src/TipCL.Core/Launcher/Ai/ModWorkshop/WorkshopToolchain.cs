@@ -52,7 +52,9 @@ public sealed class WorkshopToolchainProvider : IWorkshopToolchainProvider
         {
             string jdkHome = await EnsureJdkAsync(combo.JavaMajor, log, ct).ConfigureAwait(false);
             string gradleHome = await EnsureGradleAsync(combo.GradleVersion, log, ct).ConfigureAwait(false);
-            return new WorkshopToolchain(WorkshopPaths.ToolchainRoot, jdkHome, gradleHome);
+            string gradleUserHome = Path.Combine(WorkshopPaths.ToolchainRoot, "gradle-user-home");
+            Directory.CreateDirectory(gradleUserHome);
+            return new WorkshopToolchain(WorkshopPaths.ToolchainRoot, jdkHome, gradleHome, gradleUserHome);
         }
         finally
         {
@@ -384,6 +386,9 @@ public sealed class WorkshopProcessRunner : IWorkshopRunner
         proc.OutputDataReceived += (_, e) => Collect(e.Data);
         proc.ErrorDataReceived += (_, e) => Collect(e.Data);
         var started = Stopwatch.StartNew();
+        proc.EnableRaisingEvents = true;
+        var exited = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        proc.Exited += (_, _) => exited.TrySetResult(true);
         if (!proc.Start())
         {
             throw new IOException("构建进程起不来");
@@ -391,33 +396,54 @@ public sealed class WorkshopProcessRunner : IWorkshopRunner
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeout);
         bool timedOut = false;
-        try
+        bool cancelled = false;
+        using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            timedOut = !ct.IsCancellationRequested;
-            KillTree(proc);
-            if (!timedOut)
+            cts.CancelAfter(timeout);
+            Task timer = Task.Delay(Timeout.Infinite, cts.Token);
+            Task first = await Task.WhenAny(exited.Task, timer).ConfigureAwait(false);
+            if (first != exited.Task)
             {
-                return new WorkshopRunResult(-1, Snapshot(tail, gate), false, true);
+                timedOut = !ct.IsCancellationRequested;
+                cancelled = ct.IsCancellationRequested;
+                KillTree(proc);
+                // 给被杀的进程一点时间真的退出；退不出也不陪着等（下面的输出管道同样不能无限等）。
+                await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+                if (timedOut)
+                {
+                    Collect("构建超过 " + (int)timeout.TotalMinutes + " 分钟，已中止");
+                }
+            }
+            else
+            {
+                cts.Cancel();   // 关掉计时器
             }
         }
-        if (timedOut)
+
+        // Gradle 会 fork 一个单次 daemon；孙子进程可能继承了 stdout/stderr 的管道，
+        // 于是「进程已退出」时管道仍然没有 EOF。以前用 WaitForExitAsync 会在这里挂到超时（实测：
+        // 6 秒就失败的重载也要陪等 20 分钟）。所以退出后主动断开读取，只把已收到的尾巴带走。
+        await Task.Delay(150).ConfigureAwait(false);
+        try
         {
-            Collect("构建超过 " + (int)timeout.TotalMinutes + " 分钟，已中止");
+            proc.CancelOutputRead();
         }
+        catch (Exception) { }
+        try
+        {
+            proc.CancelErrorRead();
+        }
+        catch (Exception) { }
+
         started.Stop();
         string output;
         lock (gate)
         {
             output = tail.ToString();
         }
-        return new WorkshopRunResult(proc.HasExited ? proc.ExitCode : -1, output, timedOut, false);
+        int code = proc.HasExited ? proc.ExitCode : -1;
+        return new WorkshopRunResult(code, output, timedOut, cancelled);
     }
 
     private static void KillTree(Process proc)
