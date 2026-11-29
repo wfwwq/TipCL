@@ -26,7 +26,8 @@ namespace TipCL.Pages;
 // 启动页 v3(效果图 _r35/ref/launch-v3.html,一比一复刻):
 //   左侧固定主区域(实例名 + 标签 + 启动游戏 / 设置 / 联机,左下新闻条)—— 不进布局系统,不能隐藏 / 拖动 / 缩放;
 //   右侧组件区:4 列网格(列宽 74 / 行高 96 / 间距 12),尺寸 2×1 / 2×2 / 4×2;窄窗口(&lt; 900)2 列、4×2 按 2×2 摆,放不下的收起并提示;
-//   右下「编辑组件」进编辑态:编辑条只有「添加组件 / 重置 / 完成 / ⋯」,Ctrl Z / Ctrl Y 撤销重做;拖动松手按顺序重排,不叠放不留洞。
+//   右下「编辑组件」进编辑态:编辑条只有「添加组件 / 重置 / 完成 / ⋯」,Ctrl Z / Ctrl Y 撤销重做;
+//   build13:拖到哪停在哪(按格对齐,允许留空),右下角把手拖动改大小(1×1 到整页宽),压到别的组件就把它往下推,不叠放。
 // 所有数值照抄效果图 CSS(.zone / .wg / .tools / .ebox / .b / .menu / .drawer / .lc / .toast / .news / .aipill / .editbtn)。
 public sealed partial class LaunchPage
 {
@@ -41,6 +42,9 @@ public sealed partial class LaunchPage
 		public StackPanel Tools = new StackPanel();
 
 		public Border? SizeBtn;
+
+		/// <summary>右下角改大小的把手(编辑态才显示)。</summary>
+		public Border Grip = new Border();
 
 		public string Key = "";
 
@@ -219,6 +223,33 @@ public sealed partial class LaunchPage
 	private bool _zDragStarted;
 
 	private List<ZoneItem>? _zDragOrder;
+
+	/// <summary>拖动开始时被拖组件的显示矩形(格)。</summary>
+	private ZoneRect _zDragFrom;
+
+	private int _zDragLastX = -1;
+
+	private int _zDragLastY = -1;
+
+	/// <summary>拖动时落点最多到第几行(看得见的行 / 现有内容下面多一行)。</summary>
+	private int _zDragRows = LaunchZone.MaxRows;
+
+	// 右下角改大小
+	private ZoneCard? _zRsCard;
+
+	private string? _zRsId;
+
+	private ZoneRect _zRsFrom;
+
+	private bool _zRsStarted;
+
+	private Point _zRsStart;
+
+	private List<ZoneItem>? _zRsList;
+
+	private int _zRsLastW = -1;
+
+	private int _zRsLastH = -1;
 
 	// 数据
 	private WeekPlay _zWeek = new WeekPlay();
@@ -560,12 +591,14 @@ public sealed partial class LaunchPage
 	{
 		ZonePack p = LaunchZone.PackFit(list, _zCols, _zRowsFit);
 		int used = LaunchZone.RowsUsed(p);
-		int rows = Math.Max(_zRowsFit, used);
+		// 编辑态在最下面多留一行空格子:组件可以拖到现有内容下面(拖到哪停在哪)
+		bool edit = _zMode != 0;
+		int rows = Math.Max(_zRowsFit, edit ? (used + 1) : used);
 		if (_zCells.Children.Count != rows * Math.Max(1, _zCols))
 		{
 			ZoneDrawCells(rows);
 		}
-		_zHost.Height = LaunchZone.SpanH(Math.Max(1, used));
+		_zHost.Height = LaunchZone.SpanH(Math.Max(1, edit ? (used + 1) : used));
 		foreach (ZoneItem it in list)
 		{
 			if (!_zEls.TryGetValue(it.Id, out var card))
@@ -692,6 +725,52 @@ public sealed partial class LaunchPage
 		c.Root.Children.Add(c.Glass);
 		c.Root.Children.Add(c.Dash);
 		c.Root.Children.Add(c.Tools);
+		// 右下角把手:拖动改大小(按格对齐);两道斜线 + 透明底接住鼠标
+		Path gripMark = new Path
+		{
+			Data = Geometry.Parse("M13 5 L5 13 M13 9 L9 13"),
+			Stroke = W100,
+			StrokeThickness = 1.6,
+			StrokeStartLineCap = PenLineCap.Round,
+			StrokeEndLineCap = PenLineCap.Round,
+			IsHitTestVisible = false,
+			HorizontalAlignment = HorizontalAlignment.Right,
+			VerticalAlignment = VerticalAlignment.Bottom,
+			Margin = new Thickness(0.0, 0.0, 3.0, 3.0)
+		};
+		c.Grip.Width = 22.0;
+		c.Grip.Height = 22.0;
+		c.Grip.Background = Brushes.Transparent;
+		c.Grip.HorizontalAlignment = HorizontalAlignment.Right;
+		c.Grip.VerticalAlignment = VerticalAlignment.Bottom;
+		c.Grip.Cursor = Cursors.SizeNWSE;
+		c.Grip.ToolTip = I18n.L("拖动改大小");
+		c.Grip.Child = gripMark;
+		c.Grip.Visibility = Visibility.Collapsed;
+		c.Grip.MouseLeftButtonDown += delegate(object _, MouseButtonEventArgs e)
+		{
+			ZRsDown(c, id, e);
+		};
+		c.Grip.MouseMove += delegate(object _, MouseEventArgs e)
+		{
+			ZRsMove(e);
+		};
+		c.Grip.MouseLeftButtonUp += delegate(object _, MouseButtonEventArgs e)
+		{
+			if (_zRsCard == c)
+			{
+				e.Handled = true;
+				ZRsEnd(commit: true);
+			}
+		};
+		c.Grip.LostMouseCapture += delegate
+		{
+			if (_zRsCard == c)
+			{
+				ZRsEnd(commit: true);
+			}
+		};
+		c.Root.Children.Add(c.Grip);
 		c.Root.RenderTransformOrigin = new Point(0.5, 0.5);
 		c.Root.RenderTransform = c.Scale;
 		c.Root.Tag = id;
@@ -843,6 +922,7 @@ public sealed partial class LaunchPage
 		bool drag = _zDragCard == c && _zDragStarted;
 		c.Dash.Visibility = (edit && !drag) ? Visibility.Visible : Visibility.Collapsed;
 		c.Tools.Visibility = edit ? Visibility.Visible : Visibility.Collapsed;
+		c.Grip.Visibility = (edit && !drag) ? Visibility.Visible : Visibility.Collapsed;
 		c.Root.Cursor = edit ? (drag ? Cursors.SizeAll : Cursors.Hand) : null;
 		if (c.Glass.Child is UIElement content)
 		{
@@ -889,6 +969,16 @@ public sealed partial class LaunchPage
 		_zDragId = id;
 		_zDragStarted = false;
 		_zDragOrder = null;
+		_zDragLastX = -1;
+		_zDragLastY = -1;
+		ZonePack now = LaunchZone.PackFit(_zItems, _zCols, _zRowsFit);
+		if (!now.Out.TryGetValue(id, out _zDragFrom))
+		{
+			_zDragCard = null;
+			_zDragId = null;
+			return;
+		}
+		_zDragRows = Math.Max(_zRowsFit, LaunchZone.RowsUsed(now) + 1);
 		_zDragStart = e.GetPosition(_zCanvas);
 		_zDragOff = _zDragStart - new Point(Canvas.GetLeft(root), Canvas.GetTop(root));
 		root.CaptureMouse();
@@ -918,17 +1008,140 @@ public sealed partial class LaunchPage
 		double left = pos.X - _zDragOff.X;
 		double top = pos.Y - _zDragOff.Y;
 		ZMove(_zDragCard.Root, left, top, 0);
-		double cx = left + _zDragCard.Root.ActualWidth / 2.0;
-		double cy = top + _zDragCard.Root.ActualHeight / 2.0;
-		List<ZoneItem>? best = LaunchZone.BestOrder(_zItems, _zDragId, cx, cy, _zCols, LaunchZone.MaxFitRows, _zRowsFit, out var r);
+		// 落点 = 卡片左上角最近的格子(拖到哪停在哪);被压到的组件往下让,其它组件原地不动
+		int tx = (int)Math.Round(left / (LaunchZone.Col + LaunchZone.Gap));
+		int ty = (int)Math.Round(top / (LaunchZone.Row + LaunchZone.Gap));
+		tx = Math.Max(0, Math.Min(tx, _zCols - _zDragFrom.W));
+		ty = Math.Max(0, Math.Min(ty, Math.Min(_zDragRows - 1, LaunchZone.MaxFitRows - _zDragFrom.H)));
+		if (tx == _zDragLastX && ty == _zDragLastY)
+		{
+			return;
+		}
+		_zDragLastX = tx;
+		_zDragLastY = ty;
+		if (tx == _zDragFrom.X && ty == _zDragFrom.Y)
+		{
+			_zDragOrder = null; // 回到原位:不算改动
+			ZoneLayout(_zItems, _zDragId);
+			ZPlaceholder(_zDragFrom);
+			return;
+		}
+		List<ZoneItem>? best = LaunchZone.Place(_zItems, _zDragId, tx, ty, _zDragFrom.W, _zDragFrom.H, _zCols, _zRowsFit);
 		if (best != null)
 		{
 			_zDragOrder = best;
-			ZoneLayout(best, _zDragId);
-			_zPh.Width = LaunchZone.SpanW(r.W);
-			_zPh.Height = LaunchZone.SpanH(r.H);
-			ZMove(_zPh, LaunchZone.Px(r.X), LaunchZone.Py(r.Y), double.IsNaN(Canvas.GetLeft(_zPh)) ? 0 : 150);
+			ZonePack p = ZoneLayout(best, _zDragId);
+			if (p.Out.TryGetValue(_zDragId, out var r))
+			{
+				ZPlaceholder(r);
+			}
 		}
+	}
+
+	private void ZPlaceholder(ZoneRect r)
+	{
+		_zPh.Width = LaunchZone.SpanW(r.W);
+		_zPh.Height = LaunchZone.SpanH(r.H);
+		ZMove(_zPh, LaunchZone.Px(r.X), LaunchZone.Py(r.Y), double.IsNaN(Canvas.GetLeft(_zPh)) ? 0 : 150);
+	}
+
+	// ————— 右下角改大小:按格对齐,实时预览(卡片直接变成对齐后的尺寸,压到的组件往下让) —————
+
+	private void ZRsDown(ZoneCard card, string id, MouseButtonEventArgs e)
+	{
+		e.Handled = true; // 不触发拖动
+		if (_zMode == 0 || _zDragCard != null || _zRsCard != null)
+		{
+			return;
+		}
+		ZonePack now = LaunchZone.PackFit(_zItems, _zCols, _zRowsFit);
+		if (!now.Out.TryGetValue(id, out _zRsFrom))
+		{
+			return;
+		}
+		_zRsCard = card;
+		_zRsId = id;
+		_zRsStarted = false;
+		_zRsList = null;
+		_zRsLastW = _zRsFrom.W;
+		_zRsLastH = _zRsFrom.H;
+		_zRsStart = e.GetPosition(_zCanvas);
+		card.Grip.CaptureMouse();
+	}
+
+	private void ZRsMove(MouseEventArgs e)
+	{
+		if (_zRsCard == null || _zRsId == null || e.LeftButton != MouseButtonState.Pressed)
+		{
+			return;
+		}
+		Point pos = e.GetPosition(_zCanvas);
+		if (!_zRsStarted)
+		{
+			if ((pos - _zRsStart).Length < 3.0)
+			{
+				return;
+			}
+			_zRsStarted = true;
+			Panel.SetZIndex(_zRsCard.Root, 20);
+		}
+		ZoneItem? me = _zItems.FirstOrDefault((ZoneItem i) => i.Id == _zRsId);
+		if (me == null)
+		{
+			return;
+		}
+		double left = LaunchZone.Px(_zRsFrom.X);
+		double top = LaunchZone.Py(_zRsFrom.Y);
+		int w = (int)Math.Round((pos.X - left + LaunchZone.Gap) / (LaunchZone.Col + LaunchZone.Gap));
+		int h = (int)Math.Round((pos.Y - top + LaunchZone.Gap) / (LaunchZone.Row + LaunchZone.Gap));
+		int maxW = Math.Max(1, _zCols - _zRsFrom.X);
+		w = Math.Max(Math.Min(LaunchZone.MinW(me), maxW), Math.Min(w, maxW));
+		h = Math.Max(LaunchZone.MinH(me), Math.Min(h, LaunchZone.MaxFitRows - _zRsFrom.Y));
+		if (w == _zRsLastW && h == _zRsLastH)
+		{
+			return;
+		}
+		_zRsLastW = w;
+		_zRsLastH = h;
+		if (w == _zRsFrom.W && h == _zRsFrom.H)
+		{
+			_zRsList = null;
+			ZoneLayout(_zItems, null);
+			return;
+		}
+		List<ZoneItem>? next = LaunchZone.Place(_zItems, _zRsId, _zRsFrom.X, _zRsFrom.Y, w, h, _zCols, _zRowsFit);
+		if (next != null)
+		{
+			_zRsList = next;
+			ZoneLayout(next, null);
+		}
+	}
+
+	private void ZRsEnd(bool commit)
+	{
+		ZoneCard? card = _zRsCard;
+		List<ZoneItem>? next = _zRsList;
+		_zRsCard = null;
+		_zRsId = null;
+		_zRsList = null;
+		_zRsStarted = false;
+		_zRsLastW = -1;
+		_zRsLastH = -1;
+		if (card == null)
+		{
+			return;
+		}
+		if (card.Grip.IsMouseCaptured)
+		{
+			card.Grip.ReleaseMouseCapture();
+		}
+		Panel.SetZIndex(card.Root, 1);
+		if (commit && next != null)
+		{
+			ZPushHist();
+			_zItems = next;
+		}
+		ZoneLayout(_zItems, null);
 	}
 
 	private void ZOnUp(object sender, MouseButtonEventArgs e)
@@ -963,7 +1176,7 @@ public sealed partial class LaunchPage
 		Panel.SetZIndex(card.Root, 1);
 		_zPh.Visibility = Visibility.Collapsed;
 		ZoneEditVisual(card);
-		if (commit && started && order != null && !LaunchZone.SameOrder(order, _zItems))
+		if (commit && started && order != null && LaunchZone.ToJson(order) != LaunchZone.ToJson(_zItems))
 		{
 			ZPushHist();
 			_zItems = order;
@@ -1015,30 +1228,18 @@ public sealed partial class LaunchPage
 
 	private void ZoneCycleSize(string id)
 	{
-		string? next = LaunchZone.NextSize(_zItems, id, _zCols, LaunchZone.MaxFitRows, _zRowsFit, RefTypeOf, out var msg);
+		// 尺寸标签 = 常用预设快捷切换(原地改,压到的组件往下推);任意尺寸用右下角把手拖
+		List<ZoneItem>? next = LaunchZone.CycleSize(_zItems, id, _zCols, _zRowsFit, RefTypeOf, out var msg);
 		if (next == null)
 		{
 			if (msg == "one")
 			{
-				ZToast(I18n.L("窄窗口下这个组件只有一种尺寸"));
-			}
-			else if (msg != null && msg.StartsWith("nofit:", StringComparison.Ordinal))
-			{
-				ZToast(I18n.L("这里放不下 {0}，先挪开或移除别的组件", msg.Substring(6)));
+				ZToast(I18n.L("这个组件只有一种预设尺寸,拖右下角可以自由改大小"));
 			}
 			return;
 		}
 		ZPushHist();
-		_zItems = _zItems.Select((ZoneItem i) =>
-		{
-			if (i.Id != id)
-			{
-				return i;
-			}
-			ZoneItem c = i.Clone();
-			c.Size = next;
-			return c;
-		}).ToList();
+		_zItems = next;
 		ZoneLayout(_zItems, null);
 	}
 
@@ -1081,6 +1282,12 @@ public sealed partial class LaunchPage
 		{
 			ZPushHist();
 			_zItems = _zItems.Select((ZoneItem i) => (i.Id == back.Id) ? WithHidden(i, hidden: false) : i).ToList();
+			if (LaunchZone.IsBaked(_zItems))
+			{
+				// 定格过的布局:放回原来的位置,压到的组件往下推;没有坐标就找首个空位再定格
+				ZoneItem? hb = _zItems.FirstOrDefault((ZoneItem i) => i.Id == back.Id);
+				_zItems = (hb != null && hb.HasPos) ? (LaunchZone.Place(_zItems, hb.Id, hb.X!.Value, hb.Y!.Value, hb.W!.Value, hb.H!.Value, _zCols, _zRowsFit) ?? _zItems) : LaunchZone.Bake(_zItems, _zCols, _zRowsFit);
+			}
 			ZoneLayout(_zItems, null);
 			ZoneRenderLib();
 			if (_zEls.TryGetValue(back.Id, out var backCard))
@@ -1117,6 +1324,10 @@ public sealed partial class LaunchPage
 		// 添加不再有硬失败:行数按需增(只有超过 MaxFitRows 才落到 Over),超出一屏靠滚动条兜住
 		ZPushHist();
 		_zItems = new List<ZoneItem>(_zItems) { it };
+		if (LaunchZone.IsBaked(_zItems))
+		{
+			_zItems = LaunchZone.Bake(_zItems, _zCols, _zRowsFit); // 新组件落在首个空位后马上定格
+		}
 		ZoneLayout(_zItems, null);
 		ZoneRenderLib();
 		if (_zEls.TryGetValue(it.Id, out var card))
@@ -1181,6 +1392,10 @@ public sealed partial class LaunchPage
 			{
 				ZEndDrag(commit: false);
 			}
+			if (_zRsCard != null)
+			{
+				ZRsEnd(commit: false);
+			}
 			string json = LaunchZone.ToJson(_zItems);
 			if (json != _zSavedJson)
 			{
@@ -1231,14 +1446,25 @@ public sealed partial class LaunchPage
 		{
 			if (m == 2)
 			{
+				_zDrawer.Child = _zLibDock;
 				ZoneRenderLib();
 				_zDrawer.Visibility = Visibility.Visible;
 			}
-			ZSlideDrawer(m == 2);
+			else if (m == 3)
+			{
+				_zDrawer.Child = _zWpDock;
+				ZoneRenderWallpapers();
+				_zDrawer.Visibility = Visibility.Visible;
+			}
+			ZSlideDrawer(m == 2 || m == 3);
 		}
 		foreach (ZoneCard c in _zEls.Values)
 		{
 			ZoneEditVisual(c);
+		}
+		if (_zLoaded)
+		{
+			ZoneLayout(_zItems, null); // 编辑态底部多一行空格子 / 退出时收回
 		}
 		Window? w = Window.GetWindow(this);
 		if (edit && _zKeyWin == null && w != null)
@@ -1280,7 +1506,7 @@ public sealed partial class LaunchPage
 		else if (k == Key.Escape)
 		{
 			e.Handled = true;
-			ZoneSetMode((_zMode == 2) ? 1 : 0);
+			ZoneSetMode((_zMode == 2 || _zMode == 3) ? 1 : 0);
 		}
 	}
 
@@ -1328,7 +1554,7 @@ public sealed partial class LaunchPage
 		{
 			a.Completed += delegate
 			{
-				if (_zMode != 2 && _zDrawer != null)
+				if (_zMode != 2 && _zMode != 3 && _zDrawer != null)
 				{
 					_zDrawer.Visibility = Visibility.Collapsed;
 				}
@@ -1371,6 +1597,10 @@ public sealed partial class LaunchPage
 		{
 			ZoneSetMode(2);
 		});
+		Border wallpaper = ZBarBtn(I18n.L("更改壁纸"), IcoImage, 0, delegate
+		{
+			ZoneSetMode(3);
+		});
 		Border reset = ZBarBtn(I18n.L("重置"), null, 0, ZoneReset);
 		Border done = ZBarBtn(I18n.L("完成"), null, 2, delegate
 		{
@@ -1386,7 +1616,7 @@ public sealed partial class LaunchPage
 		_zMoreBtn.ToolTip = I18n.L("更多");
 		StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
 		row.Children.Add(h3);
-		foreach (Border b in new Border[4] { add, reset, done, _zMoreBtn })
+		foreach (Border b in new Border[5] { add, wallpaper, reset, done, _zMoreBtn })
 		{
 			b.Margin = new Thickness((row.Children.Count > 1) ? 8.0 : 0.0, 0.0, 0.0, 0.0);
 			row.Children.Add(b);
@@ -1405,6 +1635,7 @@ public sealed partial class LaunchPage
 		WrapPanel hint = new WrapPanel { Margin = new Thickness(4.0, 8.0, 0.0, 0.0) };
 		hint.SetValue(TextElement.ForegroundProperty, White(184));
 		hint.Children.Add(ZText(I18n.L("拖动组件换位置 · 点尺寸标签切换大小 · "), 12.0));
+		hint.Children.Add(ZText(I18n.L("拖右下角自由改大小 · "), 12.0));
 		hint.Children.Add(ZKbd("Ctrl Z", 0.0));
 		hint.Children.Add(ZText(" " + I18n.L("撤销") + " ", 12.0));
 		hint.Children.Add(ZKbd("Ctrl Y", 0.0));
@@ -1652,6 +1883,8 @@ public sealed partial class LaunchPage
 		DockPanel.SetDock(head, Dock.Top);
 		dock.Children.Add(head);
 		dock.Children.Add(sv);
+		_zLibDock = dock;
+		_zWpDock = BuildWallpaperDock();
 		Border drawer = new Border
 		{
 			Width = 344.0,

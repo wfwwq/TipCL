@@ -134,13 +134,13 @@ public class R35WinIntTests
 		Assert.Contains("if (LayoutSettingsPrefs.DangerWidgetsEnabled)", Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs"));
 	}
 
-	// ————— GOAL §5.2:自动靠拢固定为开,界面不再提供修改 —————
+	// ————— GOAL §5.2:界面不再提供「自动靠拢」开关;build13 起网格固定为「不上浮」(拖到哪停在哪) —————
 
 	[Fact]
 	public void EditorNoLongerReadsOrWritesAutoPackPreference()
 	{
 		string editor = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
-		Assert.Contains("private static bool AutoPackOn => true;", editor);
+		Assert.Contains("private static bool AutoPackOn => false;", editor);
 		Assert.DoesNotContain("CompactCells(pinned, false, LayoutEditPrefs.AutoPack)", editor);
 		Assert.DoesNotContain("CompactCells(pinned, swapX, LayoutEditPrefs.AutoPack)", editor);
 	}
