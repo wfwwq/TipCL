@@ -468,6 +468,13 @@ internal sealed class OverlayWindow : Window
 			_ticks++;
 			try
 			{
+				SetChildrenEnabled(new WindowInteropHelper(this).Handle, !(_clickThrough || _autoPass));
+			}
+			catch
+			{
+			}
+			try
+			{
 				Heartbeat();
 			}
 			catch (Exception ex)
@@ -565,18 +572,27 @@ return '0|'+(st.length?st[0].tagName:'');})";
 	// 改用「禁用子窗口」:命中测试会跳过被禁用的子窗口,落到浮层本体,本体再回 HTTRANSPARENT 交给下面的主窗口。
 	private void SetChildrenEnabled(IntPtr hwnd, bool enable)
 	{
-		if (_childrenEnabled == enable)
+		// 不缓存:WebView2 的子窗口在浮层显示后才创建、也可能重建,每次都逐个核对
+		if (hwnd == IntPtr.Zero)
 		{
 			return;
 		}
-		_childrenEnabled = enable;
-		int n = 0;
+		int changed = 0;
+		int total = 0;
 		for (IntPtr ch = GetWindow(hwnd, 5u); ch != IntPtr.Zero; ch = GetWindow(ch, 2u))
 		{
-			EnableWindow(ch, enable);
-			n++;
+			total++;
+			if (IsWindowEnabled(ch) != enable)
+			{
+				EnableWindow(ch, enable);
+				changed++;
+			}
 		}
-		OverlayLog("children " + (enable ? "enabled" : "disabled (pass-through)") + " x" + n);
+		if (changed > 0 || _childrenEnabled != enable)
+		{
+			_childrenEnabled = enable;
+			OverlayLog("children " + (enable ? "enabled" : "disabled (pass-through)") + " changed " + changed + "/" + total);
+		}
 	}
 
 	private struct STYLESTRUCT
