@@ -1,6 +1,7 @@
 // 来源: Windows 版参考仓库 src/TipCL/Core/Launcher/AccountManager.cs（M1-A4 搬运，仅改跨平台适配；Win32/DPAPI 分支由 Utils.IS_WINDOWS 运行时守卫）
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace TipCL.Core.Launcher;
@@ -27,6 +28,19 @@ public class AccountManager
 	public void Load()
 	{
 		object obj = Utils.ReadJson(Auth.ACCOUNTS_FILE);
+		if (obj == null && File.Exists(Utils.AbsPath(Auth.ACCOUNTS_FILE)))
+		{
+			// 文件存在但解析失败:先留一份副本,避免随后的 Save() 把账号表覆盖成空表。
+			try
+			{
+				string path = Utils.AbsPath(Auth.ACCOUNTS_FILE);
+				File.Copy(path, path + ".bak", overwrite: true);
+				Utils.log.Warning("账号文件解析失败,已备份到 %s.bak", path); // i18n:ignore(日志,不面向用户)
+			}
+			catch (Exception)
+			{
+			}
+		}
 		if (!Py.Truthy(obj))
 		{
 			obj = new PyDict();

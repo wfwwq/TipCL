@@ -77,6 +77,19 @@ public sealed class LauncherConfig
 		}
 		else
 		{
+			// 文件存在但解析失败时先留一份 .bak,否则下面的 Save() 会把用户配置永久覆盖。
+			try
+			{
+				string cfg = Utils.AbsPath(Config.CONFIG_FILE);
+				if (File.Exists(cfg))
+				{
+					File.Copy(cfg, cfg + ".bak", overwrite: true);
+					Utils.log.Warning("配置文件解析失败,已备份到 %s.bak 并重置", cfg); // i18n:ignore(日志,不面向用户)
+				}
+			}
+			catch (Exception)
+			{
+			}
 			string value = GameDirDetector.FindExisting();
 			if (!string.IsNullOrEmpty(value))
 			{

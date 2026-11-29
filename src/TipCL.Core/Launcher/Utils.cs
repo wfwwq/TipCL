@@ -743,11 +743,8 @@ public static class Utils
 		}
 		else
 		{
-			if (File.Exists(dst))
-			{
-				File.Delete(dst);
-			}
-			File.Move(src, dst);
+			// File.Move(overwrite) 在 Unix 上就是 rename(2):要么旧文件要么新文件,不会出现"目标已删、源还没到位"的空窗。
+			File.Move(src, dst, overwrite: true);
 		}
 	}
 
