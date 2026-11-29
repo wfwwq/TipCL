@@ -16,6 +16,11 @@ namespace TipCL.Core.Launcher.Sync;
 /// 手机启动器存档互传协议（protocol 1）的电脑端客户端。手机开 HTTP 服务（默认端口 27531），
 /// 电脑通过局域网或 adb forward 连过去；每个请求都要带手机上显示的 6 位配对码。
 /// </summary>
+/// <remarks>
+/// P2:协议本身是明文 HTTP，配对码随请求头 <see cref="TokenHeader"/> 传输，链路上可被嗅探。
+/// 手机端只有 HTTP 服务，这里不改协议；能做到的是：配对码不落明文、不进 URL、不进日志/UI，
+/// 以及优先走 adb forward 的本机回环通道。
+/// </remarks>
 public sealed class PhoneClient
 {
 	public const int DefaultPort = 27531;
@@ -80,6 +85,7 @@ public sealed class PhoneClient
 
 	public string BaseUrl { get; }
 
+	/// <summary>配对码。只放在 <see cref="TokenHeader"/> 请求头里发送，不拼进 URL、不写日志。</summary>
 	public string Token { get; }
 
 	public int Timeout { get; set; } = 8000;
@@ -89,6 +95,9 @@ public sealed class PhoneClient
 		BaseUrl = NormalizeAddress(address);
 		Token = (token ?? "").Trim();
 	}
+
+	/// <summary>P2:日志/异常里出现本对象时只显示地址，绝不带出配对码。</summary>
+	public override string ToString() => "PhoneClient(" + BaseUrl + ")";
 
 	/// <summary>"192.168.1.5"、"192.168.1.5:27532"、"http://..." 都接受，没写端口就用 27531。</summary>
 	public static string NormalizeAddress(string address)

@@ -26,6 +26,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Sync;
 using Xunit;
 
@@ -58,6 +59,29 @@ public class PhoneLinkProtocolTests
                 Assert.Throws<PhoneClient.ApiException>(() => new PhoneClient(phone.Address, "000000").Ping());
             Assert.Equal(401, ex.Status);
             Assert.Contains("配对码不对", ex.Message);
+        }
+        finally
+        {
+            PhoneLink.Disconnect();
+        }
+    }
+
+    [Fact]
+    public void Pair_DoesNotWriteThePairingCodeInPlainText()
+    {
+        using var phone = new FakePhone();
+        PhoneLink.Disconnect();
+        try
+        {
+            PhoneLink.Connect(phone.Address, FakePhone.PairingCode);
+
+            // P2:phone_link.json 里只能出现凭据引用（keyring:/dpapi:），不能出现配对码本身。
+            string state = File.ReadAllText(Path.Combine(Utils.ROOT, "phone_link.json"));
+            Assert.DoesNotContain(FakePhone.PairingCode, state);
+            // Windows 走 DPAPI，Unix 走凭据库（keyring: 引用）。
+            Assert.True(state.Contains("keyring:") || state.Contains("dpapi:"), "状态文件里没有凭据引用: " + state);
+            // 记住的令牌仍能还原，下次自动连接不用重新配对。
+            Assert.Equal(FakePhone.PairingCode, PhoneLink.LastToken);
         }
         finally
         {

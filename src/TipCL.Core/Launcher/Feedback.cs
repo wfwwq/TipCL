@@ -91,10 +91,14 @@ public static class Feedback
 
 	public static string ResolveUrl()
 	{
+		// P2:默认地址不再写死在函数里，统一取 FeedbackDefaults.DEFAULT_FEEDBACK_URL。
+		// 风险：该地址是明文 HTTP（裸 IP + 端口，服务端没有 TLS 端点），反馈正文/诊断信息在链路上
+		// 可被嗅探或篡改；要改成 https 必须先让服务端提供证书，届时把常量换成 https:// 即可。
+		// 地址仍然可配置：设置项 feedback_url > 环境变量 TIPCL_FEEDBACK_URL > 默认常量。
 		string text = Py.Strip(Py.AsStr(Py.Or(Config.CONFIG.Get("feedback_url"), ""), "strip"));
 		if (text.Length == 0)
 		{
-			text = Py.Strip((Py.Or(Environment.GetEnvironmentVariable("TIPCL_FEEDBACK_URL"), "http://114.66.28.184:53611", "") as string) ?? "");
+			text = Py.Strip((Py.Or(Environment.GetEnvironmentVariable("TIPCL_FEEDBACK_URL"), FeedbackDefaults.DEFAULT_FEEDBACK_URL, "") as string) ?? "");
 		}
 		return Py.RStrip(text, "/");
 	}

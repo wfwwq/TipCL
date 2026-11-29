@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TipCL.Core.Platform;
 
 namespace TipCL.Core.Launcher;
 
@@ -13,6 +14,13 @@ public class AccountManager
 	public object active;
 
 	public readonly object _sync = new object();
+
+	// P1:accounts.json 解析失败时不能当成「空表」继续跑 —— 下一次 Save 会把原文件覆盖成空表，
+	// refresh token 就静默丢了。这里记住加载失败状态，Save 见到它直接拒绝写盘。
+	private bool _load_failed;
+
+	/// <summary>本次加载是否因文件损坏/读不了而失败（此时 <see cref="Save"/> 会拒绝写盘）。</summary>
+	public bool LoadFailed => _load_failed;
 
 	public static Func<PyDict, PyDict> MicrosoftRefreshHook = DefaultMicrosoftRefresh;
 
@@ -27,38 +35,79 @@ public class AccountManager
 
 	public void Load()
 	{
+		// P1:区分「文件不存在」（首次运行，正常）和「文件在但解析不出来」（损坏，必须保护原文件）。
+		// File.Exists 对无权限的文件也会返回 false，所以这里用「能不能打开」来判断是否真的存在。
+		bool exists = AccountsFileExists();
 		object obj = Utils.ReadJson(Auth.ACCOUNTS_FILE);
-		if (obj == null && File.Exists(Utils.AbsPath(Auth.ACCOUNTS_FILE)))
-		{
-			// 文件存在但解析失败:先留一份副本,避免随后的 Save() 把账号表覆盖成空表。
-			try
-			{
-				string path = Utils.AbsPath(Auth.ACCOUNTS_FILE);
-				File.Copy(path, path + ".bak", overwrite: true);
-				Utils.log.Warning("账号文件解析失败,已备份到 %s.bak", path); // i18n:ignore(日志,不面向用户)
-			}
-			catch (Exception)
-			{
-			}
-		}
-		if (!Py.Truthy(obj))
-		{
-			obj = new PyDict();
-		}
 		PyDict pyDict = obj as PyDict;
-		if (pyDict == null)
+		if (pyDict == null || (pyDict.ContainsKey("accounts") && !(pyDict["accounts"] is List<object>)))
 		{
+			_load_failed = exists;
+			if (exists)
+			{
+				// 保留磁盘上的损坏文件不动：清空内存里的账号表，但 Save 会拒绝覆盖它。
+				Utils.log.Warning("accounts.json 解析失败，已保留原文件；本次不会写回，避免覆盖掉账号与 refresh token。"); // i18n:ignore(启动器诊断日志，不进界面文案；用户看到的是 Save 抛出的 AuthError)
+				accounts = new List<object>();
+				active = null;
+				return;
+			}
 			pyDict = new PyDict();
 		}
+		_load_failed = false;
 		List<object> source = (pyDict.Get("accounts", new List<object>()) as List<object>) ?? new List<object>();
 		accounts = source.Where((object a) => a is PyDict).Select<object, object>((Func<object, object>)((object a) => Auth.OpenAccount((PyDict)a))).ToList();
 		active = pyDict["active"];
 	}
 
+	private static bool AccountsFileExists()
+	{
+		try
+		{
+			using (File.OpenRead(Auth.ACCOUNTS_FILE))
+			{
+			}
+			return true;
+		}
+		catch (FileNotFoundException)
+		{
+			return false;
+		}
+		catch (DirectoryNotFoundException)
+		{
+			return false;
+		}
+		catch (Exception)
+		{
+			// 文件存在但读不了（无权限/是目录）：按「存在」处理，宁可拒绝保存也不覆盖。
+			return true;
+		}
+	}
+
 	public void Save()
 	{
+		// P1:加载时发现文件损坏就拒绝写回。否则空表会把损坏文件（里面还有 refresh token）整个覆盖掉。
+		if (_load_failed)
+		{
+			// 用户可见文案：套 I18nCore.Tr，切到英文界面时能取到词表里的译文（词表没有时回落到原文，行为不变）。
+			throw new AuthError(I18nCore.Tr("accounts.json 解析失败，为保护已有账号与 refresh token 已拒绝写回；请先备份并修复该文件。"));
+		}
 		List<object> list = ((IEnumerable<object>)accounts).Select((Func<object, object>)((object a) => Auth.SealAccount((PyDict)a))).ToList();
-		Utils.WriteJson(Auth.ACCOUNTS_FILE, PyDict.Of("active", active, "accounts", list));
+		// 覆盖前留一份上一版（.bak）：即使这次保存因为程序 bug 写坏了，也还能从备份里找回 refresh token。
+		string path = Auth.ACCOUNTS_FILE;
+		try
+		{
+			if (File.Exists(path))
+			{
+				File.Copy(path, path + ".bak", overwrite: true);
+				// 备份里同样只有令牌引用，但仍然是账号文件，Unix 上按 600 收紧。
+				UnixPerms.OwnerOnly(path + ".bak");
+			}
+		}
+		catch (Exception e)
+		{
+			Utils.log.Warning("备份 accounts.json 失败（继续保存）: %s", Py.ExcStr(e)); // i18n:ignore(启动器诊断日志，不进界面文案)
+		}
+		Utils.WriteJson(path, PyDict.Of("active", active, "accounts", list));
 		Auth._restrict_accounts_file();
 	}
 
