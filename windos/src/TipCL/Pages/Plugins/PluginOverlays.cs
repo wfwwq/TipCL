@@ -448,6 +448,15 @@ internal sealed class OverlayWindow : Window
 		};
 		_maskTimer.Tick += delegate
 		{
+			_ticks++;
+			try
+			{
+				Heartbeat();
+			}
+			catch (Exception ex)
+			{
+				OverlayLog("heartbeat error " + ex.Message);
+			}
 			UpdateHitMask();
 		};
 		base.Closed += delegate
@@ -521,6 +530,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 	{
 		if (msg == WM_MOUSEACTIVATE)
 		{
+			OverlayLog("WM_MOUSEACTIVATE -> MA_NOACTIVATE");
 			handled = true;
 			return new IntPtr(MA_NOACTIVATE);
 		}
@@ -547,30 +557,98 @@ return '0|'+(st.length?st[0].tagName:'');})";
 
 	private bool _loggedNoResult;
 
+	private long _ticks;
+
+	private DateTime _lastBeat = DateTime.MinValue;
+
+	private string _lastReason = "";
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr WindowFromPoint(POINT pt);
+
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder sb, int max);
+
+	[DllImport("user32.dll")]
+	private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr GetForegroundWindow();
+
+	private static string Describe(IntPtr h)
+	{
+		if (h == IntPtr.Zero)
+		{
+			return "0";
+		}
+		System.Text.StringBuilder sb = new System.Text.StringBuilder(128);
+		GetClassName(h, sb, 128);
+		GetWindowThreadProcessId(h, out uint pid);
+		string pn = "?";
+		try
+		{
+			pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName;
+		}
+		catch
+		{
+		}
+		return "0x" + h.ToInt64().ToString("X") + "[" + sb + "/" + pn + "]";
+	}
+
+	// 诊断:每 1.5 秒记一次窗口和光标状态
+	private void Heartbeat()
+	{
+		if ((DateTime.Now - _lastBeat).TotalMilliseconds < 1500)
+		{
+			return;
+		}
+		_lastBeat = DateTime.Now;
+		IntPtr hwnd = new WindowInteropHelper(this).Handle;
+		GetCursorPos(out POINT pt);
+		GetWindowRect(hwnd, out RECT wr);
+		IntPtr under = WindowFromPoint(pt);
+		IntPtr top = GetAncestor(under, 2u);
+		int ex = hwnd == IntPtr.Zero ? 0 : GetWindowLong32(hwnd, GWL_EXSTYLE);
+		OverlayLog("beat t=" + _ticks + " vis=" + base.IsVisible + " ct=" + _clickThrough + " auto=" + _autoPass + " busy=" + _maskBusy
+			+ " me=" + Describe(hwnd) + " rect=" + wr.Left + "," + wr.Top + "," + wr.Right + "," + wr.Bottom
+			+ " wpf=" + Math.Round(base.Left) + "," + Math.Round(base.Top) + "," + Math.Round(base.ActualWidth) + "x" + Math.Round(base.ActualHeight)
+			+ " ex=0x" + ex.ToString("X") + " cur=" + pt.X + "," + pt.Y + " under=" + Describe(under) + " top=" + Describe(top)
+			+ " fg=" + Describe(GetForegroundWindow()) + " why=" + _lastReason);
+	}
+
 	private async void UpdateHitMask()
 	{
 		if (_maskBusy || _closing || !base.IsVisible)
 		{
+			_lastReason = "busy/closing/hidden";
 			return;
 		}
 		IntPtr hwnd = new WindowInteropHelper(this).Handle;
 		if (hwnd == IntPtr.Zero || _clickThrough)
 		{
+			_lastReason = "nohwnd/clickThrough";
 			return;
 		}
 		// 按着左键(正在拖桌宠 / 正在点按钮)时不切换
 		if ((GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0)
 		{
+			_lastReason = "mouse down";
 			return;
 		}
 		if (!GetCursorPos(out POINT pt) || !GetWindowRect(hwnd, out RECT wr))
 		{
+			_lastReason = "no cursor/rect";
 			return;
 		}
 		if (pt.X < wr.Left || pt.X >= wr.Right || pt.Y < wr.Top || pt.Y >= wr.Bottom)
 		{
+			_lastReason = "cursor outside";
 			return;
 		}
+		_lastReason = "checking";
 		_maskBusy = true;
 		try
 		{
