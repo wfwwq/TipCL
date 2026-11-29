@@ -329,15 +329,31 @@ public sealed partial class LaunchPage
 	{
 		try
 		{
-			BitmapImage bi = new BitmapImage();
-			bi.BeginInit();
-			bi.UriSource = new Uri(pathOrPack, UriKind.Absolute);
-			bi.DecodePixelWidth = 300;
-			bi.CacheOption = BitmapCacheOption.OnLoad; // 读完就放开文件,之后还能删
-			bi.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-			bi.EndInit();
-			bi.Freeze();
-			return bi;
+			// 读成字节再解码:Win7 没有 WebP 解码器时转 PNG 重试(见 WebpFallback);读完即放开文件,之后还能删
+			byte[] data;
+			if (pathOrPack.StartsWith("pack:", StringComparison.OrdinalIgnoreCase))
+			{
+				using Stream rs = Application.GetResourceStream(new Uri(pathOrPack)).Stream;
+				using MemoryStream ms = new MemoryStream();
+				rs.CopyTo(ms);
+				data = ms.ToArray();
+			}
+			else
+			{
+				data = File.ReadAllBytes(pathOrPack);
+			}
+			return WebpFallback.Decode(data, delegate(byte[] bytes)
+			{
+				BitmapImage bi = new BitmapImage();
+				bi.BeginInit();
+				bi.StreamSource = new MemoryStream(bytes);
+				bi.DecodePixelWidth = 300;
+				bi.CacheOption = BitmapCacheOption.OnLoad;
+				bi.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+				bi.EndInit();
+				bi.Freeze();
+				return bi;
+			});
 		}
 		catch
 		{
