@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -434,6 +435,15 @@ internal sealed class OverlayWindow : Window
 			{
 			}
 			ApplyExStyle();
+			// 点浮层不要把它激活:否则主窗口失去激活,启动页动态壁纸会暂停,直到再点一下主窗口
+			try
+			{
+				HwndSource.FromHwnd(hwnd)?.AddHook(NoActivateHook);
+			}
+			catch
+			{
+			}
+			OverlayLog("overlay " + c.Plugin + "/" + c.Id + " shown, hit-test timer started");
 			_maskTimer.Start();
 		};
 		_maskTimer.Tick += delegate
@@ -494,6 +504,49 @@ return '0|'+(st.length?st[0].tagName:'');})";
 		public int Bottom;
 	}
 
+	private const int WM_MOUSEACTIVATE = 0x0021;
+
+	private const int MA_NOACTIVATE = 3;
+
+	private const int WM_STYLECHANGING = 0x007C;
+
+	private struct STYLESTRUCT
+	{
+		public int styleOld;
+
+		public int styleNew;
+	}
+
+	private IntPtr NoActivateHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+	{
+		if (msg == WM_MOUSEACTIVATE)
+		{
+			handled = true;
+			return new IntPtr(MA_NOACTIVATE);
+		}
+		// WPF 自己刷新窗口样式时会用它缓存的旧值覆盖掉我们后加的扩展样式(不激活 / 点击穿透),这里拦下来补回去
+		if (msg == WM_STYLECHANGING && wParam.ToInt64() == GWL_EXSTYLE && lParam != IntPtr.Zero)
+		{
+			try
+			{
+				STYLESTRUCT ss = Marshal.PtrToStructure<STYLESTRUCT>(lParam);
+				int want = ss.styleNew | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+				want = (_clickThrough || _autoPass) ? (want | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (want & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED);
+				if (want != ss.styleNew)
+				{
+					ss.styleNew = want;
+					Marshal.StructureToPtr(ss, lParam, false);
+				}
+			}
+			catch
+			{
+			}
+		}
+		return IntPtr.Zero;
+	}
+
+	private bool _loggedNoResult;
+
 	private async void UpdateHitMask()
 	{
 		if (_maskBusy || _closing || !base.IsVisible)
@@ -526,7 +579,14 @@ return '0|'+(st.length?st[0].tagName:'');})";
 			double x = (pt.X - wr.Left) / kx;
 			double y = (pt.Y - wr.Top) / ky;
 			string script = PointScript + "(" + x.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," + y.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ")";
-			string? res = await View.EvalAsync(script);
+			Task<string?> eval = View.EvalAsync(script);
+			// 页面卡住时别让判断永远挂着:超过 400ms 就按透明处理
+			string? res = (await Task.WhenAny(eval, Task.Delay(400)) == eval) ? eval.Result : null;
+			if (res == null && !_loggedNoResult)
+			{
+				_loggedNoResult = true;
+				OverlayLog("hit script returned nothing (webview not ready / timeout) -> pass");
+			}
 			if (_closing || _clickThrough)
 			{
 				return;
