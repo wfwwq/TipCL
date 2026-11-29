@@ -318,8 +318,11 @@ public class ModDevTaskPersistenceTests
         Assert.Equal(ModDevTasks.MaxTasks, rows.Count);
         Assert.Equal(tasks.Last().Id, Py.S(rows.Last().Get("id")));        // 留的是最近的
         Assert.DoesNotContain(rows, r => Py.S(r.Get("id")) == tasks[0].Id);
-        string cache = Path.GetDirectoryName(ModDevTasks.StorePath)!;
-        Assert.Empty(Directory.GetFiles(cache, "*.tmp"));                    // 临时文件 + 原子替换,不留残渣
+        // 只看本测试自己那份任务的临时文件:cache 目录里还可能有别的组件(或并行测试换了全局 root)写的别的 .tmp,
+        // 扫全目录会把别人的中间文件算到这条断言头上(CI 上偶发,本地单跑永远不复现)。
+        string storeName = Path.GetFileName(ModDevTasks.StorePath);
+        string cache = Path.Combine(home.Dir, "cache");
+        Assert.Empty(Directory.GetFiles(cache, "." + storeName + ".*.tmp"));  // 临时文件 + 原子替换,不留残渣
         ModDevTasks.ReloadForTests();
         Assert.Equal("failed", Py.S((await ModDevTasks.StatusAsync(tasks.Last().Id, 0, 0)).Get("state")));   // 59 号 ok=false
         Assert.Equal("not_found", Py.S((await ModDevTasks.StatusAsync(tasks[0].Id, 0, 0)).Get("error")));
