@@ -220,7 +220,6 @@ public class WorkshopServiceTests
     {
         public bool Succeed = true;
         public bool WriteJar = true;
-        public bool TimedOut;
         public int Calls;
         public string LastArgs = "";
 
@@ -232,7 +231,7 @@ public class WorkshopServiceTests
             log("fake build");
             if (!Succeed)
             {
-                return Task.FromResult(new WorkshopRunResult(1, "error: cannot find symbol", TimedOut, false));
+                return Task.FromResult(new WorkshopRunResult(1, "error: cannot find symbol", false, false));
             }
             if (WriteJar)
             {
