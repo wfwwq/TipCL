@@ -163,15 +163,25 @@ public sealed class InProcessApi : IApi
             try
             {
                 await work(progress, cts.Token).ConfigureAwait(false);
-                TaskStore.Finish(row, true, progress.FinishMessage);
-                AppLog.Info($"任务完成 {id} {title}");
-                RaiseEvent(new ApiEvent { Event = "finished", TaskId = id, Success = true, Message = progress.FinishMessage ?? "" });
+                // 取消按下后工作体可能自己收尾返回(底层把「用户取消」吞成了正常结束),
+                // 这时不能记成功 —— 否则任务卡最后翻成「已完成 100%」,正是取消假象的来源。
+                if (cts.IsCancellationRequested) FinishCancelled(row);
+                else
+                {
+                    TaskStore.Finish(row, true, progress.FinishMessage);
+                    AppLog.Info($"任务完成 {id} {title}");
+                    RaiseEvent(new ApiEvent { Event = "finished", TaskId = id, Success = true, Message = progress.FinishMessage ?? "" });
+                }
             }
             catch (OperationCanceledException)
             {
-                TaskStore.Finish(row, false, I18nCore.Tr("已取消"));
-                AppLog.Warn($"任务取消 {id} {title}");
-                RaiseEvent(new ApiEvent { Event = "finished", TaskId = id, Success = false, Message = "已取消" });
+                FinishCancelled(row);
+            }
+            catch (Exception ex) when (IsCancelled(ex, cts))
+            {
+                // 下载/安装层把取消包成 DownloadError("用户取消") / InstallError("用户取消"),
+                // 不是 OperationCanceledException —— 同样按「已取消」收尾,别算失败。
+                FinishCancelled(row);
             }
             catch (Exception ex)
             {
@@ -189,6 +199,39 @@ public sealed class InProcessApi : IApi
         }, CancellationToken.None);
         return row;
     }
+
+    /// <summary>
+    /// 取消收尾:状态写「已取消」(Success=false、不再翻 100%),并广播同一条 finished 事件。
+    /// 页面侧只认 message,所以这里必须发出去,否则任务卡会一直停在进行中。
+    /// </summary>
+    private void FinishCancelled(TaskRow row)
+    {
+        string text = I18nCore.Tr("已取消");
+        TaskStore.Finish(row, false, text);
+        AppLog.Warn($"任务取消 {row.Id} {row.Title}");
+        RaiseEvent(new ApiEvent { Event = "finished", TaskId = row.Id, Success = false, Message = text });
+    }
+
+    /// <summary>
+    /// 这次失败是不是「取消」:令牌已按下,或底层把取消包成了自己的异常
+    /// (DownloadError / InstallError 的「用户取消」,以及 TaskCancelled)。
+    /// </summary>
+    private static bool IsCancelled(Exception ex, CancellationTokenSource cts)
+    {
+        if (cts.IsCancellationRequested || ex is OperationCanceledException || ex is TaskCancelled) return true;
+        string text = ex.Message;
+        // 取消哨兵:Downloader.IsCancel / Modpack / Installer 全按这段原文判断取消,不能翻译
+        return text.Contains("用户取消", StringComparison.Ordinal) // i18n:ignore(取消哨兵:按原文匹配,翻译了就认不出)
+            || text == I18nCore.Tr("已取消");
+    }
+
+    /// <summary>
+    /// 按任务的取消令牌构造 DownloadManager:取消按钮 → CTS.Cancel() 之后,
+    /// 分片/单连接读循环里的 cancel() 立刻返回真,正在等的 HTTP 读也由 NetResponse 的令牌打断。
+    /// 以前这里是 <c>new DownloadManager()</c>(无令牌),任务被 Cancel 了下载照跑、最后还记「已完成」。
+    /// </summary>
+    private static DownloadManager MakeDm(CancellationToken ct, object? threads = null, Action<string, long, long>? on_progress = null)
+        => new DownloadManager(threads ?? 8L, on_progress!, () => ct.IsCancellationRequested, token: ct);
 
     public bool CancelTask(string taskId)
     {
@@ -268,7 +311,7 @@ public sealed class InProcessApi : IApi
 
     private object? CallCore(string method, PyDict args, CancellationToken ct)
     {
-        DownloadManager Dm() => new DownloadManager();
+        DownloadManager Dm(object? threads = null, Action<string, long, long>? onProgress = null) => MakeDm(ct, threads, onProgress);
         Instance Inst()
         {
             var inst = new Instance(Py.S(args.Get("instance")));
@@ -319,7 +362,8 @@ public sealed class InProcessApi : IApi
             case "install_game":
             {
                 var installer = new Installer(Inst(), Dm(), (msg, cur, total) =>
-                    RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }));
+                    RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }),
+                    () => ct.IsCancellationRequested);
                 GameInstall.InstallGame(installer, args.Get("version"), args.Get("loader"), args.Get("loader_version"), args.Get("extra"));
                 return PyDict.Of("ok", true);
             }
@@ -332,7 +376,7 @@ public sealed class InProcessApi : IApi
                 string modsDirDirect = Path.Combine(inst.path, "mods");
                 Directory.CreateDirectory(modsDirDirect);
                 string dest = Path.Combine(modsDirDirect, Py.S(args.Get("filename")) is { Length: > 0 } fn ? fn : Path.GetFileName(urls[0].Split('?')[0]));
-                new DownloadManager(on_progress: (msg, cur, total) =>
+                MakeDm(ct, on_progress: (msg, cur, total) =>
                     RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }))
                     .Download(urls[0], dest);
                 return PyDict.Of("ok", true, "file", Path.GetFileName(dest));
@@ -490,7 +534,7 @@ public sealed class InProcessApi : IApi
             {
                 // 同步下载（页面经 StartTaskAsync 包一层即得任务卡）；vendor 仅支持 adoptium，其余回落
                 long major = Py.Int(args.Get("major"));
-                string path = Java.InstallAdoptium(new DownloadManager(2L), major, (msg, cur, total) =>
+                string path = Java.InstallAdoptium(Dm(2L), major, (msg, cur, total) =>
                     RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }));
                 return PyDict.Of("ok", true, "path", path);
             }
@@ -512,7 +556,7 @@ public sealed class InProcessApi : IApi
                 long major = Py.Int(args.Get("major"));
                 return StartDetached("下载 Java " + major, (prog, ct) =>
                 {
-                    var dm = new DownloadManager(2L, on_progress: (m, c, t) => prog.Report(m, c, t));
+                    var dm = MakeDm(ct, 2L, (m, c, t) => prog.Report(m, c, t));
                     prog.Log("下载 Adoptium Java " + major);
                     string path = Java.InstallAdoptium(dm, major, dm.on_progress);
                     prog.Log("Java " + major + " 就绪: " + path);
@@ -717,7 +761,7 @@ public sealed class InProcessApi : IApi
                 return StartDetached(I18nCore.Tr("皮肤站登录"), async (prog, ct) =>
                 {
                     // 照 Windows:先确保 authlib-injector 就位(启动时要挂 javaagent),再登录
-                    var dm = new DownloadManager();
+                    var dm = MakeDm(ct);
                     await Task.Run(() => Authlib.EnsureInjector(dm, t => prog.Log(t)), ct);
                     PyDict acc = await Task.Run(() => Authlib.Login(args.Get("api"), args.Get("username"), args.Get("password")), ct);
                     new AccountManager().AddAccount(acc);
@@ -726,7 +770,7 @@ public sealed class InProcessApi : IApi
             case "start_nide8_login":
                 return StartDetached(I18nCore.Tr("统一通行证登录"), async (prog, ct) =>
                 {
-                    var dm = new DownloadManager();
+                    var dm = MakeDm(ct);
                     await Task.Run(() => Nide8.EnsureJar(dm, t => prog.Log(t)), ct);
                     PyDict acc = await Task.Run(() => Nide8.Login(args.Get("server_id"), args.Get("username"), args.Get("password")), ct);
                     new AccountManager().AddAccount(acc);
@@ -913,7 +957,7 @@ public sealed class InProcessApi : IApi
             case "terracotta_prepare":
                 return StartDetached(I18nCore.Tr("准备陶瓦联机"), async (prog, ct) =>
                 {
-                    var dm = new DownloadManager();
+                    var dm = MakeDm(ct);
                     await Task.Run(() => Terracotta.Install(dm, t => prog.Log(t)), ct);
                     prog.Report(I18nCore.Tr("启动内核"), 1, 1);
                     await Task.Run(() => Terracotta.Start(t => prog.Log(t)), ct);
@@ -980,7 +1024,7 @@ public sealed class InProcessApi : IApi
             case "install_mod":
                 return StartDetached(CatalogTitle(I18nCore.Tr("安装模组"), args.Get("name")), (prog, ct) =>
                 {
-                    InstallModSync(prog, CatalogExtra(args));
+                    InstallModSync(prog, CatalogExtra(args), ct);
                     return Task.CompletedTask;
                 }).Id;
             case "install_shader":
@@ -994,7 +1038,7 @@ public sealed class InProcessApi : IApi
                     var extra = CatalogExtra(args);
                     extra.SetDefault("name", args.Get("name"));
                     extra.SetDefault("instance", args.Get("instance"));
-                    InstallContentSync(prog, kind, extra);
+                    InstallContentSync(prog, kind, extra, ct);
                     return Task.CompletedTask;
                 }).Id;
             }
@@ -1004,7 +1048,7 @@ public sealed class InProcessApi : IApi
                     var extra = CatalogExtra(args);
                     extra.SetDefault("name", args.Get("name"));
                     extra.SetDefault("instance", args.Get("instance"));
-                    InstallWorldSync(prog, extra);
+                    InstallWorldSync(prog, extra, ct);
                     return Task.CompletedTask;
                 }).Id;
             case "install_modpack":
@@ -1014,7 +1058,7 @@ public sealed class InProcessApi : IApi
                     extra.SetDefault("name", args.Get("name"));
                     extra.SetDefault("instance", args.Get("instance"));
                     extra.SetDefault("source", Py.Or(args.Get("source"), "Modrinth"));
-                    InstallModpackSync(prog, extra);
+                    InstallModpackSync(prog, extra, ct);
                     return Task.CompletedTask;
                 }).Id;
 
@@ -1234,7 +1278,9 @@ public sealed class InProcessApi : IApi
                 {
                     var inst = Inst();
                     prog.Log("修复 " + Py.S(args.Get("version")) + ":校验并补全缺失文件");
-                    string msg = Repair.RepairVersion(new Installer(inst), args.Get("version"));
+                    string msg = Repair.RepairVersion(
+                        new Installer(inst, MakeDm(ct), (m, c, t) => prog.Report(m, c, t), () => ct.IsCancellationRequested),
+                        args.Get("version"));
                     prog.Log(msg);
                     RaiseEvent(new ApiEvent { Event = "ui_changed" });
                     return Task.CompletedTask;
@@ -1275,7 +1321,7 @@ public sealed class InProcessApi : IApi
                     if (dest.Length == 0) throw new ValueError(I18nCore.Tr("请先选择保存位置"));
                     prog.Report(I18nCore.Tr("导出中"), 0, 1);
                     string outPath = ExportPack.ExportMrpack(inst, dest,
-                        new DownloadManager(2L, on_progress: (m, c, t) => prog.Report(m, c, t)), (m, c, t) => prog.Report(m, c, t));
+                        MakeDm(ct, 2L, (m, c, t) => prog.Report(m, c, t)), (m, c, t) => prog.Report(m, c, t));
                     prog.Log("已导出 " + outPath);
                     return Task.CompletedTask;
                 }).Id;
@@ -1309,7 +1355,7 @@ public sealed class InProcessApi : IApi
                 return StartDetached("检查模组更新 " + Py.S(args.Get("instance")), (prog, ct) =>
                 {
                     var inst = Inst();
-                    var dm = new DownloadManager(2L);
+                    var dm = MakeDm(ct, 2L);
                     List<object> rows = ModUpdate.CheckUpdates(inst, dm);
                     if (rows.Count == 0)
                     {
@@ -1327,7 +1373,7 @@ public sealed class InProcessApi : IApi
                     return Task.CompletedTask;
                 }).Id;
             case "apply_mod_update":
-                return ModUpdate.ApplyUpdate(Inst(), Py.D(args.Get("row")), new DownloadManager(2L));
+                return ModUpdate.ApplyUpdate(Inst(), Py.D(args.Get("row")), Dm(2L));
 
             // —— 官方启动器导入 ——
             case "detect_official_launcher":
@@ -1558,18 +1604,18 @@ public sealed class InProcessApi : IApi
         return PyDict.Of("name", name, "source", src, "slug", name);
     }
 
-    private static DownloadManager CatalogDm(TaskProgress prog)
-        => new(2L, on_progress: (msg, cur, total) =>
+    private static DownloadManager CatalogDm(TaskProgress prog, CancellationToken ct)
+        => MakeDm(ct, 2L, (msg, cur, total) =>
         {
             prog.Report(msg, cur, total);
             if (!string.IsNullOrWhiteSpace(msg)) prog.Log(msg);
         });
 
     /// <summary>install_mod 的实现(照 Windows BackendApi._install_mod_impl)。</summary>
-    private static void InstallModSync(TaskProgress prog, PyDict extra)
+    private static void InstallModSync(TaskProgress prog, PyDict extra, CancellationToken ct)
     {
         var inst = new Instance(Py.S(extra.Get("instance")));
-        var dm = CatalogDm(prog);
+        var dm = CatalogDm(prog, ct);
         string version = Py.S(extra.Get("version"));
         string modsDir = ModsFolder(inst, version);
         string source = Py.Lower(Py.S(extra.Get("source")));
@@ -1607,10 +1653,10 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_shader / install_resourcepack / install_datapack 的实现。</summary>
-    private static void InstallContentSync(TaskProgress prog, string kind, PyDict extra)
+    private static void InstallContentSync(TaskProgress prog, string kind, PyDict extra, CancellationToken ct)
     {
         var inst = new Instance(Py.S(extra.Get("instance")));
-        var dm = CatalogDm(prog);
+        var dm = CatalogDm(prog, ct);
         PyDict spec = Mods.CONTENT_KINDS[kind];
         string subdir = Py.S(spec.Get("subdir"));
         string version = Py.S(extra.Get("version"));
@@ -1647,10 +1693,10 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_world 的实现。</summary>
-    private static void InstallWorldSync(TaskProgress prog, PyDict extra)
+    private static void InstallWorldSync(TaskProgress prog, PyDict extra, CancellationToken ct)
     {
         var inst = new Instance(Py.S(extra.Get("instance")));
-        var dm = CatalogDm(prog);
+        var dm = CatalogDm(prog, ct);
         string version = Py.S(extra.Get("version"));
         prog.Log("安装世界到 " + Worlds.SavesRoot(inst, version));
         PyDict res = Worlds.InstallWorld(dm, extra, inst, dm.on_progress, version);
@@ -1661,10 +1707,10 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_modpack 的实现(照 Windows BackendApi._install_modpack_impl)。</summary>
-    private static void InstallModpackSync(TaskProgress prog, PyDict extra)
+    private static void InstallModpackSync(TaskProgress prog, PyDict extra, CancellationToken ct)
     {
         var inst = new Instance(Py.S(extra.Get("instance")));
-        var dm = CatalogDm(prog);
+        var dm = CatalogDm(prog, ct);
         object name = extra.Get("name");
         object source = Py.Or(extra.Get("source"), "Modrinth");
         object target = Py.Or(extra.Get("path"), name);
@@ -1779,7 +1825,7 @@ public sealed class InProcessApi : IApi
     private string InstallJavaVendorTask(long major, string vendor)
         => StartDetached(I18nCore.Tr("下载 ") + vendor + " Java " + major, (prog, ct) =>
         {
-            var dm = new DownloadManager(2L, on_progress: (m, c, t) => prog.Report(m, c, t));
+            var dm = MakeDm(ct, 2L, (m, c, t) => prog.Report(m, c, t));
             string path = Java.InstallJavaVendor(dm, major, vendor, dm.on_progress);
             prog.Log("Java 已安装: " + path);
             RaiseEvent(new ApiEvent { Event = "ui_changed" });

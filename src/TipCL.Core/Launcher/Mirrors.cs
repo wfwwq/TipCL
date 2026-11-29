@@ -19,24 +19,37 @@ public static class Mirrors
 				List<string> list = new List<string>();
 				if (obj is string text)
 				{
-					string text2 = text;
-					for (int i = 0; i < text2.Length; i++)
+					// 字符串形态(手改 config.json / 旧版本写进去的)按「逗号、分号、空白分隔的多条前缀」解析。
+					// 以前这里逐字符遍历,把 "https://ghproxy.vip/" 拆成 21 条单字符前缀:
+					// 候选 URL 变成 "hhttps://github.com/..." 这种,镜像等于全部失效。
+					foreach (string part in text.Replace(',', ' ').Replace(';', ' ')
+						.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
 					{
-						list.Add(text2[i].ToString());
+						string prefix = Py.Strip(part);
+						if (prefix.Length > 0 && !list.Contains(prefix))
+						{
+							list.Add(prefix);
+						}
 					}
-				}
-				else
-				{
-					if (!(obj is IEnumerable enumerable))
+					if (list.Count == 0)
 					{
 						return new List<string>(GITHUB_PROXY_PREFIXES);
 					}
-					foreach (object item in enumerable)
+					return list;
+				}
+				if (!(obj is IEnumerable enumerable))
+				{
+					return new List<string>(GITHUB_PROXY_PREFIXES);
+				}
+				foreach (object item in enumerable)
+				{
+					string prefix = Py.Strip(Py.Str(item));
+					if (prefix.Length > 0 && !list.Contains(prefix))
 					{
-						list.Add(Py.Str(item));
+						list.Add(prefix);
 					}
 				}
-				return list;
+				return (list.Count > 0) ? list : new List<string>(GITHUB_PROXY_PREFIXES);
 			}
 		}
 		catch (Exception)

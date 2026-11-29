@@ -223,6 +223,61 @@ public class Instance
 		return Utils.ReadJson(PPath.Join(VersionsDir(), version_id, version_id + ".json"));
 	}
 
+	/// <summary>
+	/// 版本是否**装完**：版本 json 在,而且客户端 jar 找得到 —— 自己的 <c>&lt;id&gt;.jar</c>,
+	/// 或 <c>jar</c> / <c>inheritsFrom</c> 指向的父版本目录里的 jar(与 McLauncher._client_jar_path 同一套顺序)。
+	/// 只认 json 会把「json 已落盘、jar 还没下完」的半成品当成已安装:安装器跳过补装,
+	/// 启动时才报「客户端 jar 缺失」,用户除了重装没有别的出路。
+	/// </summary>
+	public bool IsVersionComplete(string version_id)
+	{
+		if (string.IsNullOrEmpty(version_id))
+		{
+			return false;
+		}
+		Queue<string> pending = new Queue<string>();
+		HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+		pending.Enqueue(version_id);
+		while (pending.Count > 0)
+		{
+			string text = pending.Dequeue();
+			if (string.IsNullOrEmpty(text) || !seen.Add(text))
+			{
+				continue;
+			}
+			PyDict pyDict = VersionJson(text) as PyDict;
+			if (!Py.Truthy(pyDict))
+			{
+				return false;
+			}
+			if (LocalFs.IsFile(PPath.Join(VersionsDir(), text, text + ".jar")))
+			{
+				return true;
+			}
+			object obj = pyDict.Get("jar");
+			object obj2 = pyDict.Get("inheritsFrom");
+			if (!Py.Truthy(obj) && !Py.Truthy(obj2))
+			{
+				return false;
+			}
+			if (Py.Truthy(obj))
+			{
+				pending.Enqueue(Py.Str(obj));
+			}
+			if (Py.Truthy(obj2))
+			{
+				pending.Enqueue(Py.Str(obj2));
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 版本定义在不在。Installer 现在**最后一步**才写这个 json(见 Installer._install_json),
+	/// 所以「json 在」本身就等于「这个版本装完了」,新装的版本不会再出现 json 在、jar 没有的半成品。
+	/// 需要较真文件是否齐(装 loader 前补全父版本、启动前提示修复)的调用方用 <see cref="IsVersionComplete"/> ——
+	/// 那是给老版本安装器留下的半成品准备的。
+	/// </summary>
 	public bool HasVersion(string version_id)
 	{
 		return LocalFs.IsFile(PPath.Join(VersionsDir(), version_id, version_id + ".json"));
