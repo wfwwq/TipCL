@@ -383,6 +383,24 @@ public sealed class PluginWebView : Grid, IDisposable
 		}
 	}
 
+	/// <summary>在页面里执行一段脚本,返回结果 JSON;浏览器没就绪 / 出错时返回 null。</summary>
+	internal async Task<string?> EvalAsync(string script)
+	{
+		CoreWebView2? core = _web?.CoreWebView2;
+		if (core == null || _disposed)
+		{
+			return null;
+		}
+		try
+		{
+			return await core.ExecuteScriptAsync(script);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
 	internal void SetCovered(bool covered)
 	{
 		_covered = covered;

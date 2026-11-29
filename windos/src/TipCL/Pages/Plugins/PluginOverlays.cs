@@ -356,6 +356,9 @@ internal sealed class OverlayWindow : Window
 	[DllImport("user32.dll")]
 	private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
 
+	[DllImport("user32.dll")]
+	private static extern short GetAsyncKeyState(int vKey);
+
 	[DllImport("gdi32.dll")]
 	private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
 
@@ -370,15 +373,12 @@ internal sealed class OverlayWindow : Window
 	// ── 透明区域点击穿透 ──
 	// 浮层是一整块矩形窗口:桌宠只占其中一小块,其余透明的部分照样吃掉鼠标,
 	// 盖在主窗口右下角时「编辑组件」等按钮就点不动了。
-	// 做法:定时把浮层画面截下来(带 alpha),把有内容的像素(外扩几像素)拼成窗口区域(SetWindowRgn),
-	// 区域外的点击直接落到下面的主窗口。截图失败 / 整张都透明时退回整窗(保持旧行为)。
-	private const int MaskCell = 4;
-
-	private const int MaskPad = 3;
+	// 做法:每 250ms 在浮层页面里量一次「看得见的东西」占的矩形(见 HitScript),外扩几像素拼成窗口区域
+	// (SetWindowRgn),区域外的点击直接落到下面的主窗口。脚本失败时退回整窗(保持旧行为)。
 
 	private readonly System.Windows.Threading.DispatcherTimer _maskTimer = new System.Windows.Threading.DispatcherTimer
 	{
-		Interval = TimeSpan.FromMilliseconds(300.0)
+		Interval = TimeSpan.FromMilliseconds(250.0)
 	};
 
 	private bool _maskBusy;
@@ -447,6 +447,28 @@ internal sealed class OverlayWindow : Window
 		};
 	}
 
+	// 在浮层页面里找出「看得见的东西」占的矩形(CSS 像素):图片 / 视频 / svg / 表单控件 / 有背景或边框的元素 / 文字。
+	// canvas 先尝试按像素 alpha 收紧到实际画了东西的范围;读不出来(WebGL 等)就按整个 canvas 算。
+	// html / body 只有自己有不透明背景时才算整页。返回 {w,h,r:[[l,t,r,b],...]}。
+	private const string HitScript = @"(function(){
+var W=innerWidth,H=innerHeight,out=[];
+function tr(c){return !c||c==='transparent'||/rgba\([^)]*,\s*0\)$/.test(c);}
+function add(l,t,r,b){l=Math.max(0,l);t=Math.max(0,t);r=Math.min(W,r);b=Math.min(H,b);if(r-l>=1&&b-t>=1)out.push([l,t,r,b]);}
+function vis(e,cs){if(cs.visibility==='hidden'||cs.display==='none')return false;if(e.checkVisibility){try{return e.checkVisibility({opacityProperty:true,visibilityProperty:true});}catch(x){}}return parseFloat(cs.opacity)!==0;}
+function canvasBox(c,q){try{var s=4,w=Math.max(1,Math.ceil(q.width/s)),h=Math.max(1,Math.ceil(q.height/s));var o=document.createElement('canvas');o.width=w;o.height=h;var x=o.getContext('2d');x.drawImage(c,0,0,w,h);var d=x.getImageData(0,0,w,h).data;var l=w,t=h,r=-1,b=-1;for(var y=0;y<h;y++)for(var i=0;i<w;i++){if(d[(y*w+i)*4+3]>8){if(i<l)l=i;if(i>r)r=i;if(y<t)t=y;if(y>b)b=y;}}if(r<0)return null;var kx=q.width/w,ky=q.height/h;return [q.left+l*kx,q.top+t*ky,q.left+(r+1)*kx,q.top+(b+1)*ky];}catch(e){return null;}}
+var de=document.documentElement,bd=document.body;
+for(var k=0;k<2;k++){var e=k?bd:de;if(!e)continue;var cs=getComputedStyle(e);if(!tr(cs.backgroundColor)||cs.backgroundImage!=='none'){return {w:W,h:H,r:[[0,0,W,H]]};}}
+var all=document.querySelectorAll('body *');
+for(var n=0;n<all.length;n++){var e=all[n];var q=e.getBoundingClientRect();if(q.width<1||q.height<1)continue;if(q.right<=0||q.bottom<=0||q.left>=W||q.top>=H)continue;var cs=getComputedStyle(e);if(!vis(e,cs))continue;var t=e.tagName.toUpperCase();
+if(t==='CANVAS'){var bx=canvasBox(e,q);if(bx)add(bx[0],bx[1],bx[2],bx[3]);else add(q.left,q.top,q.right,q.bottom);continue;}
+if(/^(IMG|VIDEO|SVG|IFRAME|BUTTON|INPUT|TEXTAREA|SELECT|OBJECT|EMBED|PICTURE)$/.test(t)){add(q.left,q.top,q.right,q.bottom);continue;}
+if(e.ownerSVGElement)continue;
+if(!tr(cs.backgroundColor)||cs.backgroundImage!=='none'||(parseFloat(cs.borderTopWidth)>0&&!tr(cs.borderTopColor))||(parseFloat(cs.borderLeftWidth)>0&&!tr(cs.borderLeftColor))){add(q.left,q.top,q.right,q.bottom);}
+for(var c=e.firstChild;c;c=c.nextSibling){if(c.nodeType===3&&c.textContent.trim()){var rg=document.createRange();rg.selectNodeContents(c);var rs=rg.getClientRects();for(var j=0;j<rs.length;j++)add(rs[j].left,rs[j].top,rs[j].right,rs[j].bottom);}}}
+return {w:W,h:H,r:out};})()";
+
+	private const double HitPad = 6.0;
+
 	private async void UpdateHitMask()
 	{
 		if (_maskBusy || _closing || !base.IsVisible)
@@ -464,120 +486,72 @@ internal sealed class OverlayWindow : Window
 			SetMask(hwnd, null, "");
 			return;
 		}
+		// 拖动桌宠时(左键按着)不改区域,免得拖到一半鼠标掉到主窗口上
+		if ((GetAsyncKeyState(0x01) & 0x8000) != 0)
+		{
+			return;
+		}
 		_maskBusy = true;
 		try
 		{
-			System.IO.MemoryStream? png = await View.CapturePngAsync();
-			if (png == null || _closing)
+			string? json = await View.EvalAsync(HitScript);
+			if (_closing || string.IsNullOrEmpty(json) || json == "null")
 			{
+				SetMask(hwnd, null, "");
 				return;
 			}
-			int pw;
-			int ph;
-			byte[] px;
-			using (png)
-			{
-				System.Windows.Media.Imaging.PngBitmapDecoder dec = new System.Windows.Media.Imaging.PngBitmapDecoder(png, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-				System.Windows.Media.Imaging.BitmapSource src = dec.Frames[0];
-				if (src.Format != PixelFormats.Bgra32 && src.Format != PixelFormats.Pbgra32)
-				{
-					// 没有 alpha 通道的截图看不出哪里透明:退回整窗
-					SetMask(hwnd, null, "");
-					return;
-				}
-				pw = src.PixelWidth;
-				ph = src.PixelHeight;
-				px = new byte[pw * ph * 4];
-				src.CopyPixels(px, pw * 4, 0);
-			}
-			// 截图尺寸 → 窗口物理像素
 			PresentationSource? ps = PresentationSource.FromVisual(this);
 			double sx = ps?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
 			double sy = ps?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
 			int ww = (int)Math.Round(base.ActualWidth * sx);
 			int wh = (int)Math.Round(base.ActualHeight * sy);
-			if (pw <= 0 || ph <= 0 || ww <= 0 || wh <= 0)
-			{
-				return;
-			}
-			int cw = (pw + MaskCell - 1) / MaskCell;
-			int ch = (ph + MaskCell - 1) / MaskCell;
-			bool[,] on = new bool[ch, cw];
-			bool any = false;
-			for (int y = 0; y < ph; y++)
-			{
-				int row = y * pw * 4;
-				for (int x = 0; x < pw; x++)
-				{
-					if (px[row + x * 4 + 3] > 8)
-					{
-						on[y / MaskCell, x / MaskCell] = true;
-						any = true;
-					}
-				}
-			}
-			if (!any)
-			{
-				// 整张透明(还没加载完 / 截图不带透明):不裁,免得把内容裁没
-				SetMask(hwnd, null, "");
-				return;
-			}
-			// 外扩几格,给描边 / 动画留余量
-			bool[,] grow = new bool[ch, cw];
-			for (int y = 0; y < ch; y++)
-			{
-				for (int x = 0; x < cw; x++)
-				{
-					if (!on[y, x])
-					{
-						continue;
-					}
-					for (int dy = -MaskPad; dy <= MaskPad; dy++)
-					{
-						for (int dx = -MaskPad; dx <= MaskPad; dx++)
-						{
-							int yy = y + dy;
-							int xx = x + dx;
-							if (yy >= 0 && yy < ch && xx >= 0 && xx < cw)
-							{
-								grow[yy, xx] = true;
-							}
-						}
-					}
-				}
-			}
-			double kx = (double)ww / pw;
-			double ky = (double)wh / ph;
 			List<int[]> rects = new List<int[]>();
 			System.Text.StringBuilder key = new System.Text.StringBuilder();
-			key.Append(ww).Append('x').Append(wh).Append(';');
-			for (int y = 0; y < ch; y++)
+			using (JsonDocument doc = JsonDocument.Parse(json))
 			{
-				int x = 0;
-				while (x < cw)
+				JsonElement root = doc.RootElement;
+				if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("r", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
 				{
-					if (!grow[y, x])
+					SetMask(hwnd, null, "");
+					return;
+				}
+				double cw = root.TryGetProperty("w", out JsonElement we) && we.ValueKind == JsonValueKind.Number ? we.GetDouble() : 0.0;
+				double chh = root.TryGetProperty("h", out JsonElement he) && he.ValueKind == JsonValueKind.Number ? he.GetDouble() : 0.0;
+				if (cw <= 0.0 || chh <= 0.0 || ww <= 0 || wh <= 0)
+				{
+					SetMask(hwnd, null, "");
+					return;
+				}
+				double kx = ww / cw;
+				double ky = wh / chh;
+				foreach (JsonElement r in arr.EnumerateArray())
+				{
+					if (r.ValueKind != JsonValueKind.Array || r.GetArrayLength() < 4)
 					{
-						x++;
 						continue;
 					}
-					int start = x;
-					while (x < cw && grow[y, x])
+					int l = Math.Max(0, (int)Math.Floor((r[0].GetDouble() - HitPad) * kx));
+					int t = Math.Max(0, (int)Math.Floor((r[1].GetDouble() - HitPad) * ky));
+					int rr = Math.Min(ww, (int)Math.Ceiling((r[2].GetDouble() + HitPad) * kx));
+					int b = Math.Min(wh, (int)Math.Ceiling((r[3].GetDouble() + HitPad) * ky));
+					if (rr > l && b > t)
 					{
-						x++;
+						rects.Add(new int[4] { l, t, rr, b });
+						key.Append(l).Append(',').Append(t).Append(',').Append(rr).Append(',').Append(b).Append(' ');
 					}
-					int l = (int)Math.Floor(start * MaskCell * kx);
-					int r = (int)Math.Ceiling(Math.Min(pw, x * MaskCell) * kx);
-					int t = (int)Math.Floor(y * MaskCell * ky);
-					int b = (int)Math.Ceiling(Math.Min(ph, (y + 1) * MaskCell) * ky);
-					rects.Add(new int[4] { l, t, r, b });
-					key.Append(y).Append(',').Append(start).Append('-').Append(x).Append(' ');
 				}
 			}
-			SetMask(hwnd, rects, key.ToString());
+			if (rects.Count == 0)
+			{
+				// 页面里什么都没画(还没加载完 / 浮层暂时空着):整窗都放行
+				rects.Add(new int[4] { 0, 0, 0, 0 });
+				key.Append("empty");
+			}
+			SetMask(hwnd, rects, ww + "x" + wh + ";" + key);
 		}
 		catch
 		{
+			SetMask(hwnd, null, "");
 		}
 		finally
 		{
