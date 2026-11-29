@@ -3351,5 +3351,19 @@
  "内置网关固定 258K(264,192 tokens),不能改": "The built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed",
  "窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改": "A too-large window either errors out or gets auto-shrunk; the built-in gateway is fixed at 258K (264,192 tokens) and cannot be changed",
  "主区域": "Main area",
- "点「添加」放进启动页,想放哪就拖到哪": "Click \"Add\" to put it on the launch page, then drag it wherever you like"
+ "点「添加」放进启动页,想放哪就拖到哪": "Click \"Add\" to put it on the launch page, then drag it wherever you like",
+ "清理应用数据": "Clean app data",
+ "应用数据": "App data",
+ "清理缓存 / 日志 / 临时文件;不动游戏目录与存档": "Cleans cache / logs / temp files; leaves game folders and worlds untouched",
+ "将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。": "Cache, logs and temp files under the launcher's own data folder will be cleaned.",
+ "游戏目录、存档、截图、模组等一概不动。": "Game folders, worlds, screenshots and mods are left untouched.",
+ "正在清理...": "Cleaning...",
+ "已随装前置：": "Bundled prerequisites:",
+ "更新包已下载，重启启动器即可完成更新": "Update downloaded; restart the launcher to finish updating",
+ "计划未获批准,本轮到此为止": "Plan not approved; stopping this turn",
+ "。(本轮没有执行任何写操作)": ". (No write action was performed this turn)",
+ "上下文窗口(token)": "Context window (tokens)",
+ "外部 AI 工具请求修改你的游戏数据。": "An external AI tool is asking to modify your game data.",
+ "不认识这个请求就点「拒绝」。": "If you don't recognise this request, click Deny.",
+ "允许外部写操作？": "Allow the external write?"
 }

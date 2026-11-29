@@ -3917,5 +3917,9 @@
  "输出上限(token)": "Max output tokens",
  "默认 8192;接口不支持时会自动降到 4096 / 2048 重试": "Defaults to 8192; falls back to 4096 / 2048 when the endpoint rejects it",
  "备用模型(可选)": "Fallback model (optional)",
- "主模型连续 429/5xx 时本回合自动切到它;留空不启用": "Switches to it for this turn when the primary keeps returning 429/5xx; leave empty to disable"
+ "主模型连续 429/5xx 时本回合自动切到它;留空不启用": "Switches to it for this turn when the primary keeps returning 429/5xx; leave empty to disable",
+ "将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。": "Cache, logs and temp files under the launcher's own data folder will be cleaned.",
+ "游戏目录、存档、截图、模组等一概不动。": "Game folders, worlds, screenshots and mods are left untouched.",
+ "共 {0} 个文件,约 {1}。": "About {0} files, {1}.",
+ "已清理 {0} 个文件": "Cleaned {0} files"
 }

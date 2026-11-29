@@ -302,10 +302,9 @@ void SetStatus(string text)
         int count = info?.Count ?? 0;
         long bytes = info?.Bytes ?? 0;
         string size = $"{bytes / 1024.0 / 1024.0:F1} MB";
+        string cleanBody = I18nCore.Tr("将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。") + "\n" + I18nCore.Tr("游戏目录、存档、截图、模组等一概不动。") + "\n" + I18nCore.Tr("共 {0} 个文件,约 {1}。").Replace("{0}", count.ToString()).Replace("{1}", size);
         if (!await Dlg.Confirm(I18nCore.Tr("清理应用数据"),
-                $"将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。\n" +
-                "游戏目录、存档、截图、模组等一概不动。\n" +
-                $"共 {count} 个文件,约 {size}。",
+                cleanBody,
                 I18nCore.Tr("开始清理"), I18nCore.Tr("取消"), danger: true))
             return;
         var res = await Api.TryCallAsync<CleanerResultStub>("clean_app_data", null, new { scope = "all_but_games" });
@@ -315,7 +314,7 @@ void SetStatus(string text)
             Toast(I18nCore.Tr("清理完成"), _cleanAppInfo.Text, ToastKind.Warning);
             return;
         }
-        _cleanAppInfo.Text = $"已清理 {res.Removed} 个文件";
+        _cleanAppInfo.Text = I18nCore.Tr("已清理 {0} 个文件").Replace("{0}", res.Removed.ToString());
         Toast(I18nCore.Tr("清理完成"), _cleanAppInfo.Text, ToastKind.Success);
     }
 
