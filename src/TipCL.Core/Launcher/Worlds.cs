@@ -107,6 +107,8 @@ public static class Worlds
 		if (Py.Lower(pPath.Suffix) != ".zip")
 		{
 			string text = PPath.Join(dest_root, pPath.Stem);
+			// 同名导入先备份再清空，避免旧目录里的残留文件混进来。
+			_backup_same_name(dest_root, pPath.Stem);
 			Utils.EnsureDir(text);
 			LocalFs.Copy2(archive, PPath.Join(text, pPath.Name));
 			return PyDict.Of("files", Py.L(pPath.Stem), "source", "file");
@@ -148,14 +150,14 @@ public static class Worlds
 					}
 				}
 			}
-			_extract_members(zipArchive, dest_root, text2);
+			_extract_members(zipArchive, dest_root, text2, hashSet);
 			List<string> list3 = hashSet.ToList();
 			list3.Sort(string.CompareOrdinal);
 			return PyDict.Of("files", list3.Cast<object>().ToList(), "source", "zip");
 		}
 	}
 
-	private static void _extract_members(ZipArchive zf, string dest_root, string prefix)
+	private static void _extract_members(ZipArchive zf, string dest_root, string prefix, IEnumerable<string> topNames)
 	{
 		PPath pPath = new PPath(dest_root).Resolve();
 		List<KeyValuePair<ZipArchiveEntry, PPath>> list = new List<KeyValuePair<ZipArchiveEntry, PPath>>();
@@ -189,6 +191,12 @@ public static class Worlds
 				list.Add(new KeyValuePair<ZipArchiveEntry, PPath>(entry, pPath2));
 			}
 		}
+		// 所有路径校验通过后再备份:非法压缩包不能先把旧世界挪走。
+		// 只覆盖同名文件会让上次的 region 留在原目录里(新旧区块混在一起)，所以先把旧目录整体备份并移走。
+		foreach (string name in topNames)
+		{
+			_backup_same_name(dest_root, name);
+		}
 		foreach (KeyValuePair<ZipArchiveEntry, PPath> item in list)
 		{
 			Directory.CreateDirectory(PPath.Abs(item.Value.Parent.ToString()));
@@ -196,5 +204,33 @@ public static class Worlds
 			using FileStream destination = new FileStream(PPath.Abs(item.Value.ToString()), FileMode.Create, FileAccess.Write);
 			stream.CopyTo(destination);
 		}
+	}
+
+	/// <summary>
+	/// 同名世界先备份成 &lt;name&gt;.bak-&lt;时间戳&gt; 并从原位置移走。移动而不是复制:
+	/// 备份的同时把旧目录清空，导入后不会出现新旧 region 混在一个存档里。
+	/// </summary>
+	private static void _backup_same_name(string dest_root, string name)
+	{
+		string path = PPath.Join(dest_root, name);
+		if (!LocalFs.Exists(path) && !SingleRoot.IsSymlink(path))
+		{
+			return;
+		}
+		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		string backup = PPath.Join(dest_root, name + ".bak-" + stamp);
+		for (int n = 2; LocalFs.Exists(backup) || SingleRoot.IsSymlink(backup); n++)
+		{
+			backup = PPath.Join(dest_root, name + ".bak-" + stamp + "-" + n);
+		}
+		if (LocalFs.IsDir(path))
+		{
+			Directory.Move(PPath.Abs(path), PPath.Abs(backup));
+		}
+		else
+		{
+			File.Move(PPath.Abs(path), PPath.Abs(backup));
+		}
+		Utils.log.Info("同名世界已备份: %s -> %s", path, backup); // i18n:ignore(写进日志文件,界面不显示)
 	}
 }

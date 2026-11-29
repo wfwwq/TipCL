@@ -235,7 +235,15 @@ public static class ContentExport
 		Utils.EnsureDir(text);
 		List<object> list = new List<object>();
 		List<object> list2 = new List<object>();
-		IEnumerable<object> enumerable = ((!Py.Truthy(names)) ? new List<object>() : ((!(names is string source)) ? ((!(names is List<object> list3)) ? ((names as PyDict) ?? throw new TypeError("'" + Py.TypeName(names) + "' object is not iterable")).Keys.Cast<object>() : list3) : ((IEnumerable<char>)source).Select((Func<char, object>)((char ch) => ch.ToString()))));
+		// 单个字符串是一个名字，不是字符序列:ExportMany(names: "a.jar") 只导出 a.jar
+		// (照搬 Python 会把字符串逐字符迭代，导出一堆 a、.、j、a、r)。
+		IEnumerable<object> enumerable = !Py.Truthy(names)
+			? new List<object>()
+			: names is string single
+				? new List<object> { single }
+				: names is List<object> list3
+					? list3
+					: (names as PyDict ?? throw new TypeError("'" + Py.TypeName(names) + "' object is not iterable")).Keys.Cast<object>();
 		foreach (object item in enumerable)
 		{
 			try
