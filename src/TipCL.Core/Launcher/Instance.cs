@@ -72,8 +72,8 @@ public class Instance
 		}
 		if (!gone && left.HasValue)
 		{
-			string why = (left.Value.error is UnauthorizedAccessException) ? "拒绝访问(可能是权限不足,或文件被别的程序占用)" : (left.Value.error is IOException) ? "文件正被其他程序占用" : left.Value.error.Message;
-			throw new InstanceError(Py.Fmt("实例 {0} 没有删干净:{1}\n卡住的位置:{2}\n请先关掉正在运行的游戏和占用这些文件的程序(资源管理器预览、同步盘、杀毒软件),再重试;如果这个文件夹是以管理员身份创建的,请用管理员身份运行 TipCL 再删。", name, why, left.Value.path));
+			string why = (left.Value.error is UnauthorizedAccessException) ? I18nCore.Tr("拒绝访问(可能是权限不足,或文件被别的程序占用)") : (left.Value.error is IOException) ? I18nCore.Tr("文件正被其他程序占用") : left.Value.error.Message;
+			throw new InstanceError(Py.Fmt(I18nCore.Tr("实例 {0} 没有删干净:{1}\n卡住的位置:{2}\n请先关掉正在运行的游戏和占用这些文件的程序(资源管理器预览、同步盘、杀毒软件),再重试;如果这个文件夹是以管理员身份创建的,请用管理员身份运行 TipCL 再删。"), name, why, left.Value.path));
 		}
 	}
 

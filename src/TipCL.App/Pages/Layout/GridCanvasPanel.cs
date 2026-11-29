@@ -195,6 +195,10 @@ public sealed class GridCanvasPanel : Decorator
 	// 上一次测量实际用的"可用高"(= limit):软填充在 Arrange 拿到真实可见高时据此判断要不要补一趟测量
 	private double _softFillLimit = -1.0;
 
+	// 上一次 Arrange 给软填充的真实可见高。Measure 拿到无限高(外层 Auto 滚动区)时沿用它,
+	// 否则 Measure(无限) 与 Arrange(有限) 的 limit 永远对不上,两边互相 InvalidateMeasure ⇒ Avalonia 报 Layout cycle。
+	private double _softFillViewport = -1.0;
+
 	/// <summary>[layout-fix 第三批] 吃满视口块的最小高度(视口太矮时宁可整体被裁,也不把对话区压没)。</summary>
 	public const double MinFillHeight = 120.0;
 
@@ -715,6 +719,10 @@ public sealed class GridCanvasPanel : Decorator
 		// [AI6-L1] 软填充(启动页英雄区块)的可用高:外层滚动条开着时 Measure 拿到的可用高是无限,
 		// 这时先不填充;宿主在 Arrange 拿到真实可见高后会带着它再量一趟(见 ArrangeOverride)。
 		double limit = availableHeight;
+		if (FillSoft && double.IsInfinity(limit) && _softFillViewport > 0.0)
+		{
+			limit = _softFillViewport;
+		}
 		_softFillLimit = limit;
 		// [layout-fix 第三批] 吃满视口块:先跳过,等其它块量完、行高算出来再按剩余高度量它
 		bool fillOpen = RowH <= 0.0 && !string.IsNullOrEmpty(FillId) && !double.IsInfinity(limit) && limit > 0.0;
@@ -906,6 +914,7 @@ public sealed class GridCanvasPanel : Decorator
 				&& Math.Abs(_softFillLimit - final.Height) > 0.5)
 			{
 				double beforeFill = RowTotalHeight();
+				_softFillViewport = final.Height;
 				double totalFill = MeasureGridChildren(width, final.Height);
 				if (Math.Abs(totalFill - beforeFill) > 0.5)
 				{
