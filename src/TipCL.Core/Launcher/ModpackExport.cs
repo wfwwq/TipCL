@@ -82,7 +82,16 @@ public static class ModpackExport
         string mc = "";
         string loader = "";
         string lv = "";
-        foreach (object raw in inst.InstalledIds())
+        // 多版本实例:先看「当前版本」(与 Mods.InstanceModsDir 同一个解析),让包里的加载器元数据
+        // 和实际导出的模组来自同一个版本;没有解析结果时按原来的顺序遍历已装版本。
+        string resolved = Mods.ResolveVersion(inst);
+        var order = new List<object>();
+        if (resolved.Length > 0)
+        {
+            order.Add(resolved);
+        }
+        order.AddRange(inst.InstalledIds().Where(id => Py.S(id) != resolved));
+        foreach (object raw in order)
         {
             string id = Py.S(raw);
             Match m;
@@ -315,9 +324,12 @@ public static class ModpackExport
             }
         }
 
-        // 包里真正写入的文件:overrides 目录 + 打包的 jar + 图标
+        // 包里真正写入的文件:overrides 目录 + 打包的 jar + 图标。
+        // 版本隔离(default_isolation 默认 all)时模组与 config / 资源包都在 versions/<版本>/ 下,
+        // 这里与 Mods.InstanceModsDir / Mods.ListInstanceMods 用同一个解析,否则导出的是空包。
         var files = new List<object>();
-        string modsDir = PPath.Join(inst.path, "mods");
+        string gameDir = Mods.InstanceGameDir(inst);
+        string modsDir = PPath.Join(gameDir, "mods");
         foreach (object raw in bundled)
         {
             PyDict e = Py.D(raw);
@@ -327,7 +339,8 @@ public static class ModpackExport
         var dirs = opt.Overrides.Select(d => Py.Lower(Py.Strip(d))).Where(d => ExportPack.OVERRIDE_DIRS.Contains(d)).Distinct().ToList();
         foreach (string d in ExportPack.OVERRIDE_DIRS.Where(dirs.Contains))
         {
-            string root = PPath.Join(inst.path, d);
+            // 与上面的 modsDir 同一个 gameDir:隔离实例的 config / resourcepacks 也在版本目录里。
+            string root = PPath.Join(gameDir, d);
             if (!LocalFs.IsDir(root))
             {
                 continue;
