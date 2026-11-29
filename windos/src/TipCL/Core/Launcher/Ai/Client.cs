@@ -124,7 +124,7 @@ public static class Client
 		else
 		{
 			text = Defaults.DEFAULT_MODEL;
-			baseUrl = Defaults.DEFAULT_API_BASE;
+			baseUrl = Route.Base(settings);
 		}
 		return TipCL.Core.Launcher.Ai.ModelCaps.Resolve(text, TipCL.Core.Launcher.Ai.ModelCaps.ApiTypeForMode(mode), baseUrl, settings);
 	}
@@ -168,7 +168,10 @@ public static class Client
 			}
 			return PyDict.Of("mode", "custom", "url", text + "/chat/completions", "models_url", text + "/models", "headers", headers, "model", CustomModel(settings), "public", false, "builtin", false);
 		}
-		string text3 = Defaults.DEFAULT_API_BASE;
+		// 内置网关有两条线(国内直连 / Cloudflare),同一套令牌、同一批模型,只是入口不同:
+		// 该走哪条由 Route 按**出口 IP 归属**择优(国际出口走 CF 线,大陆出口走直连线)。
+		string lineId = Route.LineId(settings);
+		string text3 = Route.Base(settings);
 		if (string.IsNullOrEmpty(text3))
 		{
 			throw new AIClientError("这个版本没有内置 AI 网关，请到「设置 → AI 助手」切到「自定义 OpenAI 兼容端点」");
@@ -178,7 +181,7 @@ public static class Client
 		{
 			headers2["Authorization"] = "Bearer " + Defaults.DEFAULT_API_KEY;
 		}
-		return PyDict.Of("mode", "builtin", "url", text3 + "/chat/completions", "models_url", text3 + "/models", "headers", headers2, "model", Defaults.DEFAULT_MODEL, "public", false, "builtin", true);
+		return PyDict.Of("mode", "builtin", "url", text3 + "/chat/completions", "models_url", text3 + "/models", "headers", headers2, "model", Defaults.DEFAULT_MODEL, "public", false, "builtin", true, "route", lineId);
 	}
 
 	public static AiSession _Session()
@@ -852,7 +855,23 @@ public static class Client
 		}
 		catch (AiRequestException exc)
 		{
-			throw HttpError(exc, httpCancel);
+			// 内置线路择优偶尔会判错(探测源自身被挡、出口刚切换等):**连接层**失败就换另一条线再试一次,
+			// 换线请求真拿到响应后由 Route.KeepLine 记住这条(重试也失败就不记,免得钉住另一条同样不通的线)。
+			// HTTP 4xx/5xx 不在这里换 —— 那是服务端的真答复。
+			PyDict pyDictAlt = Route.Alternate(pyDict, settings);
+			if (pyDictAlt == null)
+			{
+				throw HttpError(exc, httpCancel);
+			}
+			try
+			{
+				aiResponse = aiSession.Post((string)pyDictAlt["url"], (PyDict)pyDictAlt["headers"], pyDict2, 15, 90, stream: true);
+				Route.KeepLine(Py.S(pyDictAlt["route"]));
+			}
+			catch (AiRequestException exc2)
+			{
+				throw HttpError(exc2, httpCancel);
+			}
 		}
 		if (httpCancel != null)
 		{
@@ -889,7 +908,21 @@ public static class Client
 		}
 		catch (AiRequestException exc)
 		{
-			throw HttpError(exc, httpCancel);
+			// 与 ChatStream 同一套:内置线连接层失败换另一条线再试一次(HTTP 4xx/5xx 不换)
+			PyDict pyDictAlt = Route.Alternate(pyDict, settings);
+			if (pyDictAlt == null)
+			{
+				throw HttpError(exc, httpCancel);
+			}
+			try
+			{
+				aiResponse = aiSession.Post((string)pyDictAlt["url"], (PyDict)pyDictAlt["headers"], jsonBody, 90, 90, stream: false);
+				Route.KeepLine(Py.S(pyDictAlt["route"]));
+			}
+			catch (AiRequestException exc2)
+			{
+				throw HttpError(exc2, httpCancel);
+			}
 		}
 		if (aiResponse.StatusCode >= 400)
 		{

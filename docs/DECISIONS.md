@@ -1315,3 +1315,36 @@
   - 不跑实机:用户不在场时不启动 `TipCL.exe`(含 `--shot / --smoke / --i18n-check / --design-sheet`),只允许 `dotnet build` / `dotnet test`;截图与自检列入「待真机」。
   - 并行对接只靠运行时资源键与三处约定(任务书 §6.4),合并后由主 agent 接线;各包的新决定写在自己的报告里,合并时统一编号 D-82 起。
 - 可回滚:是。删除 `_r34\` 下的工作区与 `r34/*` 分支即完全撤销,`main` 不受影响。
+### D-86 · 内置 AI 网关改双线(国内直连 / Cloudflare)+ 出口 IP 多来源择优(2026-11-29,用户指定:换 baseurl、按出口 IP 择优、别让机器人扫到)
+
+- **需求**:用户要求把内置助手的 baseurl 改成 `https://api.luminaai.dpdns.org/`(CF 线路,国际出口用)或
+  `http://new.3q.hair/`(国内直连),"内置多个 IP 来源检测、根据出口 IP 择优选择",并换一份新令牌,
+  同时"防被机器人直接扫"。
+- **决定一(两条线,一套凭据)**:内置网关有两条入口,同一套令牌、同一批模型;`Route` 按**出口 IP 的归属国**
+  选线(CN → 直连线;其它含港澳台 → CF 线;判不出来 → 回落直连线)。**不按"哪条连得通"判**:两条一般都能通,
+  选错线不报错、只是慢(跨境回源),所以判据取归属地。
+- **决定二(多来源并发)**:5 个 IP 归属来源(ip-api / myip.com / ipwho.is / ip.sb / ipinfo)并发问,
+  第一个给出国别者即为结论,总预算 3.5s;结论缓存 30 分钟,探测失败 2 分钟后再试且沿用上一次结论。
+  单源被封 / 超时 / 返回垃圾都不影响结论 —— 这是"内置多个 IP 来源"的实际意义。
+- **决定三(端点解析不许联网)**:`Route.Base()` / `LineId()` 是纯读缓存,因为它们在 UI 线程上被调用
+  (AI 页刷新标签、设置页状态行);真去探测的只有 `Route.Warmup()`,只在应用启动 / AI 页 / 设置页这三个
+  明确时机被叫,`--smoke` / 截图 / 自检等无头路径一概不叫(测试进程因此依旧不出网)。
+- **决定四(判错自纠,但不越权)**:内置线**连接层**失败时换另一条线重试一次并记住该线路;
+  HTTP 4xx/5xx 不换(服务端的真答复);自定义端点永不换线;用户强制指定 `ai_route` 时也不换。
+- **决定五(令牌与模型必须同批换)**:线上实测新令牌只能访问 `deepseek-v4.1-flash:free`
+  (`deepseek-v4-flash` 会回 "This token has no access to model ...",旧令牌已 `Invalid token`),
+  所以 `Defaults.DEFAULT_MODEL` 一并改成 `deepseek-v4.1-flash:free`。Windows 侧 `model_rules.json`
+  已有 `.*deepseek-v4[.-]1-flash(?:[.\-:/\[].*)?` 规则(1M 上下文 / 支持看图),不用改规则表。
+- **决定六(防扫口径 = 延续既有做法,不加花样)**:地址与令牌继续以**单字节 XOR 字节数组**存放
+  (两条线各一段 + 令牌一段),源码、文档、测试里不出现明文;实测 `TipCL.Core.dll` / `TipCL.exe`
+  里搜 `luminaai` / `3q.hair` / `sk-10B6` 全无命中。轮换手续固化成 `tools/ai-endpoint-mask.py`
+  (只吃命令行参数、不存密钥;`unmask` 可反向核对)。
+- **决定七(不做的)**:不做"两条线测速择优"(会额外产生带令牌的请求,且收益被连接层换线覆盖);
+  不动 `FirstRunWizard` 里给自定义端点用的模型名示例文案(要动四份词表,与本轮需求无关)。
+- **数据**:`progress/AI6-线路择优.md`;用例 `tests/TipCL.Tests/Core/AiRouteTests.cs`(28 条)、
+  `windos/tests/TipCL.Tests/AiRouteTests.cs`(10 条)。自证:Linux 侧 App **492 通过 / 0 失败**、
+  其余 **1132 通过 / 0 失败**;Windows 侧 build **0 警告 0 错误**、test **813 通过 / 0 失败**;
+  两条线的 `/v1/models` 与流式 + tools 的 `/v1/chat/completions` 真机 200。
+- **可回滚**:还原 `Defaults.cs`(两版)里的三段字节数组与 `DEFAULT_MODEL` 即回到旧的单线行为;
+  删 `Route.cs` 与 `Client.cs` / `LauncherConfig.cs` / 两个 `App` / 设置页 / AI 页的调用点
+  即完全回到改动前。各改动点都在本仓 main 工作区,无数据迁移、无配置版本号变化。

@@ -106,11 +106,7 @@ public sealed class LauncherConfig
 		(string, string[])[] array = new(string, string[])[2]
 		{
 			("ai_api_key", new string[1] { Defaults.DEFAULT_API_KEY }),
-			("ai_base_url", new string[2]
-			{
-				Defaults.DEFAULT_API_BASE,
-				Defaults.DEFAULT_GATEWAY_URL
-			})
+			("ai_base_url", Defaults.BuiltinBaseVariants())
 		};
 		for (int i = 0; i < array.Length; i++)
 		{
@@ -170,7 +166,7 @@ public sealed class LauncherConfig
 			return false;
 		}
 		string text = Norm(data.Get("ai_base_url"));
-		bool flag = text.Length > 0 && text != Defaults.DEFAULT_API_BASE.TrimEnd('/') && text != Defaults.DEFAULT_GATEWAY_URL.TrimEnd('/');
+		bool flag = text.Length > 0 && !Defaults.IsBuiltinBase(text);
 		string text2 = Py.Lower(Py.Strip(Py.S(data.Get("ai_mode"))));
 		data["ai_mode"] = ((text2 == "custom" || text2 == "newapi" || text2 == "自定义") && flag) ? "custom" : "builtin";
 		data.Pop("ai_gateway_url");

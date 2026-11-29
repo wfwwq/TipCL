@@ -48,6 +48,10 @@ public partial class App : Application
             // --smoke 无头截图不开端口;退出时关掉监听。
             if (!Environment.GetCommandLineArgs().Contains("--smoke"))
                 TipCL.App.Common.Ai.McpServerHost.Init();
+            // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
+            // 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke 无头截图不做任何联网动作。
+            if (!Environment.GetCommandLineArgs().Contains("--smoke"))
+                _ = TipCL.Core.Launcher.Ai.Route.Warmup();
             desktop.Exit += (_, _) => TipCL.App.Common.Ai.McpServerHost.Shutdown();
         }
 

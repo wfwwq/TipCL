@@ -186,6 +186,8 @@ public sealed partial class AiPage : PageBase
 
     protected override void OnActivate()
     {
+        // 内置线路按出口 IP 择优:进 AI 页顺手让后台复探一次(结论过期才会真去探,不阻塞界面)
+        _ = Route.Warmup();
         RefreshModelLabel();
         RefreshPermissionLabel();
         // 回到 AI 页时把存档里的对话读回来(换页/重启后对话还在),并把占用环刷新一下
@@ -211,6 +213,13 @@ public sealed partial class AiPage : PageBase
         }
         string label = Py.S(endpoint.Get("mode")) == "custom" ? "自定义端点" : I18nCore.Tr("内置网关");
         string model = Py.S(endpoint.Get("model"));
+        // 内置网关有两条线(CF / 直连),这里把当前走的那条一起显示出来:选错线不报错只是慢,
+        // 用户看不到线路就没法判断「为什么今天这么卡」。自定义端点没有线路概念。
+        string route = Py.S(endpoint.Get("route"));
+        if (route.Length > 0)
+        {
+            label = label + " · " + Route.LineText(route);
+        }
         _model.Text = model.Length == 0 ? label : label + " · " + model;
     }
 

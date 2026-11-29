@@ -227,6 +227,11 @@ public sealed partial class SettingsPage : PageBase
 	/// <summary>只在自定义模式下显示的行：地址、令牌、模型、上下文窗口、备用模型。</summary>
 	private readonly List<UIElement> _aiCustomRows = new List<UIElement>();
 
+	/// <summary>只在**内置网关**下显示的行:当前走哪条线路(CF / 直连)+ 探到的出口 IP,只读。</summary>
+	private readonly TextBlock _aiLine = Ui.Small("");
+
+	private readonly List<UIElement> _aiBuiltinRows = new List<UIElement>();
+
 	/// <summary>上次自动拉模型用的「地址 + 令牌」，没变就不重复拉。</summary>
 	private string _aiFetchedFor = "";
 
@@ -712,7 +717,11 @@ public sealed partial class SettingsPage : PageBase
 		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口（token）"), _aiCtx, I18n.L("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
 		Grid aiFallbackRow = Ui.Field(I18n.L("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
 		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
+		// 内置线路只读状态行:两条内置线(国际出口走 CF、大陆出口走直连)按出口 IP 自动择优,
+		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
+		Grid aiLineRow = Ui.Field(I18n.L("内置网关"), _aiLine, I18n.L("自动"));
+		_aiBuiltinRows.Add(aiLineRow);
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
@@ -1168,6 +1177,27 @@ public sealed partial class SettingsPage : PageBase
 		}
 	}
 
+	/// <summary>
+	/// 内置线路状态行:当前走 CF 还是直连 + 探到的出口 IP(结还没探出来就先显示缓存值,探完再刷一次)。
+	/// 内置网关有两条线(国际出口走 CF、大陆出口走直连),按出口 IP 自动择优。
+	/// </summary>
+	private void RefreshAiLine()
+	{
+		_aiLine.Text = TipCL.Core.Launcher.Ai.Route.Summary(TipCL.Core.Launcher.Config.CONFIG.data);
+		Task probe = TipCL.Core.Launcher.Ai.Route.Warmup();
+		if (probe.IsCompleted)
+		{
+			return;
+		}
+		probe.ContinueWith(delegate
+		{
+			Dispatcher.BeginInvoke((Action)delegate
+			{
+				_aiLine.Text = TipCL.Core.Launcher.Ai.Route.Summary(TipCL.Core.Launcher.Config.CONFIG.data);
+			});
+		});
+	}
+
 	private void SyncAiRows()
 	{
 		Visibility visibility = (IsBuiltinAi ? Visibility.Collapsed : Visibility.Visible);
@@ -1175,6 +1205,12 @@ public sealed partial class SettingsPage : PageBase
 		{
 			aiCustomRow.Visibility = visibility;
 		}
+		Visibility builtinVisibility = (IsBuiltinAi ? Visibility.Visible : Visibility.Collapsed);
+		foreach (UIElement aiBuiltinRow in _aiBuiltinRows)
+		{
+			aiBuiltinRow.Visibility = builtinVisibility;
+		}
+		RefreshAiLine();
 		if (!_sync)
 		{
 			AutoFetchAiModels();

@@ -183,6 +183,9 @@ public sealed partial class SettingsPage : PageBase
     private readonly TextBox _aiFallback = UiClass.Input(I18nCore.Tr("留空不启用"));
     private readonly Button _aiKeyReset;
     private readonly List<Control> _aiCustomRows = new();
+    // 内置网关那条线现在走哪条(CF / 直连)+ 探到的出口 IP:只读状态行,自定义模式下不显示
+    private readonly TextBlock _aiLine = UiClass.Small("");
+    private readonly List<Control> _aiBuiltinRows = new();
 
     // ── 角落:排障小开关(埋在左导航栏最底部,不占任何设置区块、不进布局方案) ──
     private readonly CheckBox _fps = UiClass.Switch();
@@ -332,9 +335,14 @@ public sealed partial class SettingsPage : PageBase
         var aiCtxRow = UiClass.Field(I18nCore.Tr("上下文窗口（token）"), _aiCtx, I18nCore.Tr("模型真实窗口未知时按 128k 保守压缩；实测后可改大"));
         var aiFallbackRow = UiClass.Field(I18nCore.Tr("备用模型（可选）"), _aiFallback, I18nCore.Tr("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
         _aiCustomRows.AddRange(new Control[] { aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow });
+        // 内置线路只读状态行:两条内置线(国际出口走 CF、大陆出口走直连)按出口 IP 自动择优,
+        // 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
+        var aiLineRow = UiClass.Field(I18nCore.Tr("内置网关"), _aiLine, I18nCore.Tr("自动"));
+        _aiBuiltinRows.Add(aiLineRow);
         var aiCard = UiClass.Card(UiClass.V(4, UiClass.Small(I18nCore.Tr("对话里下游戏、装模组、读崩溃日志")).Wrap(),
             Rows(
                 UiClass.Field(I18nCore.Tr("接入方式"), _aiMode),
+                aiLineRow,
                 aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiFallbackRow,
                 UiClass.Field(I18nCore.Tr("权限"), UiClass.Muted(I18nCore.Tr("在 AI 对话界面的输入框上方设置"))),
                 UiClass.Field("MCP Server", BuildMcpRow(), I18nCore.Tr("把 AI 助手的工具开放给本机的 Claude / Cursor 等外部 agent;只监听 127.0.0.1,写操作每次都会弹确认")),

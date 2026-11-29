@@ -151,6 +151,12 @@ public partial class App : Application
 			Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata(capFps));
 		}
 		RenderOptions.ProcessRenderMode = RenderMode.Default;
+		// 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
+		// 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke / 截图 / 自检这些无头路径不联网。
+		if (!e.Args.Contains("--smoke") && !e.Args.Contains("--shot") && !e.Args.Contains("--design-sheet") && !e.Args.Contains("--ai-ui-selftest") && !e.Args.Contains("--consent-check"))
+		{
+			_ = TipCL.Core.Launcher.Ai.Route.Warmup();
+		}
 		base.DispatcherUnhandledException += OnUnhandled;
 		AppDomain.CurrentDomain.UnhandledException += delegate(object _, UnhandledExceptionEventArgs args)
 		{

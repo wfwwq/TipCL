@@ -498,6 +498,28 @@ public sealed partial class SettingsPage
         bool custom = KeyOf(_aiMode) == "custom";
         foreach (var row in _aiCustomRows)
             row.IsVisible = custom;
+        foreach (var row in _aiBuiltinRows)
+            row.IsVisible = !custom;
+    }
+
+    /// <summary>内置线路状态行:当前走 CF 还是直连 + 探到的出口 IP。
+    /// 结还没探出来时先显示「自动」那行的缓存值,后台探完再刷一次(不阻塞界面)。</summary>
+    private void RefreshAiLine()
+    {
+        _aiLine.Text = TipCL.Core.Launcher.Ai.Route.Summary(TipCL.Core.Launcher.Config.CONFIG.data);
+        Task probe = TipCL.Core.Launcher.Ai.Route.Warmup();
+        if (probe.IsCompleted)
+            return;   // 已有结论(或刚探完):上面那行就是最新的
+        _ = probe.ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            _aiLine.Text = TipCL.Core.Launcher.Ai.Route.Summary(TipCL.Core.Launcher.Config.CONFIG.data);
+        }), TaskScheduler.Default);
+    }
+
+    protected override void OnActivate()
+    {
+        base.OnActivate();
+        RefreshAiLine();
     }
 
     private void SyncSecretBoxes()
