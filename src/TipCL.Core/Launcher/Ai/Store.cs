@@ -19,6 +19,17 @@ public static class Store
 {
     public const int MaxChats = 40;
 
+    /// <summary>
+    /// AI6(任务书 §2.6):
+    /// 单对话保留口径从「最多 200 条消息」改成 **token 预算**(保留尾部直到估算 token 超过这个值),
+    /// 再用 <see cref="HardMaxMessages"/> 条兜底;旧存档读进来不再按 200 条砍。
+    /// </summary>
+    public const int MaxHistoryTokens = 300000;
+
+    /// <summary>条数硬上限(兜底:极短的碎消息不可能无限多)。</summary>
+    public const int HardMaxMessages = 2000;
+
+    /// <summary>旧口径的 200 条上限。AI6 起**不再参与截断**,保留符号只为旧测试 / 旧引用还能编译。</summary>
     public const int MaxMessages = 200;
 
     /// <summary>消息里除 role/content 之外要带进模型上下文的字段（照参考版）。</summary>
@@ -77,6 +88,35 @@ public static class Store
     private static List<object> Tail(List<object> l, int n)
         => l.Count <= n ? l : l.GetRange(l.Count - n, n);
 
+    /// <summary>
+    /// AI6:按 token 预算截尾(从最后一条往前装,累计估算超过 <see cref="MaxHistoryTokens"/> 就停),
+    /// 并用 <see cref="HardMaxMessages"/> 条兜底后再交给 ApiMessages 去掉走失的 tool 行。
+    /// </summary>
+    private static List<object> BudgetTail(List<object> l)
+    {
+        if (l.Count <= 2)
+        {
+            return l;
+        }
+        long acc = 0;
+        int cut = l.Count;
+        for (int i = l.Count - 1; i >= 0; i--)
+        {
+            if (l.Count - i > HardMaxMessages)
+            {
+                break;
+            }
+            long t = Tokens.EstimateMessages(new List<object> { l[i] });
+            if (acc + t > MaxHistoryTokens && cut < l.Count)
+            {
+                break;
+            }
+            acc += t;
+            cut = i;
+        }
+        return cut <= 0 ? l : l.GetRange(cut, l.Count - cut);
+    }
+
     /// <summary>读存档（缺失/坏掉就重建一份并落盘，照参考版）。</summary>
     public static PyDict Load()
     {
@@ -119,7 +159,12 @@ public static class Store
                 "id", Py.Str(chat["id"]),
                 "title", Py.Slice(Py.Str(Py.Or(chat.Get("title"), "对话")), null, 40),
                 "updated", Py.IntOr(Py.Or(chat.Get("updated"), 0L), 0),
-                "messages", Tail(msgs, MaxMessages));
+                "messages", BudgetTail(msgs));
+            // AI6:上下文账本(新增可选键 ctx;老存档没有就按「无账本」处理)
+            if (chat.Get("ctx") is PyDict ctx)
+            {
+                ContextBook.Load(Py.Str(chat["id"]), ctx);
+            }
             if (chat.Get("plan") is PyDict)
             {
                 row["plan"] = chat["plan"];
@@ -153,6 +198,18 @@ public static class Store
     {
         List<object> chats = Py.ListOr(Py.Or(data.Get("chats"), new List<object>()));
         List<object> kept = chats.Count > MaxChats ? chats.GetRange(0, MaxChats) : chats;
+        // AI6:把上下文账本写进 chat 行的可选键 ctx(没有账本就不写;老存档照常读)
+        foreach (object item in kept)
+        {
+            if (item is PyDict chat && chat.Get("id") != null)
+            {
+                PyDict ctx = ContextBook.Save(Py.Str(chat.Get("id")));
+                if (ctx.Count > 0)
+                {
+                    chat["ctx"] = ctx;
+                }
+            }
+        }
         string active = Py.S(data.Get("active_id"));
         if (kept.Count > 0 && !kept.Any(c => Py.Eq(((PyDict)c).Get("id"), active)))
         {
@@ -311,7 +368,7 @@ public static class Store
         List<object> loaded = (messages ?? new List<object>())
             .Select(m => m is PyDict d ? (object)LoadMessage(d) : m)
             .ToList();
-        chat["messages"] = Tail(loaded, MaxMessages);
+        chat["messages"] = BudgetTail(loaded);
         chat["updated"] = (long)Py.Time();
         if (!string.IsNullOrEmpty(title))
         {
@@ -356,6 +413,8 @@ public static class Store
     /// <summary>删对话（删完一个不剩就自动建一个空的）。</summary>
     public static PyDict? DeleteChat(PyDict data, object cid)
     {
+        // AI6:删掉的对话连账本一起忘掉(否则同 id 复用时会带着上一份窗口 / 锚点)
+        ContextBook.Forget(Py.Str(cid));
         data["chats"] = Py.ListOr(Py.Or(data.Get("chats"), new List<object>()))
             .Where(c => !Py.Eq(((PyDict)c).Get("id"), cid))
             .ToList();

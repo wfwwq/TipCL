@@ -48,10 +48,11 @@ public class R35LaunchV3Tests
 	[Fact]
 	public void DefaultsAreMockupWidgets()
 	{
+		// R36/AI6 改语义:默认列表首位是主区域(hero = 主区域也是网格里的一项),组件三档尺寸没变
 		List<ZoneItem> d = LaunchZone.Defaults();
-		Assert.Equal("play:l server:s short:s", string.Join(" ", d.Select((ZoneItem i) => i.Type + ":" + i.Size)));
-		ZonePack p = LaunchZone.Pack(d, 4, 4);
-		Assert.Equal("a@0,0,4x2 b@0,2,2x1 c@2,2,2x1", Cells(p, d));
+		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", d.Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		ZonePack p = LaunchZone.PackFit(d, 14, 6);
+		Assert.Equal("hero@0,0,10x6 a@10,0,4x2 b@10,2,2x1 c@12,2,2x1", Cells(p, d));
 		Assert.Empty(p.Over);
 	}
 
@@ -101,37 +102,44 @@ public class R35LaunchV3Tests
 		Assert.Equal(new[] { "c" }, p.Over.ToArray());
 	}
 
-	// ————— 规则 3:窄窗口减列数不缩字,4×2 → 2×2,放不下的收起 —————
+	// ————— 规则 3:窄窗口不缩字(4×2 按 2×2 摆);R36/AI6 起列数按整页宽度算,行数按需增 —————
 
 	[Theory]
-	[InlineData(1000.0, 4)]
-	[InlineData(900.0, 4)]
-	[InlineData(899.0, 2)]
-	[InlineData(780.0, 2)]
+	[InlineData(1280.0, 14)]
+	[InlineData(1000.0, 10)]
+	[InlineData(900.0, 9)]
+	[InlineData(780.0, 8)]
+	[InlineData(400.0, 3)]
+	[InlineData(100.0, 1)]
 	public void ColumnsByWidth(double width, int cols)
 	{
+		// R36/AI6 改语义:列数不再固定「宽 4 / 窄 2」,而是按整页可用宽度算(宽了就多列,不缩格子)
 		Assert.Equal(cols, LaunchZone.ColsFor(width));
 	}
 
 	[Fact]
-	public void NarrowWindowTurnsLargeIntoMediumAndCollapsesTheRest()
+	public void NarrowWindowTurnsLargeIntoMediumAndKeepsGrowingRows()
 	{
+		// R36/AI6 改语义:窄窗口下 4×2 仍然按 2×2 摆,但行数按需增 —— 不再「放不下就收起来」
 		List<ZoneItem> d = LaunchZone.Defaults();
-		ZonePack p = LaunchZone.Pack(d, 2, 4);
+		ZonePack p = LaunchZone.PackFit(d, 2, 6);
 		Assert.Equal("m", p.Out["a"].Eff);
-		Assert.Equal("a@0,0,2x2 b@0,2,2x1 c@0,3,2x1", Cells(p, d));
+		Assert.Equal("hero@0,0,2x6 a@0,6,2x2 b@0,8,2x1 c@0,9,2x1", Cells(p, d));
+		Assert.Empty(p.Over);
 		List<ZoneItem> more = new List<ZoneItem>(d) { I("d", "clock", "s") };
-		Assert.Equal(new[] { "d" }, LaunchZone.Pack(more, 2, 4).Over.ToArray());
-		Assert.Empty(LaunchZone.Pack(more, 4, 4).Over);
+		Assert.Equal("d@0,10,2x1", Cells(LaunchZone.PackFit(more, 2, 6), more).Split(' ').Last());
+		Assert.Empty(LaunchZone.PackFit(more, 2, 6).Over);
 	}
 
 	[Theory]
 	[InlineData(554.0, 4)]
-	[InlineData(600.0, 4)]
+	[InlineData(600.0, 5)]
+	[InlineData(1000.0, 8)]
 	[InlineData(330.0, 2)]
 	[InlineData(100.0, 1)]
 	public void RowsFollowPageHeight(double h, int rows)
 	{
+		// R36/AI6 改语义:不再夹到最多 4 行(600 高以前被压成 4,现在是 5)
 		Assert.Equal(rows, LaunchZone.RowsFor(h));
 	}
 
@@ -141,7 +149,7 @@ public class R35LaunchV3Tests
 	public void DragToTopLeftPutsItemFirst()
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
-		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", 40.0, 48.0, 4, 4, out ZoneRect r);
+		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", 40.0, 48.0, 14, LaunchZone.MaxFitRows, 6, out ZoneRect r);
 		Assert.NotNull(order);
 		Assert.Equal("c", order![0].Id);
 		Assert.Equal(0, r.X);
@@ -152,9 +160,10 @@ public class R35LaunchV3Tests
 	public void DragAtOwnPlaceKeepsOrder()
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
-		double cx = LaunchZone.Px(2) + LaunchZone.SpanW(2) / 2.0;
+		// 默认版式里「快捷入口」在右边那 4 列的第三行(R36/AI6 起主区域占左边 10 列 × 4 行)
+		double cx = LaunchZone.Px(12) + LaunchZone.SpanW(2) / 2.0;
 		double cy = LaunchZone.Py(2) + LaunchZone.SpanH(1) / 2.0;
-		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", cx, cy, 4, 4, out ZoneRect _);
+		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", cx, cy, 14, LaunchZone.MaxFitRows, 6, out ZoneRect _);
 		Assert.True(LaunchZone.SameOrder(order!, d));
 	}
 
@@ -199,9 +208,9 @@ public class R35LaunchV3Tests
 		foreach (ZoneType t in LaunchZone.Types)
 		{
 			Assert.NotEmpty(t.Sizes);
-			Assert.All(t.Sizes, (string s) => Assert.Contains(s, new[] { "s", "m", "l" }));
+			Assert.All(t.Sizes, (string s) => Assert.Contains(s, (t.Key == LaunchZone.HeroType) ? new[] { "hf", "h4", "mf", "m4" } : new[] { "s", "m", "l" }));
 		}
-		Assert.Equal(new[] { "play", "server", "short", "note", "clock", "shots", "tasks", "log" }, LaunchZone.Types.Select((ZoneType t) => t.Key).ToArray());
+		Assert.Equal(new[] { "hero", "play", "server", "short", "note", "clock", "shots", "tasks", "log" }, LaunchZone.Types.Select((ZoneType t) => t.Key).ToArray());
 	}
 
 	// ————— 迁移:旧版启动页区块读时推导 —————
@@ -215,8 +224,8 @@ public class R35LaunchV3Tests
 			new KeyValuePair<string, bool>("tasks", true),
 			new KeyValuePair<string, bool>("log", true)
 		}, null);
-		Assert.Equal("play:l server:s short:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
-		Assert.Equal("play:l server:s short:s", string.Join(" ", LaunchZone.FromLegacy(null, null).Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", LaunchZone.FromLegacy(null, null).Select((ZoneItem i) => i.Type + ":" + i.Size)));
 	}
 
 	[Fact]
@@ -233,12 +242,12 @@ public class R35LaunchV3Tests
 			new KeyValuePair<string, bool>("custom:w-1", false)
 		};
 		List<ZoneItem> z = LaunchZone.FromLegacy(legacy, (string id) => (id == "custom:w-1") ? "playtime" : null);
-		Assert.Equal("play:l tasks:s note:s log:s ref:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
-		Assert.Equal("custom:w-1", z[4].Ref);
+		Assert.Equal("hero:hf play:l tasks:s note:s log:s ref:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		Assert.Equal("custom:w-1", z[5].Ref);
 		Assert.Null(z.First((ZoneItem i) => i.Type == "note").Text);
-		ZonePack p = LaunchZone.Pack(z, 4, 4);
+		ZonePack p = LaunchZone.PackFit(z, 14, 6);
 		Assert.Empty(p.Over);
-		Assert.Equal(5, z.Select((ZoneItem i) => i.Id).Distinct().Count());
+		Assert.Equal(6, z.Select((ZoneItem i) => i.Id).Distinct().Count());
 	}
 
 	[Fact]
@@ -250,7 +259,7 @@ public class R35LaunchV3Tests
 			new KeyValuePair<string, bool>("playtime", true),
 			new KeyValuePair<string, bool>("unknown-block", false)
 		}, null);
-		Assert.Equal(new[] { "tasks" }, z.Select((ZoneItem i) => i.Type).ToArray());
+		Assert.Equal(new[] { "hero", "tasks" }, z.Select((ZoneItem i) => i.Type).ToArray());
 	}
 
 	// ————— 存档 / 布局码 —————
@@ -260,6 +269,7 @@ public class R35LaunchV3Tests
 	{
 		List<ZoneItem> z = new List<ZoneItem>
 		{
+			new ZoneItem { Id = "hero", Type = LaunchZone.HeroType, Size = LaunchZone.HeroWideFill },
 			I("a", "play", "l"),
 			new ZoneItem { Id = "b", Type = "note", Size = "m", Text = "周六联机\n带光影" },
 			new ZoneItem { Id = "c", Type = "ref", Ref = "custom:w-9", Size = "s" }
@@ -287,7 +297,8 @@ public class R35LaunchV3Tests
 	{
 		List<ZoneItem>? z = LaunchZone.FromJson("{\"kind\":\"tipcl-launch-zone\",\"items\":[{\"id\":\"a\",\"type\":\"play\",\"size\":\"l\"},{\"id\":\"a\",\"type\":\"note\",\"size\":\"q\"},{\"id\":\"x\",\"type\":\"canvas\"},{\"id\":\"r\",\"type\":\"ref\"}]}");
 		Assert.NotNull(z);
-		Assert.Equal("play:l note:s", string.Join(" ", z!.Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		// R36/AI6:旧存档里没有主区域,读进来补到队首(不认识的 canvas 仍然丢掉)
+		Assert.Equal("hero:hf play:l note:s", string.Join(" ", z!.Select((ZoneItem i) => i.Type + ":" + i.Size)));
 		Assert.NotEqual(z[0].Id, z[1].Id);
 	}
 
@@ -336,7 +347,7 @@ public class R35LaunchV3Tests
 		Assert.Equal(new[] { "lin", "kai" }, r.Sample.ToArray());
 	}
 
-	// ————— 源码守卫:主区域不进布局系统;编辑条只剩三个按钮 + ⋯;文案 —————
+	// ————— 源码守卫:主区域也进布局系统(hero);编辑条只剩三个按钮 + ⋯;文案 —————
 
 	private static string Src(string rel)
 	{
@@ -358,31 +369,41 @@ public class R35LaunchV3Tests
 	}
 
 	[Fact]
-	public void MainAreaIsNotInTheLayoutSystem()
+	public void MainAreaIsAnItemInTheLayoutSystem()
 	{
+		// R36/AI6 改语义(原名 MainAreaIsNotInTheLayoutSystem):主区域现在也是网格里的一项 ——
+		// 断言它不再是「挂 root 的固定层 + 锁标记」,而是作为 hero 项交给组件区排版
 		string page = Src("src/TipCL/Pages/LaunchPage.cs");
-		if (page.Length == 0)
+		string zone = Src("src/TipCL/Pages/LaunchPage.Zone.cs");
+		if (page.Length == 0 || zone.Length == 0)
 		{
 			return;
 		}
 		Assert.DoesNotContain("new BlockHost(", page);
 		Assert.DoesNotContain("FitBox", page);
 		Assert.Contains("BuildZone(root);", page);
+		Assert.Contains("LaunchZone.HeroType", zone);
+		Assert.Contains("ZoneAttachHero(", zone);
+		Assert.DoesNotContain("BuildHeroLockChip()", page);
+		Assert.DoesNotContain("_heroLockChip", zone);
+		Assert.DoesNotContain("ZFade(_hero", zone);
 	}
 
 	[Fact]
 	public void EditBarHasOnlyAddResetDoneAndMore()
 	{
+		// R36/AI6 改语义:去掉「主区域固定,不能拖动、隐藏或缩放」与「点「添加」放进右侧组件区,放满了会提示」,
+		// 换成「整页都能放」的说法;「组件区放满了」这条硬失败文案必须消失
 		string z = Src("src/TipCL/Pages/LaunchPage.Zone.cs");
 		if (z.Length == 0)
 		{
 			return;
 		}
-		foreach (string s in new[] { "编辑启动页", "添加组件", "重置", "完成", "导入布局…", "导出布局…", "复制布局码", "放弃这次改动", "拖动组件换位置 · 点尺寸标签切换大小 · ", "主区域固定，不能拖动、隐藏或缩放", "点「添加」放进右侧组件区，放满了会提示", "编辑组件", "本周游戏时长" })
+		foreach (string s in new[] { "编辑启动页", "添加组件", "重置", "完成", "导入布局…", "导出布局…", "复制布局码", "放弃这次改动", "拖动组件换位置 · 点尺寸标签切换大小 · ", "点「添加」放进启动页,想放哪就拖到哪", "已收起「{0}」 · Ctrl+Z 撤销", "另有 {0} 个组件放不进启动页,把窗口拉宽或先收起来一个", "编辑组件", "本周游戏时长", "主区域" })
 		{
 			Assert.Contains("\"" + s + "\"", z);
 		}
-		foreach (string s in new[] { "\"撤销\"), BtnKind", "自动靠拢", "吸附", "自由画布" })
+		foreach (string s in new[] { "\"撤销\"), BtnKind", "自动靠拢", "吸附", "自由画布", "主区域固定", "组件区放满了", "放进右侧组件区" })
 		{
 			Assert.DoesNotContain(s, z);
 		}

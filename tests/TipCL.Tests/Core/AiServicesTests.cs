@@ -190,32 +190,72 @@ public class CompactTests
     [Fact]
     public void AutoConfigClampsContextWindow()
     {
-        Assert.Equal(Compact.DefaultContextWindow, Compact.AutoConfigFromSettings(null).context_window);
-        Assert.Equal(Compact.MinContextWindow, Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", 100L)).context_window);
-        Assert.Equal(Compact.MaxContextWindow, Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", 99_000_000L)).context_window);
-        Assert.Equal(200_000, Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", "200000")).context_window);
-        Assert.Equal(Compact.DefaultContextWindow, Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", "abc")).context_window);
-        // 阈值 = 窗口 - 预留输出余量
-        Assert.Equal(200_000 - 13_000, Compact.AutoThreshold(Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", 200_000L))));
+        // AI6(任务书 §2.0 裁决):内置网关强制 258K(264,192),ai_context_window 一律忽略;
+        // 自定义提供商按用户值夹取(8192–2,000,000),没填 / 填坏按保守默认 204,800。
+        Assert.Equal(ContextWindow.BuiltinGatewayTokens, Compact.AutoConfigFromSettings(null).context_window);
+        Assert.Equal(ContextWindow.BuiltinGatewayTokens,
+            Compact.AutoConfigFromSettings(PyDict.Of("ai_context_window", 100L)).context_window);
+        Assert.Equal(ContextWindow.BuiltinGatewayTokens,
+            Compact.AutoConfigFromSettings(PyDict.Of("ai_mode", "custom", "ai_context_window", 100L)).context_window);
+
+        PyDict custom(object? window) => window == null
+            ? PyDict.Of("ai_mode", "custom", "ai_base_url", "https://example.test/v1")
+            : PyDict.Of("ai_mode", "custom", "ai_base_url", "https://example.test/v1", "ai_context_window", window);
+
+        Assert.Equal(ContextWindow.MinTokens, Compact.AutoConfigFromSettings(custom(100L)).context_window);
+        Assert.Equal(ContextWindow.MaxTokens, Compact.AutoConfigFromSettings(custom(99_000_000L)).context_window);
+        Assert.Equal(200_000, Compact.AutoConfigFromSettings(custom("200000")).context_window);
+        Assert.Equal(ContextWindow.DefaultCustomTokens, Compact.AutoConfigFromSettings(custom("abc")).context_window);
+        Assert.Equal(ContextWindow.DefaultCustomTokens, Compact.AutoConfigFromSettings(custom(null)).context_window);
+        // 旧符号仍在,只是值统一到 ContextWindow(同一个真源)
+        Assert.Equal(ContextWindow.DefaultCustomTokens, Compact.DefaultContextWindow);
+        Assert.Equal(ContextWindow.MinTokens, Compact.MinContextWindow);
+        Assert.Equal(ContextWindow.MaxTokens, Compact.MaxContextWindow);
+
+        // 触发线 = 窗口 − 预留,预留 = ai_max_tokens + 1024(任务书 §2.3)
+        AutoConfig builtin = Compact.AutoConfigFromSettings(null);
+        Assert.Equal(ContextWindow.BuiltinGatewayTokens - (8192 + ContextWindow.ReserveMargin), Compact.AutoThreshold(builtin));
+        AutoConfig small = Compact.AutoConfigFromSettings(PyDict.Of(
+            "ai_mode", "custom", "ai_base_url", "https://example.test/v1",
+            "ai_context_window", 200_000L, "ai_max_tokens", 4096L));
+        Assert.Equal(200_000 - (4096 + ContextWindow.ReserveMargin), Compact.AutoThreshold(small));
     }
 
     [Fact]
     public void ShouldAutocompactReportsReasonPerCondition()
     {
-        // 阈值 = 窗口 - 预留 = 12 token，随便几句话就超过
-        var cfg = new AutoConfig { context_window = 8192, buffer_tokens = 8180, keep_recent_messages = 4 };
+        // 阈值 = 窗口 − 预留 = 12 token,稍微几句话就超过;尾部预算压到很小,保证有可摘要的部分
+        var cfg = new AutoConfig
+        {
+            context_window = 8192,
+            buffer_tokens = 8180,
+            keep_tail_tokens = 8,
+            keep_tail_min_messages = 1,
+        };
         var state = new CompactState();
         List<object> msgs = Conversation(2);
 
-        Assert.Equal("not_enough_messages", Compact.ShouldAutocompact(msgs, cfg, state, null).reason);
+        // AI6(§2.3):条数门槛删掉了 —— 少数几句话不再报「消息太少」,而是「可摘要部分不够 token」
+        Assert.Equal("too_little_to_summarize", Compact.ShouldAutocompact(msgs, cfg, state, null).reason);
         Assert.Equal("disabled", Compact.ShouldAutocompact(msgs, new AutoConfig { enabled = false }, state, null).reason);
 
-        List<object> many = Conversation(20);
+        List<object> many = Conversation(20, padChars: 400);
         Assert.Equal("above_threshold", Compact.ShouldAutocompact(many, cfg, state, null).reason);
 
-        // 阈值高（窗口 8192 - 预留 1000）时短对话不该触发
-        var roomy = new AutoConfig { context_window = 8192, buffer_tokens = 1000, keep_recent_messages = 4 };
+        // 阈值远高于当前占用时同一份对话不该触发
+        var roomy = new AutoConfig { context_window = 200_000, buffer_tokens = 1000, keep_tail_tokens = 8, keep_tail_min_messages = 1 };
         Assert.Equal("below_threshold", Compact.ShouldAutocompact(many, roomy, state, null).reason);
+
+        // 压完省不够 min_token_savings 也不动手(窗口放大到内置口径,免得门槛被按窗口夹小)
+        var spendy = new AutoConfig
+        {
+            context_window = ContextWindow.BuiltinGatewayTokens,
+            buffer_tokens = ContextWindow.BuiltinGatewayTokens,
+            keep_tail_tokens = 15000,
+            keep_tail_min_messages = 1,
+            min_token_savings = 10_000_000,
+        };
+        Assert.Equal("below_min_savings", Compact.ShouldAutocompact(many, spendy, state, null).reason);
 
         state.consecutive_failures = cfg.max_consecutive_failures;
         Assert.Equal("circuit_breaker", Compact.ShouldAutocompact(many, cfg, state, null).reason);
@@ -224,7 +264,8 @@ public class CompactTests
     [Fact]
     public void CompactConversationKeepsSystemAndRecentMessages()
     {
-        var cfg = new AutoConfig { keep_recent_messages = 4, context_window = 8192 };
+        // 尾部保留按 token 预算(8192 窗口 × 0.25 会被夹到 4096,这里手写成 80 便于断言)
+        var cfg = new AutoConfig { context_window = 8192, keep_tail_tokens = 80, keep_tail_min_messages = 2 };
         List<object> messages = Conversation(10);
         string seen = "";
         CompactionResult result = Compact.CompactConversation(messages, cfg, slice =>
@@ -241,14 +282,18 @@ public class CompactTests
         Assert.Contains("[历史摘要]", Py.S(marker.Get("content")));
         Assert.Contains("摘要内容", Py.S(marker.Get("content")));
         Assert.StartsWith("compact_", Py.S(marker.Get("id")));
-        Assert.Equal(4, result.kept_message_count);
+        // 尾部留的是「预算内装得下的最近若干条」,不是固定条数
+        Assert.True(result.kept_message_count >= 2, "至少留 keep_tail_min_messages 条");
+        Assert.Equal(result.messages.Count - 2, result.kept_message_count);
+        Assert.True(result.kept_message_count < messages.Count - 1, "不能一条都不摘要");
     }
 
     [Fact]
     public void CompactConversationRefusesEmptySummaryAndShortConversations()
     {
-        var cfg = new AutoConfig { keep_recent_messages = 4 };
+        var cfg = new AutoConfig { context_window = 8192, keep_tail_tokens = 40, keep_tail_min_messages = 2 };
         Assert.Throws<ValueError>(() => Compact.CompactConversation(Conversation(10), cfg, _ => "   "));
+        // 对话太短(尾部预算一条就装下全部)= 没什么可压:原样返回,不调摘要
         CompactionResult tiny = Compact.CompactConversation(Conversation(1), cfg, _ => "x");
         Assert.Equal(0, tiny.summarized_message_count);
         Assert.Equal(3, tiny.messages.Count);
@@ -257,14 +302,14 @@ public class CompactTests
     [Fact]
     public void CompactBoundaryNeverSplitsToolResultsFromTheirCalls()
     {
-        var cfg = new AutoConfig { keep_recent_messages = 2 };
+        var cfg = new AutoConfig { context_window = 8192, keep_tail_tokens = 30, keep_tail_min_messages = 2 };
         List<object> messages = Conversation(6, toolsPerTurn: 2);
         CompactionResult result = Compact.CompactConversation(messages, cfg, _ => "摘要");
+        Assert.True(result.summarized_message_count > 0, "这份对话应该真的压了一次");
         // 摘要之后的第一条不能是 tool(否则接口会拒)
         Assert.Equal("user", Py.S(((PyDict)result.messages[1]).Get("role")));
         Assert.NotEqual("tool", Py.S(((PyDict)result.messages[2]).Get("role")));
     }
-
     [Fact]
     public void RapidRefillThrowsAfterTooManyQuickCompactions()
     {

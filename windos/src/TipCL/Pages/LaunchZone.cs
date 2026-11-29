@@ -8,21 +8,23 @@ using System.Text.Json;
 namespace TipCL.Pages;
 
 // 启动页 v3 组件区(效果图 _r35/ref/launch-v3.html,用户定稿,取代 pages3.html 的启动页部分)。
-// 规则(效果图原文):
-//   · 主区域(实例名 / 启动 / 联机)不进布局系统,是固定层;
-//   · 组件区在右侧,4 列网格:列宽 74、行高 96、间距 12;尺寸只有 2×1 / 2×2 / 4×2 三档;
-//   · 窗口变窄时减列数不缩字:4 列变 2 列,4×2 换成 2×2 的版式,放不下的收起并提示;
+// 规则(R36/AI6 起:整页可自定义):
+//   · 整页是一个网格:列宽 74、行高 96、间距 12,列数按页面可用宽度算(宽了就多列,不缩格子);
+//   · 主区域(实例名 / 启动 / 联机)也是网格里的一项(HeroType),可拖动 / 改尺寸 / 隐藏,
+//     默认宽度 = 总列数 - 4(右边留给组件,和 R35 的「左主区 + 右组件区」同一个观感);
+//   · 组件尺寸 2×1 / 2×2 / 4×2 三档;4×2 在窄窗口(< 4 列)按 2×2 摆;
+//   · 行数不设硬上限:按需增行,装不下就滚动;只有真的放不进(超过 MaxFitRows)才收起并提示;
 //   · 松手就按顺序重排(首个能放下的位置,先行后列),不叠放、不留洞;没有自由画布。
 // 这里只放纯逻辑(不引用 WPF),测试直接调;界面在 LaunchPage.Zone.cs。
 
-/// <summary>组件区里的一个组件。Type:play / server / short / note / clock / shots / tasks / log / ref。</summary>
+/// <summary>组件区里的一个组件。Type:hero(主区域)/ play / server / short / note / clock / shots / tasks / log / ref。</summary>
 public sealed class ZoneItem
 {
 	public string Id { get; set; } = "";
 
 	public string Type { get; set; } = "";
 
-	/// <summary>s = 2×1,m = 2×2,l = 4×2。</summary>
+	/// <summary>s = 2×1,m = 2×2,l = 4×2(主区域的 l / m 按网格宽度算,见 LaunchZone.ItemCols)。</summary>
 	public string Size { get; set; } = LaunchZone.Small;
 
 	/// <summary>Type == ref 时指向用户自建组件 / 插件区块(custom:&lt;id&gt; / plugin:&lt;p&gt;:&lt;b&gt;)。</summary>
@@ -31,9 +33,12 @@ public sealed class ZoneItem
 	/// <summary>便签自带的文字;null = 用 UiPrefs.Notes(旧版启动页那张便签)。</summary>
 	public string? Text { get; set; }
 
+	/// <summary>收起来了(不占格子、不渲染)。目前只有「主区域」用:隐藏后还能从组件库加回来。缺省 false。</summary>
+	public bool Hidden { get; set; }
+
 	public ZoneItem Clone()
 	{
-		return new ZoneItem { Id = Id, Type = Type, Size = Size, Ref = Ref, Text = Text };
+		return new ZoneItem { Id = Id, Type = Type, Size = Size, Ref = Ref, Text = Text, Hidden = Hidden };
 	}
 }
 
@@ -99,10 +104,42 @@ public static class LaunchZone
 
 	public const int NarrowCols = 2;
 
+	/// <summary>R35 的「最多 4 行」——只留给旧测试 / 旧引用,排版不再按它截断。</summary>
 	public const int MaxRows = 4;
+
+	/// <summary>行数上限只做内存兜底(64 行 ≈ 6900px),不是功能上的容量上限。</summary>
+	public const int MaxFitRows = 64;
+
+	/// <summary>页面可用区四边留白(整页网格从这四条线里开始算)。</summary>
+	public const double MarginLeft = 56.0;
+
+	public const double MarginRight = 24.0;
+
+	public const double MarginTop = 18.0;
+
+	public const double MarginBottom = 24.0;
 
 	/// <summary>页面宽度小于这个值用 2 列(效果图 setWidth:w &lt; 900 ? 2 : 4)。</summary>
 	public const double NarrowBelow = 900.0;
+
+	/// <summary>主区域:默认宽度 = 总列数减掉这么多列(右边这几列留给组件,R35 的右侧组件区)。</summary>
+	public const int HeroReserveCols = 4;
+
+/// <summary>
+	/// 主区域「4 行」那一档的行数(内容约 174px,4 行 = 420px)。另一档是「铺满」= 看得见的行数。
+	/// 默认用「铺满」:高度跟着页面走,主区域内容仍旧停在 R35 那个垂直位置附近。
+	/// </summary>
+	public const int HeroRows = 4;
+
+	// 主区域自己的四档预设(宽度 × 高度):铺满 = 高度跟可见行数走,4 行 = 固定 4 行。
+	// 点尺寸标签按这个顺序循环:HeroWideFill → HeroWideShort → HeroHalfFill → HeroHalfShort。
+	public const string HeroWideFill = "hf";
+
+	public const string HeroWideShort = "h4";
+
+	public const string HeroHalfFill = "mf";
+
+	public const string HeroHalfShort = "m4";
 
 	public const string Small = "s";
 
@@ -110,15 +147,20 @@ public static class LaunchZone
 
 	public const string Large = "l";
 
+	/// <summary>主区域(实例名 / 启动 / 联机)。R36/AI6 起它也是网格里的一项。</summary>
+	public const string HeroType = "hero";
+
 	public const string Kind = "tipcl-launch-zone";
 
 	public const string CodePrefix = "TCLZ1:";
 
 	public const string TypeRef = "ref";
 
-	// 组件库顺序 = 效果图 TYPES 顺序,后面接现有内容映射来的两类(下载任务 / 游戏日志)
-	public static readonly IReadOnlyList<ZoneType> Types = new ZoneType[8]
+	// 组件库顺序 = 效果图 TYPES 顺序,后面接现有内容映射来的两类(下载任务 / 游戏日志)。
+	// 主区域排第一:它也是网格里的一项(隐藏后也能从组件库加回来)。
+	public static readonly IReadOnlyList<ZoneType> Types = new ZoneType[9]
 	{
+		new ZoneType { Key = HeroType, Name = "主区域", Desc = "实例名、启动按钮和联机入口", Sizes = new string[4] { HeroWideFill, HeroWideShort, HeroHalfFill, HeroHalfShort } },
 		new ZoneType { Key = "play", Name = "游戏时长", Desc = "本周每天玩了多久", Sizes = new string[3] { Medium, Large, Small } },
 		new ZoneType { Key = "server", Name = "服务器状态", Desc = "在线人数、延迟、一键加入", Sizes = new string[2] { Small, Medium } },
 		new ZoneType { Key = "short", Name = "快捷入口", Desc = "模组、截图、日志、存档文件夹", Sizes = new string[3] { Small, Medium, Large } },
@@ -169,20 +211,29 @@ public static class LaunchZone
 		return n * Row + (n - 1) * Gap;
 	}
 
+	/// <summary>
+	/// 整页可用宽度能放几列:列宽固定不缩字,宽了就多列(不缩格子),
+	/// 左边 56 / 右边 24 是页面留白(和 R35 的英雄区左边距、组件区右边距一致)。
+	/// </summary>
 	public static int ColsFor(double pageWidth)
 	{
-		return (pageWidth < NarrowBelow) ? NarrowCols : WideCols;
+		if (double.IsNaN(pageWidth) || pageWidth <= 0.0)
+		{
+			return WideCols;
+		}
+		int cols = (int)Math.Floor((pageWidth - MarginLeft - MarginRight + Gap) / (Col + Gap));
+		return Math.Max(1, Math.Min(32, cols));
 	}
 
-	/// <summary>页面高度能放几行(上 18 + 组件区 + 10 + 编辑组件按钮 28 + 底部新闻 / AI 条 70;最多 4 行)。</summary>
+	/// <summary>页面高度能看到几行(超过就滚动;不再夹到 4 行)。</summary>
 	public static int RowsFor(double pageHeight)
 	{
 		if (double.IsNaN(pageHeight) || pageHeight <= 0.0)
 		{
 			return MaxRows;
 		}
-		int rows = (int)Math.Floor((pageHeight - 18.0 - 10.0 - 28.0 - 70.0 + Gap) / (Row + Gap));
-		return Math.Max(1, Math.Min(MaxRows, rows));
+		int rows = (int)Math.Floor((pageHeight - MarginTop - MarginBottom + Gap) / (Row + Gap));
+		return Math.Max(1, Math.Min(MaxFitRows, rows));
 	}
 
 	/// <summary>窄窗口(列数 &lt; 4)下 4×2 换成 2×2 的版式。</summary>
@@ -190,6 +241,71 @@ public static class LaunchZone
 	{
 		string s = Normalize(size);
 		return (cols < WideCols && s == Large) ? Medium : s;
+	}
+
+	/// <summary>主区域尺寸归一化:只认四档,别的(含 R35 之前写下的 s / m / l)一律当「宽 · 铺满」。</summary>
+	public static string HeroSize(string? size)
+	{
+		switch (size)
+		{
+		case HeroWideShort:
+		case HeroHalfFill:
+		case HeroHalfShort:
+			return size!;
+		case Medium:
+			return HeroHalfFill;
+		default:
+			return HeroWideFill;
+		}
+	}
+
+	private static bool HeroHalf(string tok)
+	{
+		return (tok == HeroHalfFill || tok == HeroHalfShort);
+	}
+
+	/// <summary>「4 行」档 = false,「铺满」档 = true。</summary>
+	public static bool HeroFills(string? size)
+	{
+		string tok = HeroSize(size);
+		return (tok == HeroWideFill || tok == HeroHalfFill);
+	}
+
+	/// <summary>尺寸字段的归一化(主区域四档,其余组件 s / m / l)。</summary>
+	public static string NormSize(string? type, string? size)
+	{
+		return (type == HeroType) ? HeroSize(size) : Normalize(size);
+	}
+
+	/// <summary>主区域某一档占几列:宽的 = 总列数 - HeroReserveCols(右边留给组件),半的 = 一半。</summary>
+	public static int HeroCols(string? size, int cols)
+	{
+		int w = (HeroHalf(HeroSize(size)) ? (cols / 2) : ((cols > HeroReserveCols + 2) ? (cols - HeroReserveCols) : cols));
+		return Math.Max(2, Math.Min(cols, w));
+	}
+
+	/// <summary>主区域某一档占几行:「铺满」= fillRows(看得见的行数),「4 行」= HeroRows。</summary>
+	public static int HeroRowSpan(string? size, int fillRows)
+	{
+		return (HeroFills(size) ? Math.Max(1, fillRows) : HeroRows);
+	}
+
+	/// <summary>这一项在当前列数下的实际版式(主区域四档本身就是版式,不降档)。</summary>
+	public static string EffOf(ZoneItem it, int cols)
+	{
+		return (it.Type == HeroType) ? HeroSize(it.Size) : Eff(it.Size, cols);
+	}
+
+	/// <summary>这一项占几列:普通组件按尺寸档;主区域见 HeroCols。</summary>
+	public static int ItemCols(ZoneItem it, string eff, int cols)
+	{
+		return (it.Type == HeroType) ? HeroCols(eff, cols) : Math.Min(W(eff), cols);
+	}
+
+	/// <summary>这一项占几行:普通组件按尺寸档;主区域见 HeroRowSpan(fillRows = 可见行数)。</summary>
+	public static int ItemRows(ZoneItem it, string eff, int fillRows)
+	{
+		return (it.Type == HeroType) ? HeroRowSpan(eff, fillRows) : H(eff);
 	}
 
 	public static ZoneType? TypeOf(string? key)
@@ -232,16 +348,30 @@ public static class LaunchZone
 		return TypeOf(it.Type)?.Sizes ?? new string[1] { Small };
 	}
 
-	/// <summary>按顺序给每个组件找首个能放下的位置(先行后列);放不下的进 Over。保证不叠放。</summary>
+	/// <summary>按顺序给每个组件找首个能放下的位置(先行后列);放不下的进 Over。保证不叠放。收起来的项不占格子。</summary>
+	/// <summary>按顺序给每个组件找首个能放下的位置(先行后列);放不下的进 Over。保证不叠放。收起来的项不占格子。</summary>
 	public static ZonePack Pack(IReadOnlyList<ZoneItem> list, int cols, int rows)
+	{
+		return Pack(list, cols, rows, rows);
+	}
+
+	/// <summary>
+	/// rows = 行数上限(超过就进 Over);fillRows = 主区域「铺满」那一档用的可见行数
+	/// (界面传页面能看见的行数,组件区不受它限制:要更多行就加高 + 滚动)。
+	/// </summary>
+	public static ZonePack Pack(IReadOnlyList<ZoneItem> list, int cols, int rows, int fillRows)
 	{
 		ZonePack pack = new ZonePack();
 		bool[] used = new bool[Math.Max(1, cols * rows)];
 		foreach (ZoneItem it in list)
 		{
-			string eff = Eff(it.Size, cols);
-			int w = Math.Min(W(eff), cols);
-			int h = H(eff);
+			if (it.Hidden)
+			{
+				continue;
+			}
+			string eff = EffOf(it, cols);
+			int w = ItemCols(it, eff, cols);
+			int h = Math.Min(ItemRows(it, eff, fillRows), Math.Max(1, rows));
 			bool ok = false;
 			for (int y = 0; y <= rows - h && !ok; y++)
 			{
@@ -261,6 +391,26 @@ public static class LaunchZone
 			}
 		}
 		return pack;
+	}
+
+	/// <summary>
+	/// 按需增行:行数不设上限(超过 MaxFitRows 才收起);fillRows = 可见行数,主区域「铺满」用它。
+	/// 界面排版 / 拖动 / 改尺寸都走这里,所以「行不够」永远不会把组件收起来。
+	/// </summary>
+	public static ZonePack PackFit(IReadOnlyList<ZoneItem> list, int cols, int fillRows)
+	{
+		return Pack(list, cols, MaxFitRows, fillRows);
+	}
+
+	/// <summary>这批组件实际排到第几行(空 = 0)。</summary>
+	public static int RowsUsed(ZonePack pack)
+	{
+		int rows = 0;
+		foreach (ZoneRect r in pack.Out.Values)
+		{
+			rows = Math.Max(rows, r.Y + r.H);
+		}
+		return rows;
 	}
 
 	private static bool Fits(bool[] used, int cols, int x, int y, int w, int h)
@@ -289,11 +439,17 @@ public static class LaunchZone
 		}
 	}
 
-	/// <summary>
+/// <summary>
 	/// 拖动中:把被拖组件插到每个可能的位置,取它落点中心离指针下组件中心最近的那种顺序(放不下的组件每个罚 1000)。
 	/// 其它组件保持相对顺序 = 「松手就按顺序重排」。返回 null = 找不到能放下被拖组件的位置。
+	/// fillRows = 主区域「铺满」那一档的可见行数(0 = 用 rows)。
 	/// </summary>
 	public static List<ZoneItem>? BestOrder(IReadOnlyList<ZoneItem> items, string dragId, double cx, double cy, int cols, int rows, out ZoneRect rect)
+	{
+		return BestOrder(items, dragId, cx, cy, cols, rows, 0, out rect);
+	}
+
+	public static List<ZoneItem>? BestOrder(IReadOnlyList<ZoneItem> items, string dragId, double cx, double cy, int cols, int rows, int fillRows, out ZoneRect rect)
 	{
 		rect = default(ZoneRect);
 		ZoneItem? me = items.FirstOrDefault((ZoneItem i) => i.Id == dragId);
@@ -301,6 +457,7 @@ public static class LaunchZone
 		{
 			return null;
 		}
+		int fill = (fillRows > 0) ? fillRows : rows;
 		List<ZoneItem> others = items.Where((ZoneItem i) => i.Id != dragId).ToList();
 		List<ZoneItem>? best = null;
 		double bd = double.MaxValue;
@@ -310,7 +467,7 @@ public static class LaunchZone
 			c.AddRange(others.Take(k));
 			c.Add(me);
 			c.AddRange(others.Skip(k));
-			ZonePack p = Pack(c, cols, rows);
+			ZonePack p = Pack(c, cols, rows, fill);
 			if (!p.Out.TryGetValue(me.Id, out var r))
 			{
 				continue;
@@ -334,10 +491,16 @@ public static class LaunchZone
 	}
 
 	/// <summary>
-	/// 点尺寸标签:在本组件允许的尺寸里按顺序找下一个「实际版式不同」的尺寸。
-	/// 返回 null 时 message = "one"(窄窗口下只有一种版式)或 "nofit:2×2"(这里放不下),界面据此出提示。
+	/// 点尺寸标签:在本组件允许的尺寸里按顺序找下一个「实际版式不同」的尺寸(主区域是「宽 / 半 × 铺满 / 4 行」四档)。
+	/// 返回 null 时 message = "one"(当前列数下只有一种版式)或 "nofit:2×2"(这里放不下),界面据此出提示。
+	/// fillRows = 主区域「铺满」那一档的可见行数(0 = 用 rows)。
 	/// </summary>
 	public static string? NextSize(IReadOnlyList<ZoneItem> items, string id, int cols, int rows, Func<string, string?>? refType, out string? message)
+	{
+		return NextSize(items, id, cols, rows, 0, refType, out message);
+	}
+
+	public static string? NextSize(IReadOnlyList<ZoneItem> items, string id, int cols, int rows, int fillRows, Func<string, string?>? refType, out string? message)
 	{
 		message = null;
 		ZoneItem? it = items.FirstOrDefault((ZoneItem i) => i.Id == id);
@@ -345,28 +508,36 @@ public static class LaunchZone
 		{
 			return null;
 		}
+		int fill = (fillRows > 0) ? fillRows : rows;
 		string[] sizes = SizesOf(it, refType);
-		string cur = Eff(it.Size, cols);
-		int idx = Array.IndexOf(sizes, Normalize(it.Size));
-		string next = Normalize(it.Size);
+		string cur = EffOf(it, cols);
+		string mine = NormSize(it.Type, it.Size);
+		int idx = Array.IndexOf(sizes, mine);
+		string next = mine;
 		for (int k = 1; k <= sizes.Length; k++)
 		{
 			string cand = sizes[((idx < 0 ? 0 : idx) + k) % sizes.Length];
-			if (Eff(cand, cols) != cur)
+			ZoneItem c = WithSize(it, cand);
+			ZoneItem b = WithSize(it, cur);
+			string ceff = EffOf(c, cols);
+			string beff = EffOf(b, cols);
+			if (ItemCols(c, ceff, cols) != ItemCols(b, beff, cols) || ItemRows(c, ceff, fill) != ItemRows(b, beff, fill))
 			{
 				next = cand;
 				break;
 			}
 		}
-		if (next == Normalize(it.Size))
+		if (next == mine)
 		{
 			message = "one";
 			return null;
 		}
 		List<ZoneItem> trial = items.Select((ZoneItem i) => (i.Id == id) ? WithSize(i, next) : i).ToList();
-		if (Pack(trial, cols, rows).Over.Count > Pack(items, cols, rows).Over.Count)
+		if (Pack(trial, cols, rows, fill).Over.Count > Pack(items, cols, rows, fill).Over.Count)
 		{
-			message = "nofit:" + DimLabel(Eff(next, cols));
+			ZoneItem t = WithSize(it, next);
+			string teff = EffOf(t, cols);
+			message = "nofit:" + ItemCols(t, teff, cols) + "×" + ItemRows(t, teff, fill);
 			return null;
 		}
 		return next;
@@ -385,11 +556,12 @@ public static class LaunchZone
 		return sizes.OrderBy((string s) => W(s) * H(s)).FirstOrDefault() ?? Small;
 	}
 
-	/// <summary>效果图默认:本周游戏时长 4×2 + 服务器 2×1 + 快捷入口 2×1。</summary>
+	/// <summary>效果图默认:主区域(宽)+ 本周游戏时长 4×2 + 服务器 2×1 + 快捷入口 2×1。</summary>
 	public static List<ZoneItem> Defaults()
 	{
 		return new List<ZoneItem>
 		{
+			new ZoneItem { Id = HeroType, Type = HeroType, Size = HeroWideFill },
 			new ZoneItem { Id = "a", Type = "play", Size = Large },
 			new ZoneItem { Id = "b", Type = "server", Size = Small },
 			new ZoneItem { Id = "c", Type = "short", Size = Small }
@@ -399,11 +571,12 @@ public static class LaunchZone
 	/// <summary>
 	/// 读时推导(存档原样不动,编辑器「完成」一次才写新格式):旧版启动页区块 → 组件区。
 	/// 新闻是固定新闻条,不进组件区;隐藏的块不迁;旧版没有显示任何组件(默认只有新闻)→ 效果图默认。
-	/// 尺寸:游戏时长 4×2(效果图),其余 2×1,保证常见的「任务 + 时长 + 便签 + 日志 + 1 个自建」正好放满 4×4。
+	/// 尺寸:游戏时长 4×2(效果图),其余 2×1,保证常见的「任务 + 时长 + 便签 + 日志 + 1 个自建」放得下。
+	/// 主区域(英雄区)永远是第一项:老区块文档里没有它(它当年不进布局系统)。
 	/// </summary>
 	public static List<ZoneItem> FromLegacy(IEnumerable<KeyValuePair<string, bool>>? blocks, Func<string, string?>? refType)
 	{
-		List<ZoneItem> list = new List<ZoneItem>();
+		List<ZoneItem> list = new List<ZoneItem> { new ZoneItem { Id = HeroType, Type = HeroType, Size = HeroWideFill } };
 		if (blocks != null)
 		{
 			int n = 0;
@@ -443,15 +616,16 @@ public static class LaunchZone
 					list.Add(it);
 				}
 			}
-			// 游戏时长(4×2)排第一个 = 效果图的常态版式(右侧顶部是带每日柱状图的「本周游戏时长」);其余保持旧顺序
+			// 游戏时长(4×2)排在主区域后面第一个 = 效果图的常态版式(右侧顶部是带每日柱状图的「本周游戏时长」);其余保持旧顺序
 			ZoneItem? play = list.FirstOrDefault((ZoneItem i) => i.Type == "play");
-			if (play != null && list.IndexOf(play) > 0)
+			if (play != null && list.IndexOf(play) > 1)
 			{
 				list.Remove(play);
-				list.Insert(0, play);
+				list.Insert(1, play);
 			}
 		}
-		return (list.Count == 0) ? Defaults() : list;
+		// 只剩主区域(旧存档里一个组件都没显示)→ 效果图默认
+		return (list.Count <= 1) ? Defaults() : list;
 	}
 
 	public static string NewId(IReadOnlyList<ZoneItem> items)
@@ -487,7 +661,7 @@ public static class LaunchZone
 				w.WriteStartObject();
 				w.WriteString("id", it.Id);
 				w.WriteString("type", it.Type);
-				w.WriteString("size", Normalize(it.Size));
+				w.WriteString("size", NormSize(it.Type, it.Size));
 				if (it.Ref != null)
 				{
 					w.WriteString("ref", it.Ref);
@@ -495,6 +669,10 @@ public static class LaunchZone
 				if (it.Text != null)
 				{
 					w.WriteString("text", it.Text);
+				}
+				if (it.Hidden)
+				{
+					w.WriteBoolean("hidden", true); // 可选字段:收起来的项(旧版读它 = 不存在 = 显示)
 				}
 				w.WriteEndObject();
 			}
@@ -541,7 +719,22 @@ public static class LaunchZone
 				{
 					id = NewId(list);
 				}
-				list.Add(new ZoneItem { Id = id, Type = type, Size = Normalize(Str(e, "size")), Ref = r, Text = Str(e, "text") });
+				list.Add(new ZoneItem
+				{
+					Id = id,
+					Type = type,
+					Size = NormSize(type, Str(e, "size")),
+					Ref = r,
+					Text = Str(e, "text"),
+					Hidden = (e.TryGetProperty("hidden", out var hid) && hid.ValueKind == JsonValueKind.True)
+				});
+			}
+			// 旧存档(R35 及更早)里没有主区域 —— 它当年不进布局系统。补到队首,让老存档读进来照样有主区域;
+			// 新存档里主区域永远在(收起来时带 hidden),所以这里不会把它「加回来」。
+			if (!list.Any((ZoneItem i) => i.Type == HeroType))
+			{
+				string hid = list.Any((ZoneItem i) => i.Id == HeroType) ? NewId(list) : HeroType;
+				list.Insert(0, new ZoneItem { Id = hid, Type = HeroType, Size = HeroWideFill });
 			}
 			return list;
 		}

@@ -11,7 +11,8 @@ public sealed class AutoConfig
     public bool enabled = true;
 
     /// <summary>模型上下文窗口（token）；来自 config 的 ai_context_window，缺省 128k。</summary>
-    public long context_window = 131072;
+    // AI6:窗口一律由 ContextWindow.Resolve 解析(内置网关强制 258K);这里的初值只是自定义模式的保守默认。
+    public long context_window = ContextWindow.DefaultCustomTokens;
 
     /// <summary>留给模型输出的余量：占用到「窗口 - 余量」就压。</summary>
     public long buffer_tokens = 13000;
@@ -24,7 +25,21 @@ public sealed class AutoConfig
     public long tool_turn_threshold = 3;
 
     /// <summary>压缩后保留的最近消息条数（按条数留尾巴）。</summary>
+    // AI6(任务书 §2.3):keep_recent_messages **保留符号但不再参与判定** —— 尾部改按 token 预算
+    // (keep_tail_tokens / keep_tail_min_messages);留着这个字段是为了旧测试与旧引用还能编译。
     public long keep_recent_messages = 6;
+
+    /// <summary>尾部保留的 token 预算(设置解析时 = max(有效窗口 × 0.25, 4096))。</summary>
+    public long keep_tail_tokens = 4096;
+
+    /// <summary>尾部至少留几条消息(免得按预算算出来一条都不留)。</summary>
+    public long keep_tail_min_messages = 4;
+
+    /// <summary>可摘要部分至少要有这么多 token 才值得压(取代原来的条数门槛)。</summary>
+    public long min_summarizable_tokens = 4096;
+
+    /// <summary>压完至少省这么多 token 才动手(否则白花一次摘要请求)。</summary>
+    public long min_token_savings = 2000;
 }
 
 /// <summary>微压缩（清掉旧工具结果）的开关与阈值。</summary>
@@ -35,8 +50,11 @@ public sealed class MicroConfig
     /// <summary>超过这个 token 才清（空 = 只看空闲时长）。</summary>
     public long? threshold_tokens;
 
-    /// <summary>保留最近这么多条工具结果不动。</summary>
+    /// <summary>保留最近这么多条工具结果不动(keep_tool_tokens 为 0 时才用它:旧口径兜底)。</summary>
     public long keep_recent_tool_results = 5;
+
+    /// <summary>AI6(任务书 §2.4):保留最近工具结果的 **token 预算**(= max(4096, 有效窗口 / 20),至少留最近 1 条);0 = 退回按条数。</summary>
+    public long keep_tool_tokens;
 
     /// <summary>至少省这么多 token 才值得动手。</summary>
     public long min_token_savings = 2000;
@@ -85,4 +103,7 @@ public sealed class CompactionResult
     public long summarized_message_count;
 
     public long kept_message_count;
+
+    /// <summary>AI6:本次并进摘要输入的「已有摘要」正文(来自上一条 compact_* 标记;空 = 没有)。</summary>
+    public string prior_summary = "";
 }

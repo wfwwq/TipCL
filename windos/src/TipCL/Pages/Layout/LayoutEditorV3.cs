@@ -405,7 +405,8 @@ public sealed partial class LayoutEditor
 
 	// ————— R35 win-int:跨包接线 / 深色表面 / 拖宽读数 / 新块定位 —————
 
-	/// <summary>进 / 出编辑态(true = 进入)。启动页用它压暗英雄区并显示「主区域固定」(GOAL §5.5;R34 WP-L5 越界需求)。</summary>
+	/// <summary>进 / 出编辑态(true = 进入)。R36(AI6)起启动页改成整页可自定义:主区域本身就是一个可拖动 / 可改尺寸 / 可隐藏的项,
+	/// 压暗与「主区域固定」提示已删除;这个事件保留给外部订阅者(启动页不再依赖它做压暗)。</summary>
 	public event Action<bool>? EditingChanged;
 
 	private void RaiseEditingChanged(bool editing)

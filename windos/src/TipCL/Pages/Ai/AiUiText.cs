@@ -138,13 +138,17 @@ internal static class AiUiText
 		return ((double)n / 1000000.0).ToString("0.##") + "M";
 	}
 
-	public static double ContextRatio(long input, long requests, long window)
+	/// <summary>
+	/// 占用环口径:**当前占用 / 窗口**。改造前是「本会话累计输入 ÷ 请求数 ÷ 窗口」,
+	/// 请求数一多就变成一条贴地的平线,根本看不出「快满了」。
+	/// </summary>
+	public static double ContextRatio(long used, long window)
 	{
-		if (window <= 0 || input <= 0)
+		if (window <= 0L || used <= 0L)
 		{
 			return 0.0;
 		}
-		double num = (double)((requests > 0) ? (input / requests) : input) / (double)window;
+		double num = (double)used / (double)window;
 		if (num < 0.0)
 		{
 			return 0.0;

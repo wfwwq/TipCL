@@ -613,6 +613,16 @@ public sealed partial class LayoutEditor
 			int deriveCols = LayoutSchema.SnapCols(working.Cols);
 			LayoutEngine.CanvasToGrid(working, id => Math.Max(2, MinColsOf(id, deriveCols)));
 		}
+		// [AI6-L1] 启动页整页可自定义:英雄区成了布局块,整页按 12 列网格排(本页出厂默认也是网格)。
+		// 老存档若是 stack 模式,读入时按网格呈现 —— 与上面 canvas→grid 同一口径:只换内存里这一份,
+		// 磁盘上的 stack 字段原样保留,用户真正编辑过之后才按 grid 落盘。
+		// 不折算的话:英雄区在 stack 纵向流里只能顶到页面最上面,既吃不到剩余高度也没有"整页自由摆放"。
+		if (working != null
+			&& string.Equals(_pageId, LayoutEngine.LaunchHeroPageId, StringComparison.Ordinal)
+			&& working.Mode == LayoutSchema.ModeStack)
+		{
+			LayoutEngine.StackToGrid(working, _pageId);
+		}
 		_state = LayoutEngine.LoadState(_pageId, working, _refs, existed);
 		RememberBlockCount();
 	}
@@ -660,7 +670,6 @@ public sealed partial class LayoutEditor
 	// 单列走纵向流(每块一张卡直接挂 FillPanel);多列才用行内 Grid
 	private void Render()
 	{
-		_list.Children.Clear();
 		LayoutPlan plan = _state.Plan();
 		if (IsBoxMode)
 		{
@@ -676,6 +685,7 @@ public sealed partial class LayoutEditor
 		ShowStackHost();
 		_list.Spacing = LayoutAppearance.EffectiveGap(_density, plan.Gap);
 		_list.Margin = (_marginOverride ?? PadOf(plan));
+		List<Control> wanted = new List<Control>();
 		if (plan.IsSingleColumn)
 		{
 			LayoutCard? lastCard = null;
@@ -690,7 +700,7 @@ public sealed partial class LayoutEditor
 					// [layout-fix] 参考件v2-对齐:stack 一律"跟随内容高度"(不进块内滚动)
 					card.SetFixedHeight(false);
 					ApplyLook(card);
-					_list.Children.Add(Detach(card));
+					wanted.Add(card);
 					lastCard = card;
 					lastId = row.Slots[0].Id;
 				}
@@ -721,14 +731,48 @@ public sealed partial class LayoutEditor
 			_scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
 			foreach (LayoutRow row in plan.Rows)
 			{
-				_list.Children.Add(BuildRow(row, plan));
+				wanted.Add(BuildRow(row, plan));
 			}
 		}
+		SetListChildren(wanted);
 		if (_edit)
 		{
 			RefreshTray();
 		}
 		RefreshToolbar();
+	}
+
+	// [AI6-L1] 纵向流的子元素只在序列真变了时才清空重挂:一次没有改动的重排(主题刷新 / 布局文档被别处保存 /
+	// 编辑态进出)不该把卡片从可视树里摘下再挂回 —— 那会关掉锚在卡片里的浮层(启动页的实例切换 / 配置 / 公告浮层
+	// 都锚在卡片里的控件上),也会白丢命中测试状态。
+	private void SetListChildren(List<Control> wanted)
+	{
+		if (SameChildren(_list.Children, wanted))
+		{
+			return;
+		}
+		_list.Children.Clear();
+		foreach (Control child in wanted)
+		{
+			_list.Children.Add(Detach(child));
+		}
+	}
+
+	// 序列是否已与目标一致(按引用逐个比)
+	private static bool SameChildren(IReadOnlyList<Control> current, List<Control> wanted)
+	{
+		if (current.Count != wanted.Count)
+		{
+			return false;
+		}
+		for (int i = 0; i < wanted.Count; i++)
+		{
+			if (!ReferenceEquals(current[i], wanted[i]))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// grid / canvas 渲染:子元素按 z 序叠放(canvas 用),间距/边距走同一套密度与 pad 规则
@@ -749,8 +793,17 @@ public sealed partial class LayoutEditor
 		// R35 lin-int:模式 / 行高一律读面板的实际值(canvas 页在面板里已是 grid、行高 0),canvas 页在编辑器里也按网格处理
 		bool boxGrid = string.Equals(_box.Mode, LayoutSchema.ModeGrid, StringComparison.Ordinal);
 		string? boxFill = ((boxGrid && _box.RowH <= 0.0) ? ViewportFillId(_state.VisibleIds()) : null);
+		// [AI6-L1] 没有硬填充块时看有没有**软**填充块(启动页英雄区,标记 = LayoutFill.FillsBody):
+		// 它同样吃剩余高度,但外层滚动照常开着 —— 内容放不下时保持内容高、滚动条出现,用户加满卡片也滚得到。
+		bool softFill = false;
+		if (boxFill == null && boxGrid && _box.RowH <= 0.0)
+		{
+			boxFill = BodyFillId(_state.VisibleIds());
+			softFill = boxFill != null;
+		}
 		_box.FillId = boxFill;
-		_boxScroll.VerticalScrollBarVisibility = ((boxFill != null) ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+		_box.FillSoft = softFill;
+		_boxScroll.VerticalScrollBarVisibility = ((boxFill != null && !softFill) ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
 		Thickness boxMargin = (_marginOverride ?? PadOf(_state.Plan()));
 		if (_edit)
 		{
@@ -758,7 +811,7 @@ public sealed partial class LayoutEditor
 			boxMargin = new Thickness(boxMargin.Left, boxMargin.Top + 14.0, boxMargin.Right, boxMargin.Bottom);
 		}
 		_box.Margin = boxMargin;
-		_box.Children.Clear();
+		List<Control> wanted = new List<Control>();
 		foreach (LayoutCell cell in LayoutCanvas.StackedOrder(_box.Cells))
 		{
 			LayoutCard card = CardFor(cell.Id);
@@ -770,7 +823,16 @@ public sealed partial class LayoutEditor
 			card.SetFixedHeight(boxGrid && _box.RowH <= 0.0 && cell.HeightPx > 0.0);
 			card.SetSelected(_edit && _session.IsSelected(cell.Id));
 			ApplyLook(card);
-			_box.Children.Add(Detach(card));
+			wanted.Add(card);
+		}
+		// [AI6-L1] 同 Render 里的 SetListChildren:序列没变就不清空重挂(否则锚在块内容里的浮层会被关掉)
+		if (!SameChildren(_box.Children, wanted))
+		{
+			_box.Children.Clear();
+			foreach (Control child in wanted)
+			{
+				_box.Children.Add(Detach(child));
+			}
 		}
 		_box.Reflow();
 	}
@@ -873,6 +935,20 @@ public sealed partial class LayoutEditor
 		return null;
 	}
 
+	// [AI6-L1] 可见块里第一个「吃掉剩余高度」的软填充块(内容挂了 LayoutFill.FillsBody);没有返回 null。
+	// stack 模式的用途见 FillPanel.FillChild(必须在最后一块),grid 模式的软填充见 GridCanvasPanel.FillSoft。
+	private string? BodyFillId(IEnumerable<string> visibleIds)
+	{
+		foreach (string id in visibleIds)
+		{
+			if (_byId.TryGetValue(id, out BlockSpec? spec) && LayoutFill.GetFillsBody(spec.Content))
+			{
+				return id;
+			}
+		}
+		return null;
+	}
+
 	// 工具条上的撤销/重做可用性 + [v3] 列表|网格分段 / 提示 / 「添加」上的隐藏数
 	private void RefreshToolbar()
 	{
@@ -968,7 +1044,7 @@ public sealed partial class LayoutEditor
 
 	// [Avalonia] WPF 用 card.Parent + VisualTreeHelper.GetParent;Avalonia 取逻辑父(Parent)与可视父
 	// (Avalonia.VisualTree.VisualExtensions.GetVisualParent),两者都可能是 Panel 容器。
-	private static LayoutCard Detach(LayoutCard card)
+	private static Control Detach(Control card)
 	{
 		Panel? panel = ((card.Parent as Panel) ?? (card.GetVisualParent() as Panel));
 		panel?.Children.Remove(card);
@@ -3213,7 +3289,10 @@ internal sealed class LayoutCard : Border, ILayoutCanvasChild
 		// [layout-fix] 参考件v2-对齐:窄宽自适应只在画布模式开(stack 的默认渲染一个像素都不经过它)
 		// [layout-fix 第三批]「吃满视口」的内容(自带滚动条)不参与等比缩放:FitBox 会用无限高去量它的"自然尺寸",
 		// 对话区一旦被判成"矮内容"就会被整体缩小
-		_fit.Enabled = _boxMode != LayoutSchema.ModeStack && !LayoutFill.GetFillsViewport(_body.Content as Control);
+		// [AI6-L1] 同上:「吃掉剩余高度」的主体块(启动页英雄区 / 插件页主体)也不缩放 —— 它可能是很宽很矮的一块,
+		// 被 FitBox 整体缩小会让英雄区里的按钮和字号跟着变小
+		Control? body = _body.Content as Control;
+		_fit.Enabled = _boxMode != LayoutSchema.ModeStack && !LayoutFill.GetFillsViewport(body) && !LayoutFill.GetFillsBody(body);
 		if (!_edit)
 		{
 			_handleLayer.IsVisible = false;

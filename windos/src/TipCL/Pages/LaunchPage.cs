@@ -197,8 +197,8 @@ public sealed partial class LaunchPage : PageBase
 
 	private Border? _newsCard;
 
-	// R35 启动页 v3:主区域(英雄区)不再进布局系统;右侧组件区 / 编辑态 / 组件库见 LaunchPage.Zone.cs。
-	// 编辑态切换的压暗 / 45% 不透明 / 「主区域固定」提示都在 ZoneSetMode 里做,这里留给外部订阅者一个统一出口。
+	// R36/AI6 启动页:整页可自定义 —— 主区域(英雄区)也是组件区里的一项;排版 / 编辑态 / 组件库见 LaunchPage.Zone.cs。
+	// 这里留给外部订阅者一个统一出口(编辑态切换,例如设置 → 布局的页面卡片)。
 	private void OnLayoutEditingChanged(bool editing)
 	{
 		ZoneEditingChanged?.Invoke(editing);
@@ -455,13 +455,12 @@ public sealed partial class LaunchPage : PageBase
 		System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(_status, syncStatus);
 		System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.VisibilityProperty, typeof(UIElement)).AddValueChanged(_prog, syncStatus);
 		syncStatus(null, EventArgs.Empty);
-		// 编辑态主区域最上面的「主区域固定，不能拖动、隐藏或缩放」(.lock,在主区域里,随主区域一起 45%)
-		_heroLockChip = BuildHeroLockChip();
-		_hero = Ui.V(0.0, _heroLockChip, kicker, _titleRow, _chipRow, launchRow, statusRow);
+		// 主区域(英雄区)也是组件区里的一项(LaunchZone.HeroType):内容 / 事件原样复用,
+		// 位置 / 尺寸 / 显示与否由组件区排版决定;进可视树的第一站还是页面根,加载后由 ZoneFill 搬进它的卡片
+		_hero = Ui.V(0.0, kicker, _titleRow, _chipRow, launchRow, statusRow);
 		_hero.HorizontalAlignment = HorizontalAlignment.Left;
 		_hero.VerticalAlignment = VerticalAlignment.Center;
-		// .hero:左 56、上 0(标题栏下)、下 70、右 = 24 + 组件区宽 + 40(ZoneMeasure 按列数更新)
-		_hero.Margin = new Thickness(56.0, 0.0, 396.0, 70.0);
+		_hero.Margin = new Thickness(0.0);
 		// —— 左下新闻条(.news):左 56 下 20、上下 8 左 8 右 14、圆角 12、12% 白底 18% 描边、12 号、最宽 440 ——
 		Border tag = new Border
 		{

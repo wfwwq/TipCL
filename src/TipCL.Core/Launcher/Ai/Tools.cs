@@ -288,15 +288,55 @@ public static class Tools
         return names;
     }
 
+    /// <summary>按需选工具时扫描的消息条数(与 Windows 版 Tools._selection_text 的 lastN = 12 对齐)。</summary>
+    private const int SelectionWindow = 12;
+
+    /// <summary>单条消息参与匹配时的截断长度(与 Windows 版 Tools._selection_text 的 limitPer = 4000 对齐)。</summary>
+    private const int SelectionCharsPerMessage = 4000;
+
+    /// <summary>
+    /// AI5-C3(方案 1b):按离线回放量出来的漏选补的**口语说法**。
+    /// 逐条依据与数据见 progress/AI5-C3.md,探针在 tools/ai-tool-selection-probe:
+    /// 补词前典型集 17.9/百回合、口语变体集 41.7/百回合;补词后见报告。
+    /// 只补关键词(不动 CORE_TOOLS —— 那是方案 1a,本轮没选),也不动 ACTION_RE/QUESTION_RE
+    /// (命令判定放大到窗口会把写工具全带上,tools token 从 +2.3% 涨到 +9.1%,见 progress/AI5-C1.md)。
+    /// </summary>
+    private static readonly (string[] keys, string[] extra)[] C3Keywords =
+    {
+        // 「禁用 / 启用」之外的口语:disable_mod 是回放里漏选最多的工具
+        (new[] { "停用", "别加载", "不加载", "模组关掉", "关掉这个模组" },
+            new[] { "disable_mod", "enable_mod", "list_mods" }),
+        // 「卸载 / 移除」之外的两个最常见说法
+        (new[] { "卸了", "卸掉" }, new[] { "delete_mod", "disable_mod", "enable_mod" }),
+        // 导出诊断报告:口语里是「发给…」「发到群里」「发我一份」,表里只收了「导出报告 / 发给别人」
+        (new[] { "发到群里", "发给群里", "发给作者", "发给开发", "发给管理员", "发我一份", "发你一份", "发给我一份", "整理一份", "整理一下发", "导出一下" },
+            new[] { "export_diagnostic_report" }),
+        // 文件读写:口语里是「建个文件」「写个说明」,表里只收了「写文件 / 文件内容」
+        (new[] { "建个文件", "写个说明", "写点说明", "写进文件", "存到文件", "保存到文件" },
+            new[] { "fs_list", "fs_read", "fs_write" }),
+        // 看 jar:口语里是「是什么模组」「装的是哪个版本」
+        (new[] { "是什么模组", "哪个模组", "这个 jar", "这个jar", "jar 是什么", "装的是哪个版本", "装的哪个版本" },
+            new[] { "inspect_mod", "list_mods" }),
+        // Java:口语里是「运行环境」,表里只收了「运行时」
+        (new[] { "运行环境", "运行库", "java 环境" }, new[] { "get_java_list", "download_java" }),
+        // 卡顿:表里有「卡顿 / 很卡 / 好卡」,但没有单独一个「卡」——「有点卡」「一卡一卡」都命中不了。
+        // SH-1 的 Windows 侧(ExtraTools.Keywords)连「好卡」都没有,那边要同样补一次(不在本树)。
+        (new[] { "卡" }, new[] { "get_system_info", "diagnose_lag", "tune_jvm" }),
+    };
+
     /// <summary>
     /// 按对话内容挑选要暴露给模型的工具(照 Windows 版 Tools.SelectToolSchemas):
-    /// 常驻 CORE_TOOLS 一定带;按用户用词命中 KEYWORD_TOOLS;写操作只在「像在下命令」时带。
+    /// 常驻 CORE_TOOLS 一定带;按最近 12 条 user/tool 消息里的用词命中 KEYWORD_TOOLS;
+    /// 写操作不在关键词表里时,只有**本轮**用户话像在下命令才带(纯提问不给写工具,减少误装)。
     /// </summary>
     public static List<object> SelectToolSchemas(List<object> messages, string? userText = null, bool forceAll = false)
     {
         var allowed = new HashSet<string>(AiData.CORE_TOOLS);
-        string text = userText ?? LastUserText(messages);
-        foreach ((string[] keys, string[] extra) in AiData.KEYWORD_TOOLS.Concat(AcctLayoutMpTools.Keywords))
+        // AI5-C1:关键词命中扫的是最近 12 条 user / tool 消息(带上一轮的意图),
+        // 但「这一轮是不是在下命令」只看本轮用户话 —— 理由与实测见 progress/AI5-C1.md
+        string text = userText ?? SelectionText(messages);
+        string turnText = userText ?? LastUserText(messages);
+        foreach ((string[] keys, string[] extra) in AiData.KEYWORD_TOOLS.Concat(AcctLayoutMpTools.Keywords).Concat(C3Keywords))
         {
             foreach (string key in keys)
             {
@@ -310,8 +350,8 @@ public static class Tools
                 }
             }
         }
-        bool action = System.Text.RegularExpressions.Regex.IsMatch(text, AiData.ACTION_RE);
-        bool question = System.Text.RegularExpressions.Regex.IsMatch(text, AiData.QUESTION_RE);
+        bool action = System.Text.RegularExpressions.Regex.IsMatch(turnText, AiData.ACTION_RE);
+        bool question = System.Text.RegularExpressions.Regex.IsMatch(turnText, AiData.QUESTION_RE);
         // 上一步的工具结果被存成文件了(太长):这时才把 read_artifact 给它,平时不占位
         foreach (object m in messages)
         {
@@ -344,17 +384,51 @@ public static class Tools
         return result;
     }
 
+    /// <summary>
+    /// 「这一轮是不是在下命令」的判定文本:只看最后一条用户消息。
+    /// 命令 / 提问是**本轮**的属性,拿上一轮的话来判断会让「再来一个」这种续话把 33 个写工具全带上
+    /// (实测:单轮 tools 从约 2.6k token 涨到约 9.7k);关键词命中那边才需要扫窗口。
+    /// </summary>
     private static string LastUserText(List<object> messages)
     {
         for (int i = messages.Count - 1; i >= 0; i--)
         {
-            PyDict message = Py.D(messages[i]);
+            if (messages[i] is not PyDict message)
+            {
+                continue;
+            }
             if (Py.S(message.Get("role")) == "user")
             {
                 return Py.S(message.Get("content"));
             }
         }
         return "";
+    }
+
+    /// <summary>
+    /// 选工具时用来匹配关键词的文本:聚合**最近 12 条** user / tool 消息(照 Windows 版 Tools._selection_text)。
+    /// 只看最后一条用户消息会丢掉上一轮的意图:第一轮说「装个光影包」、第二轮只说「再来一个」时,
+    /// 第二轮会因为最后一句话里没有关键词而漏发 install_shader 这类工具(见 AI5-C1 与场景 19)。
+    /// 每条消息截断到 4000 字,免得超长的工具结果把匹配文本(以及后面顺带的匹配开销)撑大;
+    /// 只看 user / tool 两类角色:系统提示和助手正文不是用户意图,不该决定带哪些工具。
+    /// </summary>
+    private static string SelectionText(List<object> messages)
+    {
+        var parts = new List<string>();
+        for (int i = Math.Max(0, messages.Count - SelectionWindow); i < messages.Count; i++)
+        {
+            if (messages[i] is not PyDict message)
+            {
+                continue;
+            }
+            string role = Py.S(message.Get("role"));
+            if (role != "user" && role != "tool")
+            {
+                continue;
+            }
+            parts.Add(Py.Slice(Py.S(message.Get("content")), null, SelectionCharsPerMessage));
+        }
+        return string.Join("\n", parts);
     }
 
     /// <summary>
