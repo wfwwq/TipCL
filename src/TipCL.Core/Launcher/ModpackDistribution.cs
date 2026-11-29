@@ -1,7 +1,7 @@
 // i18n:ignore-file —— 本文件的中文都是给模型看的工具结果(分类理由 reason / advice),界面上的预览在 Ai/Modpack/ModpackPreview.cs(走 I18nCore.Tr)。
 // AI2-modpack:整合包分发许可检查(check_modpack_distribution;export_modpack 导出前也必跑这一份)。
 //
-// 逐个检查实例 mods/ 下的 jar,分成三类:
+// 逐个检查实例实际生效的 mods 目录(版本隔离时在 versions/<版本>/mods)下的 jar,分成三类:
 //   · linkable  可链接 —— 目标格式能直接写下载引用,包里不带 jar:
 //       mrpack:Modrinth 按 sha1 找得到这个文件,且下载地址在 Modrinth 规范允许的域名内(cdn.modrinth.com / github.com /
 //               raw.githubusercontent.com / gitlab.com);
@@ -50,10 +50,14 @@ public static class ModpackDistribution
         return MRPACK_ALLOWED_HOSTS.Contains(host);
     }
 
-    /// <summary>实例 mods/ 下启用的 jar(按文件名排序;.disabled 的不算,导出时也不带)。</summary>
+    /// <summary>
+    /// 实例实际生效的 mods 目录下启用的 jar(版本隔离时是 versions/&lt;版本&gt;/mods,与 Mods.InstanceModsDir 同一个解析;
+    /// 按文件名排序;.disabled 的不算,导出时也不带)。
+    /// </summary>
     public static List<string> ModJars(Instance inst)
     {
-        string dir = PPath.Join(inst.path, "mods");
+        // 版本隔离(default_isolation 默认 all)时模组在 versions/<版本>/mods,写死 <实例>/mods 会导出空包。
+        string dir = Mods.InstanceModsDir(inst);
         if (!LocalFs.IsDir(dir))
         {
             return new List<string>();

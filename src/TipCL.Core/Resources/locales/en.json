@@ -3924,5 +3924,6 @@
  "已清理 {0} 个文件": "Cleaned {0} files",
  "拒绝访问(可能是权限不足,或文件被别的程序占用)": "access denied (insufficient permissions, or the file is in use by another program)",
  "文件正被其他程序占用": "the file is in use by another program",
- "实例 {0} 没有删干净:{1}\n卡住的位置:{2}\n请先关掉正在运行的游戏和占用这些文件的程序(资源管理器预览、同步盘、杀毒软件),再重试;如果这个文件夹是以管理员身份创建的,请用管理员身份运行 TipCL 再删。": "Instance {0} was not fully deleted: {1}\nStuck at: {2}\nClose the running game and any programs using these files (Explorer preview, sync drives, antivirus), then retry. If this folder was created as administrator, run TipCL as administrator to delete it."
+ "实例 {0} 没有删干净:{1}\n卡住的位置:{2}\n请先关掉正在运行的游戏和占用这些文件的程序(资源管理器预览、同步盘、杀毒软件),再重试;如果这个文件夹是以管理员身份创建的,请用管理员身份运行 TipCL 再删。": "Instance {0} was not fully deleted: {1}\nStuck at: {2}\nClose the running game and any programs using these files (Explorer preview, sync drives, antivirus), then retry. If this folder was created as administrator, run TipCL as administrator to delete it.",
+ "写个模组:Fabric 1.20.1,加一个会发光的方块": "Write a mod: Fabric 1.20.1 with a glowing block"
 }

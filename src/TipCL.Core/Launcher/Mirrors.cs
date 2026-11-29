@@ -14,42 +14,10 @@ public static class Mirrors
 		try
 		{
 			object obj = Config.CONFIG.Get("github_proxy_prefixes");
-			if (Py.Truthy(obj))
+			List<string> list = ParsePrefixes(obj);
+			if (list != null)
 			{
-				List<string> list = new List<string>();
-				if (obj is string text)
-				{
-					// 字符串形态(手改 config.json / 旧版本写进去的)按「逗号、分号、空白分隔的多条前缀」解析。
-					// 以前这里逐字符遍历,把 "https://ghproxy.vip/" 拆成 21 条单字符前缀:
-					// 候选 URL 变成 "hhttps://github.com/..." 这种,镜像等于全部失效。
-					foreach (string part in text.Replace(',', ' ').Replace(';', ' ')
-						.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-					{
-						string prefix = Py.Strip(part);
-						if (prefix.Length > 0 && !list.Contains(prefix))
-						{
-							list.Add(prefix);
-						}
-					}
-					if (list.Count == 0)
-					{
-						return new List<string>(GITHUB_PROXY_PREFIXES);
-					}
-					return list;
-				}
-				if (!(obj is IEnumerable enumerable))
-				{
-					return new List<string>(GITHUB_PROXY_PREFIXES);
-				}
-				foreach (object item in enumerable)
-				{
-					string prefix = Py.Strip(Py.Str(item));
-					if (prefix.Length > 0 && !list.Contains(prefix))
-					{
-						list.Add(prefix);
-					}
-				}
-				return (list.Count > 0) ? list : new List<string>(GITHUB_PROXY_PREFIXES);
+				return list;
 			}
 		}
 		catch (Exception)
@@ -58,21 +26,66 @@ public static class Mirrors
 		return new List<string>(GITHUB_PROXY_PREFIXES);
 	}
 
+	/// <summary>
+	/// 把配置值归一成前缀列表：<c>string</c> 是**一个**前缀（以前被当成 char 序列逐字符拆开，
+	/// 拼出来的候选地址全是坏的）；数组逐项 trim、补末尾 '/'、去重；空串/空数组表示
+	/// 「不要第三方镜像」（直连 GitHub）；<c>null</c> 表示未配置，返回 null 让调用方回落内置默认值。
+	/// </summary>
+	internal static List<string> ParsePrefixes(object obj)
+	{
+		if (obj == null)
+		{
+			return null;
+		}
+		List<string> list = new List<string>();
+		if (obj is string text)
+		{
+			AddPrefix(list, text);
+			return list;
+		}
+		if (obj is IEnumerable enumerable)
+		{
+			foreach (object item in enumerable)
+			{
+				AddPrefix(list, Py.Str(item));
+			}
+			return list;
+		}
+		// 其它标量类型不是合法的前缀配置，按「未配置」回落默认值，避免拼出 "0/" 这种坏前缀
+		return null;
+	}
+
+	private static void AddPrefix(List<string> list, string value)
+	{
+		string text = (value ?? "").Trim();
+		if (text.Length == 0)
+		{
+			return;
+		}
+		// 前缀必须能直接接在完整 URL 前面；漏写末尾斜杠会拼出 https://mirror.examplehttps://… 这种死地址
+		if (!text.EndsWith("/", StringComparison.Ordinal))
+		{
+			text += "/";
+		}
+		if (!list.Contains(text))
+		{
+			list.Add(text);
+		}
+	}
+
 	public static List<string> GithubCandidates(string url)
 	{
-		List<string> list = new List<string>();
-		HashSet<string> hashSet = new HashSet<string>();
-		foreach (string item2 in Prefixes())
+		// 官方地址永远排第一：默认直连 GitHub，第三方 ghproxy 只在直连失败后作为可选回退。
+		// 旧顺序把 5 个镜像排在最前面，镜像挂掉时每个都要等满读超时才轮到官方地址。
+		List<string> list = new List<string> { url };
+		HashSet<string> hashSet = new HashSet<string> { url };
+		foreach (string prefix in Prefixes())
 		{
-			string item = item2 + url;
-			if (hashSet.Add(item))
+			string candidate = prefix + url;
+			if (hashSet.Add(candidate))
 			{
-				list.Add(item);
+				list.Add(candidate);
 			}
-		}
-		if (!hashSet.Contains(url))
-		{
-			list.Add(url);
 		}
 		return list;
 	}

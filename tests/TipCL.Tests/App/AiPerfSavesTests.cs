@@ -387,7 +387,12 @@ public class AiPerfSavesTests : IDisposable
     [Fact]
     public async Task TuneJvm_Apply_GoesThroughConfirmWithBeforeAfterPreview()
     {
-        Config.CONFIG.Set("default_memory_mb", 4096L);
+        // 目标内存按本机总量算:4GB 的机器上 3072 会被 memory_too_high 拦下(那是正确行为),
+        // 而这条用例测的是「确认卡里能看到改前改后」,不该依赖跑测试的机器有多少内存。
+        long totalMb = SystemInfo.TotalMemoryMb();
+        long targetMb = totalMb > 0 ? Math.Min(3072L, Math.Max(1024L, totalMb * 6 / 10)) : 3072L;
+        long currentMb = targetMb + 1024;
+        Config.CONFIG.Set("default_memory_mb", currentMb);
         Config.CONFIG.Set("gc_preset", "auto");
         var runner = Runner(new FakeBackend(), "default");
         PyDict? seen = null;
@@ -398,19 +403,19 @@ public class AiPerfSavesTests : IDisposable
             seen = preview;
             return Task.FromResult((true, false));
         };
-        var args = PyDict.Of("instance", _inst, "apply", true, "memory_mb", 3072L, "gc", "g1_tuned");
+        var args = PyDict.Of("instance", _inst, "apply", true, "memory_mb", targetMb, "gc", "g1_tuned");
         var call = new ToolCall("t2", "tune_jvm", args);
         PyDict r = Json(await runner.RunAsync(call));
 
         Assert.NotNull(seen);
         Assert.Equal("diff", Py.S(seen!.Get("kind")));
         List<string> lines = Preview.Flatten(seen);
-        Assert.Contains(lines, l => l.StartsWith("- ", StringComparison.Ordinal) && l.Contains("4096"));
-        Assert.Contains(lines, l => l.StartsWith("+ ", StringComparison.Ordinal) && l.Contains("3072"));
+        Assert.Contains(lines, l => l.StartsWith("- ", StringComparison.Ordinal) && l.Contains(currentMb.ToString()));
+        Assert.Contains(lines, l => l.StartsWith("+ ", StringComparison.Ordinal) && l.Contains(targetMb.ToString()));
         Assert.Contains(lines, l => l.Contains(".instance.json"));
         Assert.Contains(_inst, seenLabel);
         Assert.True(Py.Truthy(r.Get("applied")), PyJson.Dumps(r));
-        Assert.Equal(3072L, JvmTuning.InstanceMemory(Inst()));
+        Assert.Equal(targetMb, JvmTuning.InstanceMemory(Inst()));
         Assert.Equal("g1_tuned", JvmTuning.InstanceGc(Inst()));
         // 检查点覆盖的正是这份实例设置
         Assert.Equal(new[] { JvmTuning.InstanceMetaPath(Inst()) }, Tools.AffectedPaths("tune_jvm", args, _inst));

@@ -222,6 +222,9 @@ public sealed class LibraryPage : PageBase
         Run(LoadAsync);
     }
 
+    /// <summary>F5（外壳全局快捷键）刷新实例库：重新拉实例与版本列表。</summary>
+    public override Task RefreshAsync() => LoadAsync();
+
     public override string ToString() => PageTitle;
 
     private async Task LoadAsync()
@@ -768,26 +771,40 @@ public sealed class LibraryPage : PageBase
         if (string.IsNullOrWhiteSpace(path)) return;
         string fileName = Path.GetFileName(path.TrimEnd('\\', '/'));
         string? name = await Dlg.Prompt(I18nCore.Tr("导入为文件夹"), I18nCore.Tr("显示名称"), fileName);
-        if (!string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name)) return;
+        await StartFolderImportAsync(path, name);
+    }
+
+    /// <summary>
+    /// 起一次「导入为文件夹」后台任务（对齐 Windows 版 windos/src/TipCL/Pages/LibraryPage.cs:1158）。
+    /// 为什么必须任务化：后端 import_existing_folder（Common/Api.cs:405）是**同步**搬
+    /// versions + libraries + assets 的，直接在 UI 线程 await 会把窗口卡住；
+    /// 包进 StartTaskAsync 后进度落在「下载任务」，失败也由任务行留痕（同时 WatchTask 给 toast）。
+    /// </summary>
+    internal async Task<string> StartFolderImportAsync(string path, string name)
+    {
+        TaskRow row = await Api.StartTaskAsync(I18nCore.Tr("导入为文件夹") + " " + name, async (prog, ct) =>
         {
-            // IApi 未实现 import_existing_folder（M3 任务化）→ 本地登记：建同名实例元数据
-            await Task.Run(() =>
-            {
-                var inst = Instances.CreateUniqueInstance(name, I18nCore.Tr("游戏"));
-                try { inst.SetMeta("source_path", path); } catch (Exception) { /* 元数据可选 */ }
-            });
-            await LoadAsync();
-            Toast("已登记文件夹", "版本迁移在 M3 任务化", ToastKind.Info);
-        }
+            prog.Report(I18nCore.Tr("正在导入版本与依赖库…"));
+            PyDict? res = await Api.CallAsync<PyDict>("import_existing_folder", new { path, name }, ct);
+            string message = res is null ? "" : Py.S(res.Get("message"));
+            if (message.Length > 0) prog.Log(message);
+            prog.FinishMessage = message; // 任务卡收尾行显示「已导入 N 个版本」
+        });
+        // 收尾（成功/失败）时刷新左栏实例列表，见 WatchTask
+        WatchTask(row.Id, I18nCore.Tr("导入完成"));
+        Toast(I18nCore.Tr("已开始导入"), I18nCore.Tr("进度看「下载任务」"), ToastKind.Success);
+        return row.Id;
     }
 
     private async Task ImportPackAsync()
     {
         string? file = await Dlg.PickFile(I18nCore.Tr("导入整合包"), "*.mrpack", "*.zip");
         if (file == null) return;
-        // 整合包安装器属 M3（Catalog/Modpack 未入 IApi）
-        Toast("整合包导入", "安装器将在 M3 落地", ToastKind.Warning);
-        await Task.CompletedTask;
+        // 整合包安装链（确认版本名 → install_modpack → 跳「下载任务」）只在 FileDrop 里有一份
+        // （Common/FileDrop.cs:234）；这里把本页当 owner 传进去，拖入与按钮走同一条路，
+        // 不再自己拼一套安装逻辑。失败由按钮外层的 Run(..., "导入整合包失败") 兜底成 toast。
+        await FileDrop.ImportModpackAsync(this, file);
     }
 
     private async Task CreateAsync()
@@ -801,28 +818,74 @@ public sealed class LibraryPage : PageBase
         }
     }
 
-    // GameDirDetector 是 Core internal → 本地探测常见官方启动器目录
-    private static string? DetectOfficialDir()
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string[] candidates = OperatingSystem.IsWindows()
-            ? new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft") }
-            : OperatingSystem.IsMacOS()
-                ? new[] { Path.Combine(home, "Library", "Application Support", "minecraft") }
-                : new[] { Path.Combine(home, ".minecraft") };
-        return candidates.FirstOrDefault(Directory.Exists);
-    }
-
+    /// <summary>
+    /// 导入官方启动器（对齐 Windows 版 windos/src/TipCL/Pages/LibraryPage.cs:1186）：
+    /// 探测 → 展示目录与可导入版本 → 选落到哪个实例 → 任务化迁移。
+    /// 探测与目录解析都问后端（detect_official_launcher / official_launcher_dir），
+    /// 不再自己拼 ~/.minecraft 路径：Windows/macOS 的候选目录和「目录存在但没有 versions」
+    /// 这类判断只有 Core 的 OfficialMigrate 说了算，本地再来一份必然走岔。
+    /// </summary>
     private async Task MigrateAsync()
     {
-        string dir = await Task.Run(() => DetectOfficialDir() ?? "");
-        if (dir.Length == 0)
+        if (!await Api.TryCallAsync("detect_official_launcher", false))
         {
             Toast(I18nCore.Tr("没找到官方启动器"), I18nCore.Tr("未检测到 .minecraft 目录"), ToastKind.Warning);
             return;
         }
-        Toast("检测到官方启动器", "版本迁移在 M3 任务化：" + dir, ToastKind.Info);
-        await Task.CompletedTask;
+        string dir = await Api.TryCallAsync("official_launcher_dir", "") ?? "";
+        List<string> versions = (await Api.TryCallAsync<List<object?>>("scan_official_versions", new()) ?? new())
+            .Select(v => Py.S(v ?? "")).Where(v => v.Length > 0).ToList();
+        if (versions.Count == 0)
+        {
+            Toast(I18nCore.Tr("没有可导入的版本"), dir, ToastKind.Warning);
+            return;
+        }
+
+        // 后端 migrate_official_launcher 的入参只有目标实例名（Common/Api.cs:1340：整份
+        // .minecraft 的 versions 一起搬），没有「只导某几个版本」的参数；所以这里让用户选的是
+        // **落到哪个实例**，版本清单只作展示 —— 造一个版本勾选框会是个点了没用的假开关。
+        List<string> targets = _instances.Select(i => i.Name).ToList();
+        if (!targets.Contains("default")) targets.Add("default");
+        ComboBox target = UiClass.Combo(targets, targets.Contains(_folder) ? _folder : "default");
+        string shown = string.Join(I18nCore.Tr("、"), versions.Take(8)) + (versions.Count > 8 ? " …" : "");
+        var body = UiClass.V(8,
+            UiClass.Muted(Py.Fmt(I18nCore.Tr("检测到：{0}"), dir)).Wrap(),
+            UiClass.Small(Py.Fmt(I18nCore.Tr("可导入 {0} 个版本：{1}"), (long)versions.Count, shown)).Wrap(),
+            UiClass.Field(I18nCore.Tr("导入到实例"), target, I18nCore.Tr("版本与依赖库会导入该实例，原有版本不受影响"), 78));
+        if (!await Dlg.Ask(I18nCore.Tr("导入官方启动器"), body, I18nCore.Tr("开始导入"))) return;
+
+        string instance = target.SelectedItem as string ?? "default";
+        // 后端自己起任务（返回 task_id），所以这里不用 StartTaskAsync 再包一层 ——
+        // 多包一层只会得到一个立刻结束的父任务，进度与失败都落在子任务上。
+        string taskId = await Api.CallAsync<string>("migrate_official_launcher", new { instance }) ?? "";
+        WatchTask(taskId, I18nCore.Tr("导入完成"));
+        Toast(I18nCore.Tr("已开始导入"), I18nCore.Tr("进度看「下载任务」"), ToastKind.Success);
+    }
+
+    /// <summary>
+    /// 盯一个后台任务：收尾时给结果 toast 并刷新实例列表。
+    /// 为什么用事件而不是轮询：后端任务结束本来就发 finished 事件（带 taskId），与 Windows 版
+    /// 「任务结束回刷页面」同一语义；订阅是一次性的，拿到结论立即摘钩，不会把页面钉在静态事件上。
+    /// </summary>
+    private void WatchTask(string taskId, string okTitle)
+    {
+        if (string.IsNullOrEmpty(taskId)) return;
+        bool done = false;
+        void OnFinished(ApiEvent ev)
+        {
+            if (done || ev.Event != "finished" || ev.TaskId != taskId) return;
+            done = true;
+            Api.BridgeEvent -= OnFinished;
+            if (ev.Success) Toast(okTitle, ev.Message, ToastKind.Success);
+            else Toast(I18nCore.Tr("导入失败"), ev.Message, ToastKind.Error);
+            Run(LoadAsync);
+        }
+        Api.BridgeEvent += OnFinished;
+        // 先订阅再补查：极短的任务（比如目录不合法、后端立刻抛错）可能在拿到 taskId 之前就收尾，
+        // finished 事件已经过去；只靠订阅会永远等不到，实例列表也就不会刷新。
+        TaskRow? row = TaskStore.Get(taskId);
+        if (row is { Finished: true })
+            OnFinished(new ApiEvent { Event = "finished", TaskId = taskId, Success = row.Success, Message = row.Status });
     }
 
     // ———————————————— 跨平台工具 ————————————————

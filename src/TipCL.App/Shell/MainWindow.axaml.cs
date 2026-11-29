@@ -3,6 +3,8 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
 using TipCL.App.Pages;
@@ -29,6 +31,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // 全局快捷键（对齐 Windows MainWindow.PreviewKeyDown += OnShortcut，
+        // windos/src/TipCL/MainWindow.xaml.cs:279）。挂 Tunnel 阶段 = WinForms 的 PreviewKeyDown：
+        // 页面里的输入框/按钮也监听 KeyDown，冒泡阶段再抢就晚了。
+        AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         TitleBarHost.TabClicked += (_, id) => Navigate(id);
         TitleBarHost.ThemeToggleClicked += (_, _) => ToggleTheme();
         TitleBarHost.AiClicked += (_, _) => Navigate("ai");            // Windows: AiBtn → AiPage
@@ -377,6 +383,82 @@ public partial class MainWindow : Window
         PageHost.Content = page;
         (page as TipCL.App.Common.PageBase)?.ShellAttach(null);
         TitleBarHost.SetActiveTab(id);
+    }
+
+    // ───────── 全局快捷键(对齐 Windows MainWindow.OnShortcut) ─────────
+
+    /// <summary>
+    /// 主窗口级快捷键:F5 刷新当前页 / Ctrl+1..9 切当前可见页签 / Ctrl+, 设置 / Ctrl+K AI 助手。
+    /// 逐支对照 Windows 版 windos/src/TipCL/MainWindow.xaml.cs:1072-1129;
+    /// 导航一律走本页的 <see cref="Navigate"/>,不另造一套页面切换逻辑。
+    /// </summary>
+    private void OnShortcut(object? sender, KeyEventArgs e)
+    {
+        // F5 放最前:它是函数键、不参与文字输入,焦点停在搜索框里也应该刷新当前页
+        // (Windows 版同样在判断焦点之前先处理 F5)。
+        if (e.Key == Key.F5)
+        {
+            if (CurrentPage is { } page) _ = RefreshPageAsync(page);
+            e.Handled = true;
+            return;
+        }
+        // 焦点在输入框里时,组合键一律让给控件自己(Ctrl+K 在 AI 输入框/搜索框里是打字语境,
+        // 抢走会让用户打不出字)。Esc 本窗口不处理,天然放行。
+        if (IsTextEntry(e.Source as Control)) return;
+        if (e.KeyModifiers != KeyModifiers.Control) return;
+
+        // Ctrl+1..9 = 按顶栏「当前可见页签」的顺序切第 N 个 —— Windows VisibleFlatOrder 的等价物
+        // 就是 ShellTabs.OrderedKeys(布局文档里的顺序 + 显隐),被隐藏的页签不占编号。
+        int index = e.Key switch
+        {
+            Key.D1 => 0, Key.D2 => 1, Key.D3 => 2, Key.D4 => 3, Key.D5 => 4,
+            Key.D6 => 5, Key.D7 => 6, Key.D8 => 7, Key.D9 => 8,
+            _ => -1,
+        };
+        if (index >= 0)
+        {
+            var ids = TipCL.App.Pages.Layout.ShellTabs
+                .OrderedKeys(TipCL.App.Pages.Layout.ShellTabs.CurrentShell())
+                .Select(TipCL.App.Pages.Layout.ShellTabs.PageIdOf).Where(id => id != null).ToList();
+            if (index < ids.Count) Navigate(ids[index]!);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.OemComma)
+        {
+            Navigate("settings");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.K && !TipCL.App.Common.Dlg.AnyOpen)
+        {
+            // 模态对话框开着时主窗口本来收不到键;Dlg.AnyOpen 再兜一层,免得非模态路径漏网。
+            Navigate("ai");
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>刷新失败不能只剩静默的未观察异常:给一条 toast,至少用户知道按了没生效。</summary>
+    private static async Task RefreshPageAsync(TipCL.App.Common.PageBase page)
+    {
+        try
+        {
+            await page.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            TipCL.App.Common.ToastHost.Show(TipCL.Core.Launcher.I18nCore.Tr("刷新失败"), ex.Message, TipCL.App.Common.ToastKind.Error);
+        }
+    }
+
+    /// <summary>
+    /// 焦点是否落在文本输入控件里(沿逻辑父链找):是的话全局组合键让位。
+    /// Avalonia 11 没有 PasswordBox,密码框也是 TextBox(PasswordChar),这一条就覆盖了。
+    /// </summary>
+    private static bool IsTextEntry(Control? c)
+    {
+        for (; c != null; c = c.Parent as Control)
+            if (c is TextBox) return true;
+        return false;
     }
 
     /// <summary>

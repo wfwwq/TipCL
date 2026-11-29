@@ -124,7 +124,9 @@ public static class GlobalMods
 	public static string SetEnabled(object filename, object enabled)
 	{
 		string text = Root();
-		PPath pPath = new PPath(text) / Py.AsStr(filename, "__fspath__");
+		// 与 Mods._mod_file_at 同一套同级路径校验:filename 只能是 Root() 下的一级文件名，
+		// 不接受 ../ 或带分隔符的路径(否则启停会动到全局模组目录以外的文件)。
+		PPath pPath = new PPath(Mods._mod_file_at(text, filename));
 		if (!pPath.IsFile())
 		{
 			throw new FileNotFoundError(Py.Str(filename));

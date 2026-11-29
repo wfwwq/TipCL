@@ -37,6 +37,7 @@ public sealed partial class AiPage : PageBase
         "Fabric 和 Forge 有什么区别,我该选哪个",
         "这个版本装了什么模组,有冲突吗",
         "内存设多少合适",
+        I18nCore.Tr("写个模组:Fabric 1.20.1,加一个会发光的方块"),
     };
 
     private readonly StackPanel _messages = UiClass.V(0);
