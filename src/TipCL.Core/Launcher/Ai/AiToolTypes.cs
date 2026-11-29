@@ -139,6 +139,13 @@ public static class ToolMeta
         new("revert_local_mod", false, "delete", "high", false),
         new("run_test_launch", false, "launch", "medium", true),
         new("get_task_status", true, "read", "low", true),
+        // AI-workshop:模组工坊。create 只写脚手架;build 会起 Gradle(长任务,不并行);install 往实例 mods 写(high);
+        // clean 删 JDK/Gradle/工程(删除类)。模型没有任意命令执行能力,唯一会跑进程的是 build。
+        new("mod_workshop_info", true, "read", "low", false),
+        new("mod_workshop_create", false, "write_local", "medium", false),
+        new("mod_workshop_build", false, "write_local", "medium", true),
+        new("mod_workshop_install", false, "write_local", "high", false),
+        new("mod_workshop_clean", false, "delete", "high", false),
     };
 
     public static Dictionary<string, ToolMetaInfo> Map

@@ -94,7 +94,15 @@ public static class AiData
         "- 改物品名 / 翻译、方块模型、换贴图:create_resourcepack;贴图只能用用户附带的 png(消息末尾给出的本地路径),不要自己生成图片。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
         "- 工具说 MC 版本推断不出或不在对照表里时,问用户确认版本,不要自己编格式号;已有同名包要改时传 update=true。校验报错就按报错改内容再试。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
         "- 写完提醒用户:数据包在游戏里 /reload,资源包按 F3+T,服务端脚本 /reload、启动脚本要重启游戏;用户说没生效时用 validate_content 查加载报错。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 不要用 fs_write 写脚本或数据包。"; // i18n:ignore(AI2-content:给模型看的提示词)
+        "- 不要用 fs_write 写脚本或数据包。" + // i18n:ignore(AI2-content:给模型看的提示词)
+        // AI-workshop:内置 AI 自己写 / 编译模组的流程(Linux 侧新增;Windows 版没有这个能力)
+        "\n\n# 模组工坊(自己写模组)\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 用户说「写个模组 / 做个模组」:先 mod_workshop_info 看支持哪些加载器与 MC 版本,组合不支持就用 ask_user 问清;然后 mod_workshop_create(loader / mc_version / mod_id)。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 源码在工程 src/main/java/com/example/<mod_id>/,用 fs_write 改;资源在 src/main/resources(fabric.mod.json / mods.toml 已生成,改 id、依赖或入口类时一起改)。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 写完用 mod_workshop_build 编译:默认返回 task_id,用 get_task_status(task_id, wait_seconds=60) 反复查;失败时 result.log_tail 是 Gradle 报错,照着改代码再编。同一个错误连改两轮还不过就停下来,把报错和判断告诉用户,不要无限重试。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 编译成功后 result.jar 是产物;装进实例用 mod_workshop_install(project, instance)。装进日常实例风险更高,先解释再执行。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 首次构建要下 JDK 与 Gradle(约 320 MB,几分钟),提前告诉用户;占硬盘多时用 mod_workshop_clean。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
+        "- 不要承诺「一定能做出复杂模组」:带界面/渲染/mixin 的功能要如实说可能编不过。"; // i18n:ignore(AI-workshop:给模型看的提示词)
 
     /// <summary>把 `__LANG_RULE__` 换成当前语言的规矩(照 Windows 版 BackendApi 的取用方式)。</summary>
     public static string SystemPrompt(string? langRule = null)
@@ -152,9 +160,12 @@ public static class AiData
             new[] { "create_resourcepack", "validate_content" }),
         (new[] { "kubejs", "KubeJS", "Kubejs", "脚本" }, new[] { "write_kubejs_script", "create_datapack", "validate_content" }), // i18n:ignore(AI2-content:关键词)
         (new[] { "没生效", "不生效", "加载失败", "加载错误", "/reload", "F3+T", "Couldn't parse", "Failed to load" }, new[] { "validate_content" }), // i18n:ignore(AI2-content:关键词)
-        // AI2-moddev-mcp:模组开发测试环境(主要给外部编程工具经 MCP 用;内置助手不写、不编译模组,只在用户点名时带上)
+        // AI2-moddev-mcp:模组开发测试环境(给外部编程工具经 MCP 用;AI-workshop 起内置助手也能自己写/编译,这里只做测试环境)
         (new[] { "测试实例", "本地 jar", "本地jar", "自己编译", "开发模组", "测试启动", "任务进度", "dev 实例", "moddev" }, // i18n:ignore(给模型看的关键词)
             new[] { "create_test_instance", "install_local_mod", "revert_local_mod", "run_test_launch", "get_task_status" }),
+        // AI-workshop:用户要「自己写一个模组」时带上工坊工具(以及查进度)
+        (new[] { "写模组", "写个模组", "做个模组", "做一个模组", "造个模组", "自己写模组", "模组工坊", "编译模组", "mod 工坊", "写一个mod", "写个mod", "做个mod", "mod工坊" }, // i18n:ignore(AI-workshop:给模型看的关键词)
+            new[] { "mod_workshop_info", "mod_workshop_create", "mod_workshop_build", "mod_workshop_install", "mod_workshop_clean", "get_task_status" }),
     };
 
     /// <summary>「用户在下命令」而不是在提问(用于决定是否带上写操作工具)。</summary>
