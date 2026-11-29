@@ -84,6 +84,7 @@ public sealed class WorkshopToolchainProvider : IWorkshopToolchainProvider
             string home = FindHome(staging, "java") ?? throw new IOException("JDK 包里找不到 bin/java（下载到的可能是坏包）");
             ReplaceDir(home, dir);
             MakeBinExecutable(dir);
+            TryDelete(staging);   // ReplaceDir 把里面的目录整体搬走了，留下的是空壳
             File.WriteAllText(WorkshopPaths.ReadyMarker(dir), major.ToString());
             return dir;
         }
@@ -156,6 +157,7 @@ public sealed class WorkshopToolchainProvider : IWorkshopToolchainProvider
             ReplaceDir(home, dir);
             // ZipFile 在 Unix 上不还原权限位:不解这一下,gradle 脚本会以 0644 落地,执行时 EACCES。
             MakeBinExecutable(dir);
+            TryDelete(staging);
             File.WriteAllText(WorkshopPaths.ReadyMarker(dir), version);
             return dir;
         }

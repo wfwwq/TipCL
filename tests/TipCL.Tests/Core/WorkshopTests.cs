@@ -48,6 +48,20 @@ public class WorkshopMatrixTests
         }
         Assert.Contains("fabric", WorkshopMatrix.Describe());
     }
+
+    [Fact]
+    public void KeywordsBringInTheWorkshopTools()
+    {
+        List<string> names = Tools.SelectToolSchemas(new List<object>
+        {
+            PyDict.Of("role", "user", "content", "帮我写个模组,要 Fabric 1.20.1 的"),
+        }).Select(Tools.SchemaName).ToList();
+        Assert.Contains("mod_workshop_create", names);
+        Assert.Contains("mod_workshop_build", names);
+        Assert.Contains("get_task_status", names);
+        Assert.Contains("mod_workshop_create", AiData.SystemPrompt());
+        Assert.Contains("mod_workshop_build", AiData.SystemPrompt());
+    }
 }
 
 /// <summary>工程骨架：文件齐、元数据对、jar 校验认加载器。</summary>
