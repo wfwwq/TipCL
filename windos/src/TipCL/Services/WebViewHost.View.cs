@@ -361,6 +361,28 @@ public sealed class PluginWebView : Grid, IDisposable
 		}
 	}
 
+	/// <summary>把当前画面截成 PNG(带透明通道);浏览器还没就绪或截图失败时返回 null。浮层用它算可点击区域。</summary>
+	internal async Task<System.IO.MemoryStream?> CapturePngAsync()
+	{
+		CoreWebView2? core = _web?.CoreWebView2;
+		if (core == null || _disposed)
+		{
+			return null;
+		}
+		System.IO.MemoryStream ms = new System.IO.MemoryStream();
+		try
+		{
+			await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+			ms.Position = 0L;
+			return ms;
+		}
+		catch
+		{
+			ms.Dispose();
+			return null;
+		}
+	}
+
 	internal void SetCovered(bool covered)
 	{
 		_covered = covered;

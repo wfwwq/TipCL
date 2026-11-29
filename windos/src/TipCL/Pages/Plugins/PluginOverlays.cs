@@ -353,6 +353,38 @@ internal sealed class OverlayWindow : Window
 	[DllImport("user32.dll")]
 	private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
 
+	[DllImport("user32.dll")]
+	private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
+
+	[DllImport("gdi32.dll")]
+	private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+	[DllImport("gdi32.dll")]
+	private static extern int CombineRgn(IntPtr dest, IntPtr src1, IntPtr src2, int mode);
+
+	[DllImport("gdi32.dll")]
+	private static extern bool DeleteObject(IntPtr obj);
+
+	private const int RGN_OR = 2;
+
+	// ── 透明区域点击穿透 ──
+	// 浮层是一整块矩形窗口:桌宠只占其中一小块,其余透明的部分照样吃掉鼠标,
+	// 盖在主窗口右下角时「编辑组件」等按钮就点不动了。
+	// 做法:定时把浮层画面截下来(带 alpha),把有内容的像素(外扩几像素)拼成窗口区域(SetWindowRgn),
+	// 区域外的点击直接落到下面的主窗口。截图失败 / 整张都透明时退回整窗(保持旧行为)。
+	private const int MaskCell = 4;
+
+	private const int MaskPad = 3;
+
+	private readonly System.Windows.Threading.DispatcherTimer _maskTimer = new System.Windows.Threading.DispatcherTimer
+	{
+		Interval = TimeSpan.FromMilliseconds(300.0)
+	};
+
+	private bool _maskBusy;
+
+	private string _maskKey = "";
+
 	[DllImport("dwmapi.dll")]
 	private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
 
@@ -402,11 +434,187 @@ internal sealed class OverlayWindow : Window
 			{
 			}
 			ApplyExStyle();
+			_maskTimer.Start();
+		};
+		_maskTimer.Tick += delegate
+		{
+			UpdateHitMask();
 		};
 		base.Closed += delegate
 		{
 			_closing = true;
+			_maskTimer.Stop();
 		};
+	}
+
+	private async void UpdateHitMask()
+	{
+		if (_maskBusy || _closing || !base.IsVisible)
+		{
+			return;
+		}
+		IntPtr hwnd = new WindowInteropHelper(this).Handle;
+		if (hwnd == IntPtr.Zero)
+		{
+			return;
+		}
+		if (_clickThrough)
+		{
+			// 整窗穿透模式下不需要区域
+			SetMask(hwnd, null, "");
+			return;
+		}
+		_maskBusy = true;
+		try
+		{
+			System.IO.MemoryStream? png = await View.CapturePngAsync();
+			if (png == null || _closing)
+			{
+				return;
+			}
+			int pw;
+			int ph;
+			byte[] px;
+			using (png)
+			{
+				System.Windows.Media.Imaging.PngBitmapDecoder dec = new System.Windows.Media.Imaging.PngBitmapDecoder(png, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+				System.Windows.Media.Imaging.BitmapSource src = dec.Frames[0];
+				if (src.Format != PixelFormats.Bgra32 && src.Format != PixelFormats.Pbgra32)
+				{
+					// 没有 alpha 通道的截图看不出哪里透明:退回整窗
+					SetMask(hwnd, null, "");
+					return;
+				}
+				pw = src.PixelWidth;
+				ph = src.PixelHeight;
+				px = new byte[pw * ph * 4];
+				src.CopyPixels(px, pw * 4, 0);
+			}
+			// 截图尺寸 → 窗口物理像素
+			PresentationSource? ps = PresentationSource.FromVisual(this);
+			double sx = ps?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+			double sy = ps?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+			int ww = (int)Math.Round(base.ActualWidth * sx);
+			int wh = (int)Math.Round(base.ActualHeight * sy);
+			if (pw <= 0 || ph <= 0 || ww <= 0 || wh <= 0)
+			{
+				return;
+			}
+			int cw = (pw + MaskCell - 1) / MaskCell;
+			int ch = (ph + MaskCell - 1) / MaskCell;
+			bool[,] on = new bool[ch, cw];
+			bool any = false;
+			for (int y = 0; y < ph; y++)
+			{
+				int row = y * pw * 4;
+				for (int x = 0; x < pw; x++)
+				{
+					if (px[row + x * 4 + 3] > 8)
+					{
+						on[y / MaskCell, x / MaskCell] = true;
+						any = true;
+					}
+				}
+			}
+			if (!any)
+			{
+				// 整张透明(还没加载完 / 截图不带透明):不裁,免得把内容裁没
+				SetMask(hwnd, null, "");
+				return;
+			}
+			// 外扩几格,给描边 / 动画留余量
+			bool[,] grow = new bool[ch, cw];
+			for (int y = 0; y < ch; y++)
+			{
+				for (int x = 0; x < cw; x++)
+				{
+					if (!on[y, x])
+					{
+						continue;
+					}
+					for (int dy = -MaskPad; dy <= MaskPad; dy++)
+					{
+						for (int dx = -MaskPad; dx <= MaskPad; dx++)
+						{
+							int yy = y + dy;
+							int xx = x + dx;
+							if (yy >= 0 && yy < ch && xx >= 0 && xx < cw)
+							{
+								grow[yy, xx] = true;
+							}
+						}
+					}
+				}
+			}
+			double kx = (double)ww / pw;
+			double ky = (double)wh / ph;
+			List<int[]> rects = new List<int[]>();
+			System.Text.StringBuilder key = new System.Text.StringBuilder();
+			key.Append(ww).Append('x').Append(wh).Append(';');
+			for (int y = 0; y < ch; y++)
+			{
+				int x = 0;
+				while (x < cw)
+				{
+					if (!grow[y, x])
+					{
+						x++;
+						continue;
+					}
+					int start = x;
+					while (x < cw && grow[y, x])
+					{
+						x++;
+					}
+					int l = (int)Math.Floor(start * MaskCell * kx);
+					int r = (int)Math.Ceiling(Math.Min(pw, x * MaskCell) * kx);
+					int t = (int)Math.Floor(y * MaskCell * ky);
+					int b = (int)Math.Ceiling(Math.Min(ph, (y + 1) * MaskCell) * ky);
+					rects.Add(new int[4] { l, t, r, b });
+					key.Append(y).Append(',').Append(start).Append('-').Append(x).Append(' ');
+				}
+			}
+			SetMask(hwnd, rects, key.ToString());
+		}
+		catch
+		{
+		}
+		finally
+		{
+			_maskBusy = false;
+		}
+	}
+
+	private void SetMask(IntPtr hwnd, List<int[]>? rects, string key)
+	{
+		if (key == _maskKey)
+		{
+			return;
+		}
+		_maskKey = key;
+		try
+		{
+			if (rects == null || rects.Count == 0)
+			{
+				SetWindowRgn(hwnd, IntPtr.Zero, true);
+				return;
+			}
+			IntPtr rgn = CreateRectRgn(0, 0, 0, 0);
+			foreach (int[] r in rects)
+			{
+				IntPtr part = CreateRectRgn(r[0], r[1], r[2], r[3]);
+				CombineRgn(rgn, rgn, part, RGN_OR);
+				DeleteObject(part);
+			}
+			// 成功后区域归系统所有,不能再 DeleteObject
+			if (SetWindowRgn(hwnd, rgn, true) == 0)
+			{
+				DeleteObject(rgn);
+			}
+		}
+		catch
+		{
+		}
 	}
 
 	public void SetClickThrough(bool on)
@@ -445,6 +653,7 @@ internal sealed class OverlayWindow : Window
 
 	public void Shutdown()
 	{
+		_maskTimer.Stop();
 		try
 		{
 			View.Dispose();
