@@ -46,6 +46,23 @@ public static class PluginOverlays
 
 	private static readonly Dictionary<string, State> _states = new Dictionary<string, State>();
 
+	// 前台窗口是不是我们自己的桌宠浮层(主窗口据此不暂停动态壁纸)
+	public static bool IsOverlayHandle(IntPtr h)
+	{
+		if (h == IntPtr.Zero)
+		{
+			return false;
+		}
+		foreach (State st in _states.Values)
+		{
+			if (st.Win != null && !st.Win.IsClosed && st.Win.Hwnd == h)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static MainWindow? _main;
 
 	public static void Attach(MainWindow main)
@@ -464,6 +481,16 @@ internal sealed class OverlayWindow : Window
 			_closing = true;
 			_maskTimer.Stop();
 		};
+		// 浮层被点激活后又切到别的程序:主窗口不会再收到失活,这里补上暂停壁纸
+		base.Deactivated += delegate
+		{
+			IntPtr fg = GetForegroundWindow();
+			IntPtr main = base.Owner != null ? new WindowInteropHelper(base.Owner).Handle : IntPtr.Zero;
+			if (fg != main && !PluginOverlays.IsOverlayHandle(fg))
+			{
+				TipCL.Services.Wallpaper.SetWindowActive(active: false);
+			}
+		};
 	}
 
 	// 判断浮层页面里 (x,y) 这一点上有没有「看得见的东西」:返回 "1|标签" 表示这里有内容(浮层接住鼠标),"0|标签" 表示透明(放行给主窗口)。
@@ -519,6 +546,39 @@ return '0|'+(st.length?st[0].tagName:'');})";
 
 	private const int WM_STYLECHANGING = 0x007C;
 
+	private const int WM_NCHITTEST = 0x0084;
+
+	private const int HTTRANSPARENT = -1;
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+	[DllImport("user32.dll")]
+	private static extern bool EnableWindow(IntPtr hwnd, bool enable);
+
+	[DllImport("user32.dll")]
+	private static extern bool IsWindowEnabled(IntPtr hwnd);
+
+	private bool? _childrenEnabled;
+
+	// 日志显示:系统把 WS_EX_LAYERED 去掉了(ex=0x80000A0),单有 WS_EX_TRANSPARENT 时点击照样被浮层里的 WebView2 子窗口接走。
+	// 改用「禁用子窗口」:命中测试会跳过被禁用的子窗口,落到浮层本体,本体再回 HTTRANSPARENT 交给下面的主窗口。
+	private void SetChildrenEnabled(IntPtr hwnd, bool enable)
+	{
+		if (_childrenEnabled == enable)
+		{
+			return;
+		}
+		_childrenEnabled = enable;
+		int n = 0;
+		for (IntPtr ch = GetWindow(hwnd, 5u); ch != IntPtr.Zero; ch = GetWindow(ch, 2u))
+		{
+			EnableWindow(ch, enable);
+			n++;
+		}
+		OverlayLog("children " + (enable ? "enabled" : "disabled (pass-through)") + " x" + n);
+	}
+
 	private struct STYLESTRUCT
 	{
 		public int styleOld;
@@ -528,6 +588,12 @@ return '0|'+(st.length?st[0].tagName:'');})";
 
 	private IntPtr NoActivateHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
 	{
+		// 穿透时:窗口本身对命中测试回 HTTRANSPARENT,系统会把点击交给同线程下面的主窗口
+		if (msg == WM_NCHITTEST && (_clickThrough || _autoPass))
+		{
+			handled = true;
+			return new IntPtr(HTTRANSPARENT);
+		}
 		if (msg == WM_MOUSEACTIVATE)
 		{
 			OverlayLog("WM_MOUSEACTIVATE -> MA_NOACTIVATE");
@@ -740,6 +806,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 			bool pass = _clickThrough || _autoPass;
 			ex = (pass ? (ex | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (ex & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED));
 			SetWindowLong32(hwnd, GWL_EXSTYLE, ex);
+			SetChildrenEnabled(hwnd, !pass);
 			if (pass)
 			{
 				SetLayeredWindowAttributes(hwnd, 0u, byte.MaxValue, LWA_ALPHA);
@@ -751,6 +818,8 @@ return '0|'+(st.length?st[0].tagName:'');})";
 	}
 
 	public bool IsClosed => _closing;
+
+	public IntPtr Hwnd => new WindowInteropHelper(this).Handle;
 
 	public void Shutdown()
 	{
