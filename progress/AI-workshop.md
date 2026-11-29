@@ -101,6 +101,8 @@
 - 构建：`BUILD SUCCESSFUL in 13s`（7 个任务：compileJava / processResources / jar / remapJar / sourcesJar / remapSourcesJar / assemble），
   整轮 `mod_workshop_build` 14.1 秒（缓存已就绪时）；
 - 产物：`dist/glowblock-1.0.0.jar`，内含 `com/example/glowblock/ExampleMod.class` 与 `fabric.mod.json`，`VerifyJar` 通过；
+- 安装腿：真机建了一个实例再调 `mod_workshop_install`，产物被正确识别成 fabric 模组（读到 id / 版本 / `~1.20.1` / 依赖），
+  并在「实例没装加载器（原版）」时按预期拒绝（`loader_mismatch`）—— 校验链走到了，但装进真·Fabric 实例没跑（要下载 MC + 加载器）。
 - 真机暴露、单测逼不出来的两个问题（已修）：`settings.gradle` 缺 `pluginManagement` 仓库（UnknownPluginException）、
   Gradle 单次 daemon 继承 stdout 管道导致 runner 等不到 EOF（6 秒的失败也要陪等 20 分钟）。
 
