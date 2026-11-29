@@ -180,7 +180,10 @@ internal static class AiFs
         long size = Encoding.UTF8.GetByteCount(add);
         if (size > MaxAppendBytes)
         {
-            throw new ValueError("单次追加 " + (size / 1024 / 1024) + " MB,超过上限 " + (MaxAppendBytes / 1024 / 1024) + " MB,请分多次写");
+            throw new ValueError(I18nCore.Tr("单次追加 {size} MB,超过上限 {max} MB,请分多次写",
+                    dflt: "a single append of {size} MB exceeds the {max} MB limit; split it into several calls")
+                .Replace("{size}", (size / 1024 / 1024).ToString())
+                .Replace("{max}", (MaxAppendBytes / 1024 / 1024).ToString()));
         }
         byte[] bytes = new UTF8Encoding(false).GetBytes(add);
         string abs = PPath.Abs(path);
@@ -202,7 +205,11 @@ internal static class AiFs
         long size = new FileInfo(abs).Length;
         if (size > MaxReadBytes)
         {
-            throw new IOException("文件太大(" + (size / 1024 / 1024) + " MB,整读上限 " + (MaxReadBytes / 1024 / 1024) + " MB),请改读尾部: " + abs);
+            throw new IOException(I18nCore.Tr("文件太大({size} MB,整读上限 {max} MB),请改读尾部: {path}",
+                    dflt: "file too large ({size} MB, whole-file read limit {max} MB); read its tail instead: {path}")
+                .Replace("{size}", (size / 1024 / 1024).ToString())
+                .Replace("{max}", (MaxReadBytes / 1024 / 1024).ToString())
+                .Replace("{path}", abs));
         }
         byte[] raw = File.ReadAllBytes(abs);
         string text = replace ? Encoding.UTF8.GetString(raw) : Utils.DecodeUtf8Strict(raw);
@@ -217,7 +224,7 @@ internal static class AiFs
     {
         if (maxBytes <= 0)
         {
-            throw new ValueError("读尾部必须给字节上限");
+            throw new ValueError(I18nCore.Tr("读尾部必须给字节上限", dflt: "read_tail requires a byte limit"));
         }
         maxBytes = Math.Min(maxBytes, int.MaxValue);
         string abs = PPath.Abs(path);

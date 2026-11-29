@@ -775,11 +775,16 @@ public static class AiFsTools
         if (!paged)
         {
             // 截断了必须说明：模型会拿这段当全文推理，不说它会以为日志就这么长。
-            string note = truncated ? "(文件太大,只读了最后 " + (LOG_READ_BYTES / 1024) + " KB)\n\n" : "\n";
+            string note = truncated
+                ? I18nCore.Tr("(文件太大,只读了最后 {kb} KB)", dflt: "(file too large; only the last {kb} KB was read)")
+                    .Replace("{kb}", (LOG_READ_BYTES / 1024).ToString()) + "\n\n"
+                : "\n";
             return "文件: " + path + "\n" + note + Py.Slice(text, -LOG_TAIL_CHARS);
         }
         string pageNote = truncated
-            ? "(文件超过 " + (LOG_PAGE_BYTES / 1024 / 1024) + " MB,只读了最后 " + (LOG_PAGE_BYTES / 1024 / 1024) + " MB,行号从这一段开头算)\n"
+            ? I18nCore.Tr("(文件超过 {mb} MB,只读了最后 {mb} MB,行号从这一段开头算)",
+                    dflt: "(file larger than {mb} MB; only the last {mb} MB was read, line numbers start from this excerpt)")
+                .Replace("{mb}", (LOG_PAGE_BYTES / 1024 / 1024).ToString()) + "\n"
             : "";
         return "文件: " + path + "\n" + pageNote + LineWindow(text, offsetLine, maxLines);
     }
