@@ -51,6 +51,12 @@ public class ShellShortcutTests
         // 设置页自己也带输入框:焦点落在那儿时 Ctrl+K 按设计让给输入框,
         // 所以先把焦点收回窗口再按 —— 这条断言的是「没有输入焦点时才切 AI」。
         win.FocusManager?.ClearFocus();
+        // 整批 App 用例共用一个无头会话,别的用例可能弹出过模态框且永远没关
+        //(ShowDialog 的 await 不返回),Dlg.AnyOpen 就一直是 true,而 Ctrl+K 在有对话框时按设计不抢。
+        // 本用例只验证按键映射,把那个进程级标志复位到「没有对话框」。
+        typeof(TipCL.App.Common.Dlg)
+            .GetProperty("AnyOpen", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+            .SetValue(null, false);
         Pump();
         win.KeyPressQwerty(PhysicalKey.K, RawInputModifiers.Control);
         Assert.Equal("ai", win.CurrentPageId);
