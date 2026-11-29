@@ -273,7 +273,7 @@ public sealed class WorkshopToolchainProvider : IWorkshopToolchainProvider
     /// <summary>解压出来的 bin/ 下脚本补上可执行位（zip 不保留权限；tar 一般保留，重复设置无害）。</summary>
     private static void MakeBinExecutable(string home)
     {
-        if (Utils.IS_WINDOWS)
+        if (OperatingSystem.IsWindows())
         {
             return;
         }

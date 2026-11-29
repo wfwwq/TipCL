@@ -65,6 +65,7 @@ public class WorkshopMatrixTests
 }
 
 /// <summary>工程骨架：文件齐、元数据对、jar 校验认加载器。</summary>
+[Collection(GlobalStateCollection.Name)]
 public class WorkshopProjectTests
 {
     [Fact]
@@ -263,7 +264,7 @@ public class WorkshopServiceTests
     }
 
     [Fact]
-    public void CreateBuildProduceAVerifiedJar()
+    public async Task CreateBuildProduceAVerifiedJar()
     {
         using TempTipclHome home = NewHome(out FakeToolchain tc, out FakeRunner runner);
         try
@@ -273,7 +274,7 @@ public class WorkshopServiceTests
             Assert.True(Py.Truthy(created.Get("ok")), PyJson.Dumps(created));
             Assert.True(Directory.Exists(Path.Combine(WorkshopService.ProjectsRoot, "demo", "src")));
 
-            PyDict built = WorkshopService.BuildAsync("demo", _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            PyDict built = await WorkshopService.BuildAsync("demo", _ => { }, CancellationToken.None);
             Assert.True(Py.Truthy(built.Get("ok")), PyJson.Dumps(built));
             string jar = Py.S(built.Get("jar"));
             Assert.True(File.Exists(jar));
@@ -292,14 +293,14 @@ public class WorkshopServiceTests
     }
 
     [Fact]
-    public void BuildFailureReturnsTheCompilerOutputAndMarksTheProject()
+    public async Task BuildFailureReturnsTheCompilerOutputAndMarksTheProject()
     {
         using TempTipclHome home = NewHome(out FakeToolchain tc, out FakeRunner runner);
         try
         {
             WorkshopService.Create(PyDict.Of("loader", "fabric", "mc_version", "1.20.1", "mod_id", "demo"));
             runner.Succeed = false;
-            PyDict built = WorkshopService.BuildAsync("demo", _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            PyDict built = await WorkshopService.BuildAsync("demo", _ => { }, CancellationToken.None);
             Assert.False(Py.Truthy(built.Get("ok")));
             Assert.Contains("cannot find symbol", Py.S(built.Get("log_tail")));
             Assert.Equal("failed", Py.S(WorkshopProject.ReadMeta(Path.Combine(WorkshopService.ProjectsRoot, "demo")).Get("last_build_state")));
@@ -391,8 +392,19 @@ public class WorkshopServiceTests
 }
 
 /// <summary>进程执行器：只允许工坊目录 + 工具链里的可执行文件；超时要杀。</summary>
+[Collection(GlobalStateCollection.Name)]
 public class WorkshopRunnerTests
 {
+    /// <summary>给脚本补可执行位；Windows 上没有这个概念（CA1416 也要求显式判平台）。</summary>
+    private static void MakeExecutable(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     /// <summary>执行器的沙箱判据是「工作目录在 WorkshopPaths.Root 下」，所以假工具链也放在当前 TIPCL_HOME 里。</summary>
     private static (string Root, WorkshopToolchain Tc, string WorkDir) Sandbox()
     {
@@ -405,7 +417,7 @@ public class WorkshopRunnerTests
     }
 
     [Fact]
-    public void WorkDirOutsideTheWorkshopIsRefused()
+    public async Task WorkDirOutsideTheWorkshopIsRefused()
     {
         if (Utils.IS_WINDOWS) return;
         using var home = new TempTipclHome();
@@ -415,9 +427,16 @@ public class WorkshopRunnerTests
         Directory.CreateDirectory(outside);
         try
         {
-            Assert.Throws<InvalidOperationException>(() =>
-                runner.RunAsync(tc, outside, new[] { "build" }, TimeSpan.FromSeconds(5), _ => { }, CancellationToken.None)
-                    .GetAwaiter().GetResult());
+            bool refused = false;
+            try
+            {
+                await runner.RunAsync(tc, outside, new[] { "build" }, TimeSpan.FromSeconds(5), _ => { }, CancellationToken.None);
+            }
+            catch (InvalidOperationException)
+            {
+                refused = true;
+            }
+            Assert.True(refused, "工坊外的工作目录必须被拒绝");
         }
         finally
         {
@@ -427,7 +446,7 @@ public class WorkshopRunnerTests
     }
 
     [Fact]
-    public void ExecutableOutsideTheToolchainIsRefused()
+    public async Task ExecutableOutsideTheToolchainIsRefused()
     {
         if (Utils.IS_WINDOWS) return;
         using var home = new TempTipclHome();
@@ -438,13 +457,20 @@ public class WorkshopRunnerTests
         Directory.CreateDirectory(Path.Combine(outside, "bin"));
         string script = Path.Combine(outside, "bin", "gradle");
         File.WriteAllText(script, "#!/bin/sh" + "\n" + "exit 0" + "\n");
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        MakeExecutable(script);
         var tc = new WorkshopToolchain(sandbox.Home, sandbox.JavaHome, outside);
         try
         {
-            Assert.Throws<InvalidOperationException>(() =>
-                runner.RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(5), _ => { }, CancellationToken.None)
-                    .GetAwaiter().GetResult());
+            bool refused = false;
+            try
+            {
+                await runner.RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(5), _ => { }, CancellationToken.None);
+            }
+            catch (InvalidOperationException)
+            {
+                refused = true;
+            }
+            Assert.True(refused, "工具链外的可执行文件必须被拒绝");
         }
         finally
         {
@@ -453,19 +479,18 @@ public class WorkshopRunnerTests
     }
 
     [Fact]
-    public void RunsAWhitelistedScriptInTheWorkshopAndCapturesOutput()
+    public async Task RunsAWhitelistedScriptInTheWorkshopAndCapturesOutput()
     {
         if (Utils.IS_WINDOWS) return;
         using var home = new TempTipclHome();
         (string root, WorkshopToolchain tc, string work) = Sandbox();
         string gradle = Path.Combine(tc.GradleHome, "bin", "gradle");
         File.WriteAllText(gradle, "#!/bin/sh\necho \"BUILD SUCCESSFUL\"\nexit 0\n");
-        File.SetUnixFileMode(gradle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        MakeExecutable(gradle);
         try
         {
-            WorkshopRunResult r = new WorkshopProcessRunner()
-                .RunAsync(tc, work, new[] { "build", "--no-daemon" }, TimeSpan.FromSeconds(30), _ => { }, CancellationToken.None)
-                .GetAwaiter().GetResult();
+            WorkshopRunResult r = await new WorkshopProcessRunner()
+                .RunAsync(tc, work, new[] { "build", "--no-daemon" }, TimeSpan.FromSeconds(30), _ => { }, CancellationToken.None);
             Assert.True(r.Ok);
             Assert.Contains("BUILD SUCCESSFUL", r.Output);
         }
@@ -476,19 +501,18 @@ public class WorkshopRunnerTests
     }
 
     [Fact]
-    public void NonZeroExitIsReportedAsFailure()
+    public async Task NonZeroExitIsReportedAsFailure()
     {
         if (Utils.IS_WINDOWS) return;
         using var home = new TempTipclHome();
         (string root, WorkshopToolchain tc, string work) = Sandbox();
         string gradle = Path.Combine(tc.GradleHome, "bin", "gradle");
         File.WriteAllText(gradle, "#!/bin/sh\necho 'error: boom' >&2\nexit 3\n");
-        File.SetUnixFileMode(gradle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        MakeExecutable(gradle);
         try
         {
-            WorkshopRunResult r = new WorkshopProcessRunner()
-                .RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(30), _ => { }, CancellationToken.None)
-                .GetAwaiter().GetResult();
+            WorkshopRunResult r = await new WorkshopProcessRunner()
+                .RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(30), _ => { }, CancellationToken.None);
             Assert.False(r.Ok);
             Assert.Equal(3, r.ExitCode);
             Assert.Contains("boom", r.Output);
@@ -500,20 +524,19 @@ public class WorkshopRunnerTests
     }
 
     [Fact]
-    public void HangingBuildIsKilledAtTheTimeout()
+    public async Task HangingBuildIsKilledAtTheTimeout()
     {
         if (Utils.IS_WINDOWS) return;
         using var home = new TempTipclHome();
         (string root, WorkshopToolchain tc, string work) = Sandbox();
         string gradle = Path.Combine(tc.GradleHome, "bin", "gradle");
         File.WriteAllText(gradle, "#!/bin/sh\nsleep 30\n");
-        File.SetUnixFileMode(gradle, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        MakeExecutable(gradle);
         try
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            WorkshopRunResult r = new WorkshopProcessRunner()
-                .RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(1), _ => { }, CancellationToken.None)
-                .GetAwaiter().GetResult();
+            WorkshopRunResult r = await new WorkshopProcessRunner()
+                .RunAsync(tc, work, new[] { "build" }, TimeSpan.FromSeconds(1), _ => { }, CancellationToken.None);
             watch.Stop();
             Assert.True(r.TimedOut);
             Assert.False(r.Ok);
