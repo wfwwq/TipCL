@@ -287,6 +287,11 @@ public sealed partial class SettingsPage : PageBase
 
 	private readonly Button _clean;
 
+	// R36-F5:清理应用数据(缓存/日志/临时;不动游戏目录与存档)的入口与状态
+	private readonly Button _cleanApp;
+
+	private readonly TextBlock _cleanAppInfo = Ui.Small(I18n.L(""));
+
 	private readonly Button _testAi;
 
 	private readonly Button _rec;
@@ -568,6 +573,10 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(CleanAsync, I18n.L("清理失败"));
 		}, "\uea99");
+		_cleanApp = Ui.Btn(I18n.L("清理应用数据"), BtnKind.Chip, delegate
+		{
+			PageBase.Run(CleanAppDataAsync, I18n.L("清理失败"));
+		}, "\uea99");
 		_testAi = Ui.Btn(I18n.L("测试 AI 连接"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(TestAiAsync, I18n.L("AI 连接失败"));
@@ -713,7 +722,7 @@ public sealed partial class SettingsPage : PageBase
 		}, "\uede1")))), _themeInfo));
 		Border border4 = Ui.Card(Rows(Ui.Field(I18n.L("下载并发线程数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), Ui.Field(I18n.L("单文件分片数"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), Ui.Field(I18n.L("文件下载源"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), Ui.Field(I18n.L("社区资源源"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), Ui.Field(I18n.L("跟随系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), Ui.Field(I18n.L("下载限速 (KB/s)"), _limit.Left(), I18n.L("0 表示不限制")), Ui.Field("CurseForge Key", SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
 		Border border5 = Ui.Card(Rows(Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
-		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))));
+		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", Ui.Field(I18n.L("应用数据"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
 		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
 		Grid aiKeyRow = Ui.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
 		Grid aiModelRow = Ui.Field(I18n.L("模型"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
@@ -1954,6 +1963,33 @@ public sealed partial class SettingsPage : PageBase
 			_cleanInfo.Text = I18n.L("已清理 {0} 个文件 · {1}", cleanerResult?.Removed ?? 0, Fmt.Size(cleanerResult?.Bytes ?? 0));
 			PageBase.Toast(I18n.L("清理完成"), _cleanInfo.Text, ToastKind.Success);
 		}
+	}
+
+	// R36-F5:清理应用数据 = 缓存 / 日志 / 临时文件;后端双红线保证不触碰游戏目录与存档。
+	private async Task CleanAppDataAsync()
+	{
+		AppDataInfo info = await PageBase.Api.TryCallAsync("app_data_info", null, new AppDataInfo());
+		long count = info?.Count ?? 0;
+		long bytes = info?.Bytes ?? 0;
+		SPanel body = Ui.V(8.0,
+			Ui.Muted(I18n.L("将清理启动器应用数据目录下的缓存 / 日志 / 临时文件。")),
+			Ui.Muted(I18n.L("游戏目录、存档、截图、模组等一概不动。")),
+			Ui.Muted(I18n.L("共 {0} 个文件,约 {1}。", count, Fmt.Size(bytes))),
+			Ui.Muted(I18n.L("目录:{0}", info?.Root ?? "")));
+		if (!(await Dlg.Ask(I18n.L("清理应用数据"), body, I18n.L("开始清理"), I18n.L("取消"), danger: true)))
+		{
+			return;
+		}
+		CleanerResult res;
+		using (Dlg.Busy(I18n.L("正在清理...")))
+		{
+			res = await PageBase.Api.CallAsync<CleanerResult>("clean_app_data", new
+			{
+				scope = "all_but_games"
+			});
+		}
+		_cleanAppInfo.Text = I18n.L("已清理 {0} 个文件 · {1}", res?.Removed ?? 0, Fmt.Size(res?.Bytes ?? 0));
+		PageBase.Toast(I18n.L("清理完成"), _cleanAppInfo.Text, ToastKind.Success);
 	}
 
 	private async Task RecommendAsync()

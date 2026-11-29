@@ -295,11 +295,11 @@ public static class Agent
 	{
 		try
 		{
-			return Py.Str(Py.Or(Config.CONFIG.Get("default_instance", "default"), "default"));
+			return Instances.EffectiveDefault();
 		}
 		catch (Exception)
 		{
-			return "default";
+			return Instances.RootName();
 		}
 	}
 

@@ -374,7 +374,7 @@ public static class Tools
 		string text = Py.Strip(Py.AsStr(Py.Or(args.Get("instance"), ""), "strip"));
 		if (text.Length <= 0)
 		{
-			return Py.Str(Py.Or(Config.CONFIG.Get("default_instance", "default"), "default"));
+			return Instances.EffectiveDefault();
 		}
 		return text;
 	}
@@ -758,7 +758,7 @@ public static class Tools
 		try
 		{
 			List<object> source = (List<object>)backend.get_instances();
-			object o = Config.CONFIG.Get("default_instance", "default");
+			object o = Instances.EffectiveDefault();
 			object o2 = backend.get_java_list(false);
 			List<string> list = new List<string>
 			{
