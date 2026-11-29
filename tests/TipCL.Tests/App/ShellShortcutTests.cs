@@ -15,6 +15,7 @@ namespace TipCL.Tests.App;
 /// 对照 Windows 版 windos/src/TipCL/MainWindow.xaml.cs:1072 的四条分支:
 /// 页签编号取「当前布局文档里可见的页签顺序」,被隐藏的页签不占编号。
 /// </summary>
+[Collection(TipCL.Tests.GlobalStateCollection.Name)]
 public class ShellShortcutTests
 {
     [Fact]
@@ -22,6 +23,18 @@ public class ShellShortcutTests
     {
         var win = new MainWindow();
         win.Show();
+        try
+        {
+            RunShortcuts(win);
+        }
+        finally
+        {
+            win.Close();
+        }
+    });
+
+    private static void RunShortcuts(MainWindow win)
+    {
         Pump();
         Assert.Equal("launch", win.CurrentPageId);
 
@@ -35,13 +48,17 @@ public class ShellShortcutTests
         win.KeyPressQwerty(PhysicalKey.Comma, RawInputModifiers.Control);
         Assert.Equal("settings", win.CurrentPageId);
 
+        // 设置页自己也带输入框:焦点落在那儿时 Ctrl+K 按设计让给输入框,
+        // 所以先把焦点收回窗口再按 —— 这条断言的是「没有输入焦点时才切 AI」。
+        win.FocusManager?.ClearFocus();
+        Pump();
         win.KeyPressQwerty(PhysicalKey.K, RawInputModifiers.Control);
         Assert.Equal("ai", win.CurrentPageId);
 
         // F5 落到当前页的刷新钩子上:至少不能抛、不能把页面切走
         win.KeyPressQwerty(PhysicalKey.F5, RawInputModifiers.None);
         Assert.Equal("ai", win.CurrentPageId);
-    });
+    }
 
     /// <summary>
     /// 输入框聚焦时 Ctrl+K 必须留给输入框:AI 输入框/搜索框里它是打字语境,
@@ -52,15 +69,22 @@ public class ShellShortcutTests
     {
         var win = new MainWindow();
         win.Show();
-        win.Navigate("library");
-        Pump();
+        try
+        {
+            win.Navigate("library");
+            Pump();
 
-        TextBox box = win.GetVisualDescendants().OfType<TextBox>().First();
-        box.Focus();
-        Assert.True(box.IsFocused, "没有把焦点放进输入框,用例前提不成立");
+            TextBox box = win.GetVisualDescendants().OfType<TextBox>().First();
+            box.Focus();
+            Assert.True(box.IsFocused, "没有把焦点放进输入框,用例前提不成立");
 
-        win.KeyPressQwerty(PhysicalKey.K, RawInputModifiers.Control);
-        Assert.Equal("library", win.CurrentPageId);
+            win.KeyPressQwerty(PhysicalKey.K, RawInputModifiers.Control);
+            Assert.Equal("library", win.CurrentPageId);
+        }
+        finally
+        {
+            win.Close();
+        }
     });
 
     /// <summary>无头会话不自动跑布局/渲染计时器:推进一次让可视树与模板就位。</summary>
