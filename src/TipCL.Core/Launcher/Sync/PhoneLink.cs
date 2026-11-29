@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using TipCL.Core.Platform;
 
 namespace TipCL.Core.Launcher.Sync;
 
@@ -82,8 +83,20 @@ public static class PhoneLink
 	{
 		try
 		{
+			// P2:配对码不再明文落盘 —— 复用 Auth 的密封设施（Windows DPAPI / Unix 凭据库，
+			// 凭据库不可用时退化为 secrets.json 且权限 600），phone_link.json 里只留引用。
+			if (!string.IsNullOrEmpty(s.token))
+			{
+				s.token = Py.Str(Auth.SealSecret(s.token));
+			}
+			if (s.token == Auth._UNAVAILABLE_PREFIX)
+			{
+				Utils.log.Warning("手机同步令牌无法写入系统凭据库，本次不落盘；下次连接需要重新配对。"); // i18n:ignore(启动器诊断日志，不进界面文案)
+			}
 			Directory.CreateDirectory(Path.GetDirectoryName(StatePath));
 			File.WriteAllText(StatePath, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+			// 状态文件里即使只剩引用，也按「仅本人可读」收紧权限（Windows 上为空操作）。
+			UnixPerms.OwnerOnly(StatePath);
 		}
 		catch (Exception)
 		{
@@ -94,7 +107,8 @@ public static class PhoneLink
 
 	public static string LastAddress => Load().address;
 
-	public static string LastToken => Load().token;
+	// P2:磁盘上存的是密封引用（Windows DPAPI / Unix 凭据库），这里按需还原成明文供握手用。
+	public static string LastToken => Py.Str(Auth.OpenSecret(Load().token));
 
 	public static string LastDevice => Load().device;
 
@@ -104,6 +118,11 @@ public static class PhoneLink
 	public static PhoneClient.Info CurrentInfo { get; private set; }
 
 	/// <summary>用地址和配对码握手，成功后记住，下次自动填好。</summary>
+	/// <remarks>
+	/// P2:手机端协议只有明文 HTTP（默认端口 27531），配对码放在请求头里随每个请求发送，
+	/// 同一局域网内被嗅探就能拿到。这里不改协议（Android 端不在本仓库范围），只保证：
+	/// 令牌不落明文、不进日志/UI；能用 USB 转发（<see cref="ConnectUsb"/>）时走本机回环更安全。
+	/// </remarks>
 	public static PhoneClient.Info Connect(string address, string token)
 	{
 		PhoneClient c = new PhoneClient(address, token);

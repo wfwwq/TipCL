@@ -708,7 +708,11 @@ public sealed class InProcessApi : IApi
                             RaiseEvent(new ApiEvent { Event = "login_status", TaskId = prog.TaskId, Text = st });
                             prog.Log(st);
                             prog.Report(st);
-                        });
+                        },
+                        // P2:把任务的取消令牌传进登录链；取消后 PollToken 立刻退出，Login 抛 OperationCanceledException。
+                        cancel: ct);
+                    // 取消与登录成功可能擦肩而过：写账号前再确认一次，取消后绝不落盘。
+                    ct.ThrowIfCancellationRequested();
                     new AccountManager().AddAccount(acc);
                     prog.Log("登录成功:" + Py.S(acc.Get("name")));
                     return Task.CompletedTask;

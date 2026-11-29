@@ -20,9 +20,9 @@ public class MicrosoftAuthenticator
 		this.timeout = timeout;
 	}
 
-	private AuthResponse PostForm(string url, PyDict form)
+	private AuthResponse PostForm(string url, PyDict form, CancellationToken cancel = default(CancellationToken))
 	{
-		return AuthHttp.Send("POST", url, form, null, hasJson: false, null, timeout, "TipCL/" + TipCL.Core.Launcher.AppInfo.APP_VERSION);
+		return AuthHttp.Send("POST", url, form, null, hasJson: false, null, timeout, "TipCL/" + TipCL.Core.Launcher.AppInfo.APP_VERSION, cancel);
 	}
 
 	private AuthResponse PostJson(string url, object json)
@@ -39,9 +39,9 @@ public class MicrosoftAuthenticator
 		} }, timeout, "TipCL/" + TipCL.Core.Launcher.AppInfo.APP_VERSION);
 	}
 
-	public PyDict GetDeviceCode()
+	public PyDict GetDeviceCode(CancellationToken cancel = default(CancellationToken))
 	{
-		AuthResponse authResponse = PostForm("https://login.live.com/oauth20_connect.srf", PyDict.Of("client_id", client_id, "scope", "service::user.auth.xboxlive.com::MBI_SSL", "response_type", "device_code"));
+		AuthResponse authResponse = PostForm("https://login.live.com/oauth20_connect.srf", PyDict.Of("client_id", client_id, "scope", "service::user.auth.xboxlive.com::MBI_SSL", "response_type", "device_code"), cancel);
 		if (authResponse.StatusCode != 200)
 		{
 			throw new AuthError($"获取设备码失败 (HTTP {authResponse.StatusCode}): {authResponse.Text200}");
@@ -50,16 +50,19 @@ public class MicrosoftAuthenticator
 		return PyDict.Of("device_code", Auth.Idx(obj, "device_code"), "user_code", Auth.Idx(obj, "user_code"), "verification_uri", Auth.Idx(obj, "verification_uri"), "expires_in", Py.Int(Auth.Idx(obj, "expires_in")), "interval", Py.Int((obj is PyDict pyDict) ? pyDict.Get("interval", 5L) : Authlib.PyGet(obj, "interval")));
 	}
 
-	public PyDict PollToken(object device_code, long interval = 5L, long expires_in = 900L, Action<string> on_status = null)
+	public PyDict PollToken(object device_code, long interval = 5L, long expires_in = 900L, Action<string> on_status = null, CancellationToken cancel = default(CancellationToken))
 	{
+		// P2:取消必须真的生效 —— 每轮都检查令牌，取消后立刻退出，不拿令牌、更不写账号。
+		cancel.ThrowIfCancellationRequested();
 		double num = Py.Time() + (double)expires_in;
 		while (Py.Time() < num)
 		{
+			cancel.ThrowIfCancellationRequested();
 			AuthResponse authResponse;
 			object obj;
 			try
 			{
-				authResponse = PostForm("https://login.live.com/oauth20_token.srf", PyDict.Of("grant_type", "urn:ietf:params:oauth:grant-type:device_code", "client_id", client_id, "device_code", device_code));
+				authResponse = PostForm("https://login.live.com/oauth20_token.srf", PyDict.Of("grant_type", "urn:ietf:params:oauth:grant-type:device_code", "client_id", client_id, "device_code", device_code), cancel);
 				try
 				{
 					obj = authResponse.Json();
@@ -69,12 +72,19 @@ public class MicrosoftAuthenticator
 					obj = new PyDict();
 				}
 			}
+			catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+			{
+				// 请求飞行途中被取消：原样抛给上层，绝不当成「网络错误」继续轮询。
+				throw;
+			}
 			catch (AuthHttpException)
 			{
 				on_status?.Invoke("网络错误，重试中…");
-				Sleep(interval);
+				Sleep(interval, cancel);
 				continue;
 			}
+			// 请求返回后、返回令牌前再查一次：取消发生在请求期间时，令牌也不能被采用。
+			cancel.ThrowIfCancellationRequested();
 			if (authResponse.StatusCode == 200)
 			{
 				return PyDict.Of("access_token", Auth.Idx(obj, "access_token"), "refresh_token", Authlib.PyGet(obj, "refresh_token"));
@@ -97,17 +107,29 @@ public class MicrosoftAuthenticator
 				}
 				interval += 5;
 			}
-			Sleep(interval);
+			Sleep(interval, cancel);
 		}
+		cancel.ThrowIfCancellationRequested();
 		throw new AuthError("授权超时。");
 	}
 
-	private static void Sleep(long seconds)
+	private static void Sleep(long seconds, CancellationToken cancel)
 	{
-		if (seconds > 0)
+		if (seconds <= 0)
 		{
-			Thread.Sleep(TimeSpan.FromSeconds(seconds));
+			cancel.ThrowIfCancellationRequested();
+			return;
 		}
+		// 用可被取消的等待代替 Thread.Sleep：取消后不必等满 interval 秒才退出轮询。
+		if (cancel.CanBeCanceled)
+		{
+			if (cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(seconds)))
+			{
+				cancel.ThrowIfCancellationRequested();
+			}
+			return;
+		}
+		Thread.Sleep(TimeSpan.FromSeconds(seconds));
 	}
 
 	public object XblAuthenticate(object ms_token0)
@@ -218,9 +240,10 @@ public class MicrosoftAuthenticator
 		return PyDict.Of("uuid", Utils.DashedUuid(Py.Str(Auth.Idx(obj, "id"))), "name", Auth.Idx(obj, "name"));
 	}
 
-	public PyDict Login(Action<object, object, object> on_code = null, Action<string> on_status = null, bool open_browser = true)
+	public PyDict Login(Action<object, object, object> on_code = null, Action<string> on_status = null, bool open_browser = true, CancellationToken cancel = default(CancellationToken))
 	{
-		PyDict deviceCode = GetDeviceCode();
+		// P2:整个登录链都接受取消令牌；任一步被取消就抛 OperationCanceledException，上层不会走到写账号。
+		PyDict deviceCode = GetDeviceCode(cancel);
 		AuthHttp.Warmup("https://user.auth.xboxlive.com/", "https://xsts.auth.xboxlive.com/", "https://api.minecraftservices.com/");
 		if (open_browser)
 		{
@@ -233,9 +256,12 @@ public class MicrosoftAuthenticator
 			}
 		}
 		on_code?.Invoke(deviceCode["user_code"], deviceCode["verification_uri"], deviceCode["expires_in"]);
-		PyDict pyDict = PollToken(deviceCode["device_code"], (long)deviceCode["interval"], (long)deviceCode["expires_in"], on_status);
+		PyDict pyDict = PollToken(deviceCode["device_code"], (long)deviceCode["interval"], (long)deviceCode["expires_in"], on_status, cancel);
+		cancel.ThrowIfCancellationRequested();
 		object xbl_token = XblAuthenticate(pyDict["access_token"]);
+		cancel.ThrowIfCancellationRequested();
 		object[] array = XstsAuthenticate(xbl_token);
+		cancel.ThrowIfCancellationRequested();
 		object obj = McLogin(array[1], array[0]);
 		System.Threading.Tasks.Task<bool> entitlements = System.Threading.Tasks.Task.Run(() => CheckEntitlements(obj));
 		// 正版资格与玩家档案互不依赖，并行请求；报错优先级与原先串行时一致（先资格后档案）
@@ -254,6 +280,8 @@ public class MicrosoftAuthenticator
 		{
 			System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(profileError).Throw();
 		}
+		// 返回前最后查一次：登录期间被取消时不能把账号交出去（调用方拿到后就会写盘）。
+		cancel.ThrowIfCancellationRequested();
 		return PyDict.Of("type", "microsoft", "name", profile["name"], "uuid", profile["uuid"], "access_token", obj, "refresh_token", pyDict.Get("refresh_token"), "xuid", array[1], "expires_at", Py.Time() + 72000.0, "updated_at", Py.Time());
 	}
 
