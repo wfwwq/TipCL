@@ -468,7 +468,7 @@ internal sealed class OverlayWindow : Window
 			_ticks++;
 			try
 			{
-				SetChildrenEnabled(new WindowInteropHelper(this).Handle, !(_clickThrough || _autoPass));
+				SetChildrenEnabled(new WindowInteropHelper(this).Handle, !_autoPass);
 			}
 			catch
 			{
@@ -511,15 +511,17 @@ var st=document.elementsFromPoint(x,y);
 for(var n=0;n<st.length;n++){var e=st[n];var t=e.tagName.toUpperCase();if(t==='HTML'||t==='BODY'){var cb=getComputedStyle(e);if(!tr(cb.backgroundColor)||cb.backgroundImage!=='none')return '1|'+t;continue;}
 var cs=getComputedStyle(e);if(cs.visibility==='hidden'||cs.pointerEvents==='none')continue;if(e.checkVisibility){try{if(!e.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;}catch(z){}}
 var q=e.getBoundingClientRect();
-if(t==='CANVAS'){var a=px(e,q,e.width,e.height);if(a>8)return '1|CANVAS';if(a<0&&!big(q))return '1|CANVAS?';continue;}
+if(t==='VIDEO'){var av=px(e,q,e.videoWidth||q.width,e.videoHeight||q.height);if(av>8)return '1|VIDEO';if(av<0&&!big(q))return '1|VIDEO?';continue;}if(t==='CANVAS'){var a=px(e,q,e.width,e.height);if(a>8)return '1|CANVAS';if(a<0&&!big(q))return '1|CANVAS?';continue;}
 if(t==='IMG'){var a2=px(e,q,e.naturalWidth||q.width,e.naturalHeight||q.height);if(a2>8)return '1|IMG';if(a2<0&&!big(q))return '1|IMG?';continue;}
-if(/^(VIDEO|SVG|IFRAME|BUTTON|INPUT|TEXTAREA|SELECT|OBJECT|EMBED|A)$/.test(t)){if(big(q)&&(t==='SVG'||t==='IFRAME'||t==='OBJECT'||t==='EMBED'))continue;return '1|'+t;}
+if(/^(SVG|IFRAME|BUTTON|INPUT|TEXTAREA|SELECT|OBJECT|EMBED|A)$/.test(t)){if(big(q)&&(t==='SVG'||t==='IFRAME'||t==='OBJECT'||t==='EMBED'))continue;return '1|'+t;}
 if(e.ownerSVGElement){return '1|'+t;}
 if(!tr(cs.backgroundColor))return '1|'+t+'.bg';if(cs.backgroundImage!=='none'&&!big(q))return '1|'+t+'.bgimg';
 for(var c=e.firstChild;c;c=c.nextSibling){if(c.nodeType===3&&c.textContent.trim()){var rg=document.createRange();rg.selectNodeContents(c);var rs=rg.getClientRects();for(var k=0;k<rs.length;k++){var r=rs[k];if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return '1|text';}}}}
 return '0|'+(st.length?st[0].tagName:'');})";
 
-	private bool _autoPass;
+	// 插件的 clickThrough 只当提示:无论如何都逐点判断。透明处放行给启动器,桌宠身上照样能拖、能滚轮缩放。
+	// 默认放行,直到光标确实落在桌宠上。
+	private bool _autoPass = true;
 
 	private string _lastHit = "";
 
@@ -605,7 +607,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 	private IntPtr NoActivateHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
 	{
 		// 穿透时:窗口本身对命中测试回 HTTRANSPARENT,系统会把点击交给同线程下面的主窗口
-		if (msg == WM_NCHITTEST && (_clickThrough || _autoPass))
+		if (msg == WM_NCHITTEST && _autoPass)
 		{
 			handled = true;
 			return new IntPtr(HTTRANSPARENT);
@@ -623,7 +625,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 			{
 				STYLESTRUCT ss = Marshal.PtrToStructure<STYLESTRUCT>(lParam);
 				int want = ss.styleNew | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-				want = (_clickThrough || _autoPass) ? (want | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (want & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED);
+				want = _autoPass ? (want | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (want & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED);
 				if (want != ss.styleNew)
 				{
 					ss.styleNew = want;
@@ -709,7 +711,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 			return;
 		}
 		IntPtr hwnd = new WindowInteropHelper(this).Handle;
-		if (hwnd == IntPtr.Zero || _clickThrough)
+		if (hwnd == IntPtr.Zero)
 		{
 			_lastReason = "nohwnd/clickThrough";
 			return;
@@ -747,7 +749,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 				_loggedNoResult = true;
 				OverlayLog("hit script returned nothing (webview not ready / timeout) -> pass");
 			}
-			if (_closing || _clickThrough)
+			if (_closing)
 			{
 				return;
 			}
@@ -819,7 +821,7 @@ return '0|'+(st.length?st[0].tagName:'');})";
 		{
 			int ex = GetWindowLong32(hwnd, GWL_EXSTYLE);
 			ex |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-			bool pass = _clickThrough || _autoPass;
+			bool pass = _autoPass;
 			ex = (pass ? (ex | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (ex & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED));
 			SetWindowLong32(hwnd, GWL_EXSTYLE, ex);
 			SetChildrenEnabled(hwnd, !pass);
