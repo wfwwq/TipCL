@@ -744,10 +744,12 @@ public class AiFsWriteTests
 
             // 旧实现是「读全文 + 拼接 + 整体写回」：16 MB 的日志光这一次追加就要分配上百 MB
             Assert.True(allocated < 4L * 1024 * 1024, "追加不该把整个文件读进内存，本次分配了 " + allocated + " 字节");
-            Assert.Equal(old.Length + 10, new FileInfo(file).Length);
+            // Windows 上追加会把 \n 规整成 \r\n（Notepad 里打开才不是一整行），长度与回读都要按平台算。
+            string appended = "tail-line" + (Utils.IS_WINDOWS ? "\r\n" : "\n");
+            Assert.Equal(old.Length + appended.Length, new FileInfo(file).Length);
             (string text, bool truncated) = AiFs.ReadTextTail(file, 100);
             Assert.True(truncated);
-            Assert.Equal("tail-line\n", text);
+            Assert.Equal(appended, text);
         }
         finally
         {
@@ -782,7 +784,7 @@ public class AiFsWriteTests
             string file = Path.Combine(dir, "config.toml");
             AiFs.WriteText(file, "v1\n");
             AiFs.WriteText(file, "v2\n");
-            Assert.Equal("v2\n", File.ReadAllText(file));
+            Assert.Equal("v2" + (Utils.IS_WINDOWS ? "\r\n" : "\n"), File.ReadAllText(file));
             // 临时文件不能留在玩家的游戏目录里
             Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
             Assert.Single(Directory.GetFiles(dir));

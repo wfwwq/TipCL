@@ -117,7 +117,8 @@ public class AccountPageTests
         }) ?? "";
         Assert.False(string.IsNullOrEmpty(id));
 
-        var deadline = DateTime.UtcNow.AddSeconds(40);
+        // CI 上整批 App 用例一起跑时线程池会很挤，40s 会偶发不够（实测一轮过一轮挂）；90s 只影响失败路径。
+        var deadline = DateTime.UtcNow.AddSeconds(90);
         while (DateTime.UtcNow < deadline)
         {
             var row = TaskStore.Get(id);
@@ -128,7 +129,7 @@ public class AccountPageTests
             }
             await Task.Delay(100);
         }
-        Assert.Fail("登录任务未在 40s 内收尾");
+        Assert.Fail("登录任务未在 90s 内收尾");
     });
 
     /// <summary>64×64 皮肤 PNG:脸部正面(8..16, 8..16)涂成 RGB(200,50,30),其余透明。</summary>
