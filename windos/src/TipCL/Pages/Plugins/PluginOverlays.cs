@@ -682,10 +682,13 @@ return '0|'+(st.length?st[0].tagName:'');})";
 		return "0x" + h.ToInt64().ToString("X") + "[" + sb + "/" + pn + "]";
 	}
 
+	// 心跳日志默认关闭;设环境变量 TIPCL_OVERLAY_DIAG=1 才打开
+	private static readonly bool DiagEnabled = Environment.GetEnvironmentVariable("TIPCL_OVERLAY_DIAG") == "1";
+
 	// 诊断:每 1.5 秒记一次窗口和光标状态
 	private void Heartbeat()
 	{
-		if ((DateTime.Now - _lastBeat).TotalMilliseconds < 1500)
+		if (!DiagEnabled || (DateTime.Now - _lastBeat).TotalMilliseconds < 1500)
 		{
 			return;
 		}
