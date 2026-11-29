@@ -709,3 +709,116 @@ public class AiLogsFsTests
         }
     }
 }
+
+// AI-mem-safety：AI 碰大文件的三条规矩——追加走流式（不读全文）、写整文件走临时文件 + 原子替换、
+// 读大文件只读尾部并明说截断。这三条都在 AiFs 里，直接测工具件本身。
+public class AiFsWriteTests
+{
+    private static string NewDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "tipcl-aifs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void Cleanup(string dir)
+    {
+        try { Directory.Delete(dir, true); } catch (Exception) { }
+    }
+
+    [Fact]
+    public void AppendToLargeFile_StreamsInsteadOfReadingItAll()
+    {
+        string dir = NewDir();
+        try
+        {
+            string file = Path.Combine(dir, "latest.log");
+            byte[] old = new byte[16 * 1024 * 1024];
+            Array.Fill(old, (byte)'x');
+            old[^1] = (byte)'\n';
+            File.WriteAllBytes(file, old);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            AiFs.AppendText(file, "tail-line\n");
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            // 旧实现是「读全文 + 拼接 + 整体写回」：16 MB 的日志光这一次追加就要分配上百 MB
+            Assert.True(allocated < 4L * 1024 * 1024, "追加不该把整个文件读进内存，本次分配了 " + allocated + " 字节");
+            Assert.Equal(old.Length + 10, new FileInfo(file).Length);
+            (string text, bool truncated) = AiFs.ReadTextTail(file, 100);
+            Assert.True(truncated);
+            Assert.Equal("tail-line\n", text);
+        }
+        finally
+        {
+            Cleanup(dir);
+        }
+    }
+
+    [Fact]
+    public void AppendOverCap_ThrowsAndLeavesFileUntouched()
+    {
+        string dir = NewDir();
+        try
+        {
+            string file = Path.Combine(dir, "big.log");
+            File.WriteAllText(file, "keep\n");
+            string tooBig = new string('y', (int)AiFs.MaxAppendBytes + 1);
+            Assert.Throws<ValueError>(() => AiFs.AppendText(file, tooBig));
+            Assert.Equal("keep\n", File.ReadAllText(file));
+        }
+        finally
+        {
+            Cleanup(dir);
+        }
+    }
+
+    [Fact]
+    public void WriteText_ReplacesThroughTempFile_AndLeavesNoLitter()
+    {
+        string dir = NewDir();
+        try
+        {
+            string file = Path.Combine(dir, "config.toml");
+            AiFs.WriteText(file, "v1\n");
+            AiFs.WriteText(file, "v2\n");
+            Assert.Equal("v2\n", File.ReadAllText(file));
+            // 临时文件不能留在玩家的游戏目录里
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+            Assert.Single(Directory.GetFiles(dir));
+        }
+        finally
+        {
+            Cleanup(dir);
+        }
+    }
+
+    [Fact]
+    public void ReadTextTail_ReturnsWholeLastLinesAndReportsTruncation()
+    {
+        string dir = NewDir();
+        try
+        {
+            string file = Path.Combine(dir, "latest.log");
+            var sb = new StringBuilder();
+            for (int i = 0; i < 2000; i++)
+            {
+                sb.Append("第 ").Append(i).Append(" 行 filler filler filler\n");
+            }
+            File.WriteAllText(file, sb.ToString(), new UTF8Encoding(false));
+
+            (string text, bool truncated) = AiFs.ReadTextTail(file, 4096);
+            Assert.True(truncated);
+            Assert.True(Encoding.UTF8.GetByteCount(text) <= 4096, "尾部读取不能超过给的上限");
+            Assert.Contains("第 1999 行", text);
+            Assert.DoesNotContain("第 0 行", text);
+            // 从字节中间切开会把第一行切成半行：截断后第一行必须是完整的
+            Assert.StartsWith("第 ", text);
+            Assert.EndsWith("\n", text);
+        }
+        finally
+        {
+            Cleanup(dir);
+        }
+    }
+}

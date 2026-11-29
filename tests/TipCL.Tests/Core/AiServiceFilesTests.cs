@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using TipCL.Core;
 using TipCL.Core.Launcher.Ai;
 using Xunit;
@@ -121,6 +123,49 @@ public class CheckpointTests
             Assert.StartsWith(Path.GetFullPath(Checkpoint.CheckpointsDir!), Path.GetFullPath(sub));
             Assert.DoesNotContain("..", Path.GetFileName(sub));
         }
+    }
+
+    private static string Sha256Hex(string text)
+    {
+        using var sha = SHA256.Create();
+        return string.Concat(sha.ComputeHash(new UTF8Encoding(false).GetBytes(text)).Select(b => b.ToString("x2")));
+    }
+
+    /// <summary>
+    /// 恢复失败要能退回操作前状态：一个内容块坏了，整轮恢复必须一个目标都不改。
+    /// 旧实现是逐个直接覆盖，坏块之前的文件已经被换掉了（半截回滚，且写坏的还是半个文件）。
+    /// </summary>
+    [Fact]
+    public void RollbackFailure_LeavesEveryTargetUntouched()
+    {
+        using var dirs = new AiServiceDirs();
+        string dir = Path.Combine(dirs.Root, "work");
+        Directory.CreateDirectory(dir);
+        string a = Path.Combine(dir, "a.toml");
+        string b = Path.Combine(dir, "b.toml");
+        File.WriteAllText(a, "a-before");
+        File.WriteAllText(b, "b-before");
+        string chat = "chat-" + Guid.NewGuid().ToString("N");
+        Assert.True(Py.Truthy(Checkpoint.Snapshot(chat, "t1", new[] { a, b }).Get("ok")));
+
+        // AI 改了这两个文件
+        File.WriteAllText(a, "a-AI");
+        File.WriteAllText(b, "b-AI");
+
+        // 删掉 b 的内容块：恢复准备阶段就会失败（此时 a 的临时文件已经写好，但还没提交）
+        string blob = Path.Combine(Checkpoint.CheckpointsDir!, chat, "files", Sha256Hex("b-before") + ".bin");
+        Assert.True(File.Exists(blob), "快照应写出 b 的内容块: " + blob);
+        File.Delete(blob);
+
+        PyDict rolled = Checkpoint.Rollback(chat, "t1");
+        Assert.False(Py.Truthy(rolled.Get("ok")), PyJson.Dumps(rolled));
+        Assert.Equal("a-AI", File.ReadAllText(a));
+        Assert.Equal("b-AI", File.ReadAllText(b));
+        // 流水留着：块修好后还能再回滚一次
+        Assert.True(Checkpoint.TurnHasOps(chat, "t1"));
+        // 玩家的游戏目录里不留临时文件 / 备份
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+        Assert.Empty(Directory.GetFiles(dir, "*.bak"));
     }
 }
 
