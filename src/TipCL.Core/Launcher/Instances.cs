@@ -54,6 +54,31 @@ public static class Instances
 		return LocalFs.IsFile(PPath.Join(RootDir(), ".instance.json"));
 	}
 
+	/// <summary>根目录自己的 versions/ 下是否已经有版本文件夹(含 &lt;id&gt;/&lt;id&gt;.json)。</summary>
+	public static bool RootHasVersions()
+	{
+		try
+		{
+			string versions = Path.Combine(PPath.Abs(RootDir()), "versions");
+			if (!Directory.Exists(versions))
+			{
+				return false;
+			}
+			foreach (string dir in Directory.EnumerateDirectories(versions))
+			{
+				string id = Path.GetFileName(dir);
+				if (File.Exists(Path.Combine(dir, id + ".json")))
+				{
+					return true;
+				}
+			}
+		}
+		catch (System.Exception)
+		{
+		}
+		return false;
+	}
+
 	public static List<object> ListLegacyInstances()
 	{
 		string text = RootDir();

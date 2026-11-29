@@ -81,13 +81,45 @@ public partial class MainWindow
 			.ToList())
 		{
 			string pageId = c.PageId;
-			string label = (string.IsNullOrEmpty(c.Icon) ? "" : c.Icon + " ") + c.Label;
-			TextBlock text = new TextBlock
+			// 以前把图标字符直接拼进标题(c.Icon + " " + c.Label),用的是正文字体:Fluent 字形(私有区码位)
+			// 显示成「□」,data URL / http 图标更是整串文字塞进页签。现在图标单独渲染:字形用图标字体
+			// (跟随页签前景色),图片走 PluginIcon。
+			TextBlock caption = new TextBlock
 			{
-				Text = label,
+				Text = c.Label,
 				MaxWidth = 128.0,
-				TextTrimming = TextTrimming.CharacterEllipsis
+				TextTrimming = TextTrimming.CharacterEllipsis,
+				VerticalAlignment = VerticalAlignment.Center
 			};
+			FrameworkElement text = caption;
+			string icon = (c.Icon ?? "").Trim();
+			if (icon.Length > 0)
+			{
+				FrameworkElement iconEl;
+				if (icon.Length <= 2)
+				{
+					iconEl = new TextBlock
+					{
+						Text = icon,
+						FontFamily = Ui.GlyphFont,
+						FontSize = 13.0,
+						VerticalAlignment = VerticalAlignment.Center
+					};
+				}
+				else
+				{
+					iconEl = PluginIcon.Make(icon, 14.0);
+					iconEl.VerticalAlignment = VerticalAlignment.Center;
+				}
+				iconEl.Margin = new Thickness(0.0, 0.0, 6.0, 0.0);
+				StackPanel row = new StackPanel
+				{
+					Orientation = Orientation.Horizontal
+				};
+				row.Children.Add(iconEl);
+				row.Children.Add(caption);
+				text = row;
+			}
 			ToggleButton tab = new ToggleButton
 			{
 				Style = (Style)FindResource("Tab.Top"),

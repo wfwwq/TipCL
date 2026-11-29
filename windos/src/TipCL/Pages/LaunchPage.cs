@@ -571,6 +571,33 @@ public sealed partial class LaunchPage : PageBase
 		}
 	}
 
+	private System.Windows.Threading.DispatcherTimer? _shadowTimer;
+
+	// 标题的 DropShadowEffect 在切页淡入(整页 Opacity 动画)期间挂上去,WPF 会把它画进一块中间位图,
+	// 在亚克力 / 分层窗口上这块位图的透明区第一帧是黑的 → 标题后面闪一个黑框。
+	// 改成等淡入结束(~350ms)后再挂阴影;离开页面时先摘掉。
+	private void ScheduleTitleShadow()
+	{
+		_heroTitle.Effect = null;
+		if (_shadowTimer == null)
+		{
+			_shadowTimer = new System.Windows.Threading.DispatcherTimer
+			{
+				Interval = TimeSpan.FromMilliseconds(350.0)
+			};
+			_shadowTimer.Tick += delegate
+			{
+				_shadowTimer.Stop();
+				if (_onImage)
+				{
+					_heroTitle.Effect = _titleShadow;
+				}
+			};
+		}
+		_shadowTimer.Stop();
+		_shadowTimer.Start();
+	}
+
 	private void ApplyHeroTone(bool onImage)
 	{
 		_onImage = onImage;
@@ -582,7 +609,7 @@ public sealed partial class LaunchPage : PageBase
 			_hero?.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, W100);
 			_kickerText.Foreground = W80;
 			_status.Foreground = W80;
-			_heroTitle.Effect = _titleShadow;
+			ScheduleTitleShadow();
 		}
 		else
 		{
@@ -1967,7 +1994,15 @@ public sealed partial class LaunchPage : PageBase
 	// 再次回到启动页时 OnShown → ApplyHeroTone → SyncImmersive 会自动重新进入。
 	public override void OnHidden()
 	{
+		_shadowTimer?.Stop();
+		_heroTitle.Effect = null;
 		SyncImmersive(false);
+	}
+#else
+	public override void OnHidden()
+	{
+		_shadowTimer?.Stop();
+		_heroTitle.Effect = null;
 	}
 #endif
 }

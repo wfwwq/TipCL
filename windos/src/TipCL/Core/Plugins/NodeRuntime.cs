@@ -312,40 +312,107 @@ public static class NodeRuntime
 		{
 			return hostMjs;
 		}
-		string tmp = dirs.HostDir + ".tmp";
-		if (Directory.Exists(tmp))
+		// 以前固定写到 runtime/plugin-host.tmp 再 Directory.Move 过去:杀软 / 索引服务刚扫描新文件、
+		// 上次残留的 .tmp 删不掉(只读属性、被占用)时 Move 直接报「对路径 plugin-host.tmp 的访问被拒绝」,
+		// 整个插件宿主起不来、所有 Node 插件都「出错」。现在:每次用独立的临时目录名、清属性、Move 失败
+		// 重试并退回逐文件覆盖;连覆盖都不行就直接用刚释放好的临时目录跑(内容完整,只是没挪到正式位置)。
+		CleanupStaleHostTemps(dirs.HostDir);
+		string tmp = WriteHostTo(dirs.HostDir + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8), res, hash, out Exception writeError);
+		if (tmp == null)
 		{
-			Utils.RemoveTree(tmp);
+			// runtime 目录本身写不进去(权限 / 被重定向):退到系统临时目录
+			string alt = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TipCL-plugin-host-" + hash.Substring(0, 12));
+			string altHost = System.IO.Path.Combine(alt, "host.mjs");
+			string altVer = System.IO.Path.Combine(alt, ".version");
+			if (File.Exists(altVer) && File.ReadAllText(altVer).Trim() == hash && File.Exists(altHost))
+			{
+				return altHost;
+			}
+			if (WriteHostTo(alt, res, hash, out Exception altError) != null)
+			{
+				return altHost;
+			}
+			throw new RuntimeError("释放到 " + dirs.HostDir + " 失败（" + Py.ExcStr(writeError) + "），临时目录也写不进去（" + Py.ExcStr(altError) + "）。请检查杀毒软件是否拦截了 TipCL。");
 		}
-		Directory.CreateDirectory(tmp);
-		foreach (KeyValuePair<string, string> kv2 in res)
-		{
-			string dest = System.IO.Path.Combine(tmp, kv2.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
-			Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest));
-			File.WriteAllBytes(dest, CoreResources.ReadByResourceName(kv2.Value) ?? new byte[0]);
-		}
-		File.WriteAllText(System.IO.Path.Combine(tmp, ".version"), hash);
 		if (Directory.Exists(dirs.HostDir))
 		{
-			// 旧宿主可能还在跑（文件被占用）：失败就逐个覆盖
+			// 旧宿主可能还在跑（文件被占用）：删不掉就逐个覆盖
+			Utils.ForceRemoveTree(dirs.HostDir, 2);
+		}
+		for (int attempt = 0; attempt < 4 && !Directory.Exists(dirs.HostDir); attempt++)
+		{
 			try
 			{
-				Utils.RemoveTree(dirs.HostDir);
+				Directory.Move(tmp, dirs.HostDir);
+				return hostMjs;
+			}
+			catch (Exception) when (attempt < 3)
+			{
+				Thread.Sleep(200 * (attempt + 1));
 			}
 			catch (Exception)
 			{
 			}
 		}
-		if (!Directory.Exists(dirs.HostDir))
-		{
-			Directory.Move(tmp, dirs.HostDir);
-		}
-		else
+		try
 		{
 			CopyTree(tmp, dirs.HostDir);
 			Utils.RemoveTree(tmp);
+			return hostMjs;
 		}
-		return hostMjs;
+		catch (Exception)
+		{
+			// 正式位置写不进去:就地用临时目录里的完整副本
+			return System.IO.Path.Combine(tmp, "host.mjs");
+		}
+	}
+
+	/// <summary>把宿主脚本完整写进 dir（先清空）。成功返回 dir，失败返回 null 并给出原因。</summary>
+	private static string WriteHostTo(string dir, Dictionary<string, string> res, string hash, out Exception error)
+	{
+		error = null;
+		try
+		{
+			if (Directory.Exists(dir) || File.Exists(dir))
+			{
+				Utils.ForceRemoveTree(dir, 2);
+			}
+			Directory.CreateDirectory(dir);
+			foreach (KeyValuePair<string, string> kv2 in res)
+			{
+				string dest = System.IO.Path.Combine(dir, kv2.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
+				Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest));
+				File.WriteAllBytes(dest, CoreResources.ReadByResourceName(kv2.Value) ?? new byte[0]);
+			}
+			File.WriteAllText(System.IO.Path.Combine(dir, ".version"), hash);
+			return dir;
+		}
+		catch (Exception ex)
+		{
+			error = ex;
+			return null;
+		}
+	}
+
+	/// <summary>清掉以前留下的 plugin-host.tmp / plugin-host.tmp-xxxx（删不掉就算了，不影响本次释放）。</summary>
+	private static void CleanupStaleHostTemps(string hostDir)
+	{
+		try
+		{
+			string parent = System.IO.Path.GetDirectoryName(hostDir);
+			string prefix = System.IO.Path.GetFileName(hostDir) + ".tmp";
+			if (parent == null || !Directory.Exists(parent))
+			{
+				return;
+			}
+			foreach (string p in Directory.EnumerateFileSystemEntries(parent, prefix + "*"))
+			{
+				Utils.RemoveTree(p);
+			}
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	public static void CopyTree(string src, string dst)
@@ -353,7 +420,12 @@ public static class NodeRuntime
 		Directory.CreateDirectory(dst);
 		foreach (string f in Directory.GetFiles(src))
 		{
-			File.Copy(f, System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f)), overwrite: true);
+			string target = System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f));
+			if (File.Exists(target))
+			{
+				Utils.ClearBlockingAttributes(new FileInfo(target));
+			}
+			File.Copy(f, target, overwrite: true);
 		}
 		foreach (string d in Directory.GetDirectories(src))
 		{

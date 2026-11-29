@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -59,11 +60,19 @@ public class Instance
 		{
 			throw new InstanceError(Py.Fmt("实例 {0} 不存在。", name));
 		}
-		Utils.RemoveTree(path);
+		// 以前是 RemoveTree 静默吞错:只读的 .instance.json / 被占用的 config 删不掉时界面照样当成功,
+		// 实例目录残留一半。现在清属性 + 重试,仍删不掉就把第一个卡住的位置和原因报出来。
+		(string path, Exception error)? left = Utils.ForceRemoveTree(path);
+		bool gone = !LocalFs.Exists(path);
 		if (Py.Eq(Config.CONFIG.Get("default_instance"), name))
 		{
 			Config.CONFIG.Set("default_instance", "");
 			Config.CONFIG.Save();
+		}
+		if (!gone && left.HasValue)
+		{
+			string why = (left.Value.error is UnauthorizedAccessException) ? "拒绝访问(可能是权限不足,或文件被别的程序占用)" : (left.Value.error is IOException) ? "文件正被其他程序占用" : left.Value.error.Message;
+			throw new InstanceError(Py.Fmt("实例 {0} 没有删干净:{1}\n卡住的位置:{2}\n请先关掉正在运行的游戏和占用这些文件的程序(资源管理器预览、同步盘、杀毒软件),再重试;如果这个文件夹是以管理员身份创建的,请用管理员身份运行 TipCL 再删。", name, why, left.Value.path));
 		}
 	}
 

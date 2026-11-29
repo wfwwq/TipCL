@@ -29,6 +29,9 @@ namespace TipCL;
 
 public partial class MainWindow : Window
 {
+	[System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+	private static extern IntPtr GetForegroundWindowMain();
+
 	private struct POINT
 	{
 		public int x;
@@ -247,6 +250,11 @@ public partial class MainWindow : Window
 		};
 		base.Deactivated += delegate
 		{
+			// 点到桌宠浮层时主窗口会失活,但这时启动器仍在前台,壁纸不要停
+			if (TipCL.Pages.Plugins.PluginOverlays.IsOverlayHandle(GetForegroundWindowMain()))
+			{
+				return;
+			}
 			Wallpaper.SetWindowActive(active: false);
 		};
 		base.PreviewDragEnter += delegate(object _, DragEventArgs e)

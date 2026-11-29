@@ -36,6 +36,9 @@ public sealed class PluginWebView : Grid, IDisposable
 
 	private bool _covered;
 
+	// 首次导航完成前先不露出浏览器:WebView2 先刷一层底色(浅色主题是白)再出页面,深色插件页会白闪一下。
+	private bool _loading;
+
 	private string _origin = "";
 
 	private readonly Border _veil = new Border
@@ -124,6 +127,11 @@ public sealed class PluginWebView : Grid, IDisposable
 			return;
 		}
 		WebView2 web = new WebView2();
+		_loading = !_transparent;
+		if (_loading)
+		{
+			web.Visibility = Visibility.Hidden;
+		}
 		try
 		{
 			web.DefaultBackgroundColor = _transparent ? System.Drawing.Color.Transparent : PaperColor();
@@ -143,8 +151,32 @@ public sealed class PluginWebView : Grid, IDisposable
 			DiscardWeb(web);
 			return;
 		}
-		base.Children.Remove(bar);
 		CoreWebView2 core = web.CoreWebView2;
+		if (_loading)
+		{
+			// 进度条留在浏览器下面,第一帧页面画好(或最多等 3 秒)再把浏览器亮出来
+			EventHandler<CoreWebView2NavigationCompletedEventArgs>? done = null;
+			done = delegate
+			{
+				core.NavigationCompleted -= done;
+				RevealAfterLoad(web, bar, gen);
+			};
+			core.NavigationCompleted += done;
+			System.Windows.Threading.DispatcherTimer guard = new System.Windows.Threading.DispatcherTimer
+			{
+				Interval = TimeSpan.FromSeconds(3.0)
+			};
+			guard.Tick += delegate
+			{
+				guard.Stop();
+				RevealAfterLoad(web, bar, gen);
+			};
+			guard.Start();
+		}
+		else
+		{
+			base.Children.Remove(bar);
+		}
 		bool dev = WebViewHost.DevToolsFor(_plugin);
 		core.Settings.AreDevToolsEnabled = dev;
 		core.Settings.AreDefaultContextMenusEnabled = dev;
@@ -329,6 +361,46 @@ public sealed class PluginWebView : Grid, IDisposable
 		}
 	}
 
+	/// <summary>把当前画面截成 PNG(带透明通道);浏览器还没就绪或截图失败时返回 null。浮层用它算可点击区域。</summary>
+	internal async Task<System.IO.MemoryStream?> CapturePngAsync()
+	{
+		CoreWebView2? core = _web?.CoreWebView2;
+		if (core == null || _disposed)
+		{
+			return null;
+		}
+		System.IO.MemoryStream ms = new System.IO.MemoryStream();
+		try
+		{
+			await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+			ms.Position = 0L;
+			return ms;
+		}
+		catch
+		{
+			ms.Dispose();
+			return null;
+		}
+	}
+
+	/// <summary>在页面里执行一段脚本,返回结果 JSON;浏览器没就绪 / 出错时返回 null。</summary>
+	internal async Task<string?> EvalAsync(string script)
+	{
+		CoreWebView2? core = _web?.CoreWebView2;
+		if (core == null || _disposed)
+		{
+			return null;
+		}
+		try
+		{
+			return await core.ExecuteScriptAsync(script);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
 	internal void SetCovered(bool covered)
 	{
 		_covered = covered;
@@ -358,8 +430,19 @@ public sealed class PluginWebView : Grid, IDisposable
 	{
 		if (_web != null)
 		{
-			_web.Visibility = (_covered || _suppressed) ? Visibility.Hidden : Visibility.Visible;
+			_web.Visibility = (_covered || _suppressed || _loading) ? Visibility.Hidden : Visibility.Visible;
 		}
+	}
+
+	private void RevealAfterLoad(WebView2 web, UIElement bar, int gen)
+	{
+		if (_disposed || gen != _startGen || !ReferenceEquals(_web, web) || !_loading)
+		{
+			return;
+		}
+		_loading = false;
+		base.Children.Remove(bar);
+		ApplyCover();
 	}
 
 	private void ShowFallback(string reason)
