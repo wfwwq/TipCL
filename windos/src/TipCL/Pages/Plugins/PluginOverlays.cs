@@ -373,17 +373,17 @@ internal sealed class OverlayWindow : Window
 	// ── 透明区域点击穿透 ──
 	// 浮层是一整块矩形窗口:桌宠只占其中一小块,其余透明的部分照样吃掉鼠标,
 	// 盖在主窗口右下角时「编辑组件」等按钮就点不动了。
-	// 做法:每 250ms 在浮层页面里量一次「看得见的东西」占的矩形(见 HitScript),外扩几像素拼成窗口区域
-	// (SetWindowRgn),区域外的点击直接落到下面的主窗口。脚本失败时退回整窗(保持旧行为)。
+	// 做法:鼠标在浮层范围内时每 60ms 问一次页面「光标下面有没有看得见的东西」(见 PointScript),
+	// 没有就给浮层加 WS_EX_TRANSPARENT|WS_EX_LAYERED(和 clickThrough 同一套),点击落到下面的主窗口;
+	// 回到桌宠身上再去掉。
 
 	private readonly System.Windows.Threading.DispatcherTimer _maskTimer = new System.Windows.Threading.DispatcherTimer
 	{
-		Interval = TimeSpan.FromMilliseconds(250.0)
+		Interval = TimeSpan.FromMilliseconds(60.0)
 	};
 
 	private bool _maskBusy;
 
-	private string _maskKey = "";
 
 	[DllImport("dwmapi.dll")]
 	private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
@@ -447,27 +447,52 @@ internal sealed class OverlayWindow : Window
 		};
 	}
 
-	// 在浮层页面里找出「看得见的东西」占的矩形(CSS 像素):图片 / 视频 / svg / 表单控件 / 有背景或边框的元素 / 文字。
-	// canvas 先尝试按像素 alpha 收紧到实际画了东西的范围;读不出来(WebGL 等)就按整个 canvas 算。
-	// html / body 只有自己有不透明背景时才算整页。返回 {w,h,r:[[l,t,r,b],...]}。
-	private const string HitScript = @"(function(){
-var W=innerWidth,H=innerHeight,out=[];
+	// 判断浮层页面里 (x,y) 这一点上有没有「看得见的东西」:返回 "1|标签" 表示这里有内容(浮层接住鼠标),"0|标签" 表示透明(放行给主窗口)。
+	// img / canvas 按像素 alpha 判断;读不出像素(跨域图片、WebGL 画布)时:铺满大半个浮层的当透明(一般是特效层),小的当有内容。
+	private const string PointScript = @"(function(x,y){
+var W=innerWidth,H=innerHeight;
 function tr(c){return !c||c==='transparent'||/rgba\([^)]*,\s*0\)$/.test(c);}
-function add(l,t,r,b){l=Math.max(0,l);t=Math.max(0,t);r=Math.min(W,r);b=Math.min(H,b);if(r-l>=1&&b-t>=1)out.push([l,t,r,b]);}
-function vis(e,cs){if(cs.visibility==='hidden'||cs.display==='none')return false;if(e.checkVisibility){try{return e.checkVisibility({opacityProperty:true,visibilityProperty:true});}catch(x){}}return parseFloat(cs.opacity)!==0;}
-function canvasBox(c,q){try{var s=4,w=Math.max(1,Math.ceil(q.width/s)),h=Math.max(1,Math.ceil(q.height/s));var o=document.createElement('canvas');o.width=w;o.height=h;var x=o.getContext('2d');x.drawImage(c,0,0,w,h);var d=x.getImageData(0,0,w,h).data;var l=w,t=h,r=-1,b=-1;for(var y=0;y<h;y++)for(var i=0;i<w;i++){if(d[(y*w+i)*4+3]>8){if(i<l)l=i;if(i>r)r=i;if(y<t)t=y;if(y>b)b=y;}}if(r<0)return null;var kx=q.width/w,ky=q.height/h;return [q.left+l*kx,q.top+t*ky,q.left+(r+1)*kx,q.top+(b+1)*ky];}catch(e){return null;}}
-var de=document.documentElement,bd=document.body;
-for(var k=0;k<2;k++){var e=k?bd:de;if(!e)continue;var cs=getComputedStyle(e);if(!tr(cs.backgroundColor)||cs.backgroundImage!=='none'){return {w:W,h:H,r:[[0,0,W,H]]};}}
-var all=document.querySelectorAll('body *');
-for(var n=0;n<all.length;n++){var e=all[n];var q=e.getBoundingClientRect();if(q.width<1||q.height<1)continue;if(q.right<=0||q.bottom<=0||q.left>=W||q.top>=H)continue;var cs=getComputedStyle(e);if(!vis(e,cs))continue;var t=e.tagName.toUpperCase();
-if(t==='CANVAS'){var bx=canvasBox(e,q);if(bx)add(bx[0],bx[1],bx[2],bx[3]);else add(q.left,q.top,q.right,q.bottom);continue;}
-if(/^(IMG|VIDEO|SVG|IFRAME|BUTTON|INPUT|TEXTAREA|SELECT|OBJECT|EMBED|PICTURE)$/.test(t)){add(q.left,q.top,q.right,q.bottom);continue;}
-if(e.ownerSVGElement)continue;
-if(!tr(cs.backgroundColor)||cs.backgroundImage!=='none'||(parseFloat(cs.borderTopWidth)>0&&!tr(cs.borderTopColor))||(parseFloat(cs.borderLeftWidth)>0&&!tr(cs.borderLeftColor))){add(q.left,q.top,q.right,q.bottom);}
-for(var c=e.firstChild;c;c=c.nextSibling){if(c.nodeType===3&&c.textContent.trim()){var rg=document.createRange();rg.selectNodeContents(c);var rs=rg.getClientRects();for(var j=0;j<rs.length;j++)add(rs[j].left,rs[j].top,rs[j].right,rs[j].bottom);}}}
-return {w:W,h:H,r:out};})()";
+function big(q){return q.width*q.height>W*H*0.6;}
+function px(src,q,sw,sh){try{var o=document.createElement('canvas');o.width=1;o.height=1;var c=o.getContext('2d');var fx=(x-q.left)/q.width*sw,fy=(y-q.top)/q.height*sh;c.drawImage(src,Math.floor(fx),Math.floor(fy),1,1,0,0,1,1);return c.getImageData(0,0,1,1).data[3];}catch(e){return -1;}}
+var st=document.elementsFromPoint(x,y);
+for(var n=0;n<st.length;n++){var e=st[n];var t=e.tagName.toUpperCase();if(t==='HTML'||t==='BODY'){var cb=getComputedStyle(e);if(!tr(cb.backgroundColor)||cb.backgroundImage!=='none')return '1|'+t;continue;}
+var cs=getComputedStyle(e);if(cs.visibility==='hidden'||cs.pointerEvents==='none')continue;if(e.checkVisibility){try{if(!e.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;}catch(z){}}
+var q=e.getBoundingClientRect();
+if(t==='CANVAS'){var a=px(e,q,e.width,e.height);if(a>8)return '1|CANVAS';if(a<0&&!big(q))return '1|CANVAS?';continue;}
+if(t==='IMG'){var a2=px(e,q,e.naturalWidth||q.width,e.naturalHeight||q.height);if(a2>8)return '1|IMG';if(a2<0&&!big(q))return '1|IMG?';continue;}
+if(/^(VIDEO|SVG|IFRAME|BUTTON|INPUT|TEXTAREA|SELECT|OBJECT|EMBED|A)$/.test(t)){if(big(q)&&(t==='SVG'||t==='IFRAME'||t==='OBJECT'||t==='EMBED'))continue;return '1|'+t;}
+if(e.ownerSVGElement){return '1|'+t;}
+if(!tr(cs.backgroundColor))return '1|'+t+'.bg';if(cs.backgroundImage!=='none'&&!big(q))return '1|'+t+'.bgimg';
+for(var c=e.firstChild;c;c=c.nextSibling){if(c.nodeType===3&&c.textContent.trim()){var rg=document.createRange();rg.selectNodeContents(c);var rs=rg.getClientRects();for(var k=0;k<rs.length;k++){var r=rs[k];if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return '1|text';}}}}
+return '0|'+(st.length?st[0].tagName:'');})";
 
-	private const double HitPad = 6.0;
+	private bool _autoPass;
+
+	private string _lastHit = "";
+
+	[DllImport("user32.dll")]
+	private static extern bool GetCursorPos(out POINT pt);
+
+	[DllImport("user32.dll")]
+	private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+	private struct POINT
+	{
+		public int X;
+
+		public int Y;
+	}
+
+	private struct RECT
+	{
+		public int Left;
+
+		public int Top;
+
+		public int Right;
+
+		public int Bottom;
+	}
 
 	private async void UpdateHitMask()
 	{
@@ -476,82 +501,50 @@ return {w:W,h:H,r:out};})()";
 			return;
 		}
 		IntPtr hwnd = new WindowInteropHelper(this).Handle;
-		if (hwnd == IntPtr.Zero)
+		if (hwnd == IntPtr.Zero || _clickThrough)
 		{
 			return;
 		}
-		if (_clickThrough)
+		// 按着左键(正在拖桌宠 / 正在点按钮)时不切换
+		if ((GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0)
 		{
-			// 整窗穿透模式下不需要区域
-			SetMask(hwnd, null, "");
 			return;
 		}
-		// 拖动桌宠时(左键按着)不改区域,免得拖到一半鼠标掉到主窗口上
-		if ((GetAsyncKeyState(0x01) & 0x8000) != 0)
+		if (!GetCursorPos(out POINT pt) || !GetWindowRect(hwnd, out RECT wr))
+		{
+			return;
+		}
+		if (pt.X < wr.Left || pt.X >= wr.Right || pt.Y < wr.Top || pt.Y >= wr.Bottom)
 		{
 			return;
 		}
 		_maskBusy = true;
 		try
 		{
-			string? json = await View.EvalAsync(HitScript);
-			if (_closing || string.IsNullOrEmpty(json) || json == "null")
+			double kx = (wr.Right - wr.Left) / Math.Max(1.0, base.ActualWidth);
+			double ky = (wr.Bottom - wr.Top) / Math.Max(1.0, base.ActualHeight);
+			double x = (pt.X - wr.Left) / kx;
+			double y = (pt.Y - wr.Top) / ky;
+			string script = PointScript + "(" + x.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," + y.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ")";
+			string? res = await View.EvalAsync(script);
+			if (_closing || _clickThrough)
 			{
-				SetMask(hwnd, null, "");
 				return;
 			}
-			PresentationSource? ps = PresentationSource.FromVisual(this);
-			double sx = ps?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-			double sy = ps?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-			int ww = (int)Math.Round(base.ActualWidth * sx);
-			int wh = (int)Math.Round(base.ActualHeight * sy);
-			List<int[]> rects = new List<int[]>();
-			System.Text.StringBuilder key = new System.Text.StringBuilder();
-			using (JsonDocument doc = JsonDocument.Parse(json))
+			// 脚本没结果(页面没就绪)时放行:宁可点不到桌宠,也不要挡住启动器
+			string hit = (res ?? "").Trim('"');
+			bool solid = hit.StartsWith("1", StringComparison.Ordinal);
+			if (hit != _lastHit)
 			{
-				JsonElement root = doc.RootElement;
-				if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("r", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
-				{
-					SetMask(hwnd, null, "");
-					return;
-				}
-				double cw = root.TryGetProperty("w", out JsonElement we) && we.ValueKind == JsonValueKind.Number ? we.GetDouble() : 0.0;
-				double chh = root.TryGetProperty("h", out JsonElement he) && he.ValueKind == JsonValueKind.Number ? he.GetDouble() : 0.0;
-				if (cw <= 0.0 || chh <= 0.0 || ww <= 0 || wh <= 0)
-				{
-					SetMask(hwnd, null, "");
-					return;
-				}
-				double kx = ww / cw;
-				double ky = wh / chh;
-				foreach (JsonElement r in arr.EnumerateArray())
-				{
-					if (r.ValueKind != JsonValueKind.Array || r.GetArrayLength() < 4)
-					{
-						continue;
-					}
-					int l = Math.Max(0, (int)Math.Floor((r[0].GetDouble() - HitPad) * kx));
-					int t = Math.Max(0, (int)Math.Floor((r[1].GetDouble() - HitPad) * ky));
-					int rr = Math.Min(ww, (int)Math.Ceiling((r[2].GetDouble() + HitPad) * kx));
-					int b = Math.Min(wh, (int)Math.Ceiling((r[3].GetDouble() + HitPad) * ky));
-					if (rr > l && b > t)
-					{
-						rects.Add(new int[4] { l, t, rr, b });
-						key.Append(l).Append(',').Append(t).Append(',').Append(rr).Append(',').Append(b).Append(' ');
-					}
-				}
+				_lastHit = hit;
+				OverlayLog("hit " + hit + " @" + Math.Round(x) + "," + Math.Round(y) + " pass=" + !solid);
 			}
-			if (rects.Count == 0)
-			{
-				// 页面里什么都没画(还没加载完 / 浮层暂时空着):整窗都放行
-				rects.Add(new int[4] { 0, 0, 0, 0 });
-				key.Append("empty");
-			}
-			SetMask(hwnd, rects, ww + "x" + wh + ";" + key);
+			SetAutoPass(!solid);
 		}
-		catch
+		catch (Exception ex)
 		{
-			SetMask(hwnd, null, "");
+			OverlayLog("hit error " + ex.Message);
+			SetAutoPass(true);
 		}
 		finally
 		{
@@ -559,32 +552,27 @@ return {w:W,h:H,r:out};})()";
 		}
 	}
 
-	private void SetMask(IntPtr hwnd, List<int[]>? rects, string key)
+	private void SetAutoPass(bool on)
 	{
-		if (key == _maskKey)
+		if (_autoPass != on)
 		{
-			return;
+			_autoPass = on;
+			ApplyExStyle();
 		}
-		_maskKey = key;
+	}
+
+	// 诊断:%TEMP%\TipCL-overlay.log,只记状态变化
+	private static void OverlayLog(string line)
+	{
 		try
 		{
-			if (rects == null || rects.Count == 0)
+			string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TipCL-overlay.log");
+			System.IO.FileInfo fi = new System.IO.FileInfo(path);
+			if (fi.Exists && fi.Length > 262144)
 			{
-				SetWindowRgn(hwnd, IntPtr.Zero, true);
-				return;
+				fi.Delete();
 			}
-			IntPtr rgn = CreateRectRgn(0, 0, 0, 0);
-			foreach (int[] r in rects)
-			{
-				IntPtr part = CreateRectRgn(r[0], r[1], r[2], r[3]);
-				CombineRgn(rgn, rgn, part, RGN_OR);
-				DeleteObject(part);
-			}
-			// 成功后区域归系统所有,不能再 DeleteObject
-			if (SetWindowRgn(hwnd, rgn, true) == 0)
-			{
-				DeleteObject(rgn);
-			}
+			System.IO.File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + Environment.NewLine);
 		}
 		catch
 		{
@@ -611,9 +599,10 @@ return {w:W,h:H,r:out};})()";
 		{
 			int ex = GetWindowLong32(hwnd, GWL_EXSTYLE);
 			ex |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-			ex = (_clickThrough ? (ex | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (ex & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED));
+			bool pass = _clickThrough || _autoPass;
+			ex = (pass ? (ex | WS_EX_TRANSPARENT | WS_EX_LAYERED) : (ex & ~WS_EX_TRANSPARENT & ~WS_EX_LAYERED));
 			SetWindowLong32(hwnd, GWL_EXSTYLE, ex);
-			if (_clickThrough)
+			if (pass)
 			{
 				SetLayeredWindowAttributes(hwnd, 0u, byte.MaxValue, LWA_ALPHA);
 			}
