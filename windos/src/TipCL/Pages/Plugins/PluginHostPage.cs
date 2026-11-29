@@ -37,6 +37,11 @@ public sealed class PluginHostPage : PageBase
 		_frame.SetResourceReference(Border.BorderBrushProperty, "B.Line");
 		base.Content = _frame;
 		Build();
+		// 切回这个页面(重新进入可视树)时把内容亮出来,见 OnHidden
+		base.Loaded += delegate
+		{
+			_frame.Visibility = Visibility.Visible;
+		};
 	}
 
 	private void Build()
@@ -82,14 +87,19 @@ public sealed class PluginHostPage : PageBase
 		_frame.Child = empty;
 	}
 
-	public override void OnShown()
-	{
-		Notify("shown");
-	}
-
 	public override void OnHidden()
 	{
+		// 浏览器是独立 HWND,不吃 WPF 的淡出动画:切页时它会一直盖在最上面直到旧页被移走,
+		// 新页面再从透明淡入,看起来就是「插件页卡住 → 闪一下空背景 → 启动页才出来」。
+		// 离开时立刻把它藏掉,切页动画只作用在 WPF 内容上。
+		_frame.Visibility = Visibility.Hidden;
 		Notify("hidden");
+	}
+
+	public override void OnShown()
+	{
+		_frame.Visibility = Visibility.Visible;
+		Notify("shown");
 	}
 
 	private void Notify(string ev)

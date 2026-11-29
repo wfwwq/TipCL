@@ -17,6 +17,8 @@ public sealed partial class PluginsPage
 
 	private List<PluginInfo> _installed = new List<PluginInfo>();
 
+	private string? _lastInstalledKey;
+
 	private readonly Dictionary<string, List<ProgressBar>> _bars = new Dictionary<string, List<ProgressBar>>();
 
 	private async Task LoadInstalledAsync()
@@ -47,11 +49,17 @@ public sealed partial class PluginsPage
 			_installedHost.Children.Add(empty);
 			return;
 		}
-		foreach (PluginInfo p in _installed.OrderBy((PluginInfo x) => x.DisplayName, StringComparer.CurrentCulture))
+		List<PluginInfo> ordered = _installed.OrderBy((PluginInfo x) => x.DisplayName, StringComparer.CurrentCulture).ToList();
+		foreach (PluginInfo p in ordered)
 		{
 			_installedHost.Children.Add(InstalledCard(p));
 		}
-		if (Motion.Enabled)
+		// 开关启用 / 禁用后会整表重绘:以前每次都重放入场动画(卡片从透明淡入),看起来像整张卡片消失又闪回来。
+		// 只有列表里的插件变了(首次进入、安装、卸载)才播动画,同一批插件刷新状态时原地替换。
+		string key = string.Join("\n", ordered.Select((PluginInfo x) => x.Id));
+		bool sameSet = key == _lastInstalledKey;
+		_lastInstalledKey = key;
+		if (Motion.Enabled && !sameSet)
 		{
 			Motion.Stagger(_installedHost, 22.0, 180.0, 8.0);
 		}
