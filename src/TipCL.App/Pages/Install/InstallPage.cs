@@ -86,7 +86,8 @@ public sealed class InstallPage : UserControl
     public InstallPage(string version, string typeLabel, Action back)
     {
         _ver = version;
-        _name = UiClass.Input("", version);
+        // R36-F4:名字框不再默认填版本号(仅作占位),加载后回填“当前实例”,默认装入已有实例。
+        _name = UiClass.Input(version, "");
         _name.Height = 38;
         _name.Padding = new Thickness(10, 3, 10, 3);
         _name.FontWeight = FontWeight.SemiBold;
@@ -278,6 +279,7 @@ public sealed class InstallPage : UserControl
     {
         var infos = await InProcessApi.Instance.TryCallAsync<object?>("get_instances", null);
         _instances = ParseNames(infos);
+        await ApplyDefaultInstanceAsync();
         SyncName();
         // 加载器版本探测：6 请求并发（fabric/forge/neoforge/quilt/optifine/liteloader × 当前 MC 版本）
         var tasks = LoaderKeys.Select(k => InProcessApi.Instance.TryCallAsync<object?>("list_loader_versions", null,
@@ -294,6 +296,28 @@ public sealed class InstallPage : UserControl
         _hasOf = ParseLoaderRows(res[4]).Count > 0;
         _liteRow.IsVisible = ParseLoaderRows(res[5]).Count > 0;
         Select(_sel);
+    }
+
+    // R36-F4:回填“当前实例”作为默认装入目标(已有实例),避免默认按版本号新建实例。
+    // 当前实例 = default_instance 指向的实例;若它失效/不在列表里,则回落到游戏根目录。
+    private async Task ApplyDefaultInstanceAsync()
+    {
+        if (!_autoName)
+            return;
+        string def = await InProcessApi.Instance.TryCallAsync<string>("get_setting", "", new { key = "default_instance", dflt = "" }) ?? "";
+        if (def.Length == 0 || !_instances.Contains(def))
+            def = await InProcessApi.Instance.TryCallAsync<string>("game_root_name", "") ?? "";
+        if (def.Length > 0 && _instances.Contains(def))
+        {
+            _lastAutoName = def;
+            _name.Text = def;
+        }
+        else
+        {
+            // 一个可用实例都没有时退回版本号,至少不是空名(正常环境下根实例恒在,走不到这里)
+            _lastAutoName = _ver;
+            _name.Text = _ver;
+        }
     }
 
     private static List<string> ParseNames(object? data)
@@ -373,11 +397,7 @@ public sealed class InstallPage : UserControl
             _of.IsChecked = false;
         _ofName.Opacity = ofOk ? 1.0 : 0.5;
         _ofWhy.Text = ofOk ? "" : (!_hasOf ? I18nCore.Tr("此版本没有可用的 OptiFine") : $"与 {Names[k]} 不兼容，可改装 Sodium + Iris");
-        if (_autoName)
-        {
-            _lastAutoName = k == 0 ? _ver : $"{Names[k]} {_ver}";
-            _name.Text = _lastAutoName;
-        }
+        // R36-F4:不再随加载器选择把名字改成“加载器 + 版本号”;名字保持为加载时回填的当前实例。
         Sync();
     }
 

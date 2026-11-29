@@ -138,7 +138,7 @@ public static class AiSelfTest
             ToolRunner.PermissionNote("yolo").Contains("全自动", StringComparison.Ordinal) &&
             ToolRunner.PermissionNote("plan").Contains("只看不动", StringComparison.Ordinal),
             ToolRunner.PermissionNote("default"));
-        string systemText = Py.S(AiAgent.SystemMessage(Py.S(Config.CONFIG.Get("default_instance", "default"))).Get("content"));
+        string systemText = Py.S(AiAgent.SystemMessage(Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault())).Get("content"));
         int noteAt = systemText.IndexOf(ToolRunner.PermissionNote(), StringComparison.Ordinal);
         Check("权限提示进了系统消息",
             noteAt > systemText.IndexOf("# 当前状态", StringComparison.Ordinal),
@@ -146,7 +146,7 @@ public static class AiSelfTest
 
         // 7. 工具执行:只读工具直接跑 + 写工具没接确认回调时被拒绝
         runner.PermissionMode = "default";
-        runner.Instance = Py.S(Config.CONFIG.Get("default_instance", "default"));
+        runner.Instance = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
         var readCall = new ToolCall("c1", "list_instances", new PyDict());
         string readResult = await runner.RunAsync(readCall).ConfigureAwait(false);
         Check("只读工具执行成功", readCall.status == ToolCallStatus.COMPLETED && readResult.Length > 0, readCall.error);

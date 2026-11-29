@@ -198,7 +198,7 @@ public sealed class AiAgent
     /// <summary>运行时上下文(附在系统提示词后面,照 Windows 版 Tools.RuntimeContext 的作用)。</summary>
     public static string RuntimeContext(string instance, string version = "")
     {
-        string def = Py.S(Config.CONFIG.Get("default_instance", "default"));
+        string def = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
         return "# 当前状态\n" +
                "- 默认实例: " + (def.Length > 0 ? def : "(无)") + "\n" +
                "- 本次会话实例: " + (instance.Length > 0 ? instance : def) + "\n" +

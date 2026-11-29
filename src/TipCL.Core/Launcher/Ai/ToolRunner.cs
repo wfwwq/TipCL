@@ -797,7 +797,7 @@ public sealed partial class ToolRunner
 
     private PyDict LauncherState()
     {
-        string def = Py.S(Config.CONFIG.Get("default_instance", "default"));
+        string def = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
         var instances = new List<object>();
         foreach (object raw in Instances.ListInstances())
         {
@@ -871,7 +871,7 @@ public sealed partial class ToolRunner
 
     private static string ResolveConfigPath(PyDict args, out string configDir)
     {
-        string instance = Py.Or(args.Get("instance"), Config.CONFIG.Get("default_instance", "default")) as string ?? "default";
+        string instance = Py.Or(args.Get("instance"), TipCL.Core.Launcher.Instances.EffectiveDefault()) as string ?? "default";
         configDir = ConfigDir(args, instance);
         string rel = Py.Strip(Py.S(args.Get("path"))).Replace('\\', '/').TrimStart('/');
         if (rel.Length == 0 || rel.Contains(".."))

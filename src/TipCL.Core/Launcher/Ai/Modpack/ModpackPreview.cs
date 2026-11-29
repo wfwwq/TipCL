@@ -116,7 +116,7 @@ public static class ModpackPreview
     private static string InstanceOf(PyDict args, string instance)
     {
         string name = Py.S(Py.Or(args.Get("instance"), instance));
-        return name.Length > 0 ? name : Py.S(Config.CONFIG.Get("default_instance", "default"));
+        return name.Length > 0 ? name : Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
     }
 
     /// <summary>把一类清单列进 lines(最多 MAX_LIST 行),返回是否被截断。</summary>

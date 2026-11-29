@@ -166,6 +166,9 @@ public sealed partial class SettingsPage : PageBase
     private readonly TextBlock _cleanInfo = UiClass.Small(I18nCore.Tr("还没扫描"));
     private readonly Button _clean;
     private readonly Button _rec;
+    // R36-F5:清理应用数据(缓存/日志/临时;不动游戏目录与存档)
+    private readonly TextBlock _cleanAppInfo = UiClass.Small("");
+    private readonly Button _cleanApp;
 
     // ── 启动器 ──
     private readonly ComboBox _vis = KeyCombo(VisOpts);
@@ -223,6 +226,7 @@ public sealed partial class SettingsPage : PageBase
     {
         _bgUndo = UiClass.Btn(I18nCore.Tr("撤销上一次"), BtnKind.Chip, (_, _) => Toast(I18nCore.Tr("撤销失败"), "壁纸历史后端 M3 接入", ToastKind.Warning));
         _clean = UiClass.Btn(I18nCore.Tr("扫描并清理"), BtnKind.Chip, (_, _) => Run(CleanAsync, I18nCore.Tr("清理失败")));
+        _cleanApp = UiClass.Btn(I18nCore.Tr("清理应用数据"), BtnKind.Chip, (_, _) => Run(CleanAppDataAsync, I18nCore.Tr("清理失败")));
         _rec = UiClass.Btn(I18nCore.Tr("查看推荐"), BtnKind.Chip, (_, _) => Run(RecommendAsync, I18nCore.Tr("检测失败")));
 
         // 滑块联动标签
@@ -330,7 +334,8 @@ public sealed partial class SettingsPage : PageBase
         var storageCard = UiClass.Card(Rows(
             UiClass.Field(I18nCore.Tr("共享 libraries"), _shareLib, I18nCore.Tr("所有实例共享依赖库（节省空间，降低隔离性）")),
             UiClass.Field(I18nCore.Tr("共享 assets 资源"), _shareAssets, I18nCore.Tr("所有实例共享资源文件（节省空间，降低隔离性）")),
-            UiClass.Field(I18nCore.Tr("空间清理"), UiClass.H(8, _clean, _cleanInfo.VCenter()), I18nCore.Tr("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))));
+            UiClass.Field(I18nCore.Tr("空间清理"), UiClass.H(8, _clean, _cleanInfo.VCenter()), I18nCore.Tr("扫描未引用的依赖库、残留 .part 与更新缓存,确认后再删")),
+            UiClass.Field(I18nCore.Tr("应用数据"), UiClass.H(8, _cleanApp, _cleanAppInfo.VCenter()), I18nCore.Tr("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))));
 
         var aiBaseRow = UiClass.Field(I18nCore.Tr("端点地址"), _aiBase, I18nCore.Tr("OpenAI 兼容的 base_url，到 /v1 为止"));
         var aiKeyRow = UiClass.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18nCore.Tr("留空不修改；本地端点不需要可不填"));

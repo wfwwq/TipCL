@@ -42,7 +42,7 @@ public static class Preview
             string name = Py.S(Py.Or(args.Get("instance"), instance));
             if (name.Length == 0)
             {
-                name = Py.S(Config.CONFIG.Get("default_instance", "default"));
+                name = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
             }
             return Instances.GetInstancePath(name);
         }

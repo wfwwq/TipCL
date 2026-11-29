@@ -65,7 +65,7 @@ internal sealed class AiFixView : Border
         _report = report ?? new PyDict();
         _runner = new ToolRunner(new Backend(api))
         {
-            Instance = Py.S(Py.Or(_report.Get("instance"), TipCL.Core.Launcher.Config.CONFIG.Get("default_instance", "default"))),
+            Instance = Py.S(Py.Or(_report.Get("instance"), TipCL.Core.Launcher.Instances.EffectiveDefault())),
             Confirm = ConfirmAsync,
             // AI5-B3:确认卡选的作用域回传给执行器,由它按作用域把规则写进 config.json(重启仍生效)
             AlwaysScope = () => _confirmScope,
