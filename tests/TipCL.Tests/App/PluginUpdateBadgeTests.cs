@@ -2,6 +2,8 @@
 //
 // 市场索引要联网,这里只覆盖不联网的部分:徽标文案、PluginInfo 的默认值、
 // 以及「市场版本比本机高才算有更新」这条判定(与 Core PluginMarket.Rows 的 updatable 同一口径)。
+using System.Threading.Tasks;
+using Avalonia.Controls;
 using TipCL.App.Pages.Plugins;
 using TipCL.Core.Plugins;
 using Xunit;
@@ -10,6 +12,30 @@ namespace TipCL.Tests.App;
 
 public class PluginUpdateBadgeTests
 {
+    /// <summary>
+    /// 切走再切回「已安装」分段不许抛异常。修复前每次进分段都新建一个 StackPanel 把缓存的
+    /// UniformGrid 塞进去,而旧的 StackPanel 还持有它 ⇒ Avalonia 抛
+    /// 「The control UniformGrid already has a visual parent StackPanel」(全界面点一遍时
+    /// 在插件页点第二个页签就崩)。
+    /// </summary>
+    [Fact]
+    public void SwitchingPluginTabsBackAndForthKeepsTheInstalledGridReparentable() => TestApp.RunAsync(async () =>
+    {
+        var page = new PluginsPage();
+        var win = new Window { Content = page };
+        win.Show();
+        await Task.Delay(80);
+        page.ShowTab("dev");
+        await Task.Delay(80);
+        page.ShowTab("installed");
+        await Task.Delay(80);
+        page.ShowTab("dev");
+        await Task.Delay(80);
+        page.ShowTab("installed");
+        await Task.Delay(80);
+        win.Close();
+    });
+
     [Fact]
     public void BadgeTextShowsTargetVersionWhenKnown()
     {

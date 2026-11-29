@@ -209,17 +209,24 @@ public static class VersionSettings
 		{
 			CreateDirSymlink(link, target);
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			Utils.log.Warning("创建目录链接失败: %s -> %s (%s)", link, target, ex.Message); // i18n:ignore(日志,不面向用户)
 		}
 	}
 
 	private static void CreateDirSymlink(string link, string target)
 	{
-		if (!CreateSymbolicLinkW(PPath.Abs(link), target, 1u))
+		if (Utils.IS_WINDOWS)
 		{
-			throw new IOException("symlink failed");
+			if (!CreateSymbolicLinkW(PPath.Abs(link), target, 1u))
+			{
+				throw new IOException("symlink failed");
+			}
+			return;
 		}
+		// 非 Windows 走 symlink(2):CreateSymbolicLinkW 是 kernel32 专有入口,在这里必抛 DllNotFoundException。
+		Directory.CreateSymbolicLink(PPath.Abs(link), PPath.Abs(target));
 	}
 
 	private static void _win_dir_link(string link, string target)

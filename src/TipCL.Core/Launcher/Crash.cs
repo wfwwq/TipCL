@@ -866,15 +866,37 @@ public static class Crash
 		byte[] array;
 		try
 		{
-			array = File.ReadAllBytes(Utils.AbsPath(path));
+			string full = Utils.AbsPath(path);
+			// 只要尾部 max_bytes 时就别把整个文件读进内存:几百 MB 的 latest.log 一次 ReadAllBytes
+			// 就能把启动器顶爆(这份日志是给 AI 诊断用的,读尾部足够)。
+			if (max_bytes > 0 && new FileInfo(full).Length > max_bytes)
+			{
+				using FileStream fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+				fs.Seek(-max_bytes, SeekOrigin.End);
+				array = new byte[max_bytes];
+				int read = 0;
+				while (read < array.Length)
+				{
+					int n = fs.Read(array, read, array.Length - read);
+					if (n <= 0)
+					{
+						break;
+					}
+					read += n;
+				}
+				if (read < array.Length)
+				{
+					Array.Resize(ref array, read);
+				}
+			}
+			else
+			{
+				array = File.ReadAllBytes(full);
+			}
 		}
 		catch (Exception)
 		{
 			return "";
-		}
-		if (max_bytes > 0 && array.Length > max_bytes)
-		{
-			array = array.Skip((int)(array.Length - max_bytes)).ToArray();
 		}
 		try
 		{
@@ -1613,6 +1635,26 @@ public static class Crash
 	}
 
 	private static PyDict _run(string path, string instName, IEnumerable<string> output_lines, object exit_code, double? started_at, bool cancelled, bool manual, string version, IEnumerable<object> extra_roots)
+	{
+		try
+		{
+			return _runCore(path, instName, output_lines, exit_code, started_at, cancelled, manual, version, extra_roots);
+		}
+		catch (Exception ex) when (ex is ReError || ex is ValueError)
+		{
+			// 分析器里有几处占位实现会直接抛 ReError(变量长 look-behind);不兜住的话整条崩溃界面都不出现。
+			Utils.log.Warning("崩溃分析失败,已降级为通用报告: %s", ex.Message); // i18n:ignore(日志,不是界面文案)
+			return PyDict.Of("is_crash", !cancelled, "title", "Minecraft 出现错误", // i18n:ignore(崩溃降级报告,与上游文案同源)
+				"headline", "崩溃分析未能完成", // i18n:ignore(同上)
+				"summary", "崩溃分析遇到不支持的模式(" + ex.Message + "),已跳过细节;请查看日志文件或把错误报告发给对方。", // i18n:ignore(同上)
+				"detail", Py.S(ex.Message), "help", "如果要寻求帮助，请把错误报告文件发给对方，而不是发送这个窗口的照片或者截图。", // i18n:ignore(同上)
+				"reasons", new List<object>(), "exit_code", null, "exit_hint", "", "direct_file", null,
+				"files", new List<object>(), "instance", instName, "version", version ?? "", "output_tail", "",
+				"log_mc", "", "log_crash", "", "log_hs", "", "has_latest", false, "has_crash", false, "has_hs_err", false);
+		}
+	}
+
+	private static PyDict _runCore(string path, string instName, IEnumerable<string> output_lines, object exit_code, double? started_at, bool cancelled, bool manual, string version, IEnumerable<object> extra_roots)
 	{
 		Analyzer analyzer = new Analyzer();
 		List<string> fileList = CollectFiles(path, started_at, manual, extra_roots);

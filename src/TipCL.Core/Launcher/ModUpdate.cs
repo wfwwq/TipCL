@@ -225,7 +225,9 @@ public static class ModUpdate
 		}
 		PyDict obj = (PyDict)list[0];
 		PyDict pyDict = Py.DictOr(Py.Or(obj["file"], new PyDict()));
-		object obj2 = Py.Or(obj["id"], pyDict["modId"]);
+		// CurseForge /fingerprints 的 exactMatches[].id 是"文件 id",mod id 在 file.modId 上;
+		// 拿文件 id 去查文件列表永远查不到,CF 模组的更新检查会静默失效。
+		object obj2 = Py.Or(pyDict["modId"], obj["id"]);
 		if (!Py.Truthy(obj2))
 		{
 			return null;
