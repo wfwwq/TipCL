@@ -12,6 +12,7 @@
 //     `apply_update` → `Updater.ApplyStaged()`,所以"更新目标是谁"这件事在测试里必须由测试说了算;
 //   2 让写盘边界**当场红**:目标越界就抛 `OutsideIsolationWriteException`,不再表现为另一条命令的 127。
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -216,7 +217,7 @@ public class UpdateTargetIsolationTests
     /// 所以断言前先等到沙箱内容**连续若干轮不变**:队列排空之后没有别的写入者,断言才有确定含义。
     /// 这只影响等待,不放松任何断言。
     /// </summary>
-    private static async Task DrainPendingUiWritesAsync(string sandbox)
+    private static Task DrainPendingUiWritesAsync(string sandbox)
     {
         string last = ReadShared(sandbox);
         int stable = 0;
@@ -224,11 +225,14 @@ public class UpdateTargetIsolationTests
         {
             AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
             Dispatcher.UIThread.RunJobs();
-            await Task.Delay(30);
+            // 不能 await Task.Delay:续体可能回到线程池线程,下一轮 RunJobs() 就会抛 "Call from invalid thread"
+            // (windows-latest 上实测)。同步睡,保证整个排空循环都在拥有 UI 调度器的这个线程上。
+            Thread.Sleep(30);
             string now = ReadShared(sandbox);
             if (now == last) stable++;
             else { last = now; stable = 0; }
         }
+        return Task.CompletedTask;
     }
 
     [Fact]
