@@ -42,6 +42,14 @@ public static class Net
 
 	public const string SHORT_USER_AGENT = "TipCL/1.0";
 
+	/// <summary>
+	/// 读超时的重试上限。HttpClient 的读超时抛的是 <see cref="TaskCanceledException"/>
+	/// （<see cref="OperationCanceledException"/> 的子类），与用户取消长得一样，靠
+	/// <see cref="RequestOptions.Token"/> 是否已取消来区分：用户取消立刻冒泡，读超时才允许重试。
+	/// 读超时每次都要等满 ReadTimeout（默认 90s），因此单独封顶，不能跟着 Retries 一起放大。
+	/// </summary>
+	private const int MAX_READ_TIMEOUT_RETRIES = 2;
+
 	private static volatile bool _direct;
 
 	private static readonly object _gate;
@@ -191,20 +199,27 @@ public static class Net
 	{
 		o = o ?? new RequestOptions();
 		int num = 0;
+		int timeoutRetries = 0;
 		NetResponse netResponse;
 		while (true)
 		{
+			// 用户取消：立刻抛出、不再发起下一次请求。SendOnce 把「读超时」也包装成 NetError，
+			// 只靠 catch NetError 无法区分两者，所以每次重试前先短路。
+			o.Token.ThrowIfCancellationRequested();
 			try
 			{
 				netResponse = SendOnce(url, o);
 			}
-			catch (NetError netError) when (num < o.Retries && o.Method == "GET" && netError.PyType != "ReadTimeout")
+			catch (NetError netError) when (num < o.Retries && o.Method == "GET")
 			{
-				num++;
-				continue;
-			}
-			catch (NetError) when (num < o.Retries && o.Method == "GET")
-			{
+				if (netError.PyType == "ReadTimeout")
+				{
+					timeoutRetries++;
+					if (timeoutRetries > MAX_READ_TIMEOUT_RETRIES)
+					{
+						throw;
+					}
+				}
 				num++;
 				continue;
 			}
@@ -309,10 +324,15 @@ public static class Net
 		}
 		catch (Exception e)
 		{
+			// 先取「是不是我们自己的超时」再释放：读超时与用户取消都是 OperationCanceledException，
+			// 这个标志是 Request 决定「重试还是冒泡」的唯一依据，不能依赖 Dispose 之后的状态。
+			bool timedOut = cancellationTokenSource.IsCancellationRequested;
 			cancellationTokenSource.Dispose();
-			throw Classify(e, result, o, cancellationTokenSource.IsCancellationRequested);
+			throw Classify(e, result, o, timedOut);
 		}
 		cancellationTokenSource.Dispose();
+		// 取消令牌一路交给 NetResponse：响应体的读取循环（NetResponse.Read）用它打断阻塞的 ReadAsync，
+		// 用户点取消时不必等满 ReadTimeout。
 		return new NetResponse(result2, url, o.ReadTimeout, o.Token);
 	}
 

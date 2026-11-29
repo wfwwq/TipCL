@@ -11,6 +11,13 @@ public static class Updater
 {
 	public const string DEFAULT_URL = "https://raw.githubusercontent.com/wfwwq/TipCL/main/update-linux.json";
 
+	/// <summary>
+	/// 自更新包每个候选源的超时（connect, read）。默认 300s 读超时会让一个挂掉的 ghproxy
+	/// 卡住好几分钟才换下一个；镜像是回退而不是主路径，用短超时快速跳过，尽快在下一个源上重试。
+	/// 读超时是「每次 Read 的等待」而不是整包总时长，慢速但仍在传的源不会被它误杀。
+	/// </summary>
+	private static readonly double[] DOWNLOAD_TIMEOUT = new double[2] { 4.0, 12.0 };
+
 	private static readonly Regex _SHA256_RE = new Regex("\\A[0-9a-fA-F]{64}\\z", RegexOptions.CultureInvariant);
 
 	public static List<long> _parse(object ver)
@@ -248,7 +255,9 @@ public static class Updater
 		string text3 = PPath.Join(Utils.ROOT, "cache", "TipCL-" + Py.Str(Py.Or(info["latest"], "update")) + ".bin");
 		DownloadManager downloadManager = dm;
 		string sha = text2;
-		downloadManager.Download(text, text3, null, null, force: false, null, null, sha);
+		// 官方地址由 Mirrors.GithubCandidates 排第一，配置的镜像只作回退；
+		// 传短超时让每个候选源失败即换（sha256 仍由 Download 与下面这次复核双重校验）。
+		downloadManager.Download(text, text3, null, null, force: false, DOWNLOAD_TIMEOUT, null, sha);
 		if (Utils.Sha256File(text3).ToLowerInvariant() != text2)
 		{
 			try
