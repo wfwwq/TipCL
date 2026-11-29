@@ -744,12 +744,13 @@ public class AiFsWriteTests
 
             // 旧实现是「读全文 + 拼接 + 整体写回」：16 MB 的日志光这一次追加就要分配上百 MB
             Assert.True(allocated < 4L * 1024 * 1024, "追加不该把整个文件读进内存，本次分配了 " + allocated + " 字节");
-            // Windows 上追加会把 \n 规整成 \r\n（Notepad 里打开才不是一整行），长度与回读都要按平台算。
+            // Windows 上追加会把 \n 规整成 \r\n（Notepad 里打开才不是一整行），所以「文件长度」按平台算；
+            // 但 ReadTextTail 把 CRLF 统一成 LF 再给调用方（ReadText 同口径），回读永远是 "tail-line\n"。
             string appended = "tail-line" + (Utils.IS_WINDOWS ? "\r\n" : "\n");
             Assert.Equal(old.Length + appended.Length, new FileInfo(file).Length);
             (string text, bool truncated) = AiFs.ReadTextTail(file, 100);
             Assert.True(truncated);
-            Assert.Equal(appended, text);
+            Assert.Equal("tail-line\n", text);
         }
         finally
         {
