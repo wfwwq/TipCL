@@ -121,7 +121,66 @@ public static class Utils
 			return Encoding.UTF8.GetString(b, off, i - off);
 		}
 
-		public static IEnumerable<TarMember> Read(Stream s)
+		/// <summary>L/x/g 这类元数据条目只是路径/属性,数据体不该有几百 MB;超过就说明头被篡改。</summary>
+		private const int MetaDataLimit = 1048576;
+
+		private static void Skip(Stream s, long n)
+		{
+			if (n <= 0)
+			{
+				return;
+			}
+			byte[] array = new byte[8192];
+			while (n > 0)
+			{
+				int num = s.Read(array, 0, (int)Math.Min(array.Length, n));
+				if (num <= 0)
+				{
+					throw new EndOfStreamException();
+				}
+				n -= num;
+			}
+		}
+
+		private static byte[] ReadData(Stream s, long n, long limit)
+		{
+			if (n > limit)
+			{
+				throw new ValueError(Py.Fmt(I18nCore.Tr("tar 条目过大({0} 字节),已中止"), n));
+			}
+			byte[] array = new byte[n];
+			if (n > 0)
+			{
+				ReadExact(s, array, (int)n);
+			}
+			Skip(s, (512 - n % 512) % 512);
+			return array;
+		}
+
+		private static void CopyData(Stream s, Stream dst, long n)
+		{
+			long padding = (512 - n % 512) % 512;
+			byte[] array = new byte[65536];
+			while (n > 0)
+			{
+				int num = s.Read(array, 0, (int)Math.Min(array.Length, n));
+				if (num <= 0)
+				{
+					throw new EndOfStreamException();
+				}
+				dst.Write(array, 0, num);
+				n -= num;
+			}
+			Skip(s, padding);
+		}
+
+		/// <summary>
+		/// 逐条读 tar。默认把条目数据整块读进 <see cref="TarMember.Data"/>(给需要随机访问的调用方);
+		/// 传了 <paramref name="openData"/> 时改成流式:普通文件的数据一边解一边写进回调返回的流,
+		/// 不再整包进内存 —— 几百 MB 的 JDK / 整合包 tar.gz 以前是先攒满 List&lt;byte[]&gt; 再落盘的。
+		/// 回调拿到的条目已填好 Name/Type/Mode/MTime;返回 null 表示跳过该条目数据(目录、符号链接)。
+		/// </summary>
+		public static IEnumerable<TarMember> Read(Stream s, Func<TarMember, Stream> openData = null)
 		{
 			byte[] hdr = new byte[512];
 			string longName = null;
@@ -163,26 +222,17 @@ public static class Utils
 						text = text3 + "/" + text;
 					}
 				}
-				byte[] array = new byte[num];
-				if (num > 0)
-				{
-					ReadExact(s, array, (int)num);
-				}
-				long num2 = (512 - num % 512) % 512;
-				if (num2 > 0)
-				{
-					ReadExact(s, new byte[num2], (int)num2);
-				}
 				switch (c)
 				{
 				case 'g':
+					ReadData(s, num, MetaDataLimit);
 					continue;
 				case 'L':
-					longName = Str(array, 0, array.Length);
+					longName = Str(ReadData(s, num, MetaDataLimit), 0, (int)num);
 					continue;
 				case 'x':
 				{
-					string text4 = Encoding.UTF8.GetString(array);
+					string text4 = Encoding.UTF8.GetString(ReadData(s, num, MetaDataLimit));
 					int num3 = 0;
 					while (num3 < text4.Length)
 					{
@@ -217,14 +267,34 @@ public static class Utils
 				{
 					c = '5';
 				}
-				yield return new TarMember
+				TarMember member = new TarMember
 				{
 					Name = text.TrimEnd('/'),
 					Type = c,
 					Mode = mode,
-					MTime = mTime,
-					Data = array
+					MTime = mTime
 				};
+				if (openData == null)
+				{
+					member.Data = ReadData(s, num, long.MaxValue);
+				}
+				else
+				{
+					Stream stream = openData(member);
+					if (stream != null)
+					{
+						using (stream)
+						{
+							CopyData(s, stream, num);
+						}
+					}
+					else
+					{
+						Skip(s, num);
+						Skip(s, (512 - num % 512) % 512);
+					}
+				}
+				yield return member;
 			}
 		}
 	}
@@ -1256,11 +1326,19 @@ public static class Utils
 		}
 	}
 
-	public static void SafeExtractZip(string zipPath, string dest)
+	/// <summary>
+	/// 解压总字节上限的默认值。压缩包是外来数据:几 MB 的 zip bomb 能解出几百 GB
+	/// (Java 运行时 / 整合包 / 资源包都走这里),所以解压必须有一个总闸。
+	/// 8 GiB 足够容纳 JDK、整合包这类真实产物;要更宽松/更严格由调用方传 maxBytes。
+	/// </summary>
+	public const long DefaultMaxExtractBytes = 8L * 1024 * 1024 * 1024;
+
+	public static void SafeExtractZip(string zipPath, string dest, long maxBytes = DefaultMaxExtractBytes)
 	{
 		EnsureDir(dest);
 		string text = Path.GetFullPath(AbsPath(dest)).TrimEnd(Path.DirectorySeparatorChar);
 		using ZipArchive zipArchive = OpenZip(zipPath);
+		long[] total = new long[1];
 		foreach (ZipArchiveEntry entry in zipArchive.Entries)
 		{
 			string text2 = ZipEntryName(entry);
@@ -1279,60 +1357,155 @@ public static class Utils
 				Directory.CreateDirectory(text3);
 				continue;
 			}
+			// 中央目录里声明的长度先看一眼:声明的解压量已经超了就不必开始写盘
+			CheckExtractBudget(total[0] + Math.Max(0L, entry.Length), maxBytes, text2);
 			Directory.CreateDirectory(Path.GetDirectoryName(text3));
 			using (Stream stream = entry.Open())
 			{
 				using FileStream destination = new FileStream(text3, FileMode.Create, FileAccess.Write);
-				stream.CopyTo(destination);
+				using ExtractBudgetStream budget = new ExtractBudgetStream(destination, total, maxBytes, text2);
+				stream.CopyTo(budget);
 			}
 			// zip 的 Unix 权限位在 ExternalAttributes 的高 16 位(见上面符号链接判定同一处)
 			ApplyUnixMode(text3, (entry.ExternalAttributes >> 16) & 0x1FF);
 		}
 	}
 
-	public static void SafeExtractTargz(string path, string dest)
+	public static void SafeExtractTargz(string path, string dest, long maxBytes = DefaultMaxExtractBytes)
 	{
 		EnsureDir(dest);
 		string text = Path.GetFullPath(AbsPath(dest)).TrimEnd(Path.DirectorySeparatorChar);
-		List<TarMember> list = new List<TarMember>();
+		long[] total = new long[1];
+		string TargetOf(TarMember item)
+		{
+			string target = Path.GetFullPath(Path.Combine(text, item.Name.Replace('/', Path.DirectorySeparatorChar))).TrimEnd(Path.DirectorySeparatorChar);
+			if (!UnderRoot(target, text))
+			{
+				throw new ValueError("压缩包包含非法路径: " + item.Name);
+			}
+			return target;
+		}
+		Stream OpenFile(TarMember item)
+		{
+			// 只有普通文件才有数据体;目录/符号链接返回 null,TarReader 会把数据跳过
+			if (item.Type != '0' && item.Type != '\0' && item.Type != '7')
+			{
+				return null;
+			}
+			string target = TargetOf(item);
+			Directory.CreateDirectory(Path.GetDirectoryName(target));
+			FileStream file = new FileStream(target, FileMode.Create, FileAccess.Write);
+			return new ExtractBudgetStream(file, total, maxBytes, item.Name);
+		}
 		using (FileStream stream = new FileStream(AbsPath(path), FileMode.Open, FileAccess.Read))
 		{
 			using GZipStream s = new GZipStream(stream, CompressionMode.Decompress);
-			foreach (TarMember item in TarReader.Read(s))
+			// 流式:条目数据边解边落盘,不再像以前那样整包读进 List<byte[]> 再统一写
+			foreach (TarMember item in TarReader.Read(s, OpenFile))
 			{
-				string target = Path.GetFullPath(Path.Combine(text, item.Name.Replace('/', Path.DirectorySeparatorChar))).TrimEnd(Path.DirectorySeparatorChar);
-				if (!UnderRoot(target, text))
+				item.Target = TargetOf(item);
+				if (item.Type == '2' || item.Type == '1')
 				{
-					throw new ValueError("压缩包包含非法路径: " + item.Name);
+					continue;
 				}
-				item.Target = target;
-				list.Add(item);
+				if (item.Type == '5')
+				{
+					Directory.CreateDirectory(item.Target);
+				}
+				else if (item.Type == '0' || item.Type == '\0' || item.Type == '7')
+				{
+					// tar 头里的 0755 等权限位必须落到文件上,否则解出来的 bin/java 不可执行
+					ApplyUnixMode(item.Target, item.Mode);
+					try
+					{
+						File.SetLastWriteTimeUtc(item.Target, new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(item.MTime));
+					}
+					catch (Exception)
+					{
+					}
+				}
 			}
 		}
-		foreach (TarMember item2 in list)
+	}
+
+	private static void CheckExtractBudget(long bytes, long maxBytes, string name)
+	{
+		if (bytes > maxBytes)
 		{
-			if (item2.Type == '2' || item2.Type == '1')
+			throw new ValueError(Py.Fmt(I18nCore.Tr("压缩包解压后超过上限 {0}({1}),已中止,疑似压缩炸弹"), FormatSize(maxBytes), name));
+		}
+	}
+
+	/// <summary>
+	/// 解压写入器:写盘前先把累计字节数记到共享计数器上,超过上限当场抛。
+	/// 用包装流而不是解完再统计 —— zip bomb 的目的就是先把磁盘写满,事后统计已经来不及。
+	/// </summary>
+	private sealed class ExtractBudgetStream : Stream
+	{
+		private readonly Stream _inner;
+
+		private readonly long[] _total;
+
+		private readonly long _limit;
+
+		private readonly string _name;
+
+		public ExtractBudgetStream(Stream inner, long[] total, long limit, string name)
+		{
+			_inner = inner;
+			_total = total;
+			_limit = limit;
+			_name = name;
+		}
+
+		public override bool CanRead => false;
+
+		public override bool CanSeek => false;
+
+		public override bool CanWrite => true;
+
+		public override long Length => _inner.Length;
+
+		public override long Position
+		{
+			get => _inner.Position;
+			set => throw new NotSupportedException();
+		}
+
+		public override void Flush()
+		{
+			_inner.Flush();
+		}
+
+		public override int Read(byte[] buffer, int offset, int count)
+		{
+			throw new NotSupportedException();
+		}
+
+		public override long Seek(long offset, SeekOrigin origin)
+		{
+			throw new NotSupportedException();
+		}
+
+		public override void SetLength(long value)
+		{
+			_inner.SetLength(value);
+		}
+
+		public override void Write(byte[] buffer, int offset, int count)
+		{
+			_total[0] += count;
+			CheckExtractBudget(_total[0], _limit, _name);
+			_inner.Write(buffer, offset, count);
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
 			{
-				continue;
+				_inner.Dispose();
 			}
-			if (item2.Type == '5')
-			{
-				Directory.CreateDirectory(item2.Target);
-			}
-			else if (item2.Type == '0' || item2.Type == '\0' || item2.Type == '7')
-			{
-				Directory.CreateDirectory(Path.GetDirectoryName(item2.Target));
-				File.WriteAllBytes(item2.Target, item2.Data ?? new byte[0]);
-				// tar 头里的 0755 等权限位必须落到文件上,否则解出来的 bin/java 不可执行
-				ApplyUnixMode(item2.Target, item2.Mode);
-				try
-				{
-					File.SetLastWriteTimeUtc(item2.Target, new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(item2.MTime));
-				}
-				catch (Exception)
-				{
-				}
-			}
+			base.Dispose(disposing);
 		}
 	}
 

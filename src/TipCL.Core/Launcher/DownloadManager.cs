@@ -111,9 +111,16 @@ public class DownloadManager
 		}
 	}
 
+	/// <summary>
+	/// 取消判定：外部 cancel 回调或任务令牌任一按下即算取消。
+	/// 光有回调时(旧调用方)行为不变；只给 Token 的调用方(后台任务直接传 ct)也能打断 ——
+	/// 下面每个读循环 / 分片循环都走这里，不再各写一份 <c>cancel()</c>。
+	/// </summary>
+	private bool Cancelled => cancel() || Token.IsCancellationRequested;
+
 	private void RaiseIfCancel()
 	{
-		if (cancel())
+		if (Cancelled)
 		{
 			throw new DownloadError("用户取消");
 		}
@@ -559,7 +566,7 @@ public class DownloadManager
 								int num7;
 								while ((num7 = netResponse.Read(array2, 0, array2.Length)) > 0)
 								{
-									if (cancel())
+									if (Cancelled)
 									{
 										throw new DownloadError("用户取消");
 									}
@@ -865,7 +872,7 @@ public class DownloadManager
 							int num4;
 							while ((num4 = netResponse2.Read(array, 0, array.Length)) > 0)
 							{
-								if (cancel())
+								if (Cancelled)
 								{
 									throw new DownloadError("用户取消");
 								}
@@ -1069,7 +1076,7 @@ public class DownloadManager
 						list5.Add(new PPath(keyValuePair.Key.Dest).Name + ": " + Downloader.ErrStr(value));
 					}
 				}
-				if (flag || cancel())
+				if (flag || Cancelled)
 				{
 					flag = true;
 					lock (queue)

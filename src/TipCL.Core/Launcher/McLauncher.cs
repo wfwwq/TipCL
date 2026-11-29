@@ -523,7 +523,10 @@ public static class McLauncher
 		string text2 = _client_jar_path(instance, version_id, pyDict, pyDict2);
 		if (!new PPath(text2).IsFile())
 		{
-			throw new LaunchError("客户端 jar 缺失: " + text2 + "\n请重新安装版本 " + version_id + "。");
+			// 版本 json 在、jar 不在 = 上次安装没跑完(老版本安装器先写 json 再下 jar)。
+			// 别只说「缺失」:告诉用户能修,而不是只能对着一个装不上的版本反复点启动。
+			throw new LaunchError(Py.Fmt(I18nCore.Tr("客户端 jar 缺失，版本 {0} 上次安装没有完成: {1}\n请在「版本管理」里右键该版本选「修复(补全缺失文件)」，或重新安装该版本。"),
+				version_id, text2));
 		}
 		string text3 = Py.Str(Py.DictOr(Py.Or(pyDict2.Get("assetIndex"), new PyDict())).Get("id", "legacy"));
 		string text4 = instance.AssetsDir();

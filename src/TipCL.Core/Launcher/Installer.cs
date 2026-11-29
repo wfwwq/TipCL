@@ -590,11 +590,16 @@ public class Installer
 				pyDict[item.Key] = item.Value;
 			}
 		}
-		Utils.WriteJson(PPath.Join(text, version_id + ".json"), pyDict);
+		// 版本 json 是「已安装」的唯一标记(Instance.HasVersion / 版本列表都只认它),
+		// 所以**必须最后写**:先写 json 再下 jar/库/资源,中途取消或断网就留下一个
+		// 「json 在、jar 没有」的半成品,启动时才报「客户端 jar 缺失」,而且重装前一直坏着。
+		// 写到最后一步:任何一步失败都不会新增半成品;失败时旧 json(若有)保持原样。
+		string jsonPath = PPath.Join(text, version_id + ".json");
 		if (Py.Truthy(vjson.Get("inheritsFrom")))
 		{
 			string text2 = Py.Str(vjson["inheritsFrom"]);
-			if (!instance.HasVersion(text2))
+			// 父版本半装(老版本安装器留下的 json 在、jar 不在)要补装,而不是当成现成的
+			if (!instance.IsVersionComplete(text2))
 			{
 				on_progress?.Invoke("安装依赖版本 " + text2, 0L, 1L);
 				PyDict vjson2 = _load_parent_json(text2);
@@ -635,6 +640,7 @@ public class Installer
 			_install_assets(pyDict2, force);
 		}
 		_install_logging(pyDict2);
+		Utils.WriteJson(jsonPath, pyDict);
 		instance.SetMeta("mc_version", version_id);
 		Utils.log.Info("版本 %s 安装完成 -> %s", version_id, text);
 	}
@@ -1453,7 +1459,7 @@ public class Installer
 		string text = Py.Str(o);
 		string text2 = Py.Str(Py.Or(profile.Get("minecraft"), pyDict.Get("inheritsFrom"), mc_version));
 		_note("Forge 版本 id=" + text + "，依赖原版 " + text2, 0L, 1L);
-		if (!instance.HasVersion(text2))
+		if (!instance.IsVersionComplete(text2))
 		{
 			_note("安装 Minecraft " + text2, 0L, 1L);
 			InstallVersion(text2, force);
@@ -1749,7 +1755,7 @@ public class Installer
 		}
 		string text = Py.Str(o);
 		string text2 = Py.Str(Py.Or(pyDict.Get("minecraft"), mc_version));
-		if (!instance.HasVersion(text2))
+		if (!instance.IsVersionComplete(text2))
 		{
 			on_progress?.Invoke("安装 Minecraft " + text2, 0L, 1L);
 			InstallVersion(text2, force);

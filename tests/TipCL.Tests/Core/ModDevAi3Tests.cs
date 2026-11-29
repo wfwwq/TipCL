@@ -322,7 +322,19 @@ public class ModDevTaskPersistenceTests
         // 扫全目录会把别人的中间文件算到这条断言头上(CI 上偶发,本地单跑永远不复现)。
         string storeName = Path.GetFileName(ModDevTasks.StorePath);
         string cache = Path.Combine(home.Dir, "cache");
-        Assert.Empty(Directory.GetFiles(cache, "." + storeName + ".*.tmp"));  // 临时文件 + 原子替换,不留残渣
+        // 临时文件 + 原子替换,不留残渣。刚结束的后台任务可能还有一个 Persist 在飞行中(它先落 tmp 再替换),
+        // Windows 上时序更松,所以给两秒窗口:最终必须干净,但不能因为「正好赶上一次写」而误判。
+        string[] litter = Array.Empty<string>();
+        for (int i = 0; i < 20; i++)
+        {
+            litter = Directory.GetFiles(cache, "." + storeName + ".*.tmp");
+            if (litter.Length == 0)
+            {
+                break;
+            }
+            Thread.Sleep(100);
+        }
+        Assert.Empty(litter);
         ModDevTasks.ReloadForTests();
         Assert.Equal("failed", Py.S((await ModDevTasks.StatusAsync(tasks.Last().Id, 0, 0)).Get("state")));   // 59 号 ok=false
         Assert.Equal("not_found", Py.S((await ModDevTasks.StatusAsync(tasks[0].Id, 0, 0)).Get("error")));
