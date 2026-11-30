@@ -168,7 +168,13 @@ public static class ToolMeta
         {
             return null;
         }
-        return Map.TryGetValue(key, out ToolMetaInfo? value) ? value : null;
+        if (Map.TryGetValue(key, out ToolMetaInfo? value))
+        {
+            return value;
+        }
+        // 插件注册的 AI 工具：元信息跟着插件声明走（没声明副作用的按写操作处理，见 PluginToolEntry.Meta）。
+        // 与 Windows 版 ToolMeta.Get 用 PluginTools.DeclaredMeta 兜底是同一条路。
+        return TipCL.Core.Plugins.PluginTools.Get(key)?.Meta();
     }
 }
 

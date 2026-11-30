@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -378,6 +379,16 @@ public static class Tools
             }
             // 写操作不在关键词表里时:只有明确下命令才带(纯提问不给写工具,减少误装)
             if (!ToolMeta.Get(name)!.@readonly && action && !question)
+            {
+                result.Add(schema);
+            }
+        }
+        // 插件注册的 AI 工具:只出现一次(按名字去重),不看关键词 —— 插件自己决定它常驻。
+        // 子代理只读过滤在 AiAgent.FilterSubagentTools 里另做,这里不做第二套判据。
+        foreach (object schema in PluginTools.Schemas())
+        {
+            string name = SchemaName(schema);
+            if (name.Length > 0 && result.All(s => SchemaName(s) != name))
             {
                 result.Add(schema);
             }
