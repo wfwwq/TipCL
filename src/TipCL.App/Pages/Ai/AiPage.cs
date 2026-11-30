@@ -61,6 +61,13 @@ public sealed partial class AiPage : PageBase
     private readonly Border _ringHost = new() { VerticalAlignment = VerticalAlignment.Center };
 
     private readonly TextBlock _usageLabel = UiClass.Small("");
+
+    /// <summary>测试用：当前对话 id / 已装载的历史条数 / 气泡数（ai.chats.open 的聚焦断言用）。</summary>
+    internal string ChatIdForTest => _chatId;
+
+    internal int HistoryCountForTest => _history.Count;
+
+    internal int BubbleCountForTest => _bubbles.Count;
     private List<SlashCommand> _slashItems = new();
     private int _slashSel = -1;
     private string _chatId = "";
@@ -462,6 +469,47 @@ public sealed partial class AiPage : PageBase
         }
         _empty.IsVisible = _bubbles.Count == 0;
         RefreshInputState();
+    }
+
+    /// <summary>
+    /// 插件 ai.chats.open：切到存档里的某个对话（与 NewChat 同一套历史/存档路径）。
+    /// view 只记在对话行上；Linux 版没有 aiView 标签承载，不假装切了插件视图。
+    /// </summary>
+    internal void OpenPluginChat(string chatId, string view)
+    {
+        if (string.IsNullOrEmpty(chatId))
+        {
+            return;
+        }
+        if (_run != null)
+        {
+            ToastHost.Show(I18nCore.Tr("先停止再切换"), "", ToastKind.Warning);
+            return;
+        }
+        PyDict data = Store.Load();
+        if (Store.GetChat(data, chatId) == null)
+        {
+            ToastHost.Show(I18nCore.Tr("对话不存在"), chatId, ToastKind.Warning);
+            return;
+        }
+        SaveChatHistory();
+        // SaveChatHistory 会重写存档；这里必须重新读，否则 SetActive 会把刚存的这一轮盖回去
+        data = Store.Load();
+        Store.SetActive(data, chatId);
+        _chatId = chatId;
+        _chatLoaded = true;
+        _history.Clear();
+        _history.Add(AiAgent.SystemMessage(_runner.Instance));
+        PyDict? chat = Store.GetChat(Store.Load(), chatId);
+        if (chat != null)
+        {
+            _history.AddRange(Store.ApiMessages(Py.ListOr(chat.Get("messages"))));
+        }
+        RenderHistory();
+        _empty.IsVisible = _bubbles.Count == 0;
+        RefreshInputState();
+        RefreshUsage(Usage.Get(chatId), _history);
+        _ = view;
     }
 
     /// <summary>新对话:把当前对话留在存档里,再开一个空对话。</summary>

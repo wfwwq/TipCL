@@ -38,6 +38,8 @@ public partial class MainWindow : Window
         TitleBarHost.TabClicked += (_, id) => Navigate(id);
         TitleBarHost.ThemeToggleClicked += (_, _) => ToggleTheme();
         TitleBarHost.AiClicked += (_, _) => Navigate("ai");            // Windows: AiBtn → AiPage
+        // 插件 ai.chats.open：切到 AI 页并装载插件指定的对话（事件在 UI 线程上触发）
+        TipCL.App.Common.Plugins.PluginChatFocus.Requested += ShowPluginChat;
         TitleBarHost.AccountClicked += (_, _) => Navigate("account");  // Windows: AccBtn → AccountPage
         Pages.Library.LibraryPage.NavRequested += id => Navigate(id); // M2-B2:实例库页内跳转(双击版本 → 启动页)
         bool savedDark = false;
@@ -371,6 +373,20 @@ public partial class MainWindow : Window
 
     /// <summary>是否深色主题。</summary>
     public bool IsDark => _isDark;
+
+    /// <summary>插件 ai.chats.open：切到 AI 页，并把指定对话装进页面。</summary>
+    public void ShowPluginChat(string chatId, string view)
+    {
+        if (string.IsNullOrEmpty(chatId))
+        {
+            return;
+        }
+        Navigate("ai");
+        if (GetPage("ai") is TipCL.App.Pages.Ai.AiPage page)
+        {
+            page.OpenPluginChat(chatId, view);
+        }
+    }
 
     /// <summary>切换到指定页。</summary>
     public void Navigate(string id, bool instant = false)

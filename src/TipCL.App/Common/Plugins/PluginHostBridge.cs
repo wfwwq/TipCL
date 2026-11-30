@@ -18,6 +18,7 @@ using System.Linq;
 using System.Threading;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
 
 namespace TipCL.App.Common.Plugins;
@@ -63,6 +64,16 @@ public static class PluginHostBridge
             {
                 PluginFacade.Host.Runtime.Api.Launcher = new PluginLauncherBackend(InProcessApi.Instance);
                 PluginFacade.Host.Runtime.Api.Ui = new PluginUiBackend();
+                // host.hello 的 theme：宿主启动时的初始视图用当前主题（此后由 theme.changed 更新）
+                PluginFacade.Host.Runtime.HelloTheme = () => PyDict.Of(
+                    "mode", TipCL.App.Ui.Ui.IsDark ? "dark" : "light",
+                    "colors", PyDict.Of("accent", ThemeService.CurrentColor));
+                // 插件 AI 会话的工具后端：与 AI 页同一套 IApi；写操作确认由 PluginHostApi 走 Ui.Confirm。
+                PluginFacade.Host.Runtime.Api.Sessions.RunnerFactory = () => new ToolRunner(new PluginApiToolBackend())
+                {
+                    Instance = Py.S(Instances.EffectiveDefault()),
+                    Log = line => AppLog.Info("插件 AI 会话：" + line),
+                };
             }
             catch (Exception ex)
             {
@@ -269,5 +280,12 @@ public static class PluginHostBridge
         Publish("theme.changed", PyDict.Of(
             "mode", TipCL.App.Ui.Ui.IsDark ? "dark" : "light",
             "colors", PyDict.Of("accent", ThemeService.CurrentColor)));
+    }
+
+    /// <summary>插件 AI 回合的工具后端：与 AI 页同样的 IApi 门面。</summary>
+    private sealed class PluginApiToolBackend : ToolRunner.IBackend
+    {
+        public System.Threading.Tasks.Task<T?> CallAsync<T>(string method, object? args = null, System.Threading.CancellationToken ct = default)
+            => InProcessApi.Instance.CallAsync<T>(method, args, ct);
     }
 }

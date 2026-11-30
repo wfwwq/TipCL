@@ -72,6 +72,12 @@ public sealed class PluginUiBackend : IPluginUiBackend
         ShellOpen.Url(url);
     }
 
+    /// <summary>ai.chats.open：请 MainWindow 切到 AI 页并装载这个对话（UI 线程上执行）。</summary>
+    public void OpenChat(string plugin, string chatId, string view)
+    {
+        PluginChatFocus.Request(chatId, view);
+    }
+
     /// <summary>
     /// 打开本插件的页面贡献：走 <see cref="PluginFacade.Dispatch"/>（现有页面分发口），
     /// 它回 openInBrowser 就直接开浏览器；找不到这个页面 → invalid_args（不假装打开了别的页）。
