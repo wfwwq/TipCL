@@ -747,9 +747,13 @@ public class PluginHostAiTests
 		Assert.Contains(list.OfType<PyDict>(), p => Py.S(p.Get("id")) == "plugin:test-plugin/game" && Py.S(p.Get("name")) == "游戏助手");
 		Assert.Equal("只聊游戏。", AiPresets.Get("plugin:test-plugin/game")!.SystemPrompt);
 
-		// 持久化：清内存后从 ai_presets.json 读回来
+		// 持久化：清内存后从 ai_presets.json 读回来；maxRounds 与 -1（用全局设置）都要原样
+		PyDict plain = (PyDict)env.Api.Handle("test-plugin", "presets.register", PyDict.Of("preset", PyDict.Of("id", "plain", "name", "P")))!;
+		Assert.Equal("plugin:test-plugin/plain", Py.S(plain.Get("id")));
 		AiPresets.Reset();
-		Assert.NotNull(AiPresets.Get("plugin:test-plugin/game"));
+		AiPreset reloaded = AiPresets.Get("plugin:test-plugin/game")!;
+		Assert.Equal(3L, reloaded.MaxRounds);
+		Assert.Equal(-1L, AiPresets.Get("plugin:test-plugin/plain")!.MaxRounds);
 
 		env.Api.Handle("test-plugin", "presets.unregister", PyDict.Of("id", "game"));
 		Assert.Null(AiPresets.Get("plugin:test-plugin/game"));

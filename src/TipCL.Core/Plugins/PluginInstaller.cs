@@ -188,6 +188,13 @@ public sealed class PluginInstaller
 			TryDeleteFile(_dirs.SecretsFile(id));
 		}
 		_store.Remove(id);
+		try
+		{
+			TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
+		}
+		catch (Exception)
+		{
+		}
 		return r;
 	}
 

@@ -147,7 +147,7 @@ public sealed class AiPreset
 	public PyDict ToRaw()
 	{
 		PyDict tools = PyDict.Of("include", ToolInclude.Cast<object>().ToList(), "exclude", ToolExclude.Cast<object>().ToList(), "builtin", Builtin);
-		return PyDict.Of(
+		PyDict raw = PyDict.Of(
 			"id", Id,
 			"plugin", Plugin,
 			"name", Name,
@@ -156,9 +156,14 @@ public sealed class AiPreset
 			"systemPrompt", SystemPrompt,
 			"replaceSystemPrompt", ReplaceSystemPrompt,
 			"includeRuntimeContext", IncludeRuntimeContext,
-			"maxRounds", MaxRounds,
 			"view", View,
 			"tools", tools);
+		// -1 = 用全局设置；不落盘，免得重读时被 Math.Max(0, …) 变成 0（0 = 不限步数）
+		if (MaxRounds >= 0)
+		{
+			raw["maxRounds"] = MaxRounds;
+		}
+		return raw;
 	}
 }
 
@@ -197,10 +202,15 @@ public static class AiPresets
 
 	public static bool Unregister(string plugin, string id)
 	{
+		string full = (id ?? "").StartsWith("plugin:", StringComparison.Ordinal) ? id : AiPreset.MakeFullId(plugin, id);
 		lock (Lock)
 		{
 			EnsureLoadedLocked();
-			bool removed = Presets.Remove(AiPreset.MakeFullId(plugin, id));
+			if (!Presets.TryGetValue(full, out AiPreset? p) || p.Plugin != plugin)
+			{
+				return false;
+			}
+			bool removed = Presets.Remove(full);
 			if (removed)
 			{
 				SaveLocked();

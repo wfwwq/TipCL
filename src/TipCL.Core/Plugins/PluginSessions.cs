@@ -410,6 +410,9 @@ public sealed class PluginSessions
 				}
 				AppendEvent(chatId, "assistant/message", PyDict.Of("message", PyDict.Of("role", "assistant", "content", content)));
 				lastToolText = current;
+				// 下一轮模型请求从空的正文与推理状态开始（Windows 的 NewRequest 同一口径）
+				visible.Clear();
+				splitter.Reset();
 				AppendEvent(chatId, "tool/start", PyDict.Of("callId", ev.Call?.id ?? "", "name", ev.Name, "label", ev.Text.Length > 0 ? ev.Text : ev.Name));
 				break;
 			}
@@ -658,6 +661,11 @@ public sealed class PluginSessions
 	private sealed class ThinkSplitter
 	{
 		private bool _inThink;
+
+		public void Reset()
+		{
+			_inThink = false;
+		}
 
 		public void Feed(string piece, Action<string, string> emit)
 		{

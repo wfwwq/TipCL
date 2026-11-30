@@ -127,6 +127,19 @@ public sealed class PluginLlm
 		return rows;
 	}
 
+	/// <summary>停掉某个插件所有在跑的请求（插件卸载 / 宿主退出时用）。</summary>
+	public void AbortAll(string plugin)
+	{
+		string prefix = (plugin ?? "") + "\n";
+		foreach (KeyValuePair<string, HttpCancel> kv in _active)
+		{
+			if (kv.Key.StartsWith(prefix, StringComparison.Ordinal))
+			{
+				kv.Value.Abort();
+			}
+		}
+	}
+
 	public void Abort(string plugin, string requestId)
 	{
 		if (string.IsNullOrEmpty(requestId))

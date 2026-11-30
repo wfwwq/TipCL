@@ -273,6 +273,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_perms.Remove(id);
 			h = _host;
 		}
+		try
+		{
+			_api.Llm.AbortAll(id);
+		}
+		catch (Exception)
+		{
+		}
 		if (wasLoaded && h != null && h.Running)
 		{
 			try
@@ -522,6 +529,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			{
 				_subs.Remove(id);
 				_perms.Remove(id);
+				try
+				{
+					_api.Llm.AbortAll(id);
+				}
+				catch (Exception)
+				{
+				}
 				try
 				{
 					TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
