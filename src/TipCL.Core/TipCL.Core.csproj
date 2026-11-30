@@ -42,4 +42,17 @@
     <EmbeddedResource Include="Resources\locales\zh_CN.json" LogicalName="TipCL.Core.locales.zh_CN.json" />
   </ItemGroup>
 
+  <!--
+    Node 插件宿主脚本（DESIGN §3.1）。来源是 windos/src/TipCL/Resources/plugin-host 的
+    **明文**副本（不带 .gz：Windows 侧那份 gz 是打包体积的妥协，Linux 直接读明文资源）。
+    形状必须与 Windows 的 HostResourcePrefix 对齐：`TipCL.Core.plugin-host.<name>.<ext>`，
+    NodeRuntime.HostResources() 按这个前缀枚举；写成子目录形状(带 RecursiveDir)会让
+    ExtractHost 释放出来的相对路径带目录，宿主脚本之间的 './host-rpc.mjs' 就断了。
+    ⚠️ tipcl-plugin.d.ts 有两个点，CoreResources.ListDir() 会把它滤掉(只认单点)，
+    所以 HostResources() 用 GetManifestResourceNames() 枚举，别改成 ListDir。
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\plugin-host\*" LogicalName="TipCL.Core.plugin-host.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>
