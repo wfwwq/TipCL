@@ -3944,5 +3944,13 @@
  "清理缓存 / 日志 / 临时文件;不动游戏目录与存档": "Clears cache, logs and temp files; leaves game folders and saves alone",
  "版本与依赖库会导入该实例，原有版本不受影响": "Versions and libraries are imported into this instance; existing versions are untouched",
  "至少要选一个版本": "Pick at least one version",
- "进度看「下载任务」": "Track it in Tasks"
+ "进度看「下载任务」": "Track it in Tasks",
+ "Node 插件可以运行;.NET 插件不行": "Node plugins can run; .NET plugins cannot",
+ "Node 插件已能执行;.NET 插件与内嵌网页仍不可用": "Node plugins can already run; .NET plugins and embedded web views are still unavailable",
+ "Node 插件由独立的 node 宿主子进程执行(本机没有 Node {0}+ 时会下载便携版);": "Node plugins run in a separate node host process (a portable Node {0}+ is downloaded when missing);",
+ "凭据要交给插件宿主保管并只在插件进程里读取。Linux 第一阶段的宿主 API 还没有凭据接口,": "Credentials are kept by the plugin host and only read inside the plugin process. The phase-1 host API on Linux has no credentials interface yet,",
+ "可用:自动查找 Node {0}+(PATH / runtime/node),必要时下载便携版": "Available: finds Node {0}+ automatically (PATH / runtime/node) and downloads a portable copy when needed",
+ "插件代码跑在独立的 node 宿主子进程里;内嵌网页界面还没有移植,只能在浏览器打开。": "Plugin code runs in a separate node host process; the embedded web view has not been ported yet, so pages open in the browser.",
+ "插件没有给出可打开的网页地址。Linux 版还没有内嵌网页界面": "The plugin did not provide a web address to open. The Linux build has no embedded web view yet",
+ "第一阶段的宿主 API 还没接 LLM / 凭据接口,所以这里不提供「添加供应商」入口;已存在的记录只做展示。": "The phase-1 host API does not expose LLM / credentials yet, so there is no \"add provider\" entry here; existing records are read-only."
 }
