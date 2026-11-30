@@ -375,7 +375,8 @@ public static class OfficialMigrate
 		return list2;
 	}
 
-	public static PyDict Migrate(string officialRoot, object instanceName = null, bool wantVersions = true, bool wantAssets = true, bool wantAccounts = true)
+	/// <param name="versions">只导入这几份版本(null = 全部)；版本名来自 <see cref="ScanVersions"/>。</param>
+	public static PyDict Migrate(string officialRoot, object instanceName = null, bool wantVersions = true, bool wantAssets = true, bool wantAccounts = true, List<object> versions = null)
 	{
 		string text = PPath.Norm(officialRoot);
 		if (!IsDir(text))
@@ -390,7 +391,7 @@ public static class OfficialMigrate
 		PyDict pyDict = PyDict.Of("versions", new List<object>(), "accounts", new List<object>());
 		if (wantVersions)
 		{
-			pyDict["versions"] = ImportVersions(text, instanceName);
+			pyDict["versions"] = ImportVersions(text, instanceName, versions);
 		}
 		if (wantAssets)
 		{

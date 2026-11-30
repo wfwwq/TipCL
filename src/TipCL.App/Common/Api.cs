@@ -1391,14 +1391,18 @@ public sealed class InProcessApi : IApi
                 {
                     string src = OfficialMigrate.OfficialDir();
                     prog.Log("正在从 " + src + " 迁移...");
-                    List<object> found = OfficialMigrate.ScanVersions(src);
+                    // versions 非空 = 用户只勾了这几份（界面按 scan_official_versions 的结果给勾选框）；
+                    // 不传就是整份搬，与旧行为一致。
+                    List<object> picked = Py.ListOr(args.Get("versions"))
+                        .Select(v => (object)Py.S(v)).Where(v => v != null && v.ToString()!.Length > 0).ToList();
+                    List<object> found = picked.Count > 0 ? picked : OfficialMigrate.ScanVersions(src);
                     if (found.Count == 0)
                     {
                         prog.Log(I18nCore.Tr("未发现版本"));
                         throw new InstanceError(I18nCore.Tr("无版本可导入"));
                     }
                     prog.Report(Py.Fmt(I18nCore.Tr("导入 {0} 个版本（含依赖库）"), (long)found.Count), 1, 3);
-                    PyDict res = OfficialMigrate.Migrate(src, args.Get("instance"));
+                    PyDict res = OfficialMigrate.Migrate(src, args.Get("instance"), versions: picked.Count > 0 ? picked : null);
                     var versions = Py.ListOr(res.Get("versions"));
                     var accs = Py.ListOr(res.Get("accounts"));
                     prog.Report(I18nCore.Tr("完成"), 3, 3);
