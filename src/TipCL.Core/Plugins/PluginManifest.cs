@@ -82,6 +82,12 @@ public sealed class PluginManifest
 	// WidgetRegistry.PluginKindBlock 与 PluginBlocks 都按 "block" 取贡献,补上即对齐。
 	private static readonly HashSet<string> UiKinds = new HashSet<string> { "page", "aiView", "dashCard", "block", "overlay", "settings", "action" };
 
+	/// <summary>ui.register 允许的 kind（Node 宿主运行时的校验与此共用一张表）。</summary>
+	public static bool IsUiKind(string kind)
+	{
+		return kind != null && UiKinds.Contains(kind);
+	}
+
 	public PyDict Raw { get; private set; }
 
 	public string Id { get; private set; }

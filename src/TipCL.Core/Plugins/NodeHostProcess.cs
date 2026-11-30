@@ -288,6 +288,18 @@ public sealed class RestartPolicy
 
 	public Func<DateTime> Now = () => DateTime.UtcNow;
 
+	/// <summary>当前窗口里记了几次崩溃（诊断/测试用）。</summary>
+	public int Crashes
+	{
+		get
+		{
+			lock (_crashes)
+			{
+				return _crashes.Count;
+			}
+		}
+	}
+
 	/// <summary>记录一次崩溃，返回是否还应该重启。</summary>
 	public bool RecordCrash()
 	{

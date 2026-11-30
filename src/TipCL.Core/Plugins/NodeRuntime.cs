@@ -355,7 +355,12 @@ public static class NodeRuntime
 	/// <summary>node-v22.11.0-linux-x64.tar.gz → 22.11.0；不认识的形状返回 null。</summary>
 	public static string VersionFromTarball(string file)
 	{
-		string[] parts = Path.GetFileName(file ?? "").Split('-');
+		string name = Path.GetFileName(file ?? "");
+		if (!name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+		string[] parts = name.Split('-');
 		if (parts.Length >= 3 && parts[0] == "node")
 		{
 			string v = parts[1].TrimStart('v');

@@ -2,8 +2,8 @@
 // M4-H P6:从 PluginsPage.cs 拆出,与 Windows 版 Pages/Plugins/PluginsPage.Dev.cs 同名同分段。
 //
 // 与参考版的差别(见 docs/PARITY.md §7.1/§7.2):
-// - 参考版的「运行环境」卡显示 Node 宿主是否已下载、页面 token、WebView2 状态;Linux 版不内置 Node 宿主、
-//   不引 WebView,卡片如实写「没有插件运行时」,并把原因(两份契约各自的阻塞点)写清楚。
+// - 参考版的「运行环境」卡显示 Node 宿主是否已下载、页面 token、WebView2 状态;Linux 版已有 Node 宿主
+//   (Core.Plugins.PluginRuntime 的 node 子进程),但网页界面仍不内嵌,卡片把这两件事分开写清楚。
 // - 参考版的「模型供应商」是给插件直接调模型的(PluginLlm);没有插件进程就没有消费者,
 //   所以不提供「添加供应商」按钮(不做点了没用的入口),只列已存在的记录。
 using System;
@@ -53,18 +53,18 @@ public sealed partial class PluginsPage
             U.Small(I18nCore.Tr("也可以直接把插件 zip 或文件夹拖进这个页面。"))));
 
         var runtime = U.Card(U.V(6,
-            U.Section(I18nCore.Tr("运行环境"), "Linux 版没有内置插件运行时,插件代码不会被执行"),
+            U.Section(I18nCore.Tr("运行环境"), I18nCore.Tr("Node 插件已能执行;.NET 插件与内嵌网页仍不可用")),
             U.V(2,
-                U.Field("Node 插件", U.Muted("没有 Node 宿主:不内置 Node / npm,也不引入 CEF / WebKitGTK"), null, 140),
+                U.Field("Node 插件", U.Txt(string.Format(I18nCore.Tr("可用:自动查找 Node {0}+(PATH / runtime/node),必要时下载便携版"), TipCL.Core.Plugins.NodeRuntime.MinMajor), 13), null, 140),
                 U.Field(".NET 插件", U.Muted("参考契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程加载不了"), null, 140),
                 U.Field("网页界面", U.Muted("没有内置网页视图;插件给出的地址可以在浏览器里打开"), null, 140),
-                U.Field("文件管理", U.Txt("可用:安装 / 更新 / 卸载 / 启停落盘 / 日志 / 数据目录", 13), null, 140)),
-            U.Small("也就是说:插件文件能装能卸,但不会有插件代码在本进程里跑。参考版这里显示的是 Node 宿主、页面令牌与 WebView2 状态。")));
+                U.Field("文件管理", U.Txt("可用:安装 / 更新 / 卸载 / 启停 / 日志 / 数据目录", 13), null, 140)),
+            U.Small(I18nCore.Tr("插件代码跑在独立的 node 宿主子进程里;内嵌网页界面还没有移植,只能在浏览器打开。"))));
 
         var providers = U.Card(U.V(8,
             U.Section(I18nCore.Tr("模型供应商"), "给插件直接调用模型用的 OpenAI 兼容端点(参考版由插件宿主消费)"),
             _providerHost,
-            U.Small("没有插件运行时就没有消费者,所以这里不提供「添加供应商」入口;已存在的记录只做展示。")));
+            U.Small(I18nCore.Tr("第一阶段的宿主 API 还没接 LLM / 凭据接口,所以这里不提供「添加供应商」入口;已存在的记录只做展示。"))));
 
         _logBox.Height = 300;
         _logPick.SelectionChanged += delegate { _ = LoadLogAsync(); };

@@ -20,6 +20,8 @@ using TipCL.Core.Plugins;
 using Xunit;
 using Xunit.Abstractions;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.Tests.App;
 
 public class R32DegfixBlockTests : IDisposable

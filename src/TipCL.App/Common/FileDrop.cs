@@ -23,6 +23,8 @@ using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.App.Common;
 
 /// <summary>把拖进来的文件认出来并落到对应安装链。</summary>

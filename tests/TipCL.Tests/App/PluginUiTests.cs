@@ -1,6 +1,6 @@
 // M4-H P6/P8:插件外壳接线测试。
 // 覆盖:界面贡献快照(PluginUi)、动态顶部页签(P8)、plugin: 页面路由、以及
-// 「Linux 版没有插件运行时」这条诚实口径(启用/启动必须如实报错,不做假成功)。
+// 「.NET 插件在 Linux 跑不起来 / Node 插件已经能跑」这条诚实口径。
 // 插件目录写进测试隔离的 TIPCL_HOME,用唯一 id,收尾删掉。
 using System;
 using System.IO;
@@ -11,6 +11,8 @@ using TipCL.App.Shell;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 using Xunit;
+
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
 
 namespace TipCL.Tests.App;
 
@@ -101,18 +103,18 @@ public class PluginUiTests : IDisposable
         Assert.Equal("launch", win.CurrentPageId);
     });
 
-    /// <summary>没有 host 的运行环境:启动/启用必须如实说清「不会被执行」,不许假成功。</summary>
+    /// <summary>
+    /// 语义变更:Node 插件已经有运行时(Core.Plugins.PluginRuntime 的宿主子进程),门面不能再报
+    /// 「不会被执行」。App 测试里不拉真宿主:CI 可能没有 Node,同步启动还会触发便携版下载;
+    /// 真启动的端到端证据在 Core/PluginRuntimeTests。
+    /// </summary>
     [Fact]
-    public void NodePlugin_StartReportsNoRuntime() => TestApp.Run(() =>
+    public void NodePlugin_EnableReportsRunnable() => TestApp.Run(() =>
     {
         WritePlugin("{}");
-        var started = PluginRuntime.Start(_id);
-        Assert.False(Py.Truthy(started.Get("ok")));
-        Assert.Contains("Node", Py.S(started.Get("error")));
-
         var enabled = PluginRuntime.SetEnabled(_id, true);
-        Assert.False(Py.Truthy(enabled.Get("runnable")), "Linux 上没有插件运行时,runnable 必须是 false");
-        Assert.Contains("不会被执行", Py.S(enabled.Get("reason")));
+        Assert.True(Py.Truthy(enabled.Get("runnable")), "Node 插件已有运行时,runnable 必须是 true");
+        Assert.Equal("", Py.S(enabled.Get("reason")));
         Assert.True(PluginRuntime.Host.StateStore.Get(_id)!.Enabled, "启用状态本身要落盘(文件级管理是真的)");
     });
 
