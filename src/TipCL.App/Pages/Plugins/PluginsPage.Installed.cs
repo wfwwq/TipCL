@@ -239,14 +239,22 @@ public sealed partial class PluginsPage
         name.Tip(p.Id);
         var sw = U.Switch(p.Enabled);
         sw.Tip(p.Enabled ? I18nCore.Tr("点击禁用") : I18nCore.Tr("点击启用"));
+        // 代码回弹开关时不要再走一遍处理器:否则「取消启用」会接着执行一次禁用,写日志还弹「已禁用」
+        bool reverting = false;
         sw.IsCheckedChanged += async delegate
         {
+            if (reverting)
+            {
+                return;
+            }
             bool on = sw.IsChecked == true;
             // 启用前逐项确认权限(安装时确认过的就不再问;老安装没有授权记录的会在这里补问一次)。
             List<string> need = on ? MissingPermissions(p) : new List<string>();
             if (need.Count > 0 && !await ConfirmEnableAsync(p, need))
             {
+                reverting = true;
                 sw.IsChecked = false;
+                reverting = false;
                 return;
             }
             try
@@ -270,7 +278,9 @@ public sealed partial class PluginsPage
             }
             catch (Exception ex)
             {
+                reverting = true;
                 sw.IsChecked = !on;
+                reverting = false;
                 ToastHost.Show(on ? I18nCore.Tr("启用失败") : I18nCore.Tr("禁用失败"), ex.Message, ToastKind.Error);
                 return;
             }

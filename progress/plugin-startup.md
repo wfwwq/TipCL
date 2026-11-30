@@ -61,7 +61,11 @@
    对话框列出 `ui / launcher / system` 三条（带中文说明）、`system` 红色警示、按钮「取消 / 允许并启用」。
    点允许后插件真的起来（`plugin-logs/hello.log` 只有「已启用 / 已启动」，无错误），
    插件的 `apply()` 跑完（`enabled.txt` 落盘，说明 `ui.toast` 也成功）。
-3. 这轮真机跑出两个**真 bug**，都已修：
+3. **取消路径**：同一剧本改成点「取消」，开关回弹到「点击启用」、徽标「已禁用」，
+   `plugins.json` 仍是 `enabled:false`、`granted` 仍为空，`plugin-logs/` 里一条记录都没有
+   （没启动、也没有多出一次禁用）。这轮顺带修掉一个回弹副作用：代码把开关拨回去会再触发一次
+   `IsCheckedChanged`，于是「取消启用」会接着执行一次禁用并弹「已禁用」——加了 `reverting` 闸门。
+4. 这轮真机跑出两个**真 bug**，都已修：
    - `--visual-tour` 的接线漏了 `PluginHostBridge.Init()`，巡检里插件调 `ui.*` 回 `unsupported`
      （已补进 `VisualTour` 的生产同序接线）；
    - `PluginsPage.Installed.InfoFromDir` 把状态**写死**成 `"stopped"`，插件真在跑也显示「已停止」
