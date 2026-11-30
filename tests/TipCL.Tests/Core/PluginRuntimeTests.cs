@@ -556,8 +556,10 @@ public class PluginRuntimeTests
 		using PluginHost host = new PluginHost(env.Dirs, "1.3.0");
 		// 每次 Start 都把当前的宿主弄崩；崩溃结算可能落在下一次 Start 的“死连接”检查里，
 		// 所以以 CrashCount 为准循环到策略放弃（上限防止一个真 bug 变成死循环）。
+		// 循环到策略真的「放弃」为止：崩溃结算与放弃判定不一定落在同一次 Start 上
+		// （Windows runner 上就撞到过 CrashCount 已经 4 但 HostError 还是空的时序）
 		int attempts = 0;
-		while (host.Runtime.CrashCount <= 3 && attempts < 12)
+		while (!host.Runtime.HostError.Contains("崩溃超过") && attempts < 12)
 		{
 			int before = host.Runtime.CrashCount;
 			PyDict r = host.Start("runtime-crash");
