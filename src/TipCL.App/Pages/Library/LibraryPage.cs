@@ -841,23 +841,43 @@ public sealed class LibraryPage : PageBase
             return;
         }
 
-        // 后端 migrate_official_launcher 的入参只有目标实例名（Common/Api.cs:1340：整份
-        // .minecraft 的 versions 一起搬），没有「只导某几个版本」的参数；所以这里让用户选的是
-        // **落到哪个实例**，版本清单只作展示 —— 造一个版本勾选框会是个点了没用的假开关。
         List<string> targets = _instances.Select(i => i.Name).ToList();
         if (!targets.Contains("default")) targets.Add("default");
         ComboBox target = UiClass.Combo(targets, targets.Contains(_folder) ? _folder : "default");
-        string shown = string.Join(I18nCore.Tr("、"), versions.Take(8)) + (versions.Count > 8 ? " …" : "");
+
+        // 版本可以只勾一部分：后端 migrate_official_launcher 的 versions 参数非空就只搬这几份，
+        // 不传才是整份搬（旧行为）。默认全选 —— 多数人是从官方启动器整体搬家。
+        var picks = new List<(string Name, CheckBox Box)>();
+        var list = UiClass.V(4);
+        foreach (string v in versions)
+        {
+            CheckBox box = UiClass.Check(v, true);
+            picks.Add((v, box));
+            list.Children.Add(box);
+        }
+        var scroll = new ScrollViewer
+        {
+            Content = list,
+            MaxHeight = 220,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
         var body = UiClass.V(8,
             UiClass.Muted(Py.Fmt(I18nCore.Tr("检测到：{0}"), dir)).Wrap(),
-            UiClass.Small(Py.Fmt(I18nCore.Tr("可导入 {0} 个版本：{1}"), (long)versions.Count, shown)).Wrap(),
+            UiClass.Small(Py.Fmt(I18nCore.Tr("可导入 {0} 个版本，勾选要搬过来的："), (long)versions.Count)).Wrap(),
+            UiClass.Field(I18nCore.Tr("版本"), scroll, I18nCore.Tr("依赖库与资源会一起搬过来"), 78),
             UiClass.Field(I18nCore.Tr("导入到实例"), target, I18nCore.Tr("版本与依赖库会导入该实例，原有版本不受影响"), 78));
         if (!await Dlg.Ask(I18nCore.Tr("导入官方启动器"), body, I18nCore.Tr("开始导入"))) return;
 
+        List<string> selected = picks.Where(p => p.Box.IsChecked == true).Select(p => p.Name).ToList();
+        if (selected.Count == 0)
+        {
+            Toast(I18nCore.Tr("没有勾选任何版本"), I18nCore.Tr("至少要选一个版本"), ToastKind.Warning);
+            return;
+        }
         string instance = target.SelectedItem as string ?? "default";
         // 后端自己起任务（返回 task_id），所以这里不用 StartTaskAsync 再包一层 ——
         // 多包一层只会得到一个立刻结束的父任务，进度与失败都落在子任务上。
-        string taskId = await Api.CallAsync<string>("migrate_official_launcher", new { instance }) ?? "";
+        string taskId = await Api.CallAsync<string>("migrate_official_launcher", new { instance, versions = selected }) ?? "";
         WatchTask(taskId, I18nCore.Tr("导入完成"));
         Toast(I18nCore.Tr("已开始导入"), I18nCore.Tr("进度看「下载任务」"), ToastKind.Success);
     }
