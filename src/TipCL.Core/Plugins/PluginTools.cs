@@ -287,7 +287,6 @@ public static class PluginTools
 				required.Add(kv.Key);
 			}
 			f.Pop("optional");
-			f.Remove("required");
 			props[kv.Key] = f;
 		}
 		PyDict schema = PyDict.Of("type", "object", "properties", props);
