@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 
@@ -203,6 +204,22 @@ public static class LaunchCore
         var lc = McLauncher.BuildLaunchCommand(inst, version, props, javaPath, memoryMb, res[0], res[1], extraGameArgs, prep["jvm_args"], gameDir, props.Get("authlib_api"));
         gameDir = lc.game_dir;
 
+        // 插件 launch.before 钩子：可以改 Java / JVM 参数 / 游戏参数 / 环境变量（DESIGN §4）。
+        // 钩子自己出错只记一行日志 —— 绝不能让游戏起不来。
+        PyDict pluginEnv = null;
+        try
+        {
+            var hooked = TipCL.Core.Plugins.LaunchHooks.Before(
+                lc.cmd, Py.S(versionJson.Get("mainClass")), inst.name, version,
+                PyDict.Of("name", Py.S(props.Get("name")), "type", Py.S(Py.Or(props.Get("user_type"), "offline"))), Log);
+            lc.cmd = hooked.cmd;
+            pluginEnv = hooked.env;
+        }
+        catch (Exception exHook)
+        {
+            Log("[插件] " + I18nCore.Tr("启动前钩子出错，已忽略：") + exHook.Message); // i18n:ignore(日志前缀)
+        }
+
         Log("实际启动: " + lc.cmd[0]);
         Log(I18nCore.Tr("正在启动游戏进程…"));
         progress.Report(I18nCore.Tr("游戏启动中"), 3, 4);
@@ -212,8 +229,10 @@ public static class LaunchCore
         {
             Log(line);
             api.RaiseEvent(new ApiEvent { Event = "log", Message = line });
+            // game.log 只在有插件订阅时才推（这一行每条 stdout/stderr 都会走到）
+            PluginHostBridge.PublishIfAny("game.log", PyDict.Of("instance", instName, "line", line));
         }
-        var gp = new GameProcess(lc.cmd, gameDir, GameLine, null, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
+        var gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
         lock (_gameLock) _gameProc = gp.proc;
         // AI3-moddev:按启动任务 id 登记这个进程(run_test_launch 只关自己那次 launch_game 拉起的进程,
         // 开了「允许多开」时不误关用户正在玩的别的实例)。任务在登记前已被取消(测试启动超时 / 用户点了取消)
@@ -227,6 +246,7 @@ public static class LaunchCore
         long pid = 0;
         try { pid = gp.proc.Id; } catch (Exception) { }
         api.RaiseEvent(new ApiEvent { Event = "game_started", Message = instName, Text = version, Current = pid });
+        TipCL.Core.Plugins.PluginHooks.Fire("launch.after", PyDict.Of("instance", instName, "version", version, "pid", pid));
         gp.StartReaders();
 
         PlaytimeTracker playtime = null;
@@ -261,6 +281,8 @@ public static class LaunchCore
         Log("游戏已退出，退出码 " + Py.Str(exitCode));
         LaunchFlow.RunHook(Py.Str(Py.Or(settings.Get("post_launch"), "")), gameDir, Log);
         PyDict crash = Crash.AnalyzeLaunch(inst, exitCode, gp.LastLines(), gp.started_at, cancelled: false, version, new object[] { gameDir });
+        TipCL.Core.Plugins.PluginHooks.Fire("game.exit", PyDict.Of(
+            "instance", instName, "version", version, "code", exitCode, "crashed", Py.Truthy(crash.Get("is_crash"))));
         if (Py.Truthy(crash.Get("is_crash")))
         {
             Log("[崩溃分析] " + Py.Str(Py.Or(crash.Get("summary"), crash.Get("headline"))));
