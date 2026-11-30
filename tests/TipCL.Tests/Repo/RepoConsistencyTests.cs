@@ -347,4 +347,60 @@ public class RepoConsistencyTests
         string text = Read(root, "tools/verify-linux.sh");
         Assert.Contains("$ROOT/dist/TipCL-linux-x64", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EveryTrLiteralHasAnEntryInBothLocaleTables()
+    {
+        string? root = RepoRoot();
+        if (root is null)
+        {
+            return;
+        }
+
+        // Tr("…") 查不到键时 I18nCore 直接回落 key 本身(整句中文),所以在英文界面里
+        // 漏词表的文案**不会报错、只会显示中文** —— 这类缺陷只能靠扫源码兜住。
+        // 回给模型 / 日志的工具文案按仓库既有口径在文件头写 i18n:ignore-file 豁免。
+        var en = LocaleKeys(root, "en.json");
+        var zh = LocaleKeys(root, "zh_CN.json");
+        var literal = new Regex("Tr\\(\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        string src = Path.Combine(root, "src");
+        foreach (string file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)
+                || file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
+            {
+                continue;
+            }
+            string text = File.ReadAllText(file);
+            if (text.Contains("i18n:ignore-file", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            foreach (Match m in literal.Matches(text))
+            {
+                string key = m.Groups[1].Value;
+                if (key.Contains('\\'))
+                {
+                    continue;
+                }
+                if (!en.Contains(key) || !zh.Contains(key))
+                {
+                    missing.Add(key + "  (" + Path.GetRelativePath(root, file).Replace('\\', '/') + ")");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0,
+            "这些 Tr(\"…\") 文案没有进 en.json / zh_CN.json,英文界面会显示中文:"
+            + Environment.NewLine + string.Join(Environment.NewLine, missing));
+    }
+
+    private static HashSet<string> LocaleKeys(string root, string name)
+    {
+        string path = Path.Combine(root, "src", "TipCL.Core", "Resources", "locales", name);
+        Assert.True(File.Exists(path), "词表文件不存在:" + path);
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        return doc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+    }
 }

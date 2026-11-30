@@ -1,4 +1,6 @@
 // M4-H P5+（AI 服务层）：AI 自己的文件小工具（照 Windows 版 Launcher/Ai/AiFs.cs 搬运）。
+// i18n:ignore-file —— 本文件的中文只出现在回给模型的工具结果 / 报错里(工具结果是数据,不是界面文案,
+// 同 AiFsTools.cs 与 ToolRunner 既有口径)。
 //
 // 只做三件事：递归列目录（排序稳定）、按平台规矩读写文本、取 mtime。
 // 检查点（Checkpoint）与产物（Artifacts）都靠它，所以单独成件而不是散在调用点里。
