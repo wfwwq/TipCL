@@ -1,3 +1,4 @@
+// i18n:ignore-file（宿主↔插件的预设协议错误文案；界面文案一律走 Tr）
 // AI 预设（插件宿主 API presets.*）：一个预设 = 一段系统提示词 + 可选的工具白/黑名单 + 轮数上限。
 //
 // 来源是 Windows 版 Core/Plugins/AgentPresets.cs；Linux 侧放在 Ai 命名空间，因为它的影响面在

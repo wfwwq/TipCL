@@ -813,7 +813,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			}
 			catch (Exception ex)
 			{
-				OnPluginLog(m.Id, "warn", "AI 预设没注册上：" + ex.Message);
+				OnPluginLog(m.Id, "warn", "AI 预设没注册上：" + ex.Message); // i18n:ignore(插件诊断日志)
 			}
 		}
 	}
