@@ -316,7 +316,9 @@ public static class Conflict
 
 	private static List<string> _mod_files(Instance instance)
 	{
-		string text = PPath.Join(instance.path, "mods");
+		// mods 目录由 Mods 统一解析：版本开了隔离时游戏实际读的是 versions/<版本>/mods，
+		// 自己拼 <实例>/mods 会在共享目录有残留 jar 时扫错地方（导出读的是对的，冲突扫描读的是错的）。
+		string text = Mods.InstanceModsDir(instance);
 		if (!LocalFs.IsDir(text))
 		{
 			return new List<string>();

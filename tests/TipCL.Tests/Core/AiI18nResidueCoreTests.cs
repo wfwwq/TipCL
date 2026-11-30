@@ -228,7 +228,9 @@ public class AiI18nResidueCoreTests
         {
             BadMods(effective);
         }
-        string forge = t.PathOf("mods", "forgey.jar");
+        // 加载器不匹配那条要落在「实际生效的 mods 目录」里：隔离版本下扫描读的是版本目录，
+        // 只写共享目录的话这条夹具就测不到扫描本身（也正是以前扫描读错目录才让它看起来通过）。
+        string forge = Path.Combine(effective, "forgey.jar");
         using (var fs = new FileStream(forge, FileMode.Create))
         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
         using (var w = new StreamWriter(zip.CreateEntry("META-INF/mods.toml").Open()))
