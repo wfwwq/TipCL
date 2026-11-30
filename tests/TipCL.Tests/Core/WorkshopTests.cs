@@ -389,6 +389,40 @@ public class WorkshopServiceTests
             WorkshopHost.Reset();
         }
     }
+
+    [Fact]
+    public void InstallPutsTheBuiltJarIntoTheInstanceModsDir()
+    {
+        using TempTipclHome home = NewHome(out FakeToolchain tc, out FakeRunner runner);
+        using var env = new ModDevEnv();
+        try
+        {
+            PyDict created = WorkshopService.Create(PyDict.Of(
+                "loader", "fabric", "mc_version", "1.20.1", "mod_id", "glowinstall", "name", "Install Test"));
+            Assert.True(Py.Truthy(created.Get("ok")), PyJson.Dumps(created));
+
+            // 真构建要走 Gradle;这里只验「装」这条腿,所以在工坊约定的 dist 下放一个像真产物的 jar:
+            // 元数据 + 至少一个 .class(VerifyJar 会拒掉只有 fabric.mod.json 的空壳)
+            string jar = Path.Combine(WorkshopService.ProjectDir("glowinstall"), "dist", "glowinstall-1.0.0.jar");
+            ModDevJars.Zip(jar,
+                ("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"glowinstall\",\"version\":\"1.0.0\","
+                    + "\"name\":\"glowinstall mod\",\"depends\":{\"fabricloader\":\">=0.15\",\"minecraft\":\"~1.20.1\"}}"),
+                ("com/example/glowinstall/ExampleMod.class", "x"));
+
+            Instance inst = env.Instance("wshop", false, "fabric", versionId: "fabric-loader-0.16.0-1.20.1");
+            PyDict installed = WorkshopService.Install(PyDict.Of(
+                "project", "glowinstall", "instance", inst.name, "jar", jar));
+
+            Assert.True(Py.Truthy(installed.Get("ok")), PyJson.Dumps(installed));
+            Assert.Equal("glowinstall", Py.S(installed.Get("project")));
+            Assert.Equal(jar, Py.S(installed.Get("jar")));
+            Assert.True(File.Exists(Path.Combine(ModDevEnv.Mods(inst), "glowinstall-1.0.0.jar")));
+        }
+        finally
+        {
+            WorkshopHost.Reset();
+        }
+    }
 }
 
 /// <summary>进程执行器：只允许工坊目录 + 工具链里的可执行文件；超时要杀。</summary>
