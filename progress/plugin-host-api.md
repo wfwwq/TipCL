@@ -372,8 +372,9 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` **没有改动**。
     会从存档装载。界面的回合与插件回合之间也没有跨组件互斥锁（各自只保证自己不并发）。
 12. `ai.chats.send(mode:"steer")` 回 `unsupported`：Linux 的 `AiAgent` 没有中途插话入口；`auto` 在
     同对话正在跑时按 `queue` 处理并如实回 `mode:"queue"`。
-13. 预设的工具白/黑名单按 schema 名字过滤；Linux 的 schema 不携带「插件工具 / 内置工具」来源，
-    所以 `builtin:false` 时无法像 Windows 那样只保留「白名单命中的插件工具」。
+13. 预设的工具白/黑名单已按 Windows 口径区分（`builtin:true` 保留内置工具、插件工具走白名单；
+    `builtin:false` 只留白名单）；但 Linux 的插件工具表没有 `presetOnly` 标记，带 `presetOnly` 的
+    工具仍然在所有对话里可见。
 14. 额外模型供应商（`plugins.json.providers`）没有 Linux 实现；`llm.*` 只有 `tipcl`。
 15. 插件回合里 `ask_user` 没有接结构化选择回调（`ToolRunner.AskUser` 为空）；写操作确认接的是
     `ui.confirm` 的确认框，用户拒绝即不执行。

@@ -855,6 +855,26 @@ public class PluginHostAiTests
 		Assert.True(sawPreset, "发出去的 system 消息里没有预设提示词");
 	}
 
+	[Fact]
+	public void PresetFiltersPluginToolsButKeepsBuiltins()
+	{
+		static PyDict Schema(string name) => PyDict.Of("type", "function", "function", PyDict.Of("name", name));
+		AiPreset p = AiPreset.FromDict("plug", PyDict.Of(
+			"id", "tools",
+			"tools", PyDict.Of("include", Py.L("wanted"), "exclude", Py.L("banned*"), "builtin", true)));
+		List<object> all = Py.L(Schema("get_launcher_state"), Schema("wanted"), Schema("other_plugin"), Schema("banned_thing")).Cast<object>().ToList();
+		HashSet<string> pluginTools = new HashSet<string>(new[] { "wanted", "other_plugin", "banned_thing" });
+		List<string> kept = AiPresets.FilterTools(p, all, pluginTools).OfType<PyDict>().Select(x => Tools.SchemaName(x)).ToList();
+		Assert.Contains("get_launcher_state", kept);   // builtin:true → 内置工具全保留
+		Assert.Contains("wanted", kept);               // 白名单命中的插件工具
+		Assert.DoesNotContain("other_plugin", kept);   // 没进白名单的插件工具
+		Assert.DoesNotContain("banned_thing", kept);   // 黑名单优先
+
+		AiPreset noBuiltin = AiPreset.FromDict("plug", PyDict.Of("id", "n", "tools", PyDict.Of("include", Py.L("wanted"), "builtin", false)));
+		List<string> only = AiPresets.FilterTools(noBuiltin, all, pluginTools).OfType<PyDict>().Select(x => Tools.SchemaName(x)).ToList();
+		Assert.Equal(new[] { "wanted" }, only);
+	}
+
 	// ───────────────────────────── ai.chats ─────────────────────────────
 
 	[Fact]

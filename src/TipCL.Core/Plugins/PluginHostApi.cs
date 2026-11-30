@@ -266,6 +266,11 @@ public sealed class PluginHostApi
 			{
 				RequirePlugin(plugin, PluginPermissions.AiLlm);
 				string rid = Py.S(prm.Get("requestId"));
+				if (rid.Length == 0)
+				{
+					rid = Guid.NewGuid().ToString("N");
+					prm["requestId"] = rid;
+				}
 				return Llm.Stream(plugin, prm, delegate(PyDict chunk)
 				{
 					notify?.Invoke("llm.chunk", PyDict.Of("requestId", rid, "plugin", plugin, "chunk", chunk));

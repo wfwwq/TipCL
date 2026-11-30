@@ -361,10 +361,13 @@ public static class AiPresets
 	}
 
 	/// <summary>
-	/// 本轮给模型的工具：先按黑名单剔除；预设不允许内置工具时，只留白名单命中的。
-	/// 最小实现：Linux 的 schema 不携带「插件工具 / 内置工具」来源，白名单按名字统一过滤。
+	/// 本轮给模型的工具（照 Windows AgentPresets.FilterTools 的口径）：
+	///   · 黑名单优先，命中就剔除；
+	///   · builtin:true：内置工具全保留；插件工具只保留白名单命中的；
+	///   · builtin:false：只保留白名单命中的（插件工具与内置工具一视同仁）。
+	/// <paramref name="pluginTools"/> 是插件工具名集合；不传时按「全是内置工具」处理。
 	/// </summary>
-	public static List<object> FilterTools(AiPreset preset, List<object> schemas)
+	public static List<object> FilterTools(AiPreset preset, List<object> schemas, ISet<string>? pluginTools = null)
 	{
 		if (preset == null || schemas == null)
 		{
@@ -382,11 +385,16 @@ public static class AiPresets
 			{
 				continue;
 			}
-			if (!preset.Builtin && !preset.ToolInclude.Any((string g) => GlobMatch(g, name)))
+			bool isPlugin = pluginTools != null && pluginTools.Contains(name);
+			bool listed = preset.ToolInclude.Any((string g) => GlobMatch(g, name));
+			if (preset.Builtin && (!isPlugin || listed))
 			{
-				continue;
+				r.Add(s);
 			}
-			r.Add(s);
+			else if (!preset.Builtin && listed)
+			{
+				r.Add(s);
+			}
 		}
 		return r;
 	}
