@@ -94,6 +94,8 @@ echo "产物: dist/TipCL-linux-x64/TipCL.App ($SIZE)"
 
 if [[ $NO_APPIMAGE -eq 1 ]]; then
     echo ""
+    echo "提示: 插件网页内嵌需要宿主机安装 libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3 python3-gi;"
+    echo "      缺任一项时仍可启动,插件网页会降级到系统浏览器。"
     echo "完成（--no-appimage，跳过 AppDir 组装）。"
     exit 0
 fi
@@ -122,6 +124,8 @@ EOF
 chmod +x "$APPDIR/AppRun"
 
 echo "AppDir 就绪: $APPDIR"
+echo "提示: AppImage 不打包 WebKitGTK;插件网页内嵌要求宿主机有"
+echo "      libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3 + python3-gi,缺任一项时降级到系统浏览器。"
 echo ""
 echo "===== 冒烟（可选，需图形/无头环境） ====="
 echo "  SMOKE_PAGE=launch $APPDIR/AppRun --smoke   # 生成 smoke.png 后退出（SMOKE_PAGE 可换 library/download/plugins/settings 等）"

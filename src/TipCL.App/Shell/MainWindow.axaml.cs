@@ -174,6 +174,22 @@ public partial class MainWindow : Window
     /// <summary>当前页 id。</summary>
     public string CurrentPageId => _currentId;
 
+    /// <summary>
+    /// 把插件网页容器直接铺到主窗口页面区(插件页 / --webview-smoke 共用)。
+    /// 标题栏仍是启动器自己的 46px 自定义标题栏,网页在内容区里 —— 不是独立窗口。
+    /// </summary>
+    public TipCL.App.WebView.WebKitPage ShowEmbeddedWebView(string title, string url, Action? onClose = null)
+    {
+        var page = new TipCL.App.WebView.WebKitPage(title, url, onClose);
+        if (PageHost.Content is TipCL.App.Common.PageBase previous)
+            previous.ShellDetach();
+        _currentId = "webview";
+        PageHost.Content = page;
+        page.ShellAttach(null);
+        TitleBarHost.SetActiveTab(_currentId);
+        return page;
+    }
+
     /// <summary>页面内容宿主(R32-LW:布局全局钩子要在它上面挂右键/滚轮路由;x:Name 字段本是 private 生成,这里显式开口)。</summary>
     internal ContentControl PageHostControl => PageHost;
 

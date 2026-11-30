@@ -21,6 +21,11 @@ internal static class Program
             if (Array.IndexOf(args, "--visual-tour") >= 0)
                 return Session.VisualTour.Run(BuildAvaloniaApp(), args);
 
+            // M4-H P6:内嵌网页冒烟(--webview-smoke <url> <out.png> [--size WxH] [--settle-ms N])。
+            // 必须走真 X11(Xvfb 也算),否则 NativeControlHost 拿不到 XID。
+            if (Array.IndexOf(args, "--webview-smoke") >= 0)
+                return Session.WebViewSmoke.Run(BuildAvaloniaApp(), args);
+
             // AI 功能自检(M4-H P5 尾巴):不起 GUI、不联网,结果打到 stdout 并落日志。
             if (Array.IndexOf(args, "--ai-selftest") >= 0)
                 return Session.AiSelfTestCli.Run(sendOne: Array.IndexOf(args, "--ai-selftest-send") >= 0);
