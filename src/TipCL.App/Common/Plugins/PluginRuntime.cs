@@ -35,8 +35,36 @@ public static class PluginRuntime
 
     public static PyDict Stop(string id) => Host.Stop(id);
 
-    /// <summary>启用 / 禁用(落盘状态;禁用会卸载正在跑的插件。runnable/reason 说明运行时是否支持该插件)。</summary>
-    public static PyDict SetEnabled(string id, bool enabled) => Host.SetEnabled(id, enabled);
+    /// <summary>
+    /// 启用 / 禁用：禁用会卸载正在跑的插件；启用会真的把它跑起来（runnable=false 时只落盘状态，
+    /// reason 说明运行时为什么不支持）。<paramref name="granted"/> 是启用前逐项确认过的权限。
+    /// 启动 Node 宿主有几百毫秒，界面请在后台线程上调用。
+    /// </summary>
+    public static PyDict SetEnabled(string id, bool enabled, IList<string>? granted = null)
+        => Host.SetEnabled(id, enabled, granted);
+
+    /// <summary>
+    /// 启动时把已启用、能跑的插件全部拉起来。每个 Node 插件要起子进程，必须放在后台线程上。
+    /// 返回真的被拉起来的插件 id。
+    /// </summary>
+    public static List<string> LoadEnabled() => Host.LoadEnabled();
+
+    /// <summary>退出时收起所有插件宿主（杀掉 node 子进程，别留孤儿）。</summary>
+    public static void Shutdown()
+    {
+        if (!_host.IsValueCreated)
+        {
+            return;
+        }
+        try
+        {
+            _host.Value.Dispose();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("插件宿主关闭失败: " + ex.Message);
+        }
+    }
 
     /// <summary>市场安装 / 更新(下载 + 校验 + 原子替换,见 Core PluginInstaller)。</summary>
     public static CorePlugins.PluginManifest InstallFromMarket(PyDict entry, IList<string>? granted = null, Action<string>? log = null)

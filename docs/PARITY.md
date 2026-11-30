@@ -128,7 +128,7 @@ Markdown 渲染链 `MdParser/MdBlock/MdInline/MdView/BlockHost`;
 ### 缺失 Core(按 2026-11-12 复核;已搬走的不再列在这里)
 - **AI Agent 子系统的「服务层」部分**:工具链那一半(`Tools` 表 / `ToolCall` / `ToolMeta` / `ToolRunner` / `AiAgent` / `Conflict`)已在 M4-H P5 移植;**服务层那一半已在 M4-H R1 补齐**(`Checkpoint / Rewind / Compact(+CompactState/CompactionResult/AutoConfig/MicroConfig/MicroResult/RapidRefillBlocked) / Tokens / TokenState / Usage / Store / Trace / Artifacts / AiFs / Mcp / McpClient / McpError / StopReason`,见 §2 AI 小节)。~~`Scheduler`、`McpServer`~~ 已于 2026-11-21 移植(只读工具并行 / 本机 MCP Server,见 §10);仍不移植:`Permission`/`Prompt`/`Diagnose`/`ModConfig`(Linux 侧已有等价实现,不另建同名类;其中 `Permission` 的**裁决理由文案**已按 R19 逐字移植进 `ToolRunner.Decide`,`PermissionNote` **R21d 已补齐**（把当前档位写进系统提示,见 §9.4)、`AgentPresets`/`ChatEventLog`(无插件宿主;`Hooks` 已于 2026-11-21 移植为进程内钩子)、~~`ExtraTools` 的通用 fs 工具面~~(2026-11-21 已移植 `fs_list / fs_read / fs_write / open_folder` 与 ExtraTools 其余工具,路径守卫比参考版更严,见 §10)。(`Preview` 原在本清单里,M4-H R5 已补齐:**确认卡的改前改后 diff 预览**见 §2 AI 小节与 D-31。)
 - **`Shortcut(ShortcutError)` 已完成**:M4-H P3.5 搬运 `Core/Launcher/Shortcut.cs` 并补了真的 CLI 入口(见 DECISIONS D-23)。
-- **插件宿主运行时不移植(M4-H P6 判定,理由见 §7.2)**:`PluginManager`(宿主运行时半部)`/ PluginHostApi / PluginSessions / PluginTools / PluginLlm / PluginAgentBridge / PluginHooks / LaunchHooks / DotNetPluginContext / JsonRpcPeer / NodeHostProcess / NodeRuntime / SecretStore / Sdk/PluginSdk / Sdk/PluginUiRegistry / BackendApi.Plugins` —— 都需要 Node 宿主或 WPF 契约。**文件级链路已真做**:`PluginDirs / PluginStateStore / PluginManifest / PluginMarket` + 新增 `PluginInstaller`(安装/更新/卸载)+ `PluginHost`(启停落盘/日志/UI 贡献汇总)。
+- ~~插件宿主运行时不移植~~ → **2026-11-30 已完整落地(PR #15/#16/#17/#18,明细见 §7.2)**:`PluginRuntime`(Node 宿主真跑插件)、`NodeHostProcess / NodeRuntime / JsonRpcPeer`、`PluginHostApi`(`launcher / events / ui / tools / hooks / attachments / presets / llm / credentials / ai.chats`)、`PluginTools / PluginHooks / LaunchHooks / PluginLlm / PluginSessions / SecretStore / AgentPresets` 全部移植并在 Linux 上真跑;插件网页用系统 WebKitGTK 真嵌进主窗口,系统没装时降级到外置浏览器并如实说明。仍有 3 项**明确不做**:`PluginAgentBridge`(子代理/产物桥,依赖 P5 已判不做的宿主)、`DotNetPluginContext` + `Sdk/*`(.NET Framework + WPF 契约,见 §7.2 的判定)、`BackendApi.Plugins`(后端 RPC 桥,D-2)。`npm install` 也仍未做 —— 插件自带的依赖要自己打包。
 - **RPC/后端**:`BackendApi / BridgeServer / RpcDispatcher`
 - **不可移植(WPF/Windows 专属,按 D-2 用桩/条件编译)**:`Platform/WinCredSecretStore / Platform/Wpf/WpfDecodedImage / Platform/Wpf/WpfImageCodec`
 
@@ -220,7 +220,7 @@ Markdown 渲染链 `MdParser/MdBlock/MdInline/MdView/BlockHost`;
 | `PluginsPage.Installed.cs` | 366 | **已实现** | 卡片/启停/卸载(可选删数据)/日志/数据目录/权限面板齐;**「有更新 → vX」徽标**在 2026-11-12 R4 接上(读市场索引的 `updatable` + 版本号,菜单项也随之变成「更新到 vX」);**差异**:参考版的「重新加载」是让宿主重启插件进程,Linux 无宿主 → 菜单里不呈现该项(不给点了没反应的按钮),卡片上给「重启后生效」之外的如实说明。 |
 | `PluginsPage.Settings.cs` | 366 | **已实现(自动表单)** | 按 manifest 的 `config`(string/boolean/integer/number/enum/secret)自动生成表单,值写 `plugins.json` 的 `config`;「自定义设置页」是 WebView 承载的插件界面 → **不呈现**(无宿主、无 WebView),右上角也不放「插件设置页」切换钮。 |
 | `PluginsPage.Dev.cs` | 331 | **已实现(如实降级)** | 本地 zip/文件夹安装、开发文件夹链接、插件日志(读 `plugin-logs/*.log`)、模型供应商列表照搬;**运行环境卡如实写「Linux 版不内置 Node 宿主」**,参考版那两条「Node 宿主 已安装 / 网页视图 可用」的状态在 Linux 上不存在。 |
-| `PluginHostPage.cs` | 114 | **已实现(文字占位)** | `kind:"page"` 的宿主页:原生界面工厂不移植(见 7.2),网页地址在 Linux 无 WebView2 → 页面壳 + 贡献信息 + 「在浏览器打开」;插件被禁用/卸载后由外壳标成不可用(对齐 `MarkGone`)。`plugins_ui_event`(shown/hidden 通知插件)不移植:通知要投递给插件进程,无宿主。 |
+| `PluginHostPage.cs` | 114 | **已实现(WebKitGTK 真嵌入)** | `kind:"page"` 的宿主页:有 URL 时用 `App/WebView/WebKitPage` 把系统 WebKitGTK 窗口嵌进主窗口(标题栏/错误条/网页区都由它负责),系统缺 `libwebkit2gtk-4.1-0` / `python3-gi` 时降级到外置浏览器并如实说明;没有 URL 时是页面壳 + 贡献信息。插件被禁用/卸载后由外壳标成不可用(对齐 `MarkGone`)。`plugins_ui_event`(shown/hidden 通知插件)不移植:参考版靠后端 RPC 投递,Linux 走进程内宿主,没有这条回路。 |
 | `PluginActionBar.cs` | 63 | **不移植** | `kind:"action"` 的按钮点击要发 `plugins_action`,再由内核投 `action.invoke` 给插件进程。Linux 侧没有可收事件的插件 → 按钮点了无处可去,按「不做假按钮」不呈现。 |
 | `PluginOverlays.cs` | 10.5KB | **不移植** | 主窗口上的无边框子窗口(`WS_EX_LAYERED \| WS_EX_TRANSPARENT` 点击穿透 + DWM 玻璃 + WebView2 透明底)。Win32/窗口管理器专属,Linux 的合成器语义不同;R3 已判砍,本轮维持。 |
 | `PluginDashCards.cs` | 202 | **不移植** | 首页卡片属于 `DashHost` 画布宿主(卡片类型注册表 + 编辑布局拖拽),而 P7 已核对:`DashHost` 在 v2 是死代码(从未加进可视树),Linux 侧不移植宿主 → 卡片无处可摆。 |
@@ -233,21 +233,21 @@ Markdown 渲染链 `MdParser/MdBlock/MdInline/MdView/BlockHost`;
 
 | Windows 件 | 行数 | Linux 结论 | 依据 / 理由 |
 |---|---|---|---|
-| `PluginManager.cs` | 55KB | **部分(文件级 + Node 宿主启停,2026-11-30 更新)** | 已搬:`PluginDirs`(含 staging/backup 目录)、`PluginStateStore`(plugins.json 原子写)、`PluginManifest`(清单校验/engines/依赖)、`PluginMarket`(索引+镜像+安装包处理)、`PluginHost`(发现/启停落盘/日志/UI 贡献汇总),以及 Linux 新写的 `PluginRuntime`(Node 宿主启停、host.hello 握手、plugin.load/unload、崩溃重启策略、下载缺失的便携版 Node)。不搬:页面 token(网页界面没做,见下)、事件总线消费方、热重载的模块级缓存清理、服务/工具/钩子注册表。 |
-| `PluginHostApi.cs` | 15KB | **部分(最小集)** | 宿主对**插件侧**暴露的 API 面。Linux 的 `PluginRuntime` 只应答 `host.hello / host.ping / log / config.get / config.set / ui.register / ui.unregister / events.subscribe(占位) / event(落日志)`,未知方法回 `-32601`。`launcher.call / 凭据 / AI 会话 / 工具 / 钩子` 仍不移植(没有对应的 Linux 宿主能力)。 |
-| `PluginSessions.cs` | 9.4KB | **不移植** | 让插件新建/驱动 AI 会话;依赖插件进程与 Linux 不存在的会话宿主(参考版那套会话在 Python 侧)。 |
-| `PluginTools.cs` | 13KB | **不移植** | 插件注册进 AI 的工具表。Linux 的 AI 工具表在 `Core/Launcher/Ai/Tools.cs`(2026-11-21 起 65 项内置,见 §10),没有插件来源;接上只会得到「点了报未知工具」的死入口。 |
-| `PluginLlm.cs` | 12.8KB | **不移植** | 插件直接调模型(流式回传分片给插件进程)。无插件进程 + 无凭据托管方。 |
-| `PluginAgentBridge.cs` | 12KB | **不移植** | 插件 ↔ AI Agent 的桥(子代理、产物回读、检查点)。依赖 MCP/子代理/产物那套宿主,P5 已判 Linux 不做。 |
-| `PluginHooks.cs` / `LaunchHooks.cs` | 4KB / 4KB | **不移植** | 插件钩子表(`launch.before/after` 等)与启动链上的钩子点。Linux 启动链(`Common/Launch/LaunchCore`)没有插件钩子调用方,注册了也不会被调用。AI 工具的前后钩子已有进程内 `Hooks`(2026-11-21),将来有插件宿主时挂这里。 |
+| `PluginManager.cs` | 55KB | **已移植(2026-11-30,#15/#17/阶段四)** | 已搬:`PluginDirs / PluginStateStore / PluginManifest / PluginMarket`、Linux 新写的 `PluginRuntime`(Node 宿主启停、`host.hello` 握手、`plugin.load/unload`、崩溃重启策略、下载缺失的便携版 Node),以及 `PluginHost` 现在补全的宿主职责:发现、启停、**启用即真启动 / 禁用即卸载**、**启动时 `LoadEnabled` 按依赖拓扑序拉起已启用插件**、日志、UI 贡献汇总、退出时收起子进程。不搬:页面 token 校验(插件网页走 127.0.0.1 回环 + WebKitGTK,不对外暴露)、热重载时的模块级缓存清理、`npm install`。 |
+| `PluginHostApi.cs` | 15KB | **已移植(#17/#18)** | 插件侧 API 面全部接通:`launcher.call`、`events.subscribe/unsubscribe`、`ui.toast/confirm/prompt/openPage/openExternal/overlayUpdate`、`tools.register/unregister`、`hooks.register/unregister`、`plugin.reload/info`、`attachments.save`、`presets.register/unregister/list`、`llm.providers/models/stream/abort`、`credentials.resolve/set/status`、`ai.chats.create/list/events/send/cancel/open/state`;权限按 manifest + 落盘授权双闸门,`permission_denied` 带具体权限名。未做:`ai.chats.send(mode:"steer")` 明确回 `unsupported`,`presetOnly` 未实现。 |
+| `PluginSessions.cs` | 9.4KB | **已移植(#18)** | `ai.chats.*` 一组:插件自建的对话落在插件 data 目录,`events/list/state` 读回,`cancel` 按取消走;跨组件无互斥锁(同时 `append` 以最后写入为准)。 |
+| `PluginTools.cs` | 13KB | **已移植(#17)** | 插件注册的 AI 工具真进 AI 工具表(`PluginTools.Schemas()` 合进内置 65 项),调用经 `tool.execute` 到插件宿主;工具取消先通知插件 `abort` 再撤请求,取消以取消为准。插件退出/崩溃时其工具与钩子一并注销(不留死入口)。 |
+| `PluginLlm.cs` | 12.8KB | **已移植(#18)** | `llm.providers/models` 来自启动器真实 AI 配置,`llm.stream` 走 SSE 逐条 `chunk` 回推、`finally` 收敛 `done`,`llm.abort` 取消。只接 `tipcl` 一路供应商。 |
+| `PluginAgentBridge.cs` | 12KB | **不移植(判定不变)** | 插件 ↔ AI Agent 的桥(子代理、产物回读、检查点)。依赖 MCP/子代理/产物那套宿主,P5 已判 Linux 不做。 |
+| `PluginHooks.cs` / `LaunchHooks.cs` | 4KB / 4KB | **已移植(#17)** | 插件钩子表(`launch.before/after`、工具前后钩子)挂在真的启动链上(`Common/Launch/LaunchCore` 调 `LaunchHooks.Before/After`),钩子抛错会落日志 + 广播 `hook.failed`,不拖死启动。 |
 | `DotNetPluginContext.cs` | 575 | **不移植** | 契约类型 `TipCL.Plugins.*` 定义在 **net48 的 `TipCL` 程序集**里,UI 工厂签名是 `System.Windows.FrameworkElement`/`Window`。Linux 侧既不能引用这套契约,也不可能加载按它编译的插件二进制(**程序集标识 + WPF 依赖两条都不满足**);要「真做」只能另立一套与参考契约**不兼容**的新 SDK,而那样没有任何现成插件可用 —— 那属于新造生态,不是移植。因此 `PluginHost.Start` 对 `.NET` 插件**如实报错**(此前只做「程序集加载校验」就把状态标成 running,插件其实从未拿到 `Apply` 回调,属假成功,本轮修掉)。 |
 | `JsonRpcPeer.cs` | 11KB | **已移植** | `src/TipCL.Core/Plugins/JsonRpcPeer.cs`:NDJSON 双向 JSON-RPC(请求/响应/通知、超时/取消、garbage 回调),与 Windows 版语义一致。 |
 | `NodeHostProcess.cs` / `NodeRuntime.cs` | 6.2KB / 14.3KB | **已移植(第一阶段,2026-11-30)** | `NodeHostProcess`(node 子进程、stderr 按 `[plugin-id]` 分流、退出回调、host.shutdown)+ `NodeRuntime`(TIPCL_NODE → PATH → runtime/node 定位且要求 major ≥ 22;缺失时从 npmmirror/nodejs.org 下 `node-vX-linux-<arch>.tar.gz`、SHASUMS256 校验、系统 `tar -xzf` 解压;内嵌 host 脚本按内容哈希释放)。`npm install` 未做(插件依赖留给后续)。 |
-| `SecretStore.cs` | 3.8KB | **不移植** | 插件凭据加密存储(Windows 走机器绑定的加密)。Linux Core 里有 `Platform/ISecretStore` 接口但没有实现,且**没有消费者**(插件进程不存在,没人读这些密钥)。等真的有插件宿主时再落地。 |
+| `SecretStore.cs` | 3.8KB | **已移植(#18)** | 插件凭据柜:优先 `secret-tool`(libsecret),不可用时退到插件私有目录下的 0600 文件;键按插件隔离,插件读不到别人的条目。真机只做过 `secret-tool` 可用性探测,读写路径由假 runner 覆盖。 |
 | `Sdk/PluginSdk.cs` | 321 | **不移植** | 插件 SDK(`using System.Windows`):WPF 类型进契约,见 `DotNetPluginContext` 的判定。 |
 | `Sdk/PluginUiRegistry.cs` | 4.8KB | **不移植** | 登记 .NET 插件的原生 WPF 界面(壳侧再反射取用)。UI 类型是 WPF,理由同上。 |
 | `PluginMarket.cs` | 947 → Linux 477(索引/镜像/合并)+ 新增 `PluginInstaller.cs` | **已实现(去掉 npm 与加载两步)** | 下载候选(镜像优先级)→ sha256 校验 → 包内清单 id/version 与索引一致 → engines(`SemVer.Satisfies(APP_VERSION, range)`)→ 依赖检查 → 暂存 `.staging/<id>` → 旧版本挪 `.backup/<id>` → 原子替换 → 写 `plugins.json`(source/market/version/granted/installedAt)→ 失败回滚。**不做**:`npm install`(无 Node)、`SwapAndLoad` 的宿主加载/重启(`restart_required` 在 Linux 的意思是「装了但没宿主可跑」,页面如实标注)。 |
-| `AgentPresets.cs` / `ChatEventLog.cs` | 7.9KB / 7KB | **不移植** | 同目录但属于 AI 子系统:插件注册的 Agent 预设、对话事件日志。Linux 的 AI 是进程内最小循环(P5 / D-24),没有预设宿主与事件日志消费者。 |
+| `AgentPresets.cs` / `ChatEventLog.cs` | 7.9KB / 7KB | **已移植(#18)** | 插件 `presets.register/unregister/list` 落进 `Launcher/Ai/AiPresets.cs`;`presets.list/get` 还能读启动器自己的 AI 预设(只读,插件改不了用户的预设);对话事件由 `ai.chats.events` 读回。`presetOnly` 未实现。 |
 | `BackendApi.Plugins.cs` | 10.8KB | **不移植** | 后端 RPC 方法面(`plugins_install / plugins_ui / plugins_action …`)。Linux 没有 RPC 桥(D-2),插件页直接调 Core,等价能力已在页面与 `PluginRuntime` 里。 |
 
 ### 7.3 本轮做出来的东西(与上面「不移植」互补的部分)
@@ -259,8 +259,10 @@ Markdown 渲染链 `MdParser/MdBlock/MdInline/MdView/BlockHost`;
 - `App/Shell/TitleBar` + `Shell/MainWindow`:动态顶部页签(P8)与 `plugin:` 页面路由。
 - 插件页四分段拆分:`PluginsPage.Market.cs` / `.Installed.cs` / `.Settings.cs` / `.Dev.cs`(与 Windows 同名)。
 
-> 用户可见的诚实口径(插件页开发者分段 + 未安装时的空态):**Linux 版可以浏览、安装、更新、卸载、启停插件,但没有内置插件运行时**
-> —— Node 插件没有 Node 宿主、.NET 插件的契约基于 WPF/.NET Framework,两者都无法在本进程运行;插件网页界面在浏览器里打开。
+> 用户可见的诚实口径(插件页开发者分段 + 未安装时的空态,2026-11-30 更新):**Linux 版可以浏览、安装、更新、卸载、启停插件,
+> 并且 Node 插件真的会跑起来** —— 启用即启动、启动时按依赖顺序自动加载已启用插件、退出时收起子进程;插件网页用系统 WebKitGTK
+> 嵌进主窗口(127.0.0.1 回环,不是外置浏览器)。仍不支持的只有 **.NET 插件**(契约基于 net48 + WPF,本进程加载不了,启用时如实告知),
+> 以及系统没装 `libwebkit2gtk-4.1-0` / `python3-gi` 的机器上的插件网页(自动降级到外置浏览器并写明原因)。
 
 ## 8. 统一拖放入口(2026-11-12,M4-H P7)
 

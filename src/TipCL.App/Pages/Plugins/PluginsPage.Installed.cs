@@ -143,7 +143,9 @@ public sealed partial class PluginsPage
                 DevPath = rec?.DevPath ?? "",
                 Permissions = m.Permissions,
                 Granted = rec?.GrantedPermissions ?? new List<string>(),
-                State = (rec?.Enabled ?? true) ? "stopped" : "",
+                // 状态必须问宿主:此前这里写死 "stopped",插件真的在跑(或崩了)也一直显示「已停止」。
+                State = LiveState(id),
+                Error = LiveError(id),
             };
         }
         catch (Exception ex)
@@ -157,6 +159,34 @@ public sealed partial class PluginsPage
                 DevPath = rec?.DevPath ?? "",
                 Error = "清单读取失败：" + ex.Message,
             };
+        }
+    }
+
+    /// <summary>宿主眼里的真实状态(disabled 用空串表示 —— 卡片靠 Enabled 判断已禁用)。</summary>
+    private static string LiveState(string id)
+    {
+        try
+        {
+            string state = PluginRuntime.Info(id)?.State ?? "";
+            if (state == "disabled") return "";
+            return state == "dev" ? "stopped" : state; // 开发链接停着时按「已停止」显示
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>宿主记下的加载失败原因(清单/引擎问题这里也拿得到)。</summary>
+    private static string LiveError(string id)
+    {
+        try
+        {
+            return PluginRuntime.Info(id)?.Error ?? "";
+        }
+        catch (Exception)
+        {
+            return "";
         }
     }
 
@@ -209,26 +239,49 @@ public sealed partial class PluginsPage
         name.Tip(p.Id);
         var sw = U.Switch(p.Enabled);
         sw.Tip(p.Enabled ? I18nCore.Tr("点击禁用") : I18nCore.Tr("点击启用"));
-        sw.IsCheckedChanged += delegate
+        // 代码回弹开关时不要再走一遍处理器:否则「取消启用」会接着执行一次禁用,写日志还弹「已禁用」
+        bool reverting = false;
+        sw.IsCheckedChanged += async delegate
         {
+            if (reverting)
+            {
+                return;
+            }
             bool on = sw.IsChecked == true;
+            // 启用前逐项确认权限(安装时确认过的就不再问;老安装没有授权记录的会在这里补问一次)。
+            List<string> need = on ? MissingPermissions(p) : new List<string>();
+            if (need.Count > 0 && !await ConfirmEnableAsync(p, need))
+            {
+                reverting = true;
+                sw.IsChecked = false;
+                reverting = false;
+                return;
+            }
             try
             {
-                var r = PluginRuntime.SetEnabled(p.Id, on);
+                // 启用会真的把宿主拉起来;Node 冷启动有几百毫秒,别卡住界面线程。
+                var r = await Task.Run(() => PluginRuntime.SetEnabled(p.Id, on, need));
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
                     // .NET(WPF)插件没有运行时:启用状态照落盘,但如实告诉用户它不会被执行
                     ToastHost.Show(p.DisplayName, Py.S(r.Get("reason")), ToastKind.Warning);
+                }
+                else if (on && Py.S(r.Get("state")) == "error")
+                {
+                    // 里落盘成功但跑不起来:别报「已启用」骗人
+                    ToastHost.Show(I18nCore.Tr("启用失败"), Py.S(r.Get("error")), ToastKind.Error);
                 }
                 else
                 {
                     ToastHost.Show(on ? "已启用" : I18nCore.Tr("已禁用"), p.DisplayName, ToastKind.Success);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                reverting = true;
                 sw.IsChecked = !on;
-                ToastHost.Show(on ? I18nCore.Tr("启用失败") : I18nCore.Tr("禁用失败"), "", ToastKind.Error);
+                reverting = false;
+                ToastHost.Show(on ? I18nCore.Tr("启用失败") : I18nCore.Tr("禁用失败"), ex.Message, ToastKind.Error);
                 return;
             }
             _ = LoadInstalledAsync();
@@ -365,6 +418,37 @@ public sealed partial class PluginsPage
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
         }
+    }
+
+    /// <summary>启用前还差哪些权限没确认过(安装时确认过的就不再问)。</summary>
+    private static List<string> MissingPermissions(PluginInfo p)
+    {
+        return EffectivePermissionsOf(p.Permissions, p.Runtime, true)
+            .Where(perm => !p.Granted.Contains(perm))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 启用前逐项确认权限(参考版由内核发 plugins.confirm,action="enable";Linux 没有 RPC 桥,走本地对话框)。
+    /// 用户点取消就不启用 —— 没有授权过的插件不该因为一个开关就拿到 launcher/system 这些能力。
+    /// </summary>
+    private static async Task<bool> ConfirmEnableAsync(PluginInfo p, List<string> missing)
+    {
+        var body = U.V(10,
+            U.H(8, U.Txt(p.DisplayName, 15, bold: true), p.Version.Length > 0 ? U.Tag("v" + p.Version) : null));
+        if (missing.Contains(PluginPermissions.System))
+        {
+            body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个插件会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
+        }
+        body.Children.Add(U.Muted(I18nCore.Tr("启用后它会拿到这些权限：")));
+        body.Children.Add(new ScrollViewer
+        {
+            Content = PluginPermsView.List(missing),
+            MaxHeight = 300,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        });
+        body.MinWidth = 420;
+        return await Dlg.Ask(I18nCore.Tr("启用插件"), body, I18nCore.Tr("允许并启用"), I18nCore.Tr("取消"), danger: missing.Contains(PluginPermissions.System), width: 560);
     }
 
     /// <summary>权限面板(参考版是 plugins_permissions 的只读展示;Linux 侧读清单 + 落盘授权)。</summary>

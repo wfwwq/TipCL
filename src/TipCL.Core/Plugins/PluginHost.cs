@@ -56,6 +56,9 @@ public sealed class PluginHost : IDisposable
 	/// <summary>_running / _errors 会被运行时回调线程和页面线程同时碰。</summary>
 	private readonly object _stateLock = new object();
 
+	/// <summary>启动加载与「启用即运行」可能同时发生（启动线程 + 用户点开关），串行化免得同插件被起两次。</summary>
+	private readonly object _loadLock = new object();
+
 	public PluginHost(PluginDirs dirs = null, string tipclVersion = TipCL.Core.Launcher.AppInfo.APP_VERSION)
 	{
 		_dirs = dirs ?? new PluginDirs();
@@ -382,11 +385,125 @@ public sealed class PluginHost : IDisposable
 	}
 
 	/// <summary>
-	/// 启用 / 禁用(对齐参考版 plugins_set_enabled):落盘状态照改;禁用时真的卸载。
-	/// Linux 版没有「启用前逐项确认权限」的界面流程,启用不在这里同步拉起宿主(见 progress 记录),
-	/// 但 <c>runnable</c> 现在对 Node 插件是 true —— 它真的能跑了。
+	/// 启动时把「已启用、能跑」的插件全部拉起来（对齐参考版 LoadEnabled）。
+	/// 依赖先起：manifest 的 dependencies 里已装的那个插件优先；被依赖的没起来就不硬启，
+	/// 记一条错误让界面如实显示。已禁用的、清单坏掉的、.NET 插件都跳过（后者一直不跑）。
+	/// 每个 Node 插件都要起子进程（几百毫秒），调用方不要放在 UI 线程上。
 	/// </summary>
-	public PyDict SetEnabled(string id, bool enabled)
+	public List<string> LoadEnabled()
+	{
+		lock (_loadLock)
+		{
+			List<PluginInstanceInfo> all = Discover();
+			Dictionary<string, PluginInstanceInfo> byId = new Dictionary<string, PluginInstanceInfo>(StringComparer.Ordinal);
+			foreach (PluginInstanceInfo i in all)
+			{
+				byId[i.Id] = i;
+			}
+			List<string> started = new List<string>();
+			HashSet<string> failed = new HashSet<string>(StringComparer.Ordinal);
+			foreach (string id in LoadOrder(all, byId))
+			{
+				PluginInstanceInfo info = byId[id];
+				if (!info.Enabled || info.Manifest == null || IsRunning(id))
+				{
+					continue;
+				}
+				if (NoRuntimeReason(info.Manifest).Length > 0)
+				{
+					continue; // .NET(WPF)插件在 Linux 本来就没有运行时，别在这里制造"启动失败"
+				}
+				string missing = MissingDependency(info.Manifest, byId, failed);
+				if (missing.Length > 0)
+				{
+					RecordLoadError(id, TipCL.Core.Launcher.I18nCore.Tr("依赖的插件没有起来：") + missing);
+					failed.Add(id);
+					continue;
+				}
+				PyDict r = Start(id);
+				if (Py.Truthy(r.Get("ok")))
+				{
+					started.Add(id);
+				}
+				else
+				{
+					failed.Add(id);
+				}
+			}
+			return started;
+		}
+	}
+
+	/// <summary>拓扑序：被依赖的排前面；成环就按 id 顺序兜底（环里的插件各自照常启动，不互相拖死）。</summary>
+	private List<string> LoadOrder(List<PluginInstanceInfo> all, Dictionary<string, PluginInstanceInfo> byId)
+	{
+		List<string> order = new List<string>();
+		HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
+		HashSet<string> visiting = new HashSet<string>(StringComparer.Ordinal);
+		Action<string> visit = null;
+		visit = delegate (string id)
+		{
+			if (done.Contains(id) || visiting.Contains(id))
+			{
+				return;
+			}
+			visiting.Add(id);
+			PluginInstanceInfo info;
+			if (byId.TryGetValue(id, out info) && info.Manifest != null)
+			{
+				foreach (string dep in info.Manifest.Dependencies.Keys)
+				{
+					if (byId.ContainsKey(dep))
+					{
+						visit(dep);
+					}
+				}
+			}
+			visiting.Remove(id);
+			done.Add(id);
+			order.Add(id);
+		};
+		foreach (PluginInstanceInfo info in all)
+		{
+			visit(info.Id);
+		}
+		return order;
+	}
+
+	private static string MissingDependency(PluginManifest m, Dictionary<string, PluginInstanceInfo> byId, HashSet<string> failed)
+	{
+		List<string> bad = new List<string>();
+		foreach (string dep in m.Dependencies.Keys)
+		{
+			PluginInstanceInfo d;
+			if (!byId.TryGetValue(dep, out d))
+			{
+				bad.Add(dep + TipCL.Core.Launcher.I18nCore.Tr("（没装）"));
+			}
+			else if (failed.Contains(dep) || !d.Enabled)
+			{
+				bad.Add(dep);
+			}
+		}
+		return string.Join("、", bad);
+	}
+
+	private void RecordLoadError(string id, string message)
+	{
+		AppendLog(id, "[host] 启动时加载失败:" + message);
+		lock (_stateLock)
+		{
+			_errors[id] = message;
+		}
+		Changed?.Invoke(id);
+	}
+
+	/// <summary>
+	/// 启用 / 禁用(对齐参考版 plugins_set_enabled):落盘状态照改,启用时真的把它跑起来,禁用时真的卸载。
+	/// <paramref name="granted"/> 是启用前逐项确认过的权限(参考版在 plugins.confirm 里收),
+	/// 落盘进插件的授权表;再启用时就不用重复问。
+	/// </summary>
+	public PyDict SetEnabled(string id, bool enabled, IList<string> granted = null)
 	{
 		PluginInstanceInfo info = Info(id);
 		if (info == null)
@@ -396,6 +513,17 @@ public sealed class PluginHost : IDisposable
 		_store.Update(id, delegate (PluginRecord r)
 		{
 			r.Enabled = enabled;
+			if (granted == null)
+			{
+				return;
+			}
+			foreach (string g in granted)
+			{
+				if (g.Length > 0 && !r.GrantedPermissions.Contains(g))
+				{
+					r.GrantedPermissions.Add(g);
+				}
+			}
 		});
 		if (!enabled)
 		{
@@ -411,12 +539,33 @@ public sealed class PluginHost : IDisposable
 				_running.Remove(id);
 				_errors.Remove(id);
 			}
+			AppendLog(id, "[host] 已禁用");
+			Changed?.Invoke(id);
+			Changed?.Invoke("");
+			return PyDict.Of("ok", true, "enabled", false, "runnable", false, "reason", "", "state", "disabled");
 		}
-		string reason = enabled ? NoRuntimeReason(info.Manifest) : "";
-		AppendLog(id, enabled ? "[host] 已启用" : "[host] 已禁用");
-		Changed?.Invoke(id);
+		string reason = NoRuntimeReason(info.Manifest);
+		AppendLog(id, "[host] 已启用");
+		if (reason.Length > 0)
+		{
+			// 运行时本身就没有(.NET/WPF 插件):启用状态照落盘,但如实告诉界面它不会被执行
+			Changed?.Invoke(id);
+			Changed?.Invoke("");
+			return PyDict.Of("ok", true, "enabled", true, "runnable", false, "reason", reason, "state", "stopped");
+		}
+		PyDict started;
+		lock (_loadLock)
+		{
+			started = IsRunning(id) ? PyDict.Of("ok", true, "state", "running") : Start(id);
+		}
+		string state = Py.S(started.Get("state"));
+		string error = Py.Truthy(started.Get("ok")) ? "" : Py.S(started.Get("error"));
+		if (state.Length == 0)
+		{
+			state = Py.Truthy(started.Get("ok")) ? "running" : "error";
+		}
 		Changed?.Invoke("");
-		return PyDict.Of("ok", true, "enabled", enabled, "runnable", reason.Length == 0, "reason", reason);
+		return PyDict.Of("ok", true, "enabled", true, "runnable", true, "reason", "", "state", state, "error", error);
 	}
 
 	public PyDict Stop(string id)

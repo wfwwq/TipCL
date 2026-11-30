@@ -1549,6 +1549,15 @@ WP-N 落定确认 → 终版 smoke 回归 → 重切 dist（D-18）→（可选�
 
 
 
+## 2026-11-30 插件运行时（阶段四：启动加载 + 启用即运行 + 启用前权限确认）
+
+- 分支 `feat/plugin-startup`（基于 #18 合并后的 `main@0e50280`）；只动 `src/`、`tests/`、`docs/`、`progress/`，`windos/` 未改。
+- 修掉的真实缺口：开关只写 `plugins.json`、启动时没人拉宿主 —— 用户看到「已启用」其实什么都没发生。
+- 落地：`PluginHost.LoadEnabled()`（按 `manifest.dependencies` 拓扑序拉起已启用插件，依赖缺失记错误不硬启）+ `SetEnabled(id, true, granted)`（启用即真启动、禁用即真卸载、确认过的权限落盘）+ App 启动 `Task.Run(LoadEnabled)` + `desktop.Exit` 收起宿主 + 启用前逐项权限确认对话框（含 system 红色警示、取消回弹开关）。
+- 测试：`PluginHostTests` 新增/改写 4 条（假 `/bin/sh` 宿主），`--filter FullyQualifiedName~Plugin` 143/143 连跑 3 次全绿；App Release 构建通过。
+- 文档：`docs/PARITY.md` §3/§7.2/§6/7.3 的过时结论按真实状态改写，`docs/ai-agent-parity.md` §4.4/§5、`docs/DELIVERY.md` 第 1 条加更正；详见 `progress/plugin-startup.md`。
+- 未做：.NET(WPF) 插件原生界面、原生 Wayland 下插件网页（走降级）、插件 npm 依赖自动安装。
+
 ## 2026-11-30 Node 插件运行时（Linux 第一阶段：运行时内核）
 - 分支 `feat/plugin-runtime-node`；只动 `src/`、`tests/`、`docs/`、`progress/`，`windos/` 未改。
 - 落地：内嵌宿主机脚本（`Core/Resources/plugin-host`，12 个明文文件）+ `NodeRuntime`（定位/下载/`tar` 解压/释放）+ `JsonRpcPeer` + `NodeHostProcess` + `PluginRuntime`；`PluginHost.Start/Stop` 对 `runtime:"node"` 真的拉起 `node host.mjs`，`.NET` 插件仍如实报错。宿主 API 最小集（hello/ping/log/config/ui/event），未知方法回 `-32601`；UI 贡献合并运行时 `ui.register`。

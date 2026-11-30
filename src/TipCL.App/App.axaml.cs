@@ -52,6 +52,26 @@ public partial class App : Application
                 // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
                     _ = win.RunStartupPromptsAsync();
+                // 插件启动加载:把「已启用、能跑」的插件拉起来(Node 子进程,几百毫秒/个,放后台线程)。
+                // 之前这里什么也不做 —— 开关拨到「启用」只是写了 plugins.json,得重启也没人拉,
+                // 用户看到「已启用」其实什么都没发生。--smoke / 视觉巡检 / 网页冒烟是确定性截图路径,
+                // 装上过的插件会往里弹界面,这几条路径不自动加载。
+                bool deterministic = Environment.GetCommandLineArgs().Contains("--smoke")
+                    || Environment.GetCommandLineArgs().Contains("--visual-tour");
+                if (!deterministic)
+                    _ = System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            var loaded = TipCL.App.Common.Plugins.PluginRuntime.LoadEnabled();
+                            if (loaded.Count > 0)
+                                TipCL.App.Common.AppLog.Info("启动时加载插件:" + string.Join(",", loaded));
+                        }
+                        catch (Exception ex)
+                        {
+                            TipCL.App.Common.AppLog.Warn("启动时加载插件失败: " + ex.Message);
+                        }
+                    });
                 // AI-engine-mcp:本机 MCP Server(设置 → AI 助手 → MCP Server;默认关,上次开着就自动开)。
                 // --smoke 无头截图不开端口;退出时关掉监听。
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
@@ -61,7 +81,11 @@ public partial class App : Application
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
                     _ = TipCL.Core.Launcher.Ai.Route.Warmup();
             }
-            desktop.Exit += (_, _) => TipCL.App.Common.Ai.McpServerHost.Shutdown();
+            desktop.Exit += (_, _) =>
+            {
+                TipCL.App.Common.Ai.McpServerHost.Shutdown();
+                TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); // 收起插件宿主,别留 node 孤儿进程
+            };
         }
 
         base.OnFrameworkInitializationCompleted();
