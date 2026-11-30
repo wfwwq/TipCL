@@ -8,6 +8,8 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using TipCL.App.Common;
+using TipCL.Core;
+using TipCL.Core.Launcher;
 using TipCL.App.Ui;
 using U = TipCL.App.Ui.Ui;
 
@@ -67,7 +69,7 @@ public sealed class WebKitPage : PageBase
         };
         _urlText.Dyn(TextBlock.ForegroundProperty, "B.InkMuted");
 
-        _reloadBtn = U.IconBtn("↻", "重新加载", (_, _) =>
+        _reloadBtn = U.IconBtn("↻", I18nCore.Tr("重新加载"), (_, _) =>
         {
             if (_embed != null)
                 _embed.Reload();
@@ -95,7 +97,7 @@ public sealed class WebKitPage : PageBase
         header.Children.Add(_urlText);
         Grid.SetColumn(_reloadBtn, 2);
         header.Children.Add(_reloadBtn);
-        var closeBtn = U.IconBtn("✕", "关闭", (_, _) =>
+        var closeBtn = U.IconBtn("✕", I18nCore.Tr("关闭"), (_, _) =>
         {
             CloseRequested?.Invoke();
             _onClose?.Invoke();
@@ -244,7 +246,7 @@ public sealed class WebKitPage : PageBase
             };
             embed.LoadFailed += message =>
             {
-                ShowError("网页加载失败：" + message);
+                ShowError(I18nCore.Tr("网页加载失败：") + message);
                 _loadDone.TrySetResult(false);
             };
             embed.Fatal += message =>
@@ -252,7 +254,7 @@ public sealed class WebKitPage : PageBase
                 _embed = null;
                 _reloadBtn.IsEnabled = false;
                 _loadDone.TrySetResult(false);
-                string notice = "内嵌网页失败（" + message + "），已在浏览器打开";
+                string notice = Py.Fmt(I18nCore.Tr("内嵌网页失败（{0}），已在浏览器打开"), message);
                 ShowFallback(notice);
                 OpenExternal();
             };
@@ -271,7 +273,7 @@ public sealed class WebKitPage : PageBase
         ExternalFallback = true;
         ShowError(notice);
 
-        StackPanel empty = U.Empty("◇", "无法内嵌网页", notice);
+        StackPanel empty = U.Empty("◇", I18nCore.Tr("无法内嵌网页"), notice);
         var url = new TextBlock
         {
             Text = _url,
@@ -284,7 +286,7 @@ public sealed class WebKitPage : PageBase
         url.Dyn(TextBlock.ForegroundProperty, "B.InkFaint");
         empty.Children.Add(url);
 
-        Button open = U.Btn("在浏览器打开", BtnKind.Soft, (_, _) => OpenExternal());
+        Button open = U.Btn(I18nCore.Tr("在浏览器打开"), BtnKind.Soft, (_, _) => OpenExternal());
         open.HorizontalAlignment = HorizontalAlignment.Center;
         empty.Children.Add(U.H(0, open));
         foreach (Control child in empty.Children)

@@ -1,3 +1,4 @@
+// i18n:ignore-file —— --webview-smoke 是命令行截图入口,输出是给开发者看的诊断行。
 using System;
 using System.Globalization;
 using System.IO;

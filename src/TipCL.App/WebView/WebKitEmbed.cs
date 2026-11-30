@@ -1,3 +1,5 @@
+// i18n:ignore-file —— 本文件的中文只出现在异常消息与 AppLog 里(排障用),
+// 用户可见的文案由 WebKitPage / WebViewPolicy 走词表。
 using System;
 using System.Diagnostics;
 using System.IO;

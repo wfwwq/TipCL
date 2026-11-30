@@ -1,3 +1,5 @@
+// i18n:ignore-file —— 探测结果(缺哪个库/为什么不可用)是给日志与降级判定用的诊断文本,
+// 面向用户的说明由 WebViewPolicy 统一产出(那里走词表)。
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;

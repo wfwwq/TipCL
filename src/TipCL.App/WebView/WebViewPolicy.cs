@@ -1,5 +1,8 @@
 using System;
 
+using TipCL.Core;
+using TipCL.Core.Launcher;
+
 namespace TipCL.App.WebView;
 
 /// <summary>内嵌 / 外置浏览器的落点。</summary>
@@ -15,7 +18,7 @@ internal sealed record WebViewPlan(bool Embed, bool OpenExternal, string Notice)
 /// </summary>
 internal static class WebViewPolicy
 {
-    public const string MissingLibNotice = "系统缺 libwebkit2gtk-4.1-0，已在浏览器打开";
+    public static string MissingLibNotice => I18nCore.Tr("系统缺 libwebkit2gtk-4.1-0，已在浏览器打开");
 
     public static WebViewPlan Decide(WebKitCheck check, bool x11, bool allowExternal = true)
     {
@@ -29,8 +32,8 @@ internal static class WebViewPolicy
         if (!x11)
         {
             return new WebViewPlan(false, allowExternal,
-                "当前图形环境不是 X11，无法把网页嵌进启动器主窗口"
-                + (allowExternal ? "，已在浏览器打开" : "。"));
+                I18nCore.Tr("当前图形环境不是 X11，无法把网页嵌进启动器主窗口")
+                + (allowExternal ? I18nCore.Tr("，已在浏览器打开") : I18nCore.Tr("。")));
         }
         return new WebViewPlan(true, false, "");
     }
