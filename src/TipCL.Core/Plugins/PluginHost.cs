@@ -65,7 +65,43 @@ public sealed class PluginHost : IDisposable
 		_installer = new Lazy<PluginInstaller>(() => new PluginInstaller(_dirs, _store,
 			(string id) => _store.Get(id)?.Version ?? ""));
 		_runtime = new Lazy<PluginRuntime>(CreateRuntime);
+		// 钩子失败要落日志 + 广播 hook.failed：这里挂一次，全进程共用一份（Windows 版同样用一个静态回调）。
+		PluginHooks.OnFailure = OnHookFailure;
 	}
+
+	/// <summary>钩子抛错 / 超时：写插件日志，并广播 <c>hook.failed</c>（需要 launcher 权限的插件才收得到）。</summary>
+	private void OnHookFailure(string plugin, string hook, string message, PyDict data)
+	{
+		try
+		{
+			AppendLog(plugin, "[hook] " + message);
+		}
+		catch (Exception)
+		{
+		}
+		try
+		{
+			Runtime.Publish("hook.failed", PyDict.Of("plugin", plugin, "hook", hook, "error", message, "data", data ?? new PyDict()));
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	/// <summary>把一条事件广播给订阅了的插件（App 侧的事件桥调用）。</summary>
+	public int Publish(string topic, object data, IList<string> only = null)
+	{
+		try
+		{
+			return Runtime.Publish(topic, data, only);
+		}
+		catch (Exception)
+		{
+			return 0;
+		}
+	}
+
+	public bool AnySubscriber(string topic) => Runtime.AnySubscriber(topic);
 
 	public PluginDirs Dirs => _dirs;
 	public PluginStateStore StateStore => _store;
@@ -125,6 +161,12 @@ public sealed class PluginHost : IDisposable
 		if (state == "error")
 		{
 			ClearRuntimeUi(id);
+		}
+		if (state != "running")
+		{
+			// 插件已经不在了：它注册的 AI 工具与钩子不能留着 —— 留着会让模型把调用发到一个死掉的宿主上。
+			PluginTools.UnregisterPlugin(id);
+			PluginHooks.UnregisterPlugin(id);
 		}
 		Changed?.Invoke(id);
 	}

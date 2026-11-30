@@ -294,7 +294,7 @@ public sealed partial class ToolRunner
     public async Task<string> RunAsync(ToolCall call, CancellationToken ct = default)
     {
         bool mcp = Mcp.IsMcpTool(call.name);
-        if (!mcp && !ToolMeta.Map.ContainsKey(call.name))
+        if (!mcp && ToolMeta.Get(call.name) == null)
         {
             // AI5-C2 前置修复:错误码也要落到 call.code 上 —— 主循环(schema-miss 全量重发)与自检
             // 都按 ToolRunner.IsUnknownTool(call) 判断,不再各自去解析结果载荷。
@@ -510,6 +510,18 @@ public sealed partial class ToolRunner
     private async Task<object?> ExecuteAsync(ToolCall call, CancellationToken ct)
     {
         PyDict args = call.args ?? new PyDict();
+        // 插件工具：名字不在这张 switch 里，走 registration 的执行体（宿主 tool.execute）。
+        if (TipCL.Core.Plugins.PluginTools.Get(call.name) is { } pluginTool)
+        {
+            var output = await Task.Run(
+                () => TipCL.Core.Plugins.PluginTools.Execute(pluginTool, ChatId, call.id, args, "", ct),
+                CancellationToken.None).ConfigureAwait(false);
+            if (!output.IsError)
+            {
+                return output.Text;
+            }
+            return PyDict.Of("ok", false, "error", output.Code, "message", output.Text, "tool", call.name);
+        }
         switch (call.name)
         {
             // ── 只读:状态 / 查询 ──
