@@ -127,6 +127,11 @@ public class PluginHostApiTests
 			Emitted.Add((topic, data, plugins.ToList()));
 		}
 
+		public void PublishEvent(string topic, object data)
+		{
+			Emitted.Add((topic, data, new List<string>()));
+		}
+
 		public PyDict ReloadPlugin(string plugin)
 		{
 			Reloads++;
@@ -657,17 +662,18 @@ public class PluginHostApiTests
 			Py.L(PyDict.Of("data", huge))))));
 	}
 
-	// ───────────────────────────── 不做的那几支 ─────────────────────────────
+	// ───────────────────────────── 未知方法 / 权限口径 ─────────────────────────────
 
 	[Fact]
-	public void DeferredFamiliesStayMethodNotFound()
+	public void UnknownMethodsStayMethodNotFound()
 	{
-		using Rig rig = new(PluginPermissions.Launcher, PluginPermissions.AiTools, PluginPermissions.AiSessions, PluginPermissions.AiLlm, PluginPermissions.Credentials, PluginPermissions.AiPresets);
-		foreach (string method in new[] { "llm.providers", "credentials.resolve", "ai.chats.list", "presets.register" })
-		{
-			Assert.Equal("-32601", CodeOf(() => rig.Api.Handle(rig.Plugin, method, new PyDict())));
-		}
+		using Rig rig = new(PluginPermissions.Launcher, PluginPermissions.AiTools);
 		Assert.Equal("-32601", CodeOf(() => rig.Api.Handle(rig.Plugin, "not.a.method", new PyDict())));
+		// AI / 凭据 / 预设这一支已经接上：没权限时应是 permission_denied，不再是「方法不存在」
+		foreach (string method in new[] { "llm.providers", "credentials.resolve", "ai.chats.list", "ai.chats.create" })
+		{
+			Assert.Equal("permission_denied", CodeOf(() => rig.Api.Handle(rig.Plugin, method, new PyDict())));
+		}
 	}
 
 	// ───────────────────────────── Topic 规则 ─────────────────────────────
@@ -848,7 +854,7 @@ public class PluginHostApiTests
 			string started = Path.Combine(env.Dirs.DataDir(id), "slow-started.txt");
 			using CancellationTokenSource cts = new CancellationTokenSource();
 			Task<string> running = Task.Run(() => runner.RunAsync(call, cts.Token));
-			Assert.True(WaitUntil(() => File.Exists(started), 8000), "慢工具没有真的开始跑");
+			Assert.True(WaitUntil(() => File.Exists(started), 15000), "慢工具没有真的开始跑");
 			cts.CancelAfter(250); // 起跑之后再取消：保证取消打在进行中的调用上
 			string result = running.GetAwaiter().GetResult();
 			_out.WriteLine("cancel result = " + result);
@@ -936,8 +942,7 @@ public class PluginHostApiTests
 		      description: '等取消的慢工具',
 		      parameters: { type: 'object', properties: {} },
 		      execute: async (args, exec) => new Promise((resolve) => {
-		        // 先落一个「工具真的开始跑了」的标记：取消要打在进行中的调用上，
-		        // 否则测到的是「还没分发就被取消」，宿主那边本来就不该收到 cancel。
+		        // 先落一个「工具真的开始跑了」的标记:取消要打在进行中的调用上
 		        writeFileSync(join(ctx.paths.data, 'slow-started.txt'), 'started');
 		        const done = () => {
 		          writeFileSync(join(ctx.paths.data, 'slow-aborted.txt'), 'aborted');

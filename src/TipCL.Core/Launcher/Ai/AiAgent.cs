@@ -93,6 +93,12 @@ public sealed class AiAgent
     /// <summary>是否把工具表带给模型(false 时退化成纯对话)。</summary>
     public bool ToolsEnabled { get; set; } = true;
 
+    /// <summary>
+    /// AI 预设（插件宿主 API presets.*）：非空时按预设的系统提示词与工具白/黑名单运行。
+    /// 为 null 时与既有路径逐字节一致（界面主对话不设它）。
+    /// </summary>
+    public AiPreset? Preset { get; set; }
+
     /// <summary>对话 id(用量统计、检查点、会话事件都按它分组;照参考版的 session_id)。</summary>
     public string ChatId { get; set; } = "active";
 
@@ -208,21 +214,31 @@ public sealed class AiAgent
     }
 
     /// <summary>系统消息(身份 + 语言规矩 + 运行时上下文 + 权限档位 + 用户让 AI 记住的事)。</summary>
-    public static PyDict SystemMessage(string instance, string version = "")
+    public static PyDict SystemMessage(string instance, string version = "", AiPreset? preset = null)
     {
-        string content = AiData.SystemPrompt() + "\n\n" + RuntimeContext(instance, version);
+        // 预设的注入口径照 Windows 版 PluginAgentBridge.SystemMessages：
+        //   · replaceSystemPrompt：整段替换（includeRuntimeContext:false 时连实例状态/记忆都不带）；
+        //   · 否则追加在默认提示词后面，运行时上下文与记忆照旧；
+        //   · includeRuntimeContext:false 但仍 builtin:true 时只留权限档位那句告知。
+        string content = AiData.SystemPrompt(preset) + (preset == null || preset.IncludeRuntimeContext ? "\n\n" + RuntimeContext(instance, version) : "");
         // 当前权限档位写成一句话告知模型:位置照参考版(Agent.cs:363-372,三条 system 消息的顺序是
         // 身份 / 当前状态 / 权限设置 / 长期记忆)—— Linux 侧合并成一条,所以它是「运行时上下文之后、
         // 长期记忆之前」的独立段落。这句话只是**告知**,裁决仍由 ToolRunner.Decide 说了算。
-        string note = ToolRunner.PermissionNote();
-        if (note.Length > 0)
+        if (preset == null || preset.IncludeRuntimeContext || preset.Builtin)
         {
-            content += "\n\n" + note;
+            string note = ToolRunner.PermissionNote();
+            if (note.Length > 0)
+            {
+                content += "\n\n" + note;
+            }
         }
-        string memory = AiMemory.Context();
-        if (memory.Length > 0)
+        if (preset == null || preset.IncludeRuntimeContext)
         {
-            content += "\n\n" + memory;
+            string memory = AiMemory.Context();
+            if (memory.Length > 0)
+            {
+                content += "\n\n" + memory;
+            }
         }
         return PyDict.Of("role", "system", "content", content);
     }
@@ -918,7 +934,12 @@ public sealed class AiAgent
         }
         List<object> schemas = Tools.SelectToolSchemas(messages, null, forceAll).Concat(mcpSchemas).ToList();
         // AI5-S/C2:子代理在全量重发时也必须过滤写工具(参考版同样如此:plan 档与子代理不给写工具)
-        return IsSubagent ? FilterSubagentTools(schemas) : schemas;
+        if (IsSubagent)
+        {
+            schemas = FilterSubagentTools(schemas);
+        }
+        // 插件预设的工具白/黑名单（无预设 = 原样返回）；插件工具表由 FilterTools 按当前注册表识别。
+        return Preset != null ? AiPresets.FilterTools(Preset, schemas) : schemas;
     }
 
     /// <summary>

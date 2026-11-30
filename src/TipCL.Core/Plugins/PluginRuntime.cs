@@ -90,6 +90,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>宿主发来的 event 通知：(plugin id 或空, topic, data)。</summary>
 	public Action<string, string, object> OnEvent = (string id, string topic, object data) => { };
 
+	/// <summary>
+	/// host.hello 里回给宿主的主题（{mode, colors:{accent}}）；App 注入当前界面主题。
+	/// 没注入时省略 theme（不假装知道），宿主用自己的 DEFAULT_THEME。
+	/// </summary>
+	public Func<PyDict>? HelloTheme;
+
 	public PluginRuntime(PluginDirs dirs, PluginStateStore store, string tipclVersion = null)
 	{
 		_dirs = dirs ?? new PluginDirs();
@@ -243,6 +249,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 				_wanted.Add(id);
 				_perms[id] = GrantedOf(m);
 			}
+			RegisterManifestPresets(m);
 			OnState(id, "running", "");
 			return PyDict.Of("ok", true, "state", "running");
 		}
@@ -266,6 +273,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_perms.Remove(id);
 			h = _host;
 		}
+		try
+		{
+			_api.Llm.AbortAll(id);
+		}
+		catch (Exception)
+		{
+		}
 		if (wasLoaded && h != null && h.Running)
 		{
 			try
@@ -276,6 +290,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			{
 				OnPluginLog(id, "warn", "卸载时出错：" + ex.Message);
 			}
+		}
+		try
+		{
+			TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
+		}
+		catch (Exception)
+		{
 		}
 		OnState(id, "stopped", "");
 		return PyDict.Of("ok", true, "state", "stopped");
@@ -470,7 +491,25 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			hello = _hello;
 		}
 		hello?.Set();
-		return PyDict.Of("tipclVersion", _tipclVersion, "lang", I18nCore.CurrentLang, "home", _dirs.Home);
+		return HelloPayload();
+	}
+
+	/// <summary>host.hello 的回复（主题字段由 App 注入；测试可以直接调它）。</summary>
+	internal PyDict HelloPayload()
+	{
+		PyDict hello = PyDict.Of("tipclVersion", _tipclVersion, "lang", I18nCore.CurrentLang, "home", _dirs.Home);
+		try
+		{
+			PyDict? theme = HelloTheme?.Invoke();
+			if (theme != null && theme.Count > 0)
+			{
+				hello["theme"] = theme;
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return hello;
 	}
 
 	private void OnHostExit(NodeHostProcess host, int code)
@@ -490,6 +529,20 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			{
 				_subs.Remove(id);
 				_perms.Remove(id);
+				try
+				{
+					_api.Llm.AbortAll(id);
+				}
+				catch (Exception)
+				{
+				}
+				try
+				{
+					TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
+				}
+				catch (Exception)
+				{
+				}
 			}
 			_hello?.Set(); // 打断还在等 hello 的启动路径
 		}
@@ -637,9 +690,18 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			PluginHooks.ReportFailure(plugin, Py.S(prm.Get("hook")), Py.S(prm.Get("error")), new PyDict());
 			return null;
 		default:
-			// launcher / ui.* / tools.* / hooks.* / plugin.* / attachments.* 都在 PluginHostApi；
-			// 它不认识的方法（含 llm.* / credentials.* / ai.chats.* / presets.*）回 -32601。
-			return _api.Handle(plugin, method, prm);
+			// launcher / ui.* / tools.* / hooks.* / plugin.* / attachments.* / llm.* / credentials.* /
+			// ai.chats.* / presets.* 都在 PluginHostApi；它不认识的方法回 -32601。
+			return _api.Handle(plugin, method, prm, delegate(string m, PyDict p)
+			{
+				try
+				{
+					host.Peer.Notify(m, p);
+				}
+				catch (Exception)
+				{
+				}
+			});
 		}
 	}
 
@@ -738,6 +800,22 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			r.Config[key] = v;
 		});
+	}
+
+	/// <summary>manifest 的 contributes.agentPresets → AI 预设注册表（加载时登记，卸载时撤回）。</summary>
+	private void RegisterManifestPresets(PluginManifest m)
+	{
+		foreach (PyDict raw in m.AgentPresets)
+		{
+			try
+			{
+				TipCL.Core.Launcher.Ai.AiPresets.Register(TipCL.Core.Launcher.Ai.AiPreset.FromDict(m.Id, raw, _dirs.PluginDir(m.Id)));
+			}
+			catch (Exception ex)
+			{
+				OnPluginLog(m.Id, "warn", "AI 预设没注册上：" + ex.Message); // i18n:ignore(插件诊断日志)
+			}
+		}
 	}
 
 	private PyDict Fail(string id, string error)
@@ -884,6 +962,11 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		EmitToPlugins(topic, data, plugins);
 	}
 
+	void IPluginHostApiHost.PublishEvent(string topic, object data)
+	{
+		Publish(topic, data);
+	}
+
 	/// <summary>把一条事件直接发给指定插件（不走订阅表；credentials/config 这类定向投递用）。</summary>
 	public void EmitToPlugins(string topic, object data, IList<string> plugins)
 	{
@@ -942,8 +1025,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件工具无法执行"); // i18n:ignore(回给插件的错误)
 			string callId = Py.S(prm.Get("callId"));
-			// 先通知宿主 abort、再取消这次 RPC：直接把它挂在同一个 token 上会撞顺序 ——
-			// 请求自身的取消回调先跑(注册得更晚,LIFO)，Request 立刻抛出、登记被 dispose，
+			// 先通知宿主 abort、再取消这次 RPC:直接挂在同一个 token 上会撞顺序 ——
+			// 请求自身的取消回调先跑(注册得更晚,LIFO),Request 立刻抛出、登记被 dispose,
 			// 插件的 abort 通知就可能整条丢掉(实测约六成概率)。
 			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			using (ct.Register(delegate
@@ -968,8 +1051,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			}))
 			{
 				object result = h.Peer.Request("tool.execute", prm, null, linked.Token);
-				// 取消与插件返回会赛跑：插件可能在 abort 之后照样 resolve(它自己写了 "aborted")。
-				// 用户点了停止就以「取消」为准，不要把插件迟到的那份结果当成功。
+				// 取消与插件返回会赛跑:插件可能在 abort 之后照样 resolve(它自己写了 "aborted")。
+				// 用户点了停止就以「取消」为准,不要把插件迟到的那份结果当成功。
 				if (ct.IsCancellationRequested)
 				{
 					throw new OperationCanceledException(ct);

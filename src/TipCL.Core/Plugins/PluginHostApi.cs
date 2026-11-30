@@ -7,16 +7,21 @@
 //   · <see cref="IPluginUiBackend"/>：Toast / 确认框 / 输入框 / 打开链接 / 打开页面（App 实现在真 UI 上跑）。
 //
 // 错误码口径（与 Windows 版 PluginHostApi.cs 一致，除 launcher.call 的白名单）：
-//   · -32601（method_not_found）：本层不认识的方法，以及明确「这一支不做」的 llm.* / credentials.* /
-//     ai.chats.* / presets.*；
+//   · -32601（method_not_found）：本层不认识的方法；
 //   · unsupported：认识但 Linux 侧没有承载（ui.overlayUpdate、未接上的 launcher 方法、secret 配置）；
 //   · permission_denied：manifest 没声明对应权限；
 //   · invalid_args：参数缺失 / 形状不对 / 超限；
-//   · unsupported_method：launcher.call 的方法不在白名单里（只这一处，不和 -32601 混用）。
+//   · unsupported_method：launcher.call 的方法不在白名单里（只这一处，不和 -32601 混用）；
+//   · llm_error：llm.* 的供应商/端点/模型列表错误（不含密钥明文）。
+//
+// 这一支新增：llm.*（providers/models/stream/abort）、credentials.*（resolve/set/status）、
+// ai.chats.*（create/list/events/send/cancel/open/state）、presets.*（register/unregister/list）。
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 
 namespace TipCL.Core.Plugins;
 
@@ -45,6 +50,12 @@ public interface IPluginUiBackend
 
 	/// <summary>打开本插件的页面贡献（找不到时抛 <see cref="PluginRpcException"/> invalid_args）。</summary>
 	void OpenPage(string plugin, string page);
+
+	/// <summary>
+	/// ai.chats.open：在 AI 页聚焦某个对话。默认实现回 unsupported（测试/无头宿主可以只实现前面的方法）。
+	/// </summary>
+	void OpenChat(string plugin, string chatId, string view)
+		=> throw new PluginRpcException("unsupported", "Linux 版没有接上 AI 页承载，ai.chats.open 暂不可用");
 }
 
 /// <summary>宿主 API 需要运行时提供的能力（PluginRuntime 实现；测试可以给假宿主）。</summary>
@@ -66,6 +77,9 @@ public interface IPluginHostApiHost
 
 	/// <summary>把一条事件发给指定插件（宿主合成一条 event 通知）。</summary>
 	void EmitToPlugins(string topic, object data, IList<string> plugins);
+
+	/// <summary>按订阅表/权限广播一条事件（AI 会话事件走这条）。</summary>
+	void PublishEvent(string topic, object data);
 
 	/// <summary>真实重载（unload + load）。</summary>
 	PyDict ReloadPlugin(string plugin);
@@ -103,15 +117,46 @@ public sealed class PluginHostApi
 		["mods_list"] = new[] { "instance", "version" },
 	};
 
-	/// <summary>明确不做（留给下一支）的方法前缀：一律 -32601。</summary>
-	public static readonly string[] Deferred = { "llm.", "credentials.", "ai.chats.", "presets." };
-
 	private readonly IPluginHostApiHost _host;
+
+	private readonly Dictionary<string, SecretStore> _secrets = new Dictionary<string, SecretStore>(StringComparer.Ordinal);
 
 	public PluginHostApi(IPluginHostApiHost host)
 	{
 		_host = host ?? throw new ArgumentNullException(nameof(host));
+		Llm = new PluginLlm();
+		Sessions = new PluginSessions(_host);
+		Sessions.Confirm = (plugin, label, reason) =>
+		{
+			IPluginUiBackend? ui = Ui;
+			if (ui == null)
+			{
+				return false;
+			}
+			try
+			{
+				return ui.Confirm(plugin, PyDict.Of("title", I18nCore.Tr("写操作确认"), "text", label + "\n" + reason));
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		};
+		Sessions.Open = (plugin, chatId, view) =>
+		{
+			IPluginUiBackend? ui = Ui;
+			ui?.OpenChat(plugin, chatId, view);
+		};
 	}
+
+	/// <summary>LLM 服务（llm.*）。</summary>
+	public PluginLlm Llm { get; }
+
+	/// <summary>AI 会话服务（ai.chats.*）。App 可设置 Sessions.RunnerFactory 注入真实工具后端。</summary>
+	public PluginSessions Sessions { get; }
+
+	/// <summary>秘密存储工厂（plugin id → store）；测试可换成 libsecret 假实现。</summary>
+	public Func<string, SecretStore> SecretStoreFactory { get; set; }
 
 	/// <summary>启动器后端；没接上时 launcher.call 回 unsupported_method（不假装成功）。</summary>
 	public IPluginLauncherBackend Launcher { get; set; }
@@ -124,16 +169,11 @@ public sealed class PluginHostApi
 		return method != null && Array.IndexOf(LauncherMethods, method) >= 0;
 	}
 
-	public static bool IsDeferred(string method)
-	{
-		return method != null && Deferred.Any(p => method.StartsWith(p, StringComparison.Ordinal));
-	}
-
 	/// <summary>
 	/// 分发一个宿主 API 调用。<paramref name="plugin"/> 是发起方（空表示宿主自身，只有 log 走这条路）。
 	/// 抛 <see cref="PluginRpcException"/> 时宿主把 code / message 原样回给插件。
 	/// </summary>
-	public object Handle(string plugin, string method, PyDict prm)
+	public object Handle(string plugin, string method, PyDict prm, Action<string, PyDict>? notify = null)
 	{
 		prm ??= new PyDict();
 		switch (method)
@@ -202,12 +242,243 @@ public sealed class PluginHostApi
 				PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiTools);
 				return PluginAttachments.SaveAll(_host.Dirs, m.Id, prm.Get("images"));
 			}
-		}
-		if (IsDeferred(method))
-		{
-			throw PluginRpcException.MethodNotFound(method + "（Linux 版暂不支持，留给 AI 会话/账号体系那一支）");
+
+			// ───────────────────────── presets.* ─────────────────────────
+			case "presets.register":
+				return PresetsRegister(plugin, prm);
+			case "presets.unregister":
+				return PresetsUnregister(plugin, prm);
+			case "presets.list":
+				return AiPresets.All().Select((AiPreset x) => (object)x.ToInfo()).ToList();
+
+			// ───────────────────────── llm.* ─────────────────────────
+			case "llm.providers":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiLlm);
+				return Llm.Providers();
+			}
+			case "llm.models":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiLlm);
+				return Llm.Models(Py.S(prm.Get("provider")));
+			}
+			case "llm.stream":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiLlm);
+				string rid = Py.S(prm.Get("requestId"));
+				if (rid.Length == 0)
+				{
+					rid = Guid.NewGuid().ToString("N");
+					prm["requestId"] = rid;
+				}
+				return Llm.Stream(plugin, prm, delegate(PyDict chunk)
+				{
+					notify?.Invoke("llm.chunk", PyDict.Of("requestId", rid, "plugin", plugin, "chunk", chunk));
+				}, delegate(string id)
+				{
+					return PluginAttachments.Resolve(_host.Dirs, plugin, id);
+				});
+			}
+			case "llm.abort":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiLlm);
+				Llm.Abort(plugin, Py.S(prm.Get("requestId")));
+				return null;
+			}
+
+			// ───────────────────────── credentials.* ─────────────────────────
+			case "credentials.resolve":
+				return CredentialsResolve(plugin, prm);
+			case "credentials.set":
+				return CredentialsSet(plugin, prm);
+			case "credentials.status":
+				return CredentialsStatus(plugin, prm);
+
+			// ───────────────────────── ai.chats.* ─────────────────────────
+			case "ai.chats.create":
+				return ChatsCreate(plugin, prm);
+			case "ai.chats.list":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiSessions);
+				return Sessions.List();
+			}
+			case "ai.chats.events":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiSessions);
+				return Sessions.Events(Py.S(prm.Get("chatId")), Py.IntOr(prm.Get("from"), 0L));
+			}
+			case "ai.chats.send":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiSessions);
+				string chatId = Py.Strip(Py.S(prm.Get("chatId")));
+				if (chatId.Length == 0)
+				{
+					throw new PluginRpcException("invalid_args", "缺少 chatId");
+				}
+				return Sessions.Send(plugin, chatId, Py.S(prm.Get("text")), Py.Strip(Py.S(prm.Get("mode"))), prm.Get("images"));
+			}
+			case "ai.chats.cancel":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiSessions);
+				return Sessions.Cancel(Py.S(prm.Get("chatId")));
+			}
+			case "ai.chats.open":
+			{
+				PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiSessions);
+				_host.RequirePermission(m, PluginPermissions.Ui);
+				string chatId = Py.Strip(Py.S(prm.Get("chatId")));
+				if (chatId.Length == 0)
+				{
+					throw new PluginRpcException("invalid_args", "缺少 chatId");
+				}
+				if (!Sessions.Exists(chatId))
+				{
+					throw new PluginRpcException("invalid_args", "对话不存在：" + chatId);
+				}
+				IPluginUiBackend? ui = Ui ?? throw new PluginRpcException("unsupported", "Linux 版没有接上 AI 页承载，ai.chats.open 暂不可用");
+				ui.OpenChat(plugin, chatId, Py.S(prm.Get("view")));
+				return null;
+			}
+			case "ai.chats.state":
+			{
+				RequirePlugin(plugin, PluginPermissions.AiSessions);
+				return Sessions.StateOf(Py.S(prm.Get("chatId")));
+			}
 		}
 		throw PluginRpcException.MethodNotFound(method);
+	}
+
+	// ───────────────────────────── presets.* ─────────────────────────────
+
+	private object PresetsRegister(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiPresets);
+		if (prm.Get("preset") is not PyDict preset)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 preset");
+		}
+		AiPreset ap = AiPreset.FromDict(m.Id, preset, _host.Dirs.PluginDir(m.Id));
+		AiPresets.Register(ap);
+		_host.LogPlugin(m.Id, "info", "已注册 AI 预设：" + ap.FullId);
+		return PyDict.Of("id", ap.FullId);
+	}
+
+	private object PresetsUnregister(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiPresets);
+		string id = Py.Strip(Py.S(prm.Get("id")));
+		if (id.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 id");
+		}
+		AiPresets.Unregister(m.Id, id);
+		return null;
+	}
+
+	// ───────────────────────────── credentials.* ─────────────────────────────
+
+	private SecretStore StoreFor(string plugin)
+	{
+		lock (_secrets)
+		{
+			if (_secrets.TryGetValue(plugin, out SecretStore? store))
+			{
+				return store;
+			}
+			store = SecretStoreFactory != null
+				? SecretStoreFactory(plugin)
+				: new SecretStore(_host.Dirs.PluginSecretsFile(plugin), plugin);
+			_secrets[plugin] = store;
+			return store;
+		}
+	}
+
+	private object CredentialsResolve(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Credentials);
+		string name = Py.S(prm.Get("name"));
+		if (name.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 name");
+		}
+		if (name.StartsWith("config:", StringComparison.Ordinal))
+		{
+			return null;
+		}
+		string? value = StoreFor(m.Id).Get(name);
+		return string.IsNullOrEmpty(value) ? null : PyDict.Of("value", value);
+	}
+
+	private object CredentialsSet(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Credentials);
+		string name = Py.S(prm.Get("name"));
+		if (name.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 name");
+		}
+		object raw = prm.Get("value");
+		if (raw != null && raw is not string)
+		{
+			throw new PluginRpcException("invalid_args", "value 必须是字符串或 null");
+		}
+		string? value = raw as string;
+		try
+		{
+			StoreFor(m.Id).Set(name, value);
+		}
+		catch (PluginRpcException)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			throw new PluginRpcException("error", "保存凭据失败：" + Py.ExcStr(ex));
+		}
+		_host.EmitToPlugins("credentials.updated", PyDict.Of("name", name, "configured", !string.IsNullOrEmpty(value)), new List<string> { m.Id });
+		return null;
+	}
+
+	private object CredentialsStatus(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Credentials);
+		SecretStore store = StoreFor(m.Id);
+		List<string> names = store.Names();
+		PyDict result = new PyDict();
+		foreach (PyDict row in m.Credentials)
+		{
+			string name = Py.S(row.Get("name"));
+			if (name.Length == 0 || result.ContainsKey(name))
+			{
+				continue;
+			}
+			result[name] = PyDict.Of("configured", store.Configured(name));
+		}
+		foreach (string name in names)
+		{
+			if (!result.ContainsKey(name))
+			{
+				result[name] = PyDict.Of("configured", store.Configured(name));
+			}
+		}
+		return result;
+	}
+
+	// ───────────────────────────── ai.chats.* ─────────────────────────────
+
+	private object ChatsCreate(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiSessions);
+		bool wantsOpen = !prm.ContainsKey("open") || Py.Truthy(prm.Get("open"));
+		bool canOpen = wantsOpen && m.Permissions.Contains(PluginPermissions.Ui) && Ui != null;
+		return Sessions.Create(
+			plugin,
+			Py.S(prm.Get("preset")),
+			Py.S(prm.Get("title")),
+			Py.S(prm.Get("view")),
+			Py.S(prm.Get("prompt")),
+			canOpen,
+			prm.Get("images"));
 	}
 
 	// ───────────────────────────── launcher.call ─────────────────────────────

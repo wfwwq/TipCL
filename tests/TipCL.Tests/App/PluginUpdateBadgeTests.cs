@@ -10,6 +10,7 @@ using Xunit;
 
 namespace TipCL.Tests.App;
 
+[Collection(GlobalStateCollection.Name)]
 public class PluginUpdateBadgeTests
 {
     /// <summary>

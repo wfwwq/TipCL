@@ -3965,5 +3965,8 @@
  "。": ".",
  "启动前钩子修改了环境变量：": "Launch hook changed environment variables: ",
  "启动前钩子修改了启动参数": "Launch hook changed the launch arguments",
- "启动前钩子出错，已忽略：": "Launch hook failed and was ignored: "
+ "启动前钩子出错，已忽略：": "Launch hook failed and was ignored: ",
+ "TipCL（当前 AI 设置）": "TipCL (current AI settings)",
+ "先停止再切换": "Stop before switching chats",
+ "对话不存在": "Chat not found"
 }

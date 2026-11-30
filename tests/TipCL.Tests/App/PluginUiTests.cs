@@ -16,6 +16,7 @@ using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
 
 namespace TipCL.Tests.App;
 
+[Collection(GlobalStateCollection.Name)]
 public class PluginUiTests : IDisposable
 {
     private readonly string _id = "t-ui-" + Guid.NewGuid().ToString("N").Substring(0, 6);
