@@ -93,8 +93,15 @@ public class PluginRuntimeTests
 		return path;
 	}
 
+	/// <summary>/bin/sh 假宿主与 Unix 文件模式只在类 Unix 上有意义;Windows 上这些用例直接跳过。</summary>
+	private static bool RequireUnix() => !OperatingSystem.IsWindows();
+
 	private static void MakeExecutable(string path)
 	{
+		if (OperatingSystem.IsWindows())
+		{
+			return; // SetUnixFileMode 在 Windows 上抛 PlatformNotSupportedException
+		}
 		File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
 	}
 
@@ -262,6 +269,10 @@ public class PluginRuntimeTests
 	[Fact]
 	public void LocatePrefersEnvAndPortableAndRejectsOldNode()
 	{
+		if (!RequireUnix())
+		{
+			return;
+		}
 		using Env env = new Env();
 		string oldPath = Environment.GetEnvironmentVariable("PATH");
 		string oldNode = Environment.GetEnvironmentVariable("TIPCL_NODE");
@@ -331,6 +342,10 @@ public class PluginRuntimeTests
 	[Fact]
 	public void ShHostRoundTripStderrAndExit()
 	{
+		if (!RequireUnix())
+		{
+			return;
+		}
 		using Env env = new Env();
 		string marker = Path.Combine(env.Home, "unloaded.marker");
 		string script = OkFakeHost(env.Home, marker);
@@ -382,6 +397,10 @@ public class PluginRuntimeTests
 	[Fact]
 	public void ShHostExitCallbackFiresOnce()
 	{
+		if (!RequireUnix())
+		{
+			return;
+		}
 		using Env env = new Env();
 		string script = WriteScript(Path.Combine(env.Home, "exit-host.sh"), "#!/bin/sh\nprintf '%s\\n' '{\"id\":1,\"method\":\"host.hello\",\"params\":{\"hostVersion\":\"x\"}}'\nexit 7\n");
 		using NodeHostProcess proc = new NodeHostProcess("/bin/sh", script, "tok", enableSourceMaps: false);
@@ -406,6 +425,10 @@ public class PluginRuntimeTests
 	[Fact]
 	public void RuntimeFakeHostLoadUnload()
 	{
+		if (!RequireUnix())
+		{
+			return;
+		}
 		using Env env = new Env();
 		string marker = Path.Combine(env.Home, "unloaded.marker");
 		string script = OkFakeHost(env.Home, marker);
@@ -438,6 +461,10 @@ public class PluginRuntimeTests
 	[Fact]
 	public void RuntimeFakeHostCrashStopsRestarting()
 	{
+		if (!RequireUnix())
+		{
+			return;
+		}
 		using Env env = new Env();
 		string script = CrashFakeHost(env.Home);
 		env.Install("fake-p", "module.exports = { apply() {} };");
