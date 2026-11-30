@@ -13,6 +13,7 @@ using System.Linq;
 using System.Reflection;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests.Core;
@@ -69,6 +70,35 @@ public class InstanceChainRegressionTests : IDisposable
         Assert.Contains("overrides/config/real.toml", entries);
         Assert.DoesNotContain("overrides/mods/stale.jar", entries);
         Assert.DoesNotContain("overrides/config/stale.toml", entries);
+    }
+
+    /// <summary>造一个最小可解析的 fabric jar（InspectJar 要能读出 id）。</summary>
+    private static void FabricJarAt(string path, string id)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var fs = new FileStream(path, FileMode.Create);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        using var w = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
+        w.Write("{\"schemaVersion\":1,\"id\":\"" + id + "\",\"version\":\"1.0\",\"name\":\"" + id + "\"}");
+    }
+
+    /// <summary>
+    /// 冲突扫描必须和导出读同一个 mods 目录：版本开了隔离时读 versions/&lt;版本&gt;/mods，
+    /// 共享目录里的残留 jar 不该出现在扫描结果里（以前这里自己拼 &lt;实例&gt;/mods，扫错目录）。
+    /// </summary>
+    [Fact]
+    public void ConflictScan_IsolatedInstance_ReadsVersionModsNotSharedDir()
+    {
+        using var t = new NfTempInstance("conflict-iso");
+        const string ver = "fabric-loader-0.15.11-1.20.1";
+        t.Version(ver);
+        FabricJarAt(Path.Combine(t.PathOf("versions", ver, "mods"), "real.jar"), "realmod");
+        FabricJarAt(t.PathOf("mods", "stale.jar"), "stalemod");
+
+        PyDict scan = Conflict.ScanConflicts(t.Inst);
+        string[] files = Py.ListOr(scan.Get("mods")).Select(m => Py.S(Py.D(m).Get("file"))).ToArray();
+        Assert.Contains("real.jar", files);
+        Assert.DoesNotContain("stale.jar", files);
     }
 
     [Fact]
