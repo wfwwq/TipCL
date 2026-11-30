@@ -1547,3 +1547,11 @@ WP-N 落定确认 → 终版 smoke 回归 → 重切 dist（D-18）→（可选�
 - 视觉巡检首轮:306 步 / 298 OK / 8 FAIL,80 张截图,41 条差异 → 5 份修复清单 76 条,交第四轮按 D-84 修。
 - 复验(本机,全程隐藏窗口):Debug `--no-incremental` 构建 0 错误,警告只有基线 3 条;全量测试连跑 3 次,每次 **1491 通过 / 7 跳过 / 0 失败**(共 1498,上轮 1365);`--ai-selftest` **110 / 0 / 0**;`windos/` 无改动。
 
+
+
+## 2026-11-30 Node 插件运行时（Linux 第一阶段：运行时内核）
+- 分支 `feat/plugin-runtime-node`；只动 `src/`、`tests/`、`docs/`、`progress/`，`windos/` 未改。
+- 落地：内嵌宿主机脚本（`Core/Resources/plugin-host`，12 个明文文件）+ `NodeRuntime`（定位/下载/`tar` 解压/释放）+ `JsonRpcPeer` + `NodeHostProcess` + `PluginRuntime`；`PluginHost.Start/Stop` 对 `runtime:"node"` 真的拉起 `node host.mjs`，`.NET` 插件仍如实报错。宿主 API 最小集（hello/ping/log/config/ui/event），未知方法回 `-32601`；UI 贡献合并运行时 `ui.register`。
+- 测试：新增 `tests/TipCL.Tests/Core/PluginRuntimeTests.cs` 13 条；`--filter FullyQualifiedName~Plugin` 58 通过 / 0 失败（连跑 8 次稳定）；全量测试见本轮汇报。两条旧用例（断言「Node 插件永远跑不起来」）已改语义并在报告点名。
+- 真机证据：系统 Node 24 启动真插件（日志/UI 注册/Stop 卸载），并用 `NodeRuntime.Download` 实下 `node-v22.20.0-linux-x64.tar.gz` 校验通过。
+- 未做：插件网页界面、`llm/credentials/sessions/tools/hooks` 等宿主 API、`npm install`、secret 配置项、启用开关→自动 Start/启动时自动加载。详见 `progress/plugin-runtime-node.md` 与 PARITY §7.2。
