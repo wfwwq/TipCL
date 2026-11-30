@@ -942,6 +942,10 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件工具无法执行"); // i18n:ignore(回给插件的错误)
 			string callId = Py.S(prm.Get("callId"));
+			// 先通知宿主 abort、再取消这次 RPC：直接把它挂在同一个 token 上会撞顺序 ——
+			// 请求自身的取消回调先跑(注册得更晚,LIFO)，Request 立刻抛出、登记被 dispose，
+			// 插件的 abort 通知就可能整条丢掉(实测约六成概率)。
+			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			using (ct.Register(delegate
 			{
 				try
@@ -951,9 +955,26 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 				catch (Exception)
 				{
 				}
+				finally
+				{
+					try
+					{
+						linked.Cancel(); // 宿主收到 abort 之后再撤销挂着的请求
+					}
+					catch (Exception)
+					{
+					}
+				}
 			}))
 			{
-				return h.Peer.Request("tool.execute", prm, null, ct);
+				object result = h.Peer.Request("tool.execute", prm, null, linked.Token);
+				// 取消与插件返回会赛跑：插件可能在 abort 之后照样 resolve(它自己写了 "aborted")。
+				// 用户点了停止就以「取消」为准，不要把插件迟到的那份结果当成功。
+				if (ct.IsCancellationRequested)
+				{
+					throw new OperationCanceledException(ct);
+				}
+				return result;
 			}
 		};
 	}
