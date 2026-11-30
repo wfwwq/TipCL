@@ -938,7 +938,7 @@ public sealed class AiAgent
         {
             schemas = FilterSubagentTools(schemas);
         }
-        // 插件预设的工具白/黑名单（无预设 = 原样返回）
+        // 插件预设的工具白/黑名单（无预设 = 原样返回）；插件工具表由 FilterTools 按当前注册表识别。
         return Preset != null ? AiPresets.FilterTools(Preset, schemas) : schemas;
     }
 

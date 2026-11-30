@@ -373,6 +373,7 @@ public static class AiPresets
 		{
 			return schemas;
 		}
+		pluginTools ??= new HashSet<string>(PluginTools.All().Select((PluginToolEntry e) => e.Name), StringComparer.Ordinal);
 		List<object> r = new List<object>();
 		foreach (object s in schemas)
 		{
