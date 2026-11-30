@@ -33,6 +33,10 @@ public partial class App : Application
         // 在此之前 Linux 生产代码里没有任何调用点,工厂就绪但没插电(R32-LWD 报告 7.1)。
         TipCL.App.Pages.Layout.WidgetRegistry.EnsureRegistered();
 
+        // 插件宿主 API 接线：launcher / ui 后端注入 + 真实事件（任务/实例/游戏/主题）喂给插件总线。
+        // 必须在任何插件可能被启动之前调用；无头截图路径（--smoke）也要接（它只订阅进程内事件，不开窗口）。
+        TipCL.App.Common.Plugins.PluginHostBridge.Init();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             TipCL.App.Pages.Layout.LayoutFx.Wire(); // M2-B4：布局 JSON 导出/导入与 Toast 接线
