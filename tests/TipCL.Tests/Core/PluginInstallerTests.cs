@@ -13,6 +13,7 @@ using Xunit;
 
 namespace TipCL.Tests.Core;
 
+[Collection(GlobalStateCollection.Name)]
 public class PluginInstallerTests : IDisposable
 {
     private readonly string _home;

@@ -697,6 +697,10 @@ public class PluginHostApiTests
 	[Fact]
 	public void FakeHostReceivesEventForSubscribedTopic()
 	{
+		if (OperatingSystem.IsWindows())
+		{
+			return; // /bin/sh 假宿主只在类 Unix 上有意义
+		}
 		using Env env = new();
 		string seen = Path.Combine(env.Home, "events.ndjson");
 		env.Install("sh-sub", PluginPermissions.Launcher);
@@ -847,9 +851,12 @@ public class PluginHostApiTests
 
 			ToolRunner runner = new ToolRunner(new NoopBackend()) { PermissionMode = "yolo" };
 			ToolCall call = new ToolCall("call-slow", "e2e_slow", new PyDict());
+			string started = Path.Combine(env.Dirs.DataDir(id), "slow-started.txt");
 			using CancellationTokenSource cts = new CancellationTokenSource();
-			cts.CancelAfter(700);
-			string result = runner.RunAsync(call, cts.Token).GetAwaiter().GetResult();
+			Task<string> running = Task.Run(() => runner.RunAsync(call, cts.Token));
+			Assert.True(WaitUntil(() => File.Exists(started), 15000), "慢工具没有真的开始跑");
+			cts.CancelAfter(250); // 起跑之后再取消：保证取消打在进行中的调用上
+			string result = running.GetAwaiter().GetResult();
 			_out.WriteLine("cancel result = " + result);
 			Assert.Contains("cancelled", result);
 			Assert.Equal(ToolCallStatus.DENIED, call.status);
@@ -935,12 +942,18 @@ public class PluginHostApiTests
 		      description: '等取消的慢工具',
 		      parameters: { type: 'object', properties: {} },
 		      execute: async (args, exec) => new Promise((resolve) => {
+		        // 先落一个「工具真的开始跑了」的标记:取消要打在进行中的调用上
+		        writeFileSync(join(ctx.paths.data, 'slow-started.txt'), 'started');
 		        const done = () => {
 		          writeFileSync(join(ctx.paths.data, 'slow-aborted.txt'), 'aborted');
 		          resolve({ content: [{ type: 'text', text: 'aborted' }] });
 		        };
 		        if (exec && exec.signal && exec.signal.aborted) { done(); return; }
-		        if (exec && exec.signal) exec.signal.addEventListener('abort', done, { once: true });
+		        if (exec && exec.signal) {
+		          exec.signal.addEventListener('abort', done, { once: true });
+		          // 挂监听之前那一刻可能已经 abort 了(AbortSignal 不会重放)，补一次检查
+		          if (exec.signal.aborted) done();
+		        }
 		      })
 		    });
 		  }
@@ -988,7 +1001,10 @@ public class PluginHostApiTests
 			done
 			""";
 		File.WriteAllText(path, body.Replace("\r\n", "\n").Replace("SEEN", seenPath), new UTF8Encoding(false));
-		File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		if (!OperatingSystem.IsWindows())
+		{
+			File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		}
 		return path;
 	}
 }
