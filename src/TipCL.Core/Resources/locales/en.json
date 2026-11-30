@@ -3952,5 +3952,8 @@
  "可用:自动查找 Node {0}+(PATH / runtime/node),必要时下载便携版": "Available: finds Node {0}+ automatically (PATH / runtime/node) and downloads a portable copy when needed",
  "插件代码跑在独立的 node 宿主子进程里;内嵌网页界面还没有移植,只能在浏览器打开。": "Plugin code runs in a separate node host process; the embedded web view has not been ported yet, so pages open in the browser.",
  "插件没有给出可打开的网页地址。Linux 版还没有内嵌网页界面": "The plugin did not provide a web address to open. The Linux build has no embedded web view yet",
- "第一阶段的宿主 API 还没接 LLM / 凭据接口,所以这里不提供「添加供应商」入口;已存在的记录只做展示。": "The phase-1 host API does not expose LLM / credentials yet, so there is no \"add provider\" entry here; existing records are read-only."
+ "第一阶段的宿主 API 还没接 LLM / 凭据接口,所以这里不提供「添加供应商」入口;已存在的记录只做展示。": "The phase-1 host API does not expose LLM / credentials yet, so there is no \"add provider\" entry here; existing records are read-only.",
+ "启动前钩子修改了环境变量：": "Launch hook changed environment variables: ",
+ "启动前钩子修改了启动参数": "Launch hook changed the launch arguments",
+ "启动前钩子出错，已忽略：": "Launch hook failed and was ignored: "
 }
