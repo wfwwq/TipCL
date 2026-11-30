@@ -43,19 +43,24 @@ public partial class App : Application
             // R32-LW:注入 v1 投影实现(对齐 windos App.xaml.cs:97 LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge())。
             // 必须在建窗口之前装配:v2 首次加载/迁移时就要能读旧的 ui_page_layouts.json,并把 v2 写回 v1。
             TipCL.Core.Launcher.Layout.LayoutStoreV2.V1Bridge = new TipCL.App.Pages.Layout.PagesLayoutV1Bridge();
-            var win = new Shell.MainWindow();
-            desktop.MainWindow = win;
-            // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
-            if (!Environment.GetCommandLineArgs().Contains("--smoke"))
-                _ = win.RunStartupPromptsAsync();
-            // AI-engine-mcp:本机 MCP Server(设置 → AI 助手 → MCP Server;默认关,上次开着就自动开)。
-            // --smoke 无头截图不开端口;退出时关掉监听。
-            if (!Environment.GetCommandLineArgs().Contains("--smoke"))
-                TipCL.App.Common.Ai.McpServerHost.Init();
-            // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
-            // 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke 无头截图不做任何联网动作。
-            if (!Environment.GetCommandLineArgs().Contains("--smoke"))
-                _ = TipCL.Core.Launcher.Ai.Route.Warmup();
+            // --webview-smoke 自带窗口与截图驱动(Session/WebViewSmoke.cs),这里不再建第二个主窗口,
+            // 也不能弹首启向导挡住网页。
+            if (!TipCL.App.Session.WebViewSmoke.IsActive)
+            {
+                var win = new Shell.MainWindow();
+                desktop.MainWindow = win;
+                // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
+                if (!Environment.GetCommandLineArgs().Contains("--smoke"))
+                    _ = win.RunStartupPromptsAsync();
+                // AI-engine-mcp:本机 MCP Server(设置 → AI 助手 → MCP Server;默认关,上次开着就自动开)。
+                // --smoke 无头截图不开端口;退出时关掉监听。
+                if (!Environment.GetCommandLineArgs().Contains("--smoke"))
+                    TipCL.App.Common.Ai.McpServerHost.Init();
+                // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
+                // 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke 无头截图不做任何联网动作。
+                if (!Environment.GetCommandLineArgs().Contains("--smoke"))
+                    _ = TipCL.Core.Launcher.Ai.Route.Warmup();
+            }
             desktop.Exit += (_, _) => TipCL.App.Common.Ai.McpServerHost.Shutdown();
         }
 

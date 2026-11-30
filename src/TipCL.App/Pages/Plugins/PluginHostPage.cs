@@ -2,9 +2,10 @@
 // 对齐 Windows Pages/Plugins/PluginHostPage.cs 的骨架:`plugin:<plugin>:<id>` 页面对象被外壳缓存,
 // 插件被禁用/卸载后标成不可用(MarkGone)而不是留一个死页面。
 //
-// 与参考版的差别(见 docs/PARITY.md §7.1):参考版用 WPF WebView2 承载插件网页、用
-// NativePluginUi 取 .NET 插件的原生 WPF 界面;Linux 侧两者都不做(没有 WebView 宿主、
-// 参考契约基于 WPF),所以内容区如实说明 + 给「在浏览器打开」(地址由插件宿主提供)。
+// 网页承载:插件宿主在 127.0.0.1 起 HTTP 服务并把地址放进 contributes.url,这里用
+// WebKit.WebKitPage 把系统 WebKitGTK 窗口真嵌进主窗口(见 App/WebView/)。.NET 插件的
+// 原生 WPF 界面仍然不做(参考契约基于 net48 + WPF,Linux 进程加载不了)。
+// 系统缺 libwebkit2gtk-4.1-0 / python3-gi 时 WebKitPage 自动降级到外置浏览器并如实说明。
 using System;
 using Avalonia;
 using Avalonia.Controls;
@@ -62,21 +63,26 @@ public sealed class PluginHostPage : PageBase
 
     private void Build()
     {
+        if (HasUrl())
+        {
+            // 插件网页直接铺满本页:标题栏 / 错误条 / 网页区都由 WebKitPage 负责。
+            // 关闭按钮回到「插件」页,插件页对象仍由 MainWindow 缓存。
+            _frame.Child = new TipCL.App.WebView.WebKitPage(
+                _c.Label.Length > 0 ? _c.Label : _c.Id,
+                _c.Url,
+                CloseWebView);
+            return;
+        }
+
         var body = U.V(12);
         body.Margin = new Thickness(22, 18, 22, 18);
         body.Children.Add(U.H(8,
             U.Txt(_c.Label.Length > 0 ? _c.Label : _c.Id, 16, bold: true),
             U.Tag(PluginUi.PluginName(_c.Plugin))));
         body.Children.Add(U.Small($"插件页面 · {_c.Plugin} / {_c.Id}"));
-
-        var cardBody = U.V(8,
+        body.Children.Add(U.Card(U.V(8,
             U.Section("这个页面由插件提供"),
-            U.Muted(Explain()).Wrap());
-        if (HasUrl())
-        {
-            cardBody.Children.Add(U.H(0, U.Btn("在浏览器打开", BtnKind.Soft, delegate { OpenUrl(_c.Url); })));
-        }
-        body.Children.Add(U.Card(cardBody));
+            U.Muted(Explain()).Wrap())));
         _frame.Child = new ScrollViewer
         {
             Content = body,
@@ -84,33 +90,19 @@ public sealed class PluginHostPage : PageBase
         };
     }
 
+    private void CloseWebView()
+    {
+        (TopLevel.GetTopLevel(this) as TipCL.App.Shell.MainWindow)?.Navigate("plugins");
+    }
+
     private bool HasUrl()
         => _c.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
            || _c.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-    private string Explain()
+    private static string Explain()
     {
-        if (_gone) return "插件不可用。";
-        if (HasUrl())
-        {
-            return "插件把界面放在自己的服务里(参考版用 WPF WebView2 承载)。"
-                 + "Linux 版不引入 CEF / WebKitGTK 这类网页宿主,所以这里不内嵌网页;"
-                 + "可以按下面的按钮让插件在浏览器里打开(能否用取决于插件自己的实现)。";
-        }
-        return I18nCore.Tr("插件没有给出可打开的网页地址。Linux 版还没有内嵌网页界面"
-             + "(插件网页要靠 CEF / WebKitGTK 这类宿主),这个页面在应用内没有内容可显示。"
-             + "插件代码本身仍会由 Node 宿主执行(见「插件 → 已安装」)。");
+        // 只有「插件没给 URL」才走到这里:有 URL 的情况由 WebKitPage 直接铺满整页。
+        return I18nCore.Tr("插件没有给出可打开的网页地址，这个页面在应用内没有内容可显示。");
     }
 
-    private static void OpenUrl(string url)
-    {
-        try
-        {
-            ShellOpen.Url(url); // AI2-integration:统一入口
-        }
-        catch (Exception ex)
-        {
-            ToastHost.Show(I18nCore.Tr("打不开链接"), ex.Message, ToastKind.Warning);
-        }
-    }
 }

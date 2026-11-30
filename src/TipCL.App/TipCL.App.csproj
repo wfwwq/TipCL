@@ -37,4 +37,12 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <!-- M4-H P6：插件网页容器。辅助脚本随程序集发布，运行时释放到
+       ~/.tipcl/cache/webview/；构建机不需要 WebKitGTK/python3-gi。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\tools\webview\webkit_host.py"
+                      Link="WebView\webkit_host.py"
+                      LogicalName="TipCL.App.WebView.webkit_host.py" />
+  </ItemGroup>
+
 </Project>
