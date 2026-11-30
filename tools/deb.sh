@@ -22,9 +22,11 @@
 # (X11 / 字体 / ICE / SM 这一层)。下面这份是**保守的最小集合**,在 Ubuntu 24.04 上实测可装可跑;
 # 换发行版(Debian 12 / Mint 等)通常也满足,但如果目标机是极简环境,按 `ldd` 结果再补。
 #
-# 插件网页容器(M4-H P6):libwebkit2gtk-4.1-0 + python3 + python3-gi 是**运行时**依赖,
-# 构建机不需要它们(辅助脚本以 EmbeddedResource 随程序发布)。缺任一项时启动器仍能启动,
-# 插件网页自动降级到系统浏览器并在页面上说明 —— 但 .deb 既然声明了依赖,正常安装后应齐全。
+# 插件网页容器(M4-H P6):libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3 + python3-gi
+# 是**运行时**依赖,构建机不需要它们(辅助脚本以 EmbeddedResource 随程序发布)。
+# libwebkit2gtk 本身不依赖 GIR 包,少了 gir1.2-webkit2-4.1 时 python 的 gi 取不到
+# WebKit2 4.1 命名空间,内嵌会降级;所以两者都要。缺任一项时启动器仍能启动,
+# 插件网页自动降级到系统浏览器并在页面上说明。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -93,7 +95,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: TipCL <noreply@example.com>
 Installed-Size: $SIZE_KB
-Depends: libc6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libwebkit2gtk-4.1-0, python3, python3-gi
+Depends: libc6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libwebkit2gtk-4.1-0, gir1.2-webkit2-4.1, python3, python3-gi
 Description: TipCL —— AI 原生 Minecraft 启动器(Linux 版,自包含单文件)
  自包含 .NET 8 + Avalonia 的单文件产物,装完在应用菜单里出现 "TipCL"。
  与同目录的 .AppImage 是同一份二进制的两种分发形态(装 .deb 更省事,拿 AppImage 更便携)。
