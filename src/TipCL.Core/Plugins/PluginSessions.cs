@@ -358,7 +358,7 @@ public sealed class PluginSessions
 			AppendEvent(chatId, "turn/end", PyDict.Of(
 				"reason", reason,
 				"stopReason", stopReason.Length > 0 ? stopReason : (done ? StopReason.NO_TOOL_CALL : StopReason.ERROR),
-				"error", error));
+				"error", PluginLlm.Redact(error, Config.CONFIG.data)));
 			Queued? next = null;
 			CancellationTokenSource? nextCts = null;
 			lock (_lock)

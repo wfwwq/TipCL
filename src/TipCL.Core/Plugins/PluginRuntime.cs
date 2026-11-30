@@ -92,7 +92,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	/// <summary>
 	/// host.hello 里回给宿主的主题（{mode, colors:{accent}}）；App 注入当前界面主题。
-	/// 没注入时回默认深色，与 host.mjs 的 DEFAULT_THEME 一致。
+	/// 没注入时省略 theme（不假装知道），宿主用自己的 DEFAULT_THEME。
 	/// </summary>
 	public Func<PyDict>? HelloTheme;
 

@@ -37,7 +37,7 @@ public sealed class PluginLlm
 		{
 			try
 			{
-				baseUrl = Client.NormalizeBase(Py.S(cfg.Get("ai_base_url")));
+				baseUrl = Redact(Client.NormalizeBase(Py.S(cfg.Get("ai_base_url"))), cfg);
 			}
 			catch (Exception)
 			{
