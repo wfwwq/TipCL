@@ -22,11 +22,13 @@
 # (X11 / 字体 / ICE / SM 这一层)。下面这份是**保守的最小集合**,在 Ubuntu 24.04 上实测可装可跑;
 # 换发行版(Debian 12 / Mint 等)通常也满足,但如果目标机是极简环境,按 `ldd` 结果再补。
 #
-# 插件网页容器(M4-H P6):libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3 + python3-gi
-# 是**运行时**依赖,构建机不需要它们(辅助脚本以 EmbeddedResource 随程序发布)。
+# 插件网页容器(M4-H P6):libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3-gi
+# 走 **Recommends 而不是 Depends** —— 启动器本身不靠它们启动,缺了只是插件网页降级到
+# 系统浏览器(页面上会说明原因)。放进 Depends 会让「apt 装不上 WebKit 的环境」连带装不上
+# 整个包(CI 的 verify-linux 就撞到过:镜像里 libwebkit 的传递依赖 404,dpkg 卡在 unpacked)。
+# 正常桌面环境的 apt 默认安装 Recommends,真实用户不会因此少装东西。
 # libwebkit2gtk 本身不依赖 GIR 包,少了 gir1.2-webkit2-4.1 时 python 的 gi 取不到
-# WebKit2 4.1 命名空间,内嵌会降级;所以两者都要。缺任一项时启动器仍能启动,
-# 插件网页自动降级到系统浏览器并在页面上说明。
+# WebKit2 4.1 命名空间,内嵌同样会降级;所以两个都要写在 Recommends 里。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,7 +97,8 @@ Priority: optional
 Architecture: amd64
 Maintainer: TipCL <noreply@example.com>
 Installed-Size: $SIZE_KB
-Depends: libc6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libwebkit2gtk-4.1-0, gir1.2-webkit2-4.1, python3, python3-gi
+Depends: libc6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, python3
+Recommends: libwebkit2gtk-4.1-0, gir1.2-webkit2-4.1, python3-gi
 Description: TipCL —— AI 原生 Minecraft 启动器(Linux 版,自包含单文件)
  自包含 .NET 8 + Avalonia 的单文件产物,装完在应用菜单里出现 "TipCL"。
  与同目录的 .AppImage 是同一份二进制的两种分发形态(装 .deb 更省事,拿 AppImage 更便携)。
