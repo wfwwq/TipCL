@@ -88,10 +88,11 @@
 
 ## 6. 验证
 
-- `tests/TipCL.Tests/Core/WorkshopTests.cs`：26 条，**不联网**——
+- `tests/TipCL.Tests/Core/WorkshopTests.cs`：27 条，**不联网**——
   组合表（别名、未知拒绝）、三种模板落盘内容、mod_id 校验、jar 元数据校验、
-  工具链准备调用、构建成功/失败/超时、工程重复创建、清理、沙箱（工作目录越界 / 可执行文件越界 / 非零退出 / 超时杀进程）。
-- 真机端到端（`fabric` + `1.20.1`，本机 Linux）：见 §6.1。
+  工具链准备调用、构建成功/失败/超时、工程重复创建、清理、沙箱（工作目录越界 / 可执行文件越界 / 非零退出 / 超时杀进程）、
+  以及**安装成功路径**（真实例的 `mods` 里出现工坊产物，非 dev 实例走 `allow_non_dev`）。
+- 真机端到端（`fabric` / `forge` / `neoforge`，Linux）：见 §6.1。
 
 ### 6.1 真机结果
 
@@ -102,14 +103,26 @@
   整轮 `mod_workshop_build` 14.1 秒（缓存已就绪时）；
 - 产物：`dist/glowblock-1.0.0.jar`，内含 `com/example/glowblock/ExampleMod.class` 与 `fabric.mod.json`，`VerifyJar` 通过；
 - 安装腿：真机建了一个实例再调 `mod_workshop_install`，产物被正确识别成 fabric 模组（读到 id / 版本 / `~1.20.1` / 依赖），
-  并在「实例没装加载器（原版）」时按预期拒绝（`loader_mismatch`）—— 校验链走到了，但装进真·Fabric 实例没跑（要下载 MC + 加载器）。
+  并在「实例没装加载器（原版）」时按预期拒绝（`loader_mismatch`）；「装进真·Fabric 实例」现在由
+  `InstallPutsTheBuiltJarIntoTheInstanceModsDir` 在用例里盖住（真实例目录、非 dev、产物落进 `mods/`）。
 - 真机暴露、单测逼不出来的两个问题（已修）：`settings.gradle` 缺 `pluginManagement` 仓库（UnknownPluginException）、
   Gradle 单次 daemon 继承 stdout 管道导致 runner 等不到 EOF（6 秒的失败也要陪等 20 分钟）。
+
+Forge / NeoForge 的真机构建（2026-11-30，Linux，独立机器）：
+
+| 组合 | 工具链 | 结果 | 产物核对 |
+| --- | --- | --- | --- |
+| `fabric` 1.20.1 | JDK 17 + Gradle 8.8 | `BUILD SUCCESSFUL in 13s` | `dist/glowblock-1.0.0.jar`：`fabric.mod.json` + `ExampleMod.class` |
+| `forge` 1.20.1 | JDK 17 + Gradle 8.8 + ForgeGradle | `BUILD SUCCESSFUL in 2m` | `dist/forgeblock-1.0.0.jar`：`META-INF/mods.toml`（`modLoader="javafml"`、`loaderVersion="[47,)"`、`modId="forgeblock"`） |
+| `neoforge` 1.21.1 | JDK 21 + Gradle 8.10 + ModDevGradle 2.0.78 | `BUILD SUCCESSFUL in 1m 56s`（`BuildAsync` 全程 120.6s） | `dist/neoforgeblock-1.0.0.jar`：`META-INF/neoforge.mods.toml`（`modLoader="javafml"`、`neoforge [21.1.80,)`、`minecraft [1.21.1,1.22)`） |
+
+NeoForge 在 2.3 GiB 的机器上失败过一次（exit 137）—— 是 ModDevGradle 建工具链时被 OOM 杀掉；
+换 15 GiB 机器后 decompile 阶段峰值 RSS 4.26 GiB、日志零 error / 零 warning，属环境内存不足，不是模板问题。
+三家模板实际用到的 JDK / Gradle / 依赖版本区间与 `WorkshopMatrix` 完全对齐。
 
 ## 7. 未覆盖 / 待办
 
 - Windows 分支没跑（代码是跨平台的，`bin/gradle.bat`、zip 解压、`CreateNoWindow` 都留着；但没有 Windows 实机验证）；
-- Forge / NeoForge 模板只做了结构校验，没有真机编译过（Fabric 真编通过）；如果真要放开给用户，建议先各自跑一次；
 - 真机 e2e 只验证「空模组能编过、jar 能产出、元数据校验通过」，**没有**验证「写一个真实功能」的编译成功率——
   这取决于模型写的代码，不是工坊能保证的；
 - 首次构建下载量：实测工坊缓存 **787 MB**（JDK 318 MB + Gradle 147 MB + 依赖 323 MB），比可行性报告里估的 0.8–2 GB 小。
