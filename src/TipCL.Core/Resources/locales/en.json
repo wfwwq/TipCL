@@ -3962,5 +3962,8 @@
  "内嵌网页组件不可用（{0}），已在浏览器打开": "The embedded browser is unavailable ({0}); the page was opened in your browser",
  "当前图形环境不是 X11，无法把网页嵌进启动器主窗口": "This session is not X11, so the page cannot be embedded into the launcher window",
  "，已在浏览器打开": ", it was opened in your browser",
- "。": "."
+ "。": ".",
+ "启动前钩子修改了环境变量：": "Launch hook changed environment variables: ",
+ "启动前钩子修改了启动参数": "Launch hook changed the launch arguments",
+ "启动前钩子出错，已忽略：": "Launch hook failed and was ignored: "
 }

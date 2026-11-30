@@ -229,6 +229,9 @@ export class LoadedPlugin {
         if (out !== undefined && out !== null) { current = out; changed = true; }
       } catch (err) {
         emitLog(this.id, 'error', `hook ${hook} failed: ${err?.stack ?? err}`);
+        // Linux 侧补的一行：把钩子失败如实报给 TipCL（宿主自己吞掉了异常，C# 侧只看返回值分不出
+        // 「返回 null」和「抛错」）。Windows 版没有这条通知，收到也只会被静默忽略，不影响兼容。
+        this.host.rpc.notify('hook.failed', { plugin: this.id, hook, error: String(err?.message ?? err) });
       }
     }
     return changed ? current : null;

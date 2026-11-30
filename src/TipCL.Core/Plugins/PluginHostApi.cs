@@ -1,0 +1,522 @@
+// i18n:ignore-file（宿主↔插件协议用的错误文案/日志，不是界面文案；界面文案一律走 Tr）
+// 插件宿主 API（DESIGN §4）：Node 宿主发来的请求在这里分发，按 manifest 权限逐项检查。
+//
+// 这一层只做「协议 → 能力」的翻译与校验，具体能力由三方面提供：
+//   · <see cref="IPluginHostApiHost"/>：运行时（PluginRuntime）—— 清单/权限/订阅/重载/日志/宿主执行体；
+//   · <see cref="IPluginLauncherBackend"/>：启动器能力（App 用 InProcessApi 实现；Core 不引用 App）；
+//   · <see cref="IPluginUiBackend"/>：Toast / 确认框 / 输入框 / 打开链接 / 打开页面（App 实现在真 UI 上跑）。
+//
+// 错误码口径（与 Windows 版 PluginHostApi.cs 一致，除 launcher.call 的白名单）：
+//   · -32601（method_not_found）：本层不认识的方法，以及明确「这一支不做」的 llm.* / credentials.* /
+//     ai.chats.* / presets.*；
+//   · unsupported：认识但 Linux 侧没有承载（ui.overlayUpdate、未接上的 launcher 方法、secret 配置）；
+//   · permission_denied：manifest 没声明对应权限；
+//   · invalid_args：参数缺失 / 形状不对 / 超限；
+//   · unsupported_method：launcher.call 的方法不在白名单里（只这一处，不和 -32601 混用）。
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+namespace TipCL.Core.Plugins;
+
+/// <summary>launcher.call 的后端：白名单方法 → Linux 的 IApi（App 层实现）。</summary>
+public interface IPluginLauncherBackend
+{
+	/// <summary>这个名字在白名单里且真的接上了。</summary>
+	bool Supports(string method);
+
+	/// <summary>调用一个白名单方法（args 已是关键字参数）。</summary>
+	object Call(string method, PyDict args);
+}
+
+/// <summary>ui.* 的后端：Toast / 确认框 / 输入框 / 打开链接 / 打开页面。</summary>
+public interface IPluginUiBackend
+{
+	void Toast(string plugin, string text, string kind);
+
+	/// <summary>确认框；宿主不在（无窗口）时返回 false（与 Windows 版「无人可问 = 否」同一口径）。</summary>
+	bool Confirm(string plugin, PyDict payload);
+
+	/// <summary>输入框；取消 / 无窗口返回 null。</summary>
+	string Prompt(string plugin, PyDict payload);
+
+	void OpenExternal(string plugin, string url);
+
+	/// <summary>打开本插件的页面贡献（找不到时抛 <see cref="PluginRpcException"/> invalid_args）。</summary>
+	void OpenPage(string plugin, string page);
+}
+
+/// <summary>宿主 API 需要运行时提供的能力（PluginRuntime 实现；测试可以给假宿主）。</summary>
+public interface IPluginHostApiHost
+{
+	PluginDirs Dirs { get; }
+
+	PluginManifest RequireManifest(string plugin);
+
+	void RequirePermission(PluginManifest m, string permission);
+
+	bool IsRunning(string plugin);
+
+	string StateOf(string plugin);
+
+	void SubscribeTopic(string plugin, string topic);
+
+	void UnsubscribeTopic(string plugin, string topic);
+
+	/// <summary>把一条事件发给指定插件（宿主合成一条 event 通知）。</summary>
+	void EmitToPlugins(string topic, object data, IList<string> plugins);
+
+	/// <summary>真实重载（unload + load）。</summary>
+	PyDict ReloadPlugin(string plugin);
+
+	void LogPlugin(string plugin, string level, string text);
+
+	/// <summary>工具执行体：把一次调用转成宿主的 tool.execute 请求（取消时发 tool.cancel）。</summary>
+	Func<PyDict, CancellationToken, object> CreateToolExecutor(string plugin);
+
+	/// <summary>钩子执行体：把一次调用转成宿主的 hook.invoke 请求。</summary>
+	Func<PyDict, CancellationToken, object> CreateHookHandler(string plugin, string hook);
+}
+
+/// <summary>宿主 API 分发器。</summary>
+public sealed class PluginHostApi
+{
+	/// <summary>launcher.call 唯一允许的方法集（其余一律 unsupported_method）。</summary>
+	public static readonly string[] LauncherMethods =
+	{
+		"list_instances", "get_instance", "create_instance", "delete_instance",
+		"launch_game", "list_versions", "scan_official_versions", "list_loader_versions", "mods_list",
+	};
+
+	/// <summary>每个方法的位置参数顺序（名 → 顺序），供 ctx.launcher.call(m, [a, b]) 用。</summary>
+	private static readonly Dictionary<string, string[]> LauncherParams = new Dictionary<string, string[]>(StringComparer.Ordinal)
+	{
+		["list_instances"] = Array.Empty<string>(),
+		["get_instance"] = new[] { "name" },
+		["create_instance"] = new[] { "name" },
+		["delete_instance"] = new[] { "name" },
+		["launch_game"] = new[] { "instance", "version" },
+		["list_versions"] = new[] { "instance" },
+		["scan_official_versions"] = Array.Empty<string>(),
+		["list_loader_versions"] = new[] { "mc_version", "loader" },
+		["mods_list"] = new[] { "instance", "version" },
+	};
+
+	/// <summary>明确不做（留给下一支）的方法前缀：一律 -32601。</summary>
+	public static readonly string[] Deferred = { "llm.", "credentials.", "ai.chats.", "presets." };
+
+	private readonly IPluginHostApiHost _host;
+
+	public PluginHostApi(IPluginHostApiHost host)
+	{
+		_host = host ?? throw new ArgumentNullException(nameof(host));
+	}
+
+	/// <summary>启动器后端；没接上时 launcher.call 回 unsupported_method（不假装成功）。</summary>
+	public IPluginLauncherBackend Launcher { get; set; }
+
+	/// <summary>UI 后端；没接上时 ui.* 回 unsupported。</summary>
+	public IPluginUiBackend Ui { get; set; }
+
+	public static bool IsLauncherMethod(string method)
+	{
+		return method != null && Array.IndexOf(LauncherMethods, method) >= 0;
+	}
+
+	public static bool IsDeferred(string method)
+	{
+		return method != null && Deferred.Any(p => method.StartsWith(p, StringComparison.Ordinal));
+	}
+
+	/// <summary>
+	/// 分发一个宿主 API 调用。<paramref name="plugin"/> 是发起方（空表示宿主自身，只有 log 走这条路）。
+	/// 抛 <see cref="PluginRpcException"/> 时宿主把 code / message 原样回给插件。
+	/// </summary>
+	public object Handle(string plugin, string method, PyDict prm)
+	{
+		prm ??= new PyDict();
+		switch (method)
+		{
+			case "launcher.call":
+				return LauncherCall(plugin, prm);
+
+			case "events.subscribe":
+				Subscribe(plugin, prm);
+				return null;
+			case "events.unsubscribe":
+				Unsubscribe(plugin, prm);
+				return null;
+
+			case "ui.toast":
+				return UiToast(plugin, prm);
+			case "ui.confirm":
+				return UiConfirm(plugin, prm);
+			case "ui.prompt":
+				return UiPrompt(plugin, prm);
+			case "ui.openPage":
+				return UiOpenPage(plugin, prm);
+			case "ui.openExternal":
+				return UiOpenExternal(plugin, prm);
+			case "ui.overlayUpdate":
+			{
+				RequirePlugin(plugin, PluginPermissions.UiOverlay);
+				throw new PluginRpcException("unsupported", "Linux 版没有浮层宿主，ui.overlayUpdate 不可用");
+			}
+
+			case "tools.register":
+				return ToolsRegister(plugin, prm);
+			case "tools.unregister":
+			{
+				PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiTools);
+				string name = Py.S(prm.Get("name"));
+				if (name.Length == 0)
+				{
+					throw new PluginRpcException("invalid_args", "缺少 name");
+				}
+				PluginTools.Unregister(m.Id, name);
+				return null;
+			}
+
+			case "hooks.register":
+				return HooksRegister(plugin, prm);
+			case "hooks.unregister":
+			{
+				PluginManifest m = _host.RequireManifest(plugin);
+				string hook = Py.S(prm.Get("hook"));
+				if (hook.Length == 0)
+				{
+					throw new PluginRpcException("invalid_args", "缺少 hook");
+				}
+				PluginHooks.Unregister(m.Id, hook);
+				return null;
+			}
+
+			case "plugin.reload":
+				return PluginReload(plugin);
+			case "plugin.info":
+				return PluginInfo(plugin);
+
+			case "attachments.save":
+			{
+				PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiTools);
+				return PluginAttachments.SaveAll(_host.Dirs, m.Id, prm.Get("images"));
+			}
+		}
+		if (IsDeferred(method))
+		{
+			throw PluginRpcException.MethodNotFound(method + "（Linux 版暂不支持，留给 AI 会话/账号体系那一支）");
+		}
+		throw PluginRpcException.MethodNotFound(method);
+	}
+
+	// ───────────────────────────── launcher.call ─────────────────────────────
+
+	private object LauncherCall(string plugin, PyDict prm)
+	{
+		RequirePlugin(plugin, PluginPermissions.Launcher);
+		string method = Py.Strip(Py.S(prm.Get("method")));
+		if (method.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 method");
+		}
+		if (!IsLauncherMethod(method))
+		{
+			throw new PluginRpcException("unsupported_method", "插件不能调用启动器方法：" + method);
+		}
+		IPluginLauncherBackend backend = Launcher;
+		if (backend == null || !backend.Supports(method))
+		{
+			throw new PluginRpcException("unsupported_method", "Linux 版还没有接上启动器方法：" + method);
+		}
+		PyDict args = MergeArgs(method, prm);
+		return backend.Call(method, args);
+	}
+
+	/// <summary>
+	/// 位置参数（args）按形参名转成关键字参数，再与 kwargs 合并（kwargs 优先）；
+	/// 位置参数比形参多 → invalid_args。与 Windows 版 MergeArgs 同一套语义。
+	/// </summary>
+	public static PyDict MergeArgs(string method, PyDict prm)
+	{
+		PyDict merged = new PyDict();
+		List<object> positional = Py.ListOr(prm.Get("args"));
+		if (positional.Count > 0)
+		{
+			string[] names = LauncherParams.TryGetValue(method, out string[] n) ? n : Array.Empty<string>();
+			if (positional.Count > names.Length)
+			{
+				throw new PluginRpcException("invalid_args", method + " 位置参数太多（最多 " + names.Length + " 个）");
+			}
+			for (int i = 0; i < positional.Count; i++)
+			{
+				merged[names[i]] = positional[i];
+			}
+		}
+		if (prm.Get("kwargs") is PyDict kwargs)
+		{
+			foreach (KeyValuePair<string, object> kv in kwargs)
+			{
+				merged[kv.Key] = kv.Value;
+			}
+		}
+		else
+		{
+			// 有些调用方直接把参数摊在 params 上（不带 kwargs 包一层）：照收，但保留 method/args 之外的全部键。
+			foreach (KeyValuePair<string, object> kv in prm)
+			{
+				if (kv.Key != "method" && kv.Key != "args" && kv.Key != "kwargs" && kv.Key != "plugin")
+				{
+					merged[kv.Key] = kv.Value;
+				}
+			}
+		}
+		return merged;
+	}
+
+	// ───────────────────────────── events.* ─────────────────────────────
+
+	private void Subscribe(string plugin, PyDict prm)
+	{
+		PluginManifest m = _host.RequireManifest(plugin);
+		List<string> topics = Topics(prm);
+		if (topics.Count == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 topics");
+		}
+		// 明确的主题先查权限（通配主题在投递时按同一套规则过滤，与 host.mjs 一致）
+		foreach (string topic in topics)
+		{
+			if (topic.IndexOf('*') >= 0 || PluginTopics.IsTargetedOnly(topic))
+			{
+				continue;
+			}
+			string perm = PluginTopics.PermissionFor(topic);
+			if (perm != null)
+			{
+				_host.RequirePermission(m, perm);
+			}
+		}
+		foreach (string topic in topics)
+		{
+			_host.SubscribeTopic(m.Id, topic);
+		}
+	}
+
+	private void Unsubscribe(string plugin, PyDict prm)
+	{
+		PluginManifest m = _host.RequireManifest(plugin);
+		foreach (string topic in Topics(prm))
+		{
+			_host.UnsubscribeTopic(m.Id, topic);
+		}
+	}
+
+	private static List<string> Topics(PyDict prm)
+	{
+		object t = prm.Get("topics") ?? prm.Get("topic");
+		if (t is string s)
+		{
+			return s.Length > 0 ? new List<string> { s } : new List<string>();
+		}
+		return Py.ListOr(t).Select(Py.S).Where(x => x.Length > 0).ToList();
+	}
+
+	// ───────────────────────────── ui.* ─────────────────────────────
+
+	private IPluginUiBackend RequireUi(string plugin, string permission = PluginPermissions.Ui)
+	{
+		RequirePlugin(plugin, permission);
+		IPluginUiBackend ui = Ui;
+		if (ui == null)
+		{
+			throw new PluginRpcException("unsupported", "Linux 版没有接上界面承载，ui.* 暂不可用");
+		}
+		return ui;
+	}
+
+	private object UiToast(string plugin, PyDict prm)
+	{
+		IPluginUiBackend ui = RequireUi(plugin);
+		string text = Py.S(prm.Get("text"));
+		if (Py.Strip(text).Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 text");
+		}
+		string kind = Py.Strip(Py.S(Py.Or(prm.Get("kind"), "info")));
+		if (kind != "info" && kind != "success" && kind != "warning" && kind != "error")
+		{
+			throw new PluginRpcException("invalid_args", "kind 只能是 info | success | warning | error");
+		}
+		ui.Toast(plugin, text, kind);
+		return null;
+	}
+
+	private object UiConfirm(string plugin, PyDict prm)
+	{
+		IPluginUiBackend ui = RequireUi(plugin);
+		PyDict payload = UiPayload(prm);
+		return ui.Confirm(plugin, payload);
+	}
+
+	private object UiPrompt(string plugin, PyDict prm)
+	{
+		IPluginUiBackend ui = RequireUi(plugin);
+		PyDict payload = UiPayload(prm);
+		return ui.Prompt(plugin, payload);
+	}
+
+	private PyDict UiPayload(PyDict prm)
+	{
+		PyDict payload = new PyDict();
+		foreach (string key in new[] { "title", "text", "ok", "cancel", "placeholder", "default" })
+		{
+			object v = prm.Get(key);
+			if (v != null)
+			{
+				payload[key] = Py.S(v);
+			}
+		}
+		if (Py.S(payload.Get("title")).Length == 0 && Py.S(payload.Get("text")).Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 title / text");
+		}
+		return payload;
+	}
+
+	private object UiOpenPage(string plugin, PyDict prm)
+	{
+		IPluginUiBackend ui = RequireUi(plugin);
+		string page = Py.Strip(Py.S(prm.Get("page")));
+		if (page.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 page");
+		}
+		ui.OpenPage(plugin, page);
+		return null;
+	}
+
+	private object UiOpenExternal(string plugin, PyDict prm)
+	{
+		IPluginUiBackend ui = RequireUi(plugin);
+		string url = Py.Strip(Py.S(prm.Get("url")));
+		if (url.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 url");
+		}
+		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri u) || (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps))
+		{
+			throw new PluginRpcException("invalid_args", "只允许打开 http/https 地址");
+		}
+		ui.OpenExternal(plugin, u.AbsoluteUri);
+		return null;
+	}
+
+	// ───────────────────────────── tools.* ─────────────────────────────
+
+	private object ToolsRegister(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.AiTools);
+		if (prm.Get("tool") is not PyDict tool)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 tool");
+		}
+		string name = Py.Strip(Py.S(tool.Get("name")));
+		if (name.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 tool.name");
+		}
+		PluginToolEntry entry = new PluginToolEntry
+		{
+			Plugin = m.Id,
+			Name = name,
+			Description = Py.S(tool.Get("description")),
+			Parameters = PluginTools.NormalizeParameters(tool.Get("parameters") ?? tool.Get("inputSchema") ?? tool.Get("input")),
+			TimeoutMs = PluginTools.NormalizeTimeout(tool.Get("timeoutMs")),
+			Label = Py.S(tool.Get("label")),
+			SideEffect = PluginTools.NormalizeSideEffect(tool.Get("sideEffect")),
+			AffectedPaths = PluginTools.NormalizeAffectedPaths(tool.Get("affectedPaths")),
+		};
+		entry.Executor = _host.CreateToolExecutor(m.Id);
+		PluginTools.Register(entry);
+		_host.LogPlugin(m.Id, "info", "已注册 AI 工具：" + name);
+		return null;
+	}
+
+	// ───────────────────────────── hooks.* ─────────────────────────────
+
+	private object HooksRegister(string plugin, PyDict prm)
+	{
+		string hook = Py.Strip(Py.S(prm.Get("hook")));
+		if (hook.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 hook");
+		}
+		if (!PluginHooks.IsKnown(hook))
+		{
+			throw new PluginRpcException("invalid_args", "未知钩子：" + hook + "（可用：" + string.Join(" / ", PluginHooks.Known) + "）");
+		}
+		if (PluginHooks.IsAiHook(hook))
+		{
+			// AI 执行链（ai.tool.* / ai.turn.before）在 Linux 侧还没有插件钩子的调用点。
+			// 接受注册却永远不触发就是假装成功，所以这里如实回 unsupported。
+			throw new PluginRpcException("unsupported", "Linux 版的 AI 执行链还没有接入插件钩子：" + hook);
+		}
+		PluginManifest m = RequirePlugin(plugin, PluginHooks.PermissionFor(hook));
+		long priority = Py.IntOr(prm.Get("priority"), 0L);
+		PluginHooks.Register(m.Id, hook, priority, _host.CreateHookHandler(m.Id, hook));
+		_host.LogPlugin(m.Id, "info", "已注册钩子：" + hook);
+		return null;
+	}
+
+	// ───────────────────────────── plugin.* ─────────────────────────────
+
+	private object PluginReload(string plugin)
+	{
+		PluginManifest m = _host.RequireManifest(plugin);
+		// 重载要发 plugin.unload / plugin.load 两个请求：不能在「插件正等这条回复」的栈上做，
+		// 否则插件自己的 dispose 会卡住这次 RPC。返回 null 表示「请求已接受」，真实结果看 plugin.info。
+		ThreadPool.QueueUserWorkItem(delegate
+		{
+			try
+			{
+				_host.ReloadPlugin(m.Id);
+			}
+			catch (Exception ex)
+			{
+				_host.LogPlugin(m.Id, "error", "重载失败：" + Py.ExcStr(ex));
+			}
+		});
+		return null;
+	}
+
+	private object PluginInfo(string plugin)
+	{
+		PluginManifest m = _host.RequireManifest(plugin);
+		List<string> tools = PluginTools.All().Where(t => t.Plugin == m.Id).Select(t => t.Name).ToList();
+		return PyDict.Of(
+			"id", m.Id,
+			"name", m.Name ?? m.Id,
+			"version", m.Version ?? "",
+			"author", m.Author ?? "",
+			"description", m.Description ?? "",
+			"runtime", m.Runtime ?? "",
+			"dir", _host.Dirs.PluginDir(m.Id),
+			"dataDir", _host.Dirs.DataDir(m.Id),
+			"state", _host.StateOf(m.Id),
+			"running", _host.IsRunning(m.Id),
+			"permissions", m.Permissions.Cast<object>().ToList(),
+			"tools", tools.Cast<object>().ToList(),
+			"hooks", PluginHooks.HooksOf(m.Id).Cast<object>().ToList());
+	}
+
+	// ───────────────────────────── 公共 ─────────────────────────────
+
+	/// <summary>清单 + 权限的一条龙检查（权限文案由 PluginRuntime.RequirePermission 给）。</summary>
+	private PluginManifest RequirePlugin(string plugin, string permission)
+	{
+		PluginManifest m = _host.RequireManifest(plugin);
+		_host.RequirePermission(m, permission);
+		return m;
+	}
+}

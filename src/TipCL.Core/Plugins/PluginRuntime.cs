@@ -17,7 +17,7 @@ namespace TipCL.Core.Plugins;
 /// Node 插件运行时：一个 <c>node host.mjs</c> 子进程装下所有 <c>runtime:"node"</c> 插件。
 /// 线程安全；回调都在别的线程上触发，订阅方自行调度。
 /// </summary>
-public sealed class PluginRuntime : IDisposable
+public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 {
 	/// <summary>宿主进程没有在 30 秒内完成 host.hello 就判死（Node 冷启动 + 杀软扫描的真实上界）。</summary>
 	public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(30.0);
@@ -53,6 +53,15 @@ public sealed class PluginRuntime : IDisposable
 	/// <summary>应该跑着的插件（宿主崩了以后按这个表重载；Stop 会把它删掉）。</summary>
 	private readonly HashSet<string> _wanted = new HashSet<string>(StringComparer.Ordinal);
 
+	/// <summary>每个插件的主题订阅（events.subscribe 是累加的，unsubscribe 删）。</summary>
+	private readonly Dictionary<string, HashSet<string>> _subs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+	/// <summary>每个已加载插件实际可用的权限（manifest 声明 + plugins.json 显式授予）。</summary>
+	private readonly Dictionary<string, HashSet<string>> _perms = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+	/// <summary>宿主 API 分发器：launcher / events / ui / tools / hooks / plugin / attachments。</summary>
+	private readonly PluginHostApi _api;
+
 	private readonly RestartPolicy _restart = new RestartPolicy();
 
 	// ── 注入点：生产走 NodeRuntime，测试可以换成假宿主脚本 ──
@@ -86,9 +95,13 @@ public sealed class PluginRuntime : IDisposable
 		_dirs = dirs ?? new PluginDirs();
 		_store = store ?? new PluginStateStore(_dirs.StateFile);
 		_tipclVersion = tipclVersion ?? AppInfo.APP_VERSION;
+		_api = new PluginHostApi(this);
 	}
 
 	public PluginDirs Dirs => _dirs;
+
+	/// <summary>宿主 API（launcher/events/ui/tools/hooks/plugin/attachments）。App 在这里注入后端。</summary>
+	public PluginHostApi Api => _api;
 
 	public bool HostRunning
 	{
@@ -228,6 +241,7 @@ public sealed class PluginRuntime : IDisposable
 			{
 				_loaded.Add(id);
 				_wanted.Add(id);
+				_perms[id] = GrantedOf(m);
 			}
 			OnState(id, "running", "");
 			return PyDict.Of("ok", true, "state", "running");
@@ -248,6 +262,8 @@ public sealed class PluginRuntime : IDisposable
 		{
 			_wanted.Remove(id);
 			wasLoaded = _loaded.Remove(id);
+			_subs.Remove(id);
+			_perms.Remove(id);
 			h = _host;
 		}
 		if (wasLoaded && h != null && h.Running)
@@ -276,6 +292,8 @@ public sealed class PluginRuntime : IDisposable
 			_hostState = "stopped";
 			_loaded.Clear();
 			_wanted.Clear();
+			_subs.Clear();
+			_perms.Clear();
 			_restartBlocked = false;
 			_restart.Reset();
 		}
@@ -468,6 +486,11 @@ public sealed class PluginRuntime : IDisposable
 			_hostState = "stopped";
 			lost = _loaded.ToList();
 			_loaded.Clear();
+			foreach (string id in lost)
+			{
+				_subs.Remove(id);
+				_perms.Remove(id);
+			}
 			_hello?.Set(); // 打断还在等 hello 的启动路径
 		}
 		if (_disposed)
@@ -604,14 +627,19 @@ public sealed class PluginRuntime : IDisposable
 		}
 		case "events.subscribe":
 		case "events.unsubscribe":
-			// 第一阶段没有事件源（launcher/AI 事件留给后续），先接受请求：宿主 load 时会发，
-			// 回 -32601 只会让每个插件在日志里多一条「订阅失败」。
-			return null;
+			return _api.Handle(plugin, method, prm);
 		case "event":
 			OnEvent(plugin, Py.S(prm.Get("topic")), prm.Get("data"));
 			return null;
+		case "hook.failed":
+			// Node 宿主自己吞掉了插件钩子的异常，只在上面的 error 日志里留一行；这里把它变成
+			// 宿主侧统一的失败路径（落日志 + 广播 hook.failed 主题），与 C# 侧超时/异常的路径合流。
+			PluginHooks.ReportFailure(plugin, Py.S(prm.Get("hook")), Py.S(prm.Get("error")), new PyDict());
+			return null;
 		default:
-			throw PluginRpcException.MethodNotFound(method);
+			// launcher / ui.* / tools.* / hooks.* / plugin.* / attachments.* 都在 PluginHostApi；
+			// 它不认识的方法（含 llm.* / credentials.* / ai.chats.* / presets.*）回 -32601。
+			return _api.Handle(plugin, method, prm);
 		}
 	}
 
@@ -629,9 +657,10 @@ public sealed class PluginRuntime : IDisposable
 		});
 	}
 
-	private PluginManifest RequireManifest(string plugin)
+	/// <summary>插件清单（不存在/非法 id 都回 unknown_plugin）。</summary>
+	public PluginManifest RequireManifest(string plugin)
 	{
-		if (string.IsNullOrEmpty(plugin) || !PluginManifest.IsValidId(plugin))
+		if (string.IsNullOrEmpty(plugin) || PluginManifest.IsValidId(plugin) == false)
 		{
 			throw new PluginRpcException("unknown_plugin", "未知插件：" + plugin);
 		}
@@ -643,11 +672,33 @@ public sealed class PluginRuntime : IDisposable
 		return PluginManifest.LoadDir(dir);
 	}
 
+	private HashSet<string> GrantedOf(PluginManifest m)
+	{
+		HashSet<string> set = new HashSet<string>(m.Permissions, StringComparer.Ordinal);
+		PluginRecord r = _store.Get(m.Id);
+		if (r?.GrantedPermissions != null)
+		{
+			foreach (string p in r.GrantedPermissions)
+			{
+				set.Add(p);
+			}
+		}
+		return set;
+	}
+
+	private bool HasPermission(string plugin, string permission)
+	{
+		lock (_lock)
+		{
+			return _perms.TryGetValue(plugin, out HashSet<string> set) && set.Contains(permission);
+		}
+	}
+
 	/// <summary>
 	/// 第一阶段没有「启用前逐项确认权限」的界面流程，所以 manifest 里声明过的权限直接视为已授予
 	/// （plugins.json 里显式授予的也算）。等权限确认页做出来，这里改成只看 GrantedPermissions。
 	/// </summary>
-	private void RequirePermission(PluginManifest m, string permission)
+	public void RequirePermission(PluginManifest m, string permission)
 	{
 		PluginRecord r = _store.Get(m.Id);
 		bool granted = m.Permissions.Contains(permission) || (r?.GrantedPermissions?.Contains(permission) ?? false);
@@ -696,11 +747,15 @@ public sealed class PluginRuntime : IDisposable
 		return PyDict.Of("ok", false, "error", error);
 	}
 
-	private PyDict LoadParams(PluginManifest m)
+	public PyDict LoadParams(PluginManifest m)
 	{
 		PluginRecord r = _store.Get(m.Id);
 		Directory.CreateDirectory(_dirs.DataDir(m.Id));
-		return PyDict.Of("id", m.Id, "dir", _dirs.PluginDir(m.Id), "dataDir", _dirs.DataDir(m.Id), "main", m.Main.Cast<object>().ToList(), "client", m.Client, "manifest", m.Raw, "config", EffectiveConfig(m), "granted", (r?.GrantedPermissions ?? new List<string>()).Cast<object>().ToList(), "dev", r?.Source == "dev", "cacheDir", _dirs.CacheDir(m.Id), "logFile", _dirs.LogFile(m.Id));
+		// granted 给的是**生效**权限（manifest 声明 + plugins.json 显式授予）：宿主侧 plugin.can() 用它做
+		// permittedTopic / ai.sessions 这类判断，而 Linux 第一阶段没有「启用前逐项确认」流程，
+		// manifest 声明即视为已授予（与 RequirePermission 同一口径）。只传 plugins.json 那一份会让
+		// 宿主把我们这边放行的事件又按「无权限」丢掉。
+		return PyDict.Of("id", m.Id, "dir", _dirs.PluginDir(m.Id), "dataDir", _dirs.DataDir(m.Id), "main", m.Main.Cast<object>().ToList(), "client", m.Client, "manifest", m.Raw, "config", EffectiveConfig(m), "granted", GrantedOf(m).Cast<object>().ToList(), "dev", r?.Source == "dev", "cacheDir", _dirs.CacheDir(m.Id), "logFile", _dirs.LogFile(m.Id));
 	}
 
 	public void Dispose()
@@ -710,5 +765,215 @@ public sealed class PluginRuntime : IDisposable
 			_disposed = true;
 		}
 		ShutdownHost();
+	}
+
+	// ───────────────────── 事件推送（宿主 → 订阅了主题的插件） ─────────────────────
+
+	/// <summary>
+	/// 把一条主题事件推给订阅了的插件（宿主合成一条 <c>event</c> 通知，params.plugins 列出收件插件）。
+	/// 投递前按 <see cref="PluginTopics.PermissionFor"/> 过滤 —— 与 host.mjs 的 permittedTopic 同一套规则。
+	/// 返回收到这条事件的插件数（0 = 没人要，调用方可以据此省掉构造 data 的开销）。
+	/// </summary>
+	public int Publish(string topic, object data, IList<string> only = null)
+	{
+		if (string.IsNullOrEmpty(topic))
+		{
+			return 0;
+		}
+		List<string> targets = new List<string>();
+		lock (_lock)
+		{
+			foreach (string id in _loaded)
+			{
+				if (only != null && only.Count > 0 && !only.Contains(id))
+				{
+					continue;
+				}
+				if (!_subs.TryGetValue(id, out HashSet<string> set) || !set.Any(p => PluginTopics.Matches(p, topic)))
+				{
+					continue;
+				}
+				if (only == null || only.Count == 0)
+				{
+					string perm = PluginTopics.PermissionFor(topic);
+					if (perm != null && !(_perms.TryGetValue(id, out HashSet<string> granted) && granted.Contains(perm)))
+					{
+						continue;
+					}
+				}
+				targets.Add(id);
+			}
+		}
+		if (targets.Count == 0)
+		{
+			return 0;
+		}
+		EmitToPlugins(topic, data, targets);
+		return targets.Count;
+	}
+
+	/// <summary>有没有还在运行的插件订阅了这个主题（高频事件先问一句再构造 data）。</summary>
+	public bool AnySubscriber(string topic)
+	{
+		lock (_lock)
+		{
+			foreach (string id in _loaded)
+			{
+				if (_subs.TryGetValue(id, out HashSet<string> set) && set.Any(p => PluginTopics.Matches(p, topic)))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/// <summary>某个插件订阅了哪些主题（诊断 / 用例）。</summary>
+	public List<string> SubscriptionsOf(string plugin)
+	{
+		lock (_lock)
+		{
+			return _subs.TryGetValue(plugin ?? "", out HashSet<string> set)
+				? set.OrderBy(x => x, StringComparer.Ordinal).ToList()
+				: new List<string>();
+		}
+	}
+
+	// ───────────────────── IPluginHostApiHost（宿主 API 用到的能力） ─────────────────────
+
+	void IPluginHostApiHost.RequirePermission(PluginManifest m, string permission)
+	{
+		RequirePermission(m, permission);
+	}
+
+	bool IPluginHostApiHost.IsRunning(string plugin)
+	{
+		return IsLoaded(plugin);
+	}
+
+	string IPluginHostApiHost.StateOf(string plugin)
+	{
+		return IsLoaded(plugin) ? "running" : "stopped";
+	}
+
+	void IPluginHostApiHost.SubscribeTopic(string plugin, string topic)
+	{
+		lock (_lock)
+		{
+			if (!_subs.TryGetValue(plugin, out HashSet<string> set))
+			{
+				_subs[plugin] = set = new HashSet<string>(StringComparer.Ordinal);
+			}
+			set.Add(topic);
+		}
+	}
+
+	void IPluginHostApiHost.UnsubscribeTopic(string plugin, string topic)
+	{
+		lock (_lock)
+		{
+			if (_subs.TryGetValue(plugin, out HashSet<string> set))
+			{
+				set.Remove(topic);
+			}
+		}
+	}
+
+	void IPluginHostApiHost.EmitToPlugins(string topic, object data, IList<string> plugins)
+	{
+		EmitToPlugins(topic, data, plugins);
+	}
+
+	/// <summary>把一条事件直接发给指定插件（不走订阅表；credentials/config 这类定向投递用）。</summary>
+	public void EmitToPlugins(string topic, object data, IList<string> plugins)
+	{
+		if (plugins == null || plugins.Count == 0)
+		{
+			return;
+		}
+		NodeHostProcess h;
+		lock (_lock)
+		{
+			h = _host;
+		}
+		if (h == null || !h.Running || h.Peer == null || h.Peer.IsClosed)
+		{
+			return;
+		}
+		try
+		{
+			h.Peer.Notify("event", PyDict.Of("topic", topic, "data", data, "plugins", plugins.Cast<object>().ToList()));
+		}
+		catch (Exception ex)
+		{
+			OnHostLog("推送事件 " + topic + " 失败：" + Py.ExcStr(ex)); // i18n:ignore(宿主诊断日志)
+		}
+	}
+
+	PyDict IPluginHostApiHost.ReloadPlugin(string plugin)
+	{
+		// 真实重载 = unload + load（Stop 会清订阅/权限，Start 重新登记）
+		Stop(plugin);
+		return Start(plugin);
+	}
+
+	void IPluginHostApiHost.LogPlugin(string plugin, string level, string text)
+	{
+		OnPluginLog(plugin, level, text);
+	}
+
+	Func<PyDict, CancellationToken, object> IPluginHostApiHost.CreateToolExecutor(string plugin)
+	{
+		return CreateToolExecutor(plugin);
+	}
+
+	Func<PyDict, CancellationToken, object> IPluginHostApiHost.CreateHookHandler(string plugin, string hook)
+	{
+		return CreateHookHandler(plugin, hook);
+	}
+
+	/// <summary>
+	/// 插件工具的执行体：发 <c>tool.execute</c> 请求；取消时发 <c>tool.cancel</c> 通知（宿主据此 abort）。
+	/// 宿主引用每次现取 —— 宿主崩溃重启后旧引用会永远挂住。
+	/// </summary>
+	public Func<PyDict, CancellationToken, object> CreateToolExecutor(string plugin)
+	{
+		return delegate(PyDict prm, CancellationToken ct)
+		{
+			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件工具无法执行"); // i18n:ignore(回给插件的错误)
+			string callId = Py.S(prm.Get("callId"));
+			using (ct.Register(delegate
+			{
+				try
+				{
+					h.Peer.Notify("tool.cancel", PyDict.Of("callId", callId, "plugin", plugin));
+				}
+				catch (Exception)
+				{
+				}
+			}))
+			{
+				return h.Peer.Request("tool.execute", prm, null, ct);
+			}
+		};
+	}
+
+	/// <summary>插件钩子的执行体：发 <c>hook.invoke</c> 请求（超时用 PluginHooks.Timeout）。</summary>
+	public Func<PyDict, CancellationToken, object> CreateHookHandler(string plugin, string hook)
+	{
+		return delegate(PyDict data, CancellationToken ct)
+		{
+			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件钩子无法执行"); // i18n:ignore(回给插件的错误)
+			return h.Peer.Request("hook.invoke", PyDict.Of("plugin", plugin, "hook", hook, "data", data), PluginHooks.Timeout, ct);
+		};
+	}
+
+	private NodeHostProcess CurrentHost()
+	{
+		lock (_lock)
+		{
+			NodeHostProcess h = _host;
+			return h != null && h.Running && h.Peer != null && !h.Peer.IsClosed ? h : null;
+		}
 	}
 }
