@@ -109,6 +109,25 @@ public static class AiData
         => SYSTEM_PROMPT.Replace("__LANG_RULE__",
             string.IsNullOrEmpty(langRule) ? "用用户的语言回答:用户说中文就用中文,说英文就用英文。" : langRule);
 
+    /// <summary>
+    /// 带 AI 预设的系统提示词（插件宿主 API presets.* 的落点）：
+    /// replaceSystemPrompt=true 时整段替换；否则追加在启动器默认提示词之后。
+    /// 预设为 null 时逐字节等于 <see cref="SystemPrompt(string?)"/>（界面既有路径不受影响）。
+    /// </summary>
+    public static string SystemPrompt(AiPreset? preset, string? langRule = null)
+    {
+        string basePrompt = SystemPrompt(langRule);
+        if (preset == null)
+        {
+            return basePrompt;
+        }
+        if (preset.ReplaceSystemPrompt)
+        {
+            return preset.SystemPrompt ?? "";
+        }
+        return preset.SystemPrompt.Length > 0 ? (basePrompt + "\n\n" + preset.SystemPrompt) : basePrompt;
+    }
+
     /// <summary>常驻工具(每一轮都带上)。</summary>
     public static readonly string[] CORE_TOOLS =
     {
