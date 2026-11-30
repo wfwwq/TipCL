@@ -3968,5 +3968,9 @@
  "启动前钩子出错，已忽略：": "Launch hook failed and was ignored: ",
  "TipCL（当前 AI 设置）": "TipCL (current AI settings)",
  "先停止再切换": "Stop before switching chats",
- "对话不存在": "Chat not found"
+ "对话不存在": "Chat not found",
+ "启用后它会拿到这些权限：": "Once enabled it gets these permissions:",
+ "这个插件会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。": "This plugin gets full access to your computer (files, network, running programs). Only enable sources you trust.",
+ "依赖的插件没有起来：": "A required plugin did not start: ",
+ "（没装）": " (not installed)"
 }

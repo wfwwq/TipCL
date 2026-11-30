@@ -25,6 +25,7 @@ public class PluginHostTests : IDisposable
 
 	public void Dispose()
 	{
+		try { _host.Dispose(); } catch (Exception) { }
 		try { Directory.Delete(_home, recursive: true); } catch (Exception) { }
 	}
 
@@ -74,11 +75,22 @@ public class PluginHostTests : IDisposable
 	[Fact]
 	public void NodePluginReportsRunnable_DotNetReportsNoRuntime()
 	{
-		Install("hello-node", NodeManifest);
-		var r = _host.SetEnabled("hello-node", true);
-		Assert.Equal(true, r.Get("runnable"));
-		Assert.Equal("", Py.Str(r.Get("reason")));
-		Assert.True(_host.Info("hello-node").Enabled);
+		if (!OperatingSystem.IsWindows())
+		{
+			// Node 插件现在「启用即运行」：用假宿主验证 runnable 不只是嘴上说说
+			Install("hello-node", NodeManifest);
+			UseFakeHost(_host);
+			var r = _host.SetEnabled("hello-node", true);
+			Assert.Equal(true, r.Get("runnable"));
+			Assert.Equal("", Py.Str(r.Get("reason")));
+			Assert.Equal("running", Py.S(r.Get("state")));
+			Assert.True(_host.Info("hello-node").Enabled);
+			Assert.True(_host.IsRunning("hello-node"));
+			// 插件页的状态现在直接读宿主：写死 "stopped" 会让跑着的插件显示「已停止」
+			Assert.Equal("running", _host.Info("hello-node").State);
+			_host.SetEnabled("hello-node", false);
+			Assert.False(_host.IsRunning("hello-node"));
+		}
 
 		string dotnetManifest = "{\"id\":\"dotnet-p\",\"version\":\"1.0.0\",\"runtime\":\"dotnet\",\"assembly\":\"P.dll\",\"entryType\":\"P.Main\"}";
 		Install("dotnet-p", dotnetManifest);
@@ -99,7 +111,8 @@ public class PluginHostTests : IDisposable
 	public void StopPersistsDisabledAndStateSurvivesReload()
 	{
 		Install("hello-node", NodeManifest);
-		_host.SetEnabled("hello-node", true); // 只落盘启用状态(这里不拉真宿主)
+		// 直接改落盘状态：SetEnabled(true) 现在会真的拉起宿主，这条用例只关心「停止后禁用能读回」
+		_host.StateStore.Update("hello-node", delegate (PluginRecord r) { r.Enabled = true; });
 		var r = _host.Stop("hello-node");
 		Assert.Equal(true, r.Get("ok"));
 
@@ -134,6 +147,123 @@ public class PluginHostTests : IDisposable
 		Assert.Contains("第一行", log);
 		Assert.Contains("第二行", log);
 		Assert.True(File.Exists(_dirs.LogFile("hello-node")));
+	}
+
+	[Fact]
+	public void LoadEnabledStartsEnabledAndSkipsDisabled()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			return; // 假宿主走 /bin/sh
+		}
+		Install("sh-on", NodeManifest);
+		Install("sh-off", NodeManifest);
+		_host.SetEnabled("sh-off", false);
+		UseFakeHost(_host);
+
+		List<string> started = _host.LoadEnabled();
+
+		Assert.Equal(new[] { "sh-on" }, started);
+		Assert.True(_host.IsRunning("sh-on"));
+		Assert.False(_host.IsRunning("sh-off"));
+	}
+
+	[Fact]
+	public void LoadEnabledStartsDependenciesFirst()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		string order = Path.Combine(_home, "order.txt");
+		Install("sh-core", "{\"id\":\"sh-core\",\"name\":\"core\",\"version\":\"1.0.0\",\"runtime\":\"node\",\"main\":\"index.js\"}");
+		Install("sh-app", "{\"id\":\"sh-app\",\"name\":\"app\",\"version\":\"1.0.0\",\"runtime\":\"node\",\"main\":\"index.js\"," +
+			"\"dependencies\":{\"sh-core\":\"^1.0.0\"},\"permissions\":[\"ui\"]}");
+		UseFakeHost(_host, order);
+
+		List<string> started = _host.LoadEnabled();
+
+		Assert.Equal(2, started.Count);
+		Assert.True(WaitUntil(() => File.Exists(order) && File.ReadAllLines(order).Length >= 2), "宿主没有记录加载顺序");
+		string[] lines = File.ReadAllLines(order);
+		Assert.Equal("sh-core", lines[0]);
+		Assert.Equal("sh-app", lines[1]);
+	}
+
+	[Fact]
+	public void SetEnabledRemembersConfirmedPermissions()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			return;
+		}
+		Install("sh-perm", "{\"id\":\"sh-perm\",\"name\":\"perm\",\"version\":\"1.0.0\",\"runtime\":\"node\",\"main\":\"index.js\",\"permissions\":[\"ui\",\"system\"]}");
+		UseFakeHost(_host);
+
+		_host.SetEnabled("sh-perm", true, new List<string> { "ui", "system" });
+
+		var store = new PluginStateStore(_dirs.StateFile);
+		store.Load();
+		PluginRecord rec = store.Get("sh-perm");
+		Assert.Contains("ui", rec.GrantedPermissions);
+		Assert.Contains("system", rec.GrantedPermissions);
+		Assert.True(rec.Enabled);
+	}
+
+	// ───────────────────────────── 假宿主夹具 ─────────────────────────────
+
+	/// <summary>/bin/sh 冒充 node：应答 host.hello / plugin.load / plugin.unload，插件 id 可选落一条顺序记录。</summary>
+	private static void UseFakeHost(PluginHost host, string orderFile = "")
+	{
+		string script = WriteFakeHost(Path.GetDirectoryName(host.Dirs.StateFile) ?? Path.GetTempPath(), orderFile);
+		host.Runtime.Locate = _ => new NodeRuntime.NodeInfo { Path = "/bin/sh", Version = "22.0.0", Source = "fake" };
+		host.Runtime.HostFactory = (node, hostScript, token) => new NodeHostProcess(node, script, token, enableSourceMaps: false);
+	}
+
+	private static string WriteFakeHost(string dir, string orderFile)
+	{
+		string path = Path.Combine(dir, "fake-host-" + Guid.NewGuid().ToString("N") + ".sh");
+		string body = """
+			#!/bin/sh
+			printf '%s\n' '{"id":1,"method":"host.hello","params":{"hostVersion":"fake-1.0.0","webPort":0,"pid":42}}'
+			ORDER_FILE='@ORDER@'
+			while IFS= read -r line; do
+			  case "$line" in
+			    *'"method":"plugin.load"'*)
+			      rid=$(printf '%s' "$line" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+			      pid=$(printf '%s' "$line" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+			      if [ -n "$ORDER_FILE" ]; then printf '%s\n' "$pid" >> "$ORDER_FILE"; fi
+			      printf '%s\n' "{\"id\":$rid,\"result\":{\"ok\":true}}"
+			      ;;
+			    *)
+			      rid=$(printf '%s' "$line" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+			      if [ -n "$rid" ]; then printf '%s\n' "{\"id\":$rid,\"result\":null}"; fi
+			      ;;
+			  esac
+			done
+			""".Replace("@ORDER@", orderFile);
+		File.WriteAllText(path, body);
+		return path;
+	}
+
+	private static bool WaitUntil(Func<bool> cond, int timeoutMs = 15000)
+	{
+		DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+		while (DateTime.UtcNow < deadline)
+		{
+			try
+			{
+				if (cond())
+				{
+					return true;
+				}
+			}
+			catch (Exception)
+			{
+			}
+			System.Threading.Thread.Sleep(40);
+		}
+		return false;
 	}
 
 	[Fact]

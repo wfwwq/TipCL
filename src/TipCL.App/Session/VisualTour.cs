@@ -234,6 +234,9 @@ internal sealed class TourRunner
                 TipCL.App.Pages.Layout.WidgetRegistry.EnsureRegistered();
                 TipCL.App.Pages.Layout.LayoutFx.Wire();
                 TipCL.Core.Launcher.Layout.LayoutStoreV2.V1Bridge = new TipCL.App.Pages.Layout.PagesLayoutV1Bridge();
+                // 插件宿主 API 后端(launcher/ui)与事件源:巡检要能点插件开关、看插件真的跑起来,
+                // 缺这一步插件调 ui.* 会回 unsupported(2026-11-30 阶段四真机验证时发现)。
+                TipCL.App.Common.Plugins.PluginHostBridge.Init();
             }
             popupWatch = Popup.IsOpenProperty.Changed.AddClassHandler<Popup, bool>((p, e) =>
             {

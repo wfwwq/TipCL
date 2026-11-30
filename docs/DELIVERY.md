@@ -82,7 +82,7 @@ chmod +x TipCL.App
 
 ## 五、已知限制
 
-1. **插件 WebView 降级**：插件宿主走进程内 PluginStateStore，WebView 面在 Linux 下降级（无 WebView2/WebKit 集成），当前状态见 progress/M3-C1.md（撰写时该包并行进行中，以其最新记录为准；M2-B4 报告的降级行为仍是基线）。
+1. ~~**插件 WebView 降级**~~：**2026-11-30 已消除** —— 插件网页用系统 WebKitGTK 真嵌进主窗口（`App/WebView/WebKitEmbed.cs`，PR #16/#17），缺库时降级到外置浏览器并写明原因；Node 插件运行时同期落地（PR #15/#17/#18），插件启用即真启动、启动时按依赖自动加载（阶段四）。当前状态以 `docs/PARITY.md` §7.2 为准。
 2. **AI / 启动链路**：AI 运行时最小落地与启动链（LaunchCore/Java 探测 Linux 分支）状态见 progress/M3-C0.md 与 progress/M3-C1.md（并行包，以最新记录为准）；M2 阶段启动按钮为占位反馈（docs/dev/PROGRESS.md M2 验收遗留项），M3-C0 落地后自动切换为真实链路。
 3. **不 trim**（见上）：体积换取确定性；如需瘦身先做 JSON source-gen 改造。
 4. **csproj 未加发布段**：单文件参数全部命令行传入；若后续希望 `dotnet publish -r linux-x64` 裸命令即出单文件，需要依赖申请在 App csproj 加 `<PublishSingleFile>` 等段。

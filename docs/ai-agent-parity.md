@@ -295,7 +295,13 @@
 - `plan` 档在 Linux 只承担"只读硬停"(`DecideRaw` 首段),与"计划要不要批准"无关。
 - 判定:**只有 Windows 有**。任务书 P2 的处置正确:本包不在 Linux 新增,记进本清单即可。
 
-### 4.4 插件运行时(Linux 没有)—— **证实**
+### 4.4 插件运行时(Linux 没有)—— **已过时(2026-11-30)**
+
+> **2026-11-30 更新**:本节结论已作废。插件运行时已在 Linux 完整落地(PR #15/#16/#17/#18:
+> Node 宿主真跑插件、宿主 API 全组、WebKitGTK 内嵌插件网页、启动时按依赖自动加载),明细见
+> `docs/PARITY.md` §7.2。下面保留的是当时(2026-11 上旬)的审计原文,仅作历史对照。
+
+- 原文(已不成立):
 
 - `PluginHost.cs` 文件头自述:「插件文件可以安装/更新/卸载,但**不会有插件代码在本进程里跑**」;`src/TipCL.Core/Plugins/` 只有清单/市场/安装/状态/market/state 6 个文件,**没有** PluginAgentBridge、PluginTools、PluginLlm、NodeRuntime、JsonRpcPeer。
 - 判定:**只有 Windows 有**。含四项子差异:插件预设、插件工具(含 G 包要补的权限与不可信标签)、插件事件总线、插件 LLM 通道。这是**新子系统**,不在合并范围内。
@@ -312,7 +318,7 @@
 
 即使 A/B/C/D/S/P/G/I 全部做完,以下差异**不会**消失(合并不在本书范围):
 
-1. **插件运行时**:Windows 独有(含 agent↔插件事件桥、插件工具、插件预设、插件 LLM)。Linux 侧的 `ai.tools`/`ai.presets`/`ai.llm` 仍是空清单。
+1. ~~**插件运行时**:Windows 独有~~ —— **2026-11-30 已落地**:Node 宿主、插件工具/预设/LLM/凭据/会话、WebKitGTK 插件网页全部移植(见 `docs/PARITY.md` §7.2);仍不做的只有 `PluginAgentBridge`(agent↔插件事件桥)与 .NET/WPF 插件契约。
 2. **主循环状态机**:Windows 的 `TurnState`/`TurnPhase` 九相状态机 + `IllegalTransition` 观测,Linux 无。
 3. **计划审批**:Windows 有(P2 会把时序改到执行前),Linux 无。
 4. **后台任务回报 `pending_task` / steer 插话 / 每轮进度注入**:Windows 独有。
