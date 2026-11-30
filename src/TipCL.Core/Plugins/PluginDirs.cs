@@ -70,6 +70,15 @@ public sealed class PluginDirs
 		return Path.Combine(SecretsRoot, CheckId(id) + ".bin");
 	}
 
+	/// <summary>
+	/// Linux 的插件密钥文件：plugin-data/&lt;id&gt;/secrets.json（0600，原子写）。
+	/// 放在数据目录而不是安装目录：安装目录升级时会被整份替换，密钥不能跟着丢。
+	/// </summary>
+	public string PluginSecretsFile(string id)
+	{
+		return Path.Combine(DataDir(id), SecretStore.FileName);
+	}
+
 	/// <summary>宿主级（不属于某个插件）的密钥，例如额外模型供应商的 API Key。</summary>
 	public string HostSecretsFile => Path.Combine(SecretsRoot, "_host.bin");
 
