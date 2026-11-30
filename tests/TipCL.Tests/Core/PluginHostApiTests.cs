@@ -691,6 +691,10 @@ public class PluginHostApiTests
 	[Fact]
 	public void FakeHostReceivesEventForSubscribedTopic()
 	{
+		if (OperatingSystem.IsWindows())
+		{
+			return; // /bin/sh 假宿主只在类 Unix 上有意义
+		}
 		using Env env = new();
 		string seen = Path.Combine(env.Home, "events.ndjson");
 		env.Install("sh-sub", PluginPermissions.Launcher);
