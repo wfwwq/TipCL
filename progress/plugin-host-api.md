@@ -153,7 +153,7 @@ Linux 侧真实喂进去的主题：
 |---|---|
 | 权限 | `ai.llm` |
 | 入参 | `{requestId?, provider?, model?, system?, messages:[{role,content}], maxTokens?, temperature?, reasoningEffort?, tools?}`；`content` 可为字符串或片段数组（text / image / tool-call / tool-result） |
-| 返回 | `{text, reasoning, finish:{kind:"stop"\|"length"\|"tool-calls"\|"aborted"\|"error"}, usage?, toolCalls?, error?}` |
+| 返回 | `{text, reasoning, finish:{kind:"stop"\|"length"\|"tool-calls"\|"aborted"\|"error", error?}, usage?, toolCalls?}` |
 | 通知 | 过程中发 `llm.chunk`：`{requestId, plugin, chunk:{type:"text-delta"\|"reasoning-delta"\|"tool-call"\|"finish", ...}}` |
 | `llm.abort` 入参 | `{requestId}`；只中止本插件自己的这个 requestId，未知 id 静默 |
 | 错误 | 没权限 → `permission_denied`；requestId 重复 / 参数形状不对 → `invalid_args`；供应商/端点/模型未配置 → `llm_error`（此时一个 chunk 都不发） |
@@ -330,7 +330,7 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` **没有改动**。
 
 ### 2026-11-30 续（AI 与凭据）
 
-`tests/TipCL.Tests/Core/PluginHostAiTests.cs`（30 条）与
+`tests/TipCL.Tests/Core/PluginHostAiTests.cs`（31 条）与
 `tests/TipCL.Tests/App/PluginHostAiAppTests.cs`（1 条）：
 
 - `llm.providers`：不返回任何密钥字段、`hasKey` 正确、内置档不暴露网关地址；没权限 `permission_denied`。
@@ -348,7 +348,8 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` **没有改动**。
   assistant/delta、assistant/message、turn/end；cancel 后 `turn/end.reason=cancelled`；
   empty/not_found/busy/queue/steer 的返回；open 调 `IPluginUiBackend.OpenChat`，没 ui 权限拒绝。
 - `presets`：注册/列表/反注册、持久化后重读、id/文件路径校验、没权限；`AiData.SystemPrompt(preset)`
-  的替换/追加；真回合发出的 system 消息里带预设提示词。
+  的替换/追加；真回合发出的 system 消息里带预设提示词；`builtin:true` 保留内置工具、插件工具只认
+  白名单，`builtin:false` 只留白名单（`PresetFiltersPluginToolsButKeepsBuiltins`）。
 - `host.hello`：注入 theme 时回复带 `mode/colors.accent`；没注入时不回（宿主用默认）。
 - 真 Node 端到端：sample 插件在 `apply` 里 `ctx.llm.stream` 拿到增量、`credentials.set/resolve`
   拿回同一个值、`sessions.create/send` 建会话并发消息、轮询到 `turn/end`，断言存档里有助手回复。
@@ -372,6 +373,8 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` **没有改动**。
     会从存档装载。界面的回合与插件回合之间也没有跨组件互斥锁（各自只保证自己不并发）。
 12. `ai.chats.send(mode:"steer")` 回 `unsupported`：Linux 的 `AiAgent` 没有中途插话入口；`auto` 在
     同对话正在跑时按 `queue` 处理并如实回 `mode:"queue"`。
+  插件卸载/崩溃时 `PluginRuntime` 会 `AbortAll` 该插件所有在跑的 `llm.stream`（当前只有代码，未单独写
+  用例；中止路径由 `llm.abort` 用例覆盖）。
 13. 预设的工具白/黑名单已按 Windows 口径区分（`builtin:true` 保留内置工具、插件工具走白名单；
     `builtin:false` 只留白名单）；但 Linux 的插件工具表没有 `presetOnly` 标记，带 `presetOnly` 的
     工具仍然在所有对话里可见。
