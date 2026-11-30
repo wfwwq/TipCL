@@ -1,12 +1,14 @@
-// M3-C1 插件宿主最小落地(进程内);M4-H P6 改为「文件级真做 + 运行时不假装」。
+// M3-C1 插件宿主最小落地(进程内);M4-H P6 改为「文件级真做 + 运行时不假装」;
+// 本阶段(Linux 第一阶段)接上 Node 运行时:runtime:"node" 的插件由 PluginRuntime 拉起的
+// node host.mjs 子进程真的执行,.NET(WPF)插件仍然如实报错。
 // 语义对齐 Windows 版 Core/Plugins/PluginManager.cs 的启停落盘 + 目录/清单/日志约定;
-// Node 宿主进程、RPC 桥、.NET 插件加载、SecretStore 都不在 Linux 版范围内
-// (理由见 docs/PARITY.md §7.2):插件文件可以安装/更新/卸载,但**不会有插件代码在本进程里跑**,
-// 所以 Start() 一律如实报错,不再出现「加载校验通过 = 运行中」的假成功。
+// 宿主进程与 RPC 在 PluginRuntime/NodeHostProcess/JsonRpcPeer,本类只管:
+//   状态快照、日志落盘、UI 贡献汇总、安装/卸载门面。
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace TipCL.Core.Plugins;
 
@@ -24,10 +26,9 @@ public sealed class PluginInstanceInfo
 
 /// <summary>
 /// 进程内插件宿主:启停走 PluginStateStore 落盘;事件 Changed 通知界面刷新;
-/// UI 贡献从已启用插件的 manifest 汇总。宿主不引入 Node 子进程与 RPC 桥,
-/// 安装/卸载走 <see cref="PluginInstaller"/>(文件级真实现)。
+/// UI 贡献 = manifest 静态声明 + 运行时 ui.register。Node 插件跑在 PluginRuntime 的宿主子进程里。
 /// </summary>
-public sealed class PluginHost
+public sealed class PluginHost : IDisposable
 {
 	/// <summary>插件状态变化(id,"" 表示全量刷新)。UI 线程无关,订阅方自行调度。</summary>
 	public event Action<string> Changed;
@@ -36,9 +37,24 @@ public sealed class PluginHost
 	private readonly PluginStateStore _store;
 	private readonly string _tipclVersion;
 	private readonly Lazy<PluginInstaller> _installer;
+	private readonly Lazy<PluginRuntime> _runtime;
 
-	/// <summary>当前进程内已启动的插件 id(仅用于状态展示;Linux 版没有可跑插件的运行时)。</summary>
+	/// <summary>当前跑着的插件 id(与 PluginRuntime 的加载表同步)。</summary>
 	private readonly HashSet<string> _running = new HashSet<string>(StringComparer.Ordinal);
+
+	/// <summary>加载失败的原因(id → 文案),让 Discover/Info 能把 error 如实报出来。</summary>
+	private readonly Dictionary<string, string> _errors = new Dictionary<string, string>(StringComparer.Ordinal);
+
+	/// <summary>运行时 ui.register 的贡献(id → (kind, spec) 列表)。</summary>
+	private readonly Dictionary<string, List<(string kind, PyDict spec)>> _uiRuntime = new Dictionary<string, List<(string kind, PyDict spec)>>(StringComparer.Ordinal);
+
+	private readonly object _uiLock = new object();
+
+	/// <summary>日志写在多个线程上(宿主 stderr 线程 + 每条 log 请求的线程池线程),不串行会丢行。</summary>
+	private static readonly object LogLock = new object();
+
+	/// <summary>_running / _errors 会被运行时回调线程和页面线程同时碰。</summary>
+	private readonly object _stateLock = new object();
 
 	public PluginHost(PluginDirs dirs = null, string tipclVersion = TipCL.Core.Launcher.AppInfo.APP_VERSION)
 	{
@@ -48,11 +64,109 @@ public sealed class PluginHost
 		_tipclVersion = tipclVersion;
 		_installer = new Lazy<PluginInstaller>(() => new PluginInstaller(_dirs, _store,
 			(string id) => _store.Get(id)?.Version ?? ""));
+		_runtime = new Lazy<PluginRuntime>(CreateRuntime);
 	}
 
 	public PluginDirs Dirs => _dirs;
 	public PluginStateStore StateStore => _store;
 	public PluginInstaller Installer => _installer.Value;
+
+	/// <summary>Node 插件运行时(宿主子进程)。测试可直接换注入点(见 PluginRuntime)。</summary>
+	public PluginRuntime Runtime => _runtime.Value;
+
+	/// <summary>宿主级日志文件(plugin-logs/_host.log)。</summary>
+	public string HostLogFile => Path.Combine(_dirs.LogsRoot, "_host.log");
+
+	private PluginRuntime CreateRuntime()
+	{
+		PluginRuntime rt = new PluginRuntime(_dirs, _store, _tipclVersion);
+		rt.OnHostLog = AppendHostLog;
+		rt.OnPluginLog = delegate(string id, string level, string text)
+		{
+			AppendLog(id, "[" + level + "] " + text);
+		};
+		rt.OnState = OnRuntimeState;
+		rt.OnUiRegister = OnRuntimeUiRegister;
+		rt.OnUiUnregister = OnRuntimeUiUnregister;
+		rt.OnEvent = delegate(string id, string topic, object data)
+		{
+			// 第一阶段没有事件总线消费方:落到日志里,后续接 launcher/AI 事件源时再分发
+			string line = "[event] " + topic + " " + PyJson.Dumps(data);
+			if (string.IsNullOrEmpty(id))
+			{
+				AppendHostLog(line);
+			}
+			else
+			{
+				AppendLog(id, line);
+			}
+		};
+		return rt;
+	}
+
+	private void OnRuntimeState(string id, string state, string error)
+	{
+		lock (_stateLock)
+		{
+			if (state == "running")
+			{
+				_running.Add(id);
+				_errors.Remove(id);
+			}
+			else
+			{
+				_running.Remove(id);
+				if (state == "error")
+				{
+					_errors[id] = error ?? "";
+				}
+			}
+		}
+		if (state == "error")
+		{
+			ClearRuntimeUi(id);
+		}
+		Changed?.Invoke(id);
+	}
+
+	private void OnRuntimeUiRegister(string id, string kind, PyDict spec)
+	{
+		lock (_uiLock)
+		{
+			if (!_uiRuntime.TryGetValue(id, out List<(string kind, PyDict spec)> list))
+			{
+				list = new List<(string kind, PyDict spec)>();
+				_uiRuntime[id] = list;
+			}
+			string uiId = Py.Strip(Py.S(spec.Get("id")));
+			list.RemoveAll((x) => x.kind == kind && Py.Strip(Py.S(x.spec.Get("id"))) == uiId);
+			list.Add((kind, spec));
+		}
+		Changed?.Invoke(id);
+		Changed?.Invoke("");
+	}
+
+	private void OnRuntimeUiUnregister(string id, string kind, string uiId)
+	{
+		bool changed;
+		lock (_uiLock)
+		{
+			changed = _uiRuntime.TryGetValue(id, out List<(string kind, PyDict spec)> list) && list.RemoveAll((x) => x.kind == kind && Py.Strip(Py.S(x.spec.Get("id"))) == uiId) > 0;
+		}
+		if (changed)
+		{
+			Changed?.Invoke(id);
+			Changed?.Invoke("");
+		}
+	}
+
+	private void ClearRuntimeUi(string id)
+	{
+		lock (_uiLock)
+		{
+			_uiRuntime.Remove(id);
+		}
+	}
 
 	public List<PluginInstanceInfo> Discover()
 	{
@@ -106,9 +220,17 @@ public sealed class PluginHost
 			state = "error";
 			error = engErr ?? "";
 		}
-		else if (_running.Contains(id))
+		else if (MemoryState(id, out bool running, out string loadError))
 		{
-			state = "running";
+			if (running)
+			{
+				state = "running";
+			}
+			else
+			{
+				state = "error";
+				error = loadError;
+			}
 		}
 		else
 		{
@@ -133,10 +255,28 @@ public sealed class PluginHost
 
 	public bool IsRunning(string id)
 	{
-		return _running.Contains(id);
+		lock (_stateLock)
+		{
+			if (_running.Contains(id))
+			{
+				return true;
+			}
+		}
+		return _runtime.IsValueCreated && _runtime.Value.IsLoaded(id);
 	}
 
-	/// <summary>启用并启动插件。Linux 版没有插件运行时,见 <see cref="NoRuntimeReason"/>。</summary>
+	/// <summary>进程内的运行/错误快照；返回 false 表示既没在跑也没记错误（就是 stopped）。</summary>
+	private bool MemoryState(string id, out bool running, out string error)
+	{
+		lock (_stateLock)
+		{
+			running = _running.Contains(id);
+			error = _errors.TryGetValue(id, out string e) ? e : "";
+			return running || error.Length > 0;
+		}
+	}
+
+	/// <summary>启用并启动插件。Node 插件走 PluginRuntime 的宿主子进程;.NET 插件如实报错。</summary>
 	public PyDict Start(string id)
 	{
 		PluginInstanceInfo info = Info(id);
@@ -144,23 +284,52 @@ public sealed class PluginHost
 		{
 			throw new PyException("PluginError", "插件不存在:" + id);
 		}
-		string err = info.Error;
-		if (err.Length == 0 && info.Manifest != null)
+		// 只有「清单读不出来 / engines 不满足 / 运行时本身不支持」才在启动前拦截;
+		// 上一次运行失败的 error 不能挡住重试。
+		string err;
+		if (info.Manifest == null)
+		{
+			err = info.Error.Length > 0 ? info.Error : "插件清单读不出来。";
+		}
+		else if (!info.Manifest.EngineOk(_tipclVersion, out string engineError))
+		{
+			err = engineError ?? "";
+		}
+		else
 		{
 			err = NoRuntimeReason(info.Manifest);
 		}
 		if (err.Length > 0)
 		{
 			AppendLog(id, "[host] 启动失败:" + err);
+			lock (_stateLock)
+			{
+				_errors[id] = err;
+			}
 			Changed?.Invoke(id);
 			return PyDict.Of("ok", false, "error", err);
 		}
 		bool prev = _store.Get(id)?.Enabled != false;
-		_store.Update(id, delegate (PluginRecord r)
+		PyDict r = Runtime.Start(id);
+		if (!Py.Truthy(r.Get("ok")))
 		{
-			r.Enabled = true;
+			string why = Py.S(r.Get("error"));
+			AppendLog(id, "[host] 启动失败:" + why);
+			lock (_stateLock)
+			{
+				_errors[id] = why;
+			}
+			Changed?.Invoke(id);
+			return r;
+		}
+		_store.Update(id, delegate (PluginRecord rec)
+		{
+			rec.Enabled = true;
 		});
-		_running.Add(id);
+		lock (_stateLock)
+		{
+			_errors.Remove(id);
+		}
 		AppendLog(id, "[host] 已启动");
 		Changed?.Invoke(id);
 		if (!prev)
@@ -171,8 +340,9 @@ public sealed class PluginHost
 	}
 
 	/// <summary>
-	/// 启用 / 禁用(对齐参考版 plugins_set_enabled):落盘状态照改,并如实报告「能不能跑」。
-	/// 参考版启用时还会做权限确认与宿主启动;Linux 没有宿主,所以只改文件级状态。
+	/// 启用 / 禁用(对齐参考版 plugins_set_enabled):落盘状态照改;禁用时真的卸载。
+	/// Linux 版没有「启用前逐项确认权限」的界面流程,启用不在这里同步拉起宿主(见 progress 记录),
+	/// 但 <c>runnable</c> 现在对 Node 插件是 true —— 它真的能跑了。
 	/// </summary>
 	public PyDict SetEnabled(string id, bool enabled)
 	{
@@ -187,7 +357,18 @@ public sealed class PluginHost
 		});
 		if (!enabled)
 		{
-			_running.Remove(id);
+			try
+			{
+				Runtime.Stop(id);
+			}
+			catch (Exception)
+			{
+			}
+			lock (_stateLock)
+			{
+				_running.Remove(id);
+				_errors.Remove(id);
+			}
 		}
 		string reason = enabled ? NoRuntimeReason(info.Manifest) : "";
 		AppendLog(id, enabled ? "[host] 已启用" : "[host] 已禁用");
@@ -202,11 +383,24 @@ public sealed class PluginHost
 		{
 			throw new PyException("PluginError", "插件不存在:" + id);
 		}
+		try
+		{
+			Runtime.Stop(id);
+		}
+		catch (Exception ex)
+		{
+			AppendLog(id, "[host] 卸载时出错:" + Py.ExcStr(ex));
+		}
 		_store.Update(id, delegate (PluginRecord r)
 		{
 			r.Enabled = false;
 		});
-		_running.Remove(id);
+		lock (_stateLock)
+		{
+			_running.Remove(id);
+			_errors.Remove(id);
+		}
+		ClearRuntimeUi(id);
 		AppendLog(id, "[host] 已停止");
 		Changed?.Invoke(id);
 		Changed?.Invoke("");
@@ -214,9 +408,8 @@ public sealed class PluginHost
 	}
 
 	/// <summary>
-	/// 插件为什么在 Linux 上跑不起来(没有宿主)。返回空串表示「能跑」——目前任何插件都返回非空。
-	/// 这是本轮把「假成功」改掉的地方:参考版的 .NET 插件只是把程序集 LoadFrom 进来做一次校验,
-	/// 从未调用它的 Apply 回调,插件其实什么都没做。
+	/// 插件为什么在 Linux 上跑不起来。返回空串表示「能跑」:Node 插件已经由宿主进程真正执行;
+	/// .NET 插件仍然不行(契约是 net48 + WPF,本进程加载不了)。
 	/// </summary>
 	public static string NoRuntimeReason(PluginManifest m)
 	{
@@ -226,9 +419,9 @@ public sealed class PluginHost
 		}
 		if (m.IsDotnet)
 		{
-			return "Linux 版不能运行 .NET 插件:参考版的插件契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程既引用不到也加载不了。插件文件可以安装、保留、卸载,但不会被执行。";
+			return "Linux 版暂不支持 .NET 插件（WPF）:参考版的插件契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程既引用不到也加载不了。插件文件可以安装、保留、卸载,但不会被执行。";
 		}
-		return "Linux 版没有内置 Node 插件宿主(不引入 Node / CEF / WebKitGTK 依赖),插件不能在进程内运行。插件文件可以安装、保留、卸载,但不会被执行。";
+		return "";
 	}
 
 	// ───────────────── 安装 / 卸载(文件级,真实现) ─────────────────
@@ -258,28 +451,64 @@ public sealed class PluginHost
 
 	public PyDict Uninstall(string id, bool deleteData)
 	{
+		try
+		{
+			Runtime.Stop(id);
+		}
+		catch (Exception)
+		{
+		}
 		PluginRecord r = Installer.Uninstall(id, deleteData);
-		_running.Remove(id);
+		lock (_stateLock)
+		{
+			_running.Remove(id);
+			_errors.Remove(id);
+		}
+		ClearRuntimeUi(id);
 		_store.Load();
 		Changed?.Invoke(id);
 		Changed?.Invoke("");
 		return PyDict.Of("ok", true, "source", r?.Source ?? "");
 	}
 
-	/// <summary>重新读一遍状态(参考版的 plugins_reload 是宿主重启插件进程;Linux 只重读落盘状态)。</summary>
+	/// <summary>重新读一遍状态;正在跑的插件先卸载再重载(参考版是重启插件进程)。</summary>
 	public PyDict Reload(string id)
 	{
-		if (Info(id) == null && _store.Get(id) == null)
+		PluginInstanceInfo info = Info(id);
+		if (info == null && _store.Get(id) == null)
 		{
 			throw new PyException("PluginError", "插件不存在:" + id);
 		}
+		bool wasRunning;
+		lock (_stateLock)
+		{
+			wasRunning = info != null && _running.Contains(id);
+		}
+		if (wasRunning)
+		{
+			try
+			{
+				Runtime.Stop(id);
+			}
+			catch (Exception)
+			{
+			}
+			lock (_stateLock)
+			{
+				_running.Remove(id);
+			}
+		}
 		_store.Load();
+		if (wasRunning)
+		{
+			Start(id);
+		}
 		Changed?.Invoke(id);
 		Changed?.Invoke("");
 		return PyDict.Of("ok", true, "state", Info(id)?.State ?? "disabled");
 	}
 
-	/// <summary>已启用插件的 UI 贡献汇总(kind 分发表数据源)。降级面(page/aiView/overlay)由 App 侧处理。</summary>
+	/// <summary>已启用插件的 UI 贡献汇总(kind 分发表数据源):manifest 静态声明 + 运行时 ui.register。</summary>
 	public List<PyDict> UiContributions()
 	{
 		List<PyDict> list = new List<PyDict>();
@@ -293,19 +522,43 @@ public sealed class PluginHost
 			{
 				list.Add(PyDict.Of("plugin", info.Id, "kind", one.kind, "id", Py.Strip(Py.S(one.spec.Get("id"))), "spec", one.spec));
 			}
+			List<(string kind, PyDict spec)> runtime;
+			lock (_uiLock)
+			{
+				runtime = _uiRuntime.TryGetValue(info.Id, out List<(string kind, PyDict spec)> regs) ? new List<(string kind, PyDict spec)>(regs) : new List<(string kind, PyDict spec)>();
+			}
+			foreach ((string kind, PyDict spec) one2 in runtime)
+			{
+				list.Add(PyDict.Of("plugin", info.Id, "kind", one2.kind, "id", Py.Strip(Py.S(one2.spec.Get("id"))), "spec", one2.spec));
+			}
 		}
 		return list;
 	}
 
 	public void AppendLog(string id, string line)
 	{
-		try
+		string path = _dirs.LogFile(id);
+		AppendLine(path, line);
+	}
+
+	/// <summary>宿主级日志(不属于某个插件):plugin-logs/_host.log。</summary>
+	public void AppendHostLog(string line)
+	{
+		AppendLine(HostLogFile, line);
+	}
+
+	private static void AppendLine(string path, string line)
+	{
+		lock (LogLock)
 		{
-			Directory.CreateDirectory(_dirs.LogsRoot);
-			File.AppendAllText(_dirs.LogFile(id), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine);
-		}
-		catch (Exception)
-		{
+			try
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(path));
+				File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line + Environment.NewLine, new UTF8Encoding(false));
+			}
+			catch (Exception)
+			{
+			}
 		}
 	}
 
@@ -325,6 +578,32 @@ public sealed class PluginHost
 		catch (Exception)
 		{
 			return "";
+		}
+	}
+
+	public string ReadHostLog(int maxLines = 200)
+	{
+		try
+		{
+			if (!File.Exists(HostLogFile))
+			{
+				return "";
+			}
+			string[] lines = File.ReadAllLines(HostLogFile);
+			int start = Math.Max(0, lines.Length - maxLines);
+			return string.Join(Environment.NewLine, lines.Skip(start));
+		}
+		catch (Exception)
+		{
+			return "";
+		}
+	}
+
+	public void Dispose()
+	{
+		if (_runtime.IsValueCreated)
+		{
+			_runtime.Value.Dispose();
 		}
 	}
 }

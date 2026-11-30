@@ -1,7 +1,6 @@
-// M3-C1 插件宿主 App 侧门面：包一层 Core.Plugins.PluginHost（进程内最小宿主），
-// 给页面提供启停 / 事件 / UI 贡献 kind 分发的唯一入口。B4 的 PluginsPage 目前直读
-// PluginStateStore（M2 数据面），切到本门面属页面文件改动（B4 地盘），已在 progress/M3-C1.md
-// 记依赖申请；本门面先行落地，语义与页面现状兼容。
+// M3-C1 插件宿主 App 侧门面：包一层 Core.Plugins.PluginHost，给页面提供启停 / 事件 /
+// UI 贡献 kind 分发的唯一入口。Core 侧现在有 Node 运行时(PluginRuntime 的宿主子进程)，
+// 本门面只做转发；页面渲染插件网页仍是后续阶段。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -36,7 +35,7 @@ public static class PluginRuntime
 
     public static PyDict Stop(string id) => Host.Stop(id);
 
-    /// <summary>启用 / 禁用(只改落盘状态;ok=true 不代表插件能跑,看 runnable/reason)。</summary>
+    /// <summary>启用 / 禁用(落盘状态;禁用会卸载正在跑的插件。runnable/reason 说明运行时是否支持该插件)。</summary>
     public static PyDict SetEnabled(string id, bool enabled) => Host.SetEnabled(id, enabled);
 
     /// <summary>市场安装 / 更新(下载 + 校验 + 原子替换,见 Core PluginInstaller)。</summary>
@@ -52,10 +51,10 @@ public static class PluginRuntime
     /// <summary>卸载(deleteData 时连数据目录一起删)。</summary>
     public static PyDict Uninstall(string id, bool deleteData) => Host.Uninstall(id, deleteData);
 
-    /// <summary>重读落盘状态(参考版这里是重启插件进程)。</summary>
+    /// <summary>重读落盘状态;正在跑的插件会卸载后重新加载。</summary>
     public static PyDict Reload(string id) => Host.Reload(id);
 
-    /// <summary>插件在 Linux 上跑不起来的原因(没有宿主);返回空串表示能跑。</summary>
+    /// <summary>插件在 Linux 上跑不起来的原因;返回空串表示能跑(Node 插件现在能跑,.NET/WPF 不能)。</summary>
     public static string NoRuntimeReason(CorePlugins.PluginManifest? m) => CorePlugins.PluginHost.NoRuntimeReason(m!);
 
     public static bool IsRunning(string id) => Host.IsRunning(id);
@@ -68,7 +67,7 @@ public static class PluginRuntime
     /// <summary>
     /// UI 贡献 kind 分发表（对齐 B4 PluginModels.UiDispatch 的五类口径）：
     /// page / aiView / overlay 走浏览器降级（返回 null 表示无原生承载）；dashCard / action
-    /// 宿主最小版无 RPC 桥可执行，返回 null。返回非空 PyDict 时带 target 信息。
+    /// 的网页承载还没做（第一阶段只到运行时内核）。返回非空 PyDict 时带 target 信息。
     /// </summary>
     public static PyDict? Dispatch(PyDict contribution)
     {

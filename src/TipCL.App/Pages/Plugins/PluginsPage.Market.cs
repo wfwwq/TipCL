@@ -25,6 +25,8 @@ using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.App.Pages.Plugins;
 
 public sealed partial class PluginsPage

@@ -97,9 +97,9 @@ public sealed class PluginHostPage : PageBase
                  + "Linux 版不引入 CEF / WebKitGTK 这类网页宿主,所以这里不内嵌网页;"
                  + "可以按下面的按钮让插件在浏览器里打开(能否用取决于插件自己的实现)。";
         }
-        return "插件没有给出可打开的网页地址。Linux 版没有插件运行时"
-             + "(Node 插件缺宿主,.NET 插件的参考契约基于 WPF),这个页面在应用内没有内容可显示。"
-             + "插件文件仍可安装、保留、卸载(见「插件 → 已安装」)。";
+        return I18nCore.Tr("插件没有给出可打开的网页地址。Linux 版还没有内嵌网页界面"
+             + "(插件网页要靠 CEF / WebKitGTK 这类宿主),这个页面在应用内没有内容可显示。"
+             + "插件代码本身仍会由 Node 宿主执行(见「插件 → 已安装」)。");
     }
 
     private static void OpenUrl(string url)

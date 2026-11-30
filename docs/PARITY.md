@@ -233,16 +233,16 @@ Markdown 渲染链 `MdParser/MdBlock/MdInline/MdView/BlockHost`;
 
 | Windows 件 | 行数 | Linux 结论 | 依据 / 理由 |
 |---|---|---|---|
-| `PluginManager.cs` | 55KB | **部分(文件级真做,运行时不做)** | 已搬:`PluginDirs`(含 staging/backup 目录)、`PluginStateStore`(plugins.json 原子写)、`PluginManifest`(清单校验/engines/依赖)、`PluginMarket`(索引+镜像+安装包处理),以及 Linux 侧 `PluginHost`(发现/启停落盘/日志/UI 贡献汇总)。不搬:Node 宿主启停、host hello 握手、页面 token、事件总线、热重载、服务/工具注册表——这些只有「进程内真的跑插件」才有意义。 |
-| `PluginHostApi.cs` | 15KB | **不移植** | 宿主对**插件侧**暴露的 API 面(launcher.call / ui.register / 凭据 / AI / 工具…)。插件进程不存在时,这一层没有调用方。 |
+| `PluginManager.cs` | 55KB | **部分(文件级 + Node 宿主启停,2026-11-30 更新)** | 已搬:`PluginDirs`(含 staging/backup 目录)、`PluginStateStore`(plugins.json 原子写)、`PluginManifest`(清单校验/engines/依赖)、`PluginMarket`(索引+镜像+安装包处理)、`PluginHost`(发现/启停落盘/日志/UI 贡献汇总),以及 Linux 新写的 `PluginRuntime`(Node 宿主启停、host.hello 握手、plugin.load/unload、崩溃重启策略、下载缺失的便携版 Node)。不搬:页面 token(网页界面没做,见下)、事件总线消费方、热重载的模块级缓存清理、服务/工具/钩子注册表。 |
+| `PluginHostApi.cs` | 15KB | **部分(最小集)** | 宿主对**插件侧**暴露的 API 面。Linux 的 `PluginRuntime` 只应答 `host.hello / host.ping / log / config.get / config.set / ui.register / ui.unregister / events.subscribe(占位) / event(落日志)`,未知方法回 `-32601`。`launcher.call / 凭据 / AI 会话 / 工具 / 钩子` 仍不移植(没有对应的 Linux 宿主能力)。 |
 | `PluginSessions.cs` | 9.4KB | **不移植** | 让插件新建/驱动 AI 会话;依赖插件进程与 Linux 不存在的会话宿主(参考版那套会话在 Python 侧)。 |
 | `PluginTools.cs` | 13KB | **不移植** | 插件注册进 AI 的工具表。Linux 的 AI 工具表在 `Core/Launcher/Ai/Tools.cs`(2026-11-21 起 65 项内置,见 §10),没有插件来源;接上只会得到「点了报未知工具」的死入口。 |
 | `PluginLlm.cs` | 12.8KB | **不移植** | 插件直接调模型(流式回传分片给插件进程)。无插件进程 + 无凭据托管方。 |
 | `PluginAgentBridge.cs` | 12KB | **不移植** | 插件 ↔ AI Agent 的桥(子代理、产物回读、检查点)。依赖 MCP/子代理/产物那套宿主,P5 已判 Linux 不做。 |
 | `PluginHooks.cs` / `LaunchHooks.cs` | 4KB / 4KB | **不移植** | 插件钩子表(`launch.before/after` 等)与启动链上的钩子点。Linux 启动链(`Common/Launch/LaunchCore`)没有插件钩子调用方,注册了也不会被调用。AI 工具的前后钩子已有进程内 `Hooks`(2026-11-21),将来有插件宿主时挂这里。 |
 | `DotNetPluginContext.cs` | 575 | **不移植** | 契约类型 `TipCL.Plugins.*` 定义在 **net48 的 `TipCL` 程序集**里,UI 工厂签名是 `System.Windows.FrameworkElement`/`Window`。Linux 侧既不能引用这套契约,也不可能加载按它编译的插件二进制(**程序集标识 + WPF 依赖两条都不满足**);要「真做」只能另立一套与参考契约**不兼容**的新 SDK,而那样没有任何现成插件可用 —— 那属于新造生态,不是移植。因此 `PluginHost.Start` 对 `.NET` 插件**如实报错**(此前只做「程序集加载校验」就把状态标成 running,插件其实从未拿到 `Apply` 回调,属假成功,本轮修掉)。 |
-| `JsonRpcPeer.cs` | 11KB | **不移植** | Node 宿主 stdio 上的 JSON-RPC 对端;没有 Node 宿主就没有这条管道。 |
-| `NodeHostProcess.cs` / `NodeRuntime.cs` | 6.2KB / 14.3KB | **不移植** | 需要 Node 运行时(参考版会自动下载/内置一个)与 npm(`npm install` 装插件依赖)。Linux 侧不内置 Node、不引第三方宿主包、也不该在用户机器上静默拉 node/npm —— 这是本轮最硬的一条红线。 |
+| `JsonRpcPeer.cs` | 11KB | **已移植** | `src/TipCL.Core/Plugins/JsonRpcPeer.cs`:NDJSON 双向 JSON-RPC(请求/响应/通知、超时/取消、garbage 回调),与 Windows 版语义一致。 |
+| `NodeHostProcess.cs` / `NodeRuntime.cs` | 6.2KB / 14.3KB | **已移植(第一阶段,2026-11-30)** | `NodeHostProcess`(node 子进程、stderr 按 `[plugin-id]` 分流、退出回调、host.shutdown)+ `NodeRuntime`(TIPCL_NODE → PATH → runtime/node 定位且要求 major ≥ 22;缺失时从 npmmirror/nodejs.org 下 `node-vX-linux-<arch>.tar.gz`、SHASUMS256 校验、系统 `tar -xzf` 解压;内嵌 host 脚本按内容哈希释放)。`npm install` 未做(插件依赖留给后续)。 |
 | `SecretStore.cs` | 3.8KB | **不移植** | 插件凭据加密存储(Windows 走机器绑定的加密)。Linux Core 里有 `Platform/ISecretStore` 接口但没有实现,且**没有消费者**(插件进程不存在,没人读这些密钥)。等真的有插件宿主时再落地。 |
 | `Sdk/PluginSdk.cs` | 321 | **不移植** | 插件 SDK(`using System.Windows`):WPF 类型进契约,见 `DotNetPluginContext` 的判定。 |
 | `Sdk/PluginUiRegistry.cs` | 4.8KB | **不移植** | 登记 .NET 插件的原生 WPF 界面(壳侧再反射取用)。UI 类型是 WPF,理由同上。 |

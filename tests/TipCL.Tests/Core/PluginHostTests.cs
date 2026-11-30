@@ -65,16 +65,26 @@ public class PluginHostTests : IDisposable
 		Assert.False(string.IsNullOrEmpty(info.Error));
 	}
 
+	/// <summary>
+	/// 语义变更(M4-H P6 → Node 运行时阶段):Node 插件不再是「永远跑不起来」。
+	/// 这里只查门面的 runnable/reason(SetEnabled 不拉宿主,App 测试不能依赖机器上有没有 Node);
+	/// 真启动在 Core/PluginRuntimeTests 的真 Node 用例里。
+	/// </summary>
 	[Fact]
-	public void StartNodePluginFailsWithDegradedError()
+	public void NodePluginReportsRunnable_DotNetReportsNoRuntime()
 	{
 		Install("hello-node", NodeManifest);
-		var r = _host.Start("hello-node");
-		Assert.Equal(false, r.Get("ok"));
-		Assert.Contains("Node", Py.Str(r.Get("error")));
-		Assert.False(_host.IsRunning("hello-node"));
-		// 失败不回滚 enabled 状态与 Windows 语义一致（enabled=true 但进程未起）
+		var r = _host.SetEnabled("hello-node", true);
+		Assert.Equal(true, r.Get("runnable"));
+		Assert.Equal("", Py.Str(r.Get("reason")));
 		Assert.True(_host.Info("hello-node").Enabled);
+
+		string dotnetManifest = "{\"id\":\"dotnet-p\",\"version\":\"1.0.0\",\"runtime\":\"dotnet\",\"assembly\":\"P.dll\",\"entryType\":\"P.Main\"}";
+		Install("dotnet-p", dotnetManifest);
+		var d = _host.SetEnabled("dotnet-p", true);
+		Assert.Equal(false, d.Get("runnable"));
+		Assert.Contains("WPF", Py.Str(d.Get("reason")));
+		Assert.False(_host.IsRunning("dotnet-p"));
 	}
 
 	[Fact]
@@ -88,7 +98,7 @@ public class PluginHostTests : IDisposable
 	public void StopPersistsDisabledAndStateSurvivesReload()
 	{
 		Install("hello-node", NodeManifest);
-		_host.Start("hello-node"); // node 降级失败，但 enabled 已置 true
+		_host.SetEnabled("hello-node", true); // 只落盘启用状态(这里不拉真宿主)
 		var r = _host.Stop("hello-node");
 		Assert.Equal(true, r.Get("ok"));
 

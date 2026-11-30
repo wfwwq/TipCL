@@ -27,6 +27,8 @@ using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.App.Pages.Plugins;
 
 /// <summary>
@@ -256,16 +258,16 @@ public sealed partial class PluginsPage : PageBase
         }
     }
     /// <summary>
-    /// 已安装分段的固定说明:Linux 版没有插件运行时,插件文件能装能卸但不会被执行。
-    /// 放在最上面而不是埋在「开发者」里 —— 用户切到这一页就该知道插件不会跑(不做假按钮的同一口径)。
+    /// 已安装分段的固定说明:Node 插件由宿主子进程真的执行;.NET(WPF)插件仍然加载不了。
+    /// 放在最上面而不是埋在「开发者」里 —— 用户切到这一页就该知道哪些能跑、哪些不能。
     /// </summary>
     private static Control RuntimeNotice()
     {
         var note = U.V(4,
-            U.Section("Linux 版没有插件运行时"),
-            U.Small("插件文件可以在这里安装、更新、卸载、启停(落盘)与查看日志,但不会有插件代码在本进程里运行:"
-                    + "Node 插件缺 Node 宿主,.NET 插件的参考契约基于 WPF / .NET Framework,都加载不了。"
-                    + "插件给出的网页界面可以按「在浏览器打开」访问。详见「⋯ → 开发者」。").Wrap());
+            U.Section(I18nCore.Tr("Node 插件可以运行;.NET 插件不行")),
+            U.Small(string.Format(I18nCore.Tr("Node 插件由独立的 node 宿主子进程执行(本机没有 Node {0}+ 时会下载便携版);"
+                    + ".NET 插件的参考契约基于 WPF / .NET Framework,Linux 版加载不了。"
+                    + "插件给出的网页界面可以按「在浏览器打开」访问。详见「⋯ → 开发者」。"), TipCL.Core.Plugins.NodeRuntime.MinMajor)).Wrap());
         var card = U.Card(note, 12);
         card.Margin = new Thickness(15, 8, 15, 4);
         return card;

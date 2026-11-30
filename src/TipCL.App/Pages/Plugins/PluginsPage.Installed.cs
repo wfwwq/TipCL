@@ -25,6 +25,8 @@ using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.App.Pages.Plugins;
 
 public sealed partial class PluginsPage
@@ -215,7 +217,7 @@ public sealed partial class PluginsPage
                 var r = PluginRuntime.SetEnabled(p.Id, on);
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
-                    // Linux 版没有插件运行时:启用状态照落盘,但如实告诉用户它不会被执行
+                    // .NET(WPF)插件没有运行时:启用状态照落盘,但如实告诉用户它不会被执行
                     ToastHost.Show(p.DisplayName, Py.S(r.Get("reason")), ToastKind.Warning);
                 }
                 else

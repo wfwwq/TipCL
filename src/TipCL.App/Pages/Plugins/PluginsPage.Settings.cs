@@ -24,6 +24,8 @@ using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 
+using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+
 namespace TipCL.App.Pages.Plugins;
 
 public sealed partial class PluginsPage
@@ -96,8 +98,8 @@ public sealed partial class PluginsPage
         {
             host.Children.Add(U.Card(U.V(2,
                 U.Section(I18nCore.Tr("凭据"), "API Key 之类"),
-                U.Muted("凭据要交给插件宿主保管并只在插件进程里读取。Linux 版没有插件运行时,"
-                        + "这里不呈现输入框,也不会把密钥写进任何文件。").Wrap())));
+                U.Muted(I18nCore.Tr("凭据要交给插件宿主保管并只在插件进程里读取。Linux 第一阶段的宿主 API 还没有凭据接口,"
+                        + "这里不呈现输入框,也不会把密钥写进任何文件。")).Wrap())));
         }
 
         if (shown > 0)
