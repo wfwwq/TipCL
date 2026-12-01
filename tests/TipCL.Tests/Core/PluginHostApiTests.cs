@@ -861,8 +861,18 @@ public class PluginHostApiTests
 			Assert.Contains("cancelled", result);
 			Assert.Equal(ToolCallStatus.DENIED, call.status);
 
-			Assert.True(WaitUntil(() => File.Exists(marker), 8000), "宿主没有把 tool.cancel 转给插件");
-			Assert.Equal("aborted", File.ReadAllText(marker));
+			// 文件先被创建、内容后写进去:只看 Exists 会读到空串(CI 上就这样抖了一次),等内容落定
+			Assert.True(WaitUntil(() =>
+			{
+				try
+				{
+					return File.Exists(marker) && File.ReadAllText(marker) == "aborted";
+				}
+				catch (IOException)
+				{
+					return false;
+				}
+			}, 8000), "宿主没有把 tool.cancel 转给插件(marker 内容不是 aborted)");
 		}
 		finally
 		{
