@@ -1,6 +1,6 @@
 {
   "version": "1.3.0",
-  "notes": "布局 v3:编辑条上移、区块改虚线框+悬停标签、新增「添加」抽屉、只留列表/网格;设置→布局分成外观/导航/页面/方案/高级五组,JSON 改在独立窗口,旧布局照读。Linux 补齐账号/存档/整合包/模组开发等 AI 工具与 MCP Server;微软账号重启后不用重登(优先密钥环,否则 600 权限文件);MCP 只收 JSON、拒绝异常 Origin/Host,Windows 外部写操作也弹确认;Linux 包附 .sha256。",
+  "notes": "布局 v3:编辑条上移、区块改虚线框+悬停标签、新增「添加」抽屉、只留列表/网格;设置→布局分成外观/导航/页面/方案/高级五组,JSON 改在独立窗口,旧布局照读。Linux 补齐账号/存档/整合包/模组开发等 AI 工具与 MCP Server;微软账号重启后不用重登(优先密钥环,否则 600 权限文件);MCP 只收 JSON、拒绝异常 Origin/Host,Windows 外部写操作也弹确认;Linux 包附 .sha256。 2026-12-01 重新打包：含插件运行时（启动自动加载、启用前权限确认、宿主 AI/工具/钩子 API）与 macOS 预览版（arm64/x64，未签名）。",
   "url": "https://github.com/wfwwq/TipCL/releases/download/v1.3.0/TipCL-linux-x64.AppImage",
-  "sha256": "1d7af093bca0170be034994cda218c5f6be70167e5c2ac0cb2c8afe396902cd6"
+  "sha256": "474402a0e99734fb4bb05d2faa23294999945fa8356d579f37465d59a88a1271"
 }
