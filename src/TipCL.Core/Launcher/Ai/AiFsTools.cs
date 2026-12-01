@@ -246,6 +246,27 @@ public static class AiFsTools
     {
         string p = Path.GetFullPath(path);
         string r = Path.GetFullPath(root);
+        if (IsWithinRaw(p, r))
+        {
+            return true;
+        }
+        // macOS 的系统临时目录是 /var/folders,而 /var 是指向 /private/var 的符号链接:
+        // 调用方给的 root 常常是没解析过的 /var/...、FsResolve 返回的是解析后的 /private/var/...,
+        // 纯字符串比较会把「明明在根里」的路径判成越界。这里再按真实路径比一次。
+        try
+        {
+            return IsWithinRaw(RealPath(p), RealPath(r));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsWithinRaw(string path, string root)
+    {
+        string p = Path.GetFullPath(path);
+        string r = Path.GetFullPath(root);
         string sep = Path.DirectorySeparatorChar.ToString();
         string pTrim = p.Length > (Path.GetPathRoot(p) ?? "").Length ? p.TrimEnd(Path.DirectorySeparatorChar) : p;
         string rTrim = r.Length > (Path.GetPathRoot(r) ?? "").Length ? r.TrimEnd(Path.DirectorySeparatorChar) : r;
