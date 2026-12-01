@@ -60,22 +60,26 @@ jobs:
           $workDir = Join-Path $env:RUNNER_TEMP "tipcl-arm-run"
           New-Item -ItemType Directory -Force -Path $tipHome, $workDir | Out-Null
           '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $tipHome "config.json")
-          Push-Location $workDir
-          try {
-            $env:TIPCL_HOME = $tipHome
-            & "$env:GITHUB_WORKSPACE\dist\TipCL-win-arm64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-arm64.log
-            if ($LASTEXITCODE -ne 0) { throw "arm64 --smoke exit=$LASTEXITCODE" }
-          } finally { Pop-Location }
+          $exe = Join-Path $env:GITHUB_WORKSPACE "dist\TipCL-win-arm64\TipCL.App.exe"
+          $out = Join-Path $workDir "smoke-arm64.out"
+          $err = Join-Path $workDir "smoke-arm64.err"
+          $env:TIPCL_HOME = $tipHome
+          $proc = Start-Process -FilePath $exe -ArgumentList "--smoke" -WorkingDirectory $workDir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out -ErrorAction SilentlyContinue | Write-Host
+          Get-Content $err -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { throw "arm64 --smoke exit=$($proc.ExitCode)" }
           $png = Join-Path $workDir "smoke.png"
           if (-not (Test-Path $png)) { throw "arm64 冒烟没有产出 smoke.png" }
           $size = (Get-Item $png).Length
           if ($size -lt 10240) { throw "arm64 冒烟 png 太小: $size B" }
-          $warn = (Select-String -Path smoke-arm64.log -Pattern '\[WARN\]' -SimpleMatch).Count
-          $err = (Select-String -Path smoke-arm64.log -Pattern '\[ERROR\]' -SimpleMatch).Count
-          "smoke.png = $size B, WARN=$warn ERROR=$err" | Write-Host
-          if ($warn -ne 0 -or $err -ne 0) { throw "arm64 冒烟有 WARN/ERROR" }
+          $log = (Get-Content $out -ErrorAction SilentlyContinue) + (Get-Content $err -ErrorAction SilentlyContinue) | Out-String
+          $warn = ([regex]::Matches($log, '\[WARN\]')).Count
+          $errCount = ([regex]::Matches($log, '\[ERROR\]')).Count
+          "smoke.png = $size B, WARN=$warn ERROR=$errCount" | Write-Host
+          if ($warn -ne 0 -or $errCount -ne 0) { throw "arm64 冒烟有 WARN/ERROR" }
           Copy-Item $png "$env:GITHUB_WORKSPACE\smoke-win-arm64.png"
           "## Windows ARM64 原生冒烟`n`n- smoke.png: $size B, 0 WARN / 0 ERROR" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
 
       # 现有交付的 x64 包在同一台 ARM 机器上:靠系统模拟跑,证明「现在的包直接能用」
       - name: publish win-x64 (x64 emulation on ARM)
@@ -91,18 +95,21 @@ jobs:
           $workDir = Join-Path $env:RUNNER_TEMP "tipcl-x64-run"
           New-Item -ItemType Directory -Force -Path $tipHome, $workDir | Out-Null
           '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $tipHome "config.json")
-          Push-Location $workDir
-          try {
-            $env:TIPCL_HOME = $tipHome
-            & "$env:GITHUB_WORKSPACE\dist\TipCL-win-x64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-x64.log
-            if ($LASTEXITCODE -ne 0) { throw "x64 --smoke exit=$LASTEXITCODE" }
-          } finally { Pop-Location }
+          $exe = Join-Path $env:GITHUB_WORKSPACE "dist\TipCL-win-x64\TipCL.App.exe"
+          $out = Join-Path $workDir "smoke-x64.out"
+          $err = Join-Path $workDir "smoke-x64.err"
+          $env:TIPCL_HOME = $tipHome
+          $proc = Start-Process -FilePath $exe -ArgumentList "--smoke" -WorkingDirectory $workDir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out -ErrorAction SilentlyContinue | Write-Host
+          Get-Content $err -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { throw "x64 --smoke exit=$($proc.ExitCode)" }
           $png = Join-Path $workDir "smoke.png"
           if (-not (Test-Path $png)) { throw "x64 冒烟没有产出 smoke.png" }
           $size = (Get-Item $png).Length
           if ($size -lt 10240) { throw "x64 冒烟 png 太小: $size B" }
           Copy-Item $png "$env:GITHUB_WORKSPACE\smoke-win-x64-on-arm.png"
           "## Windows ARM64 上的 x64 模拟冒烟`n`n- smoke.png: $size B" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
 
       - name: 打 zip(TipCL-win-arm64.zip)
         shell: pwsh
