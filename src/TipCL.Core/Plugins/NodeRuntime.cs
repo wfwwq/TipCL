@@ -51,24 +51,38 @@ public static class NodeRuntime
 
 	private static string ExeName => OperatingSystem.IsWindows() ? "node.exe" : "node";
 
-	/// <summary>nodejs.org 的发布平台名（node-vX-<platform>.tar.gz）。</summary>
+	/// <summary>nodejs.org 的发布平台名（node-vX-&lt;platform&gt;.tar.gz / .zip）。</summary>
 	public static string PlatformOf(Architecture arch)
 	{
+		string os = OperatingSystem.IsMacOS() ? "darwin" : (OperatingSystem.IsWindows() ? "win" : "linux");
 		switch (arch)
 		{
 		case Architecture.X64:
-			return "linux-x64";
+			return os + "-x64";
 		case Architecture.Arm64:
-			return "linux-arm64";
+			return os + "-arm64";
 		case Architecture.Arm:
-			return "linux-armv7l";
+			if (os == "darwin")
+			{
+				break; // nodejs.org 没有 darwin-armv7l
+			}
+			return os + "-armv7l";
 		case Architecture.Ppc64le:
+			if (os != "linux")
+			{
+				break;
+			}
 			return "linux-ppc64le";
 		case Architecture.S390x:
+			if (os != "linux")
+			{
+				break;
+			}
 			return "linux-s390x";
 		default:
-			throw new RuntimeError("当前架构（" + arch + "）没有 Node 便携版，请自行安装 Node " + MinMajor + " 或更高版本");
+			break;
 		}
+		throw new RuntimeError("当前平台（" + os + "/" + arch + "）没有 Node 便携版，请自行安装 Node " + MinMajor + " 或更高版本");
 	}
 
 	/// <summary>运行 node --version，失败返回 null（版本号去掉前导 v）。</summary>

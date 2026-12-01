@@ -20,6 +20,15 @@ internal static class WebViewPolicy
 {
     public static string MissingLibNotice => I18nCore.Tr("系统缺 libwebkit2gtk-4.1-0，已在浏览器打开");
 
+    /// <summary>
+    /// macOS:WebKit 是系统框架(WKWebView),既不需要 WebKitGTK 探测,也没有 X11 这回事 ——
+    /// 永远内嵌。真出现创建失败由 MacWebKitEmbed 的 Fatal 事件接管(错误条 + 外置浏览器)。
+    /// </summary>
+    public static WebViewPlan DecideMac(bool allowExternal = true)
+    {
+        return new WebViewPlan(true, false, "");
+    }
+
     public static WebViewPlan Decide(WebKitCheck check, bool x11, bool allowExternal = true)
     {
         if (!check.Available)

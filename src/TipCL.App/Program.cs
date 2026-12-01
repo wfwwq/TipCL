@@ -21,6 +21,10 @@ internal static class Program
             if (Array.IndexOf(args, "--visual-tour") >= 0)
                 return Session.VisualTour.Run(BuildAvaloniaApp(), args);
 
+            // macOS 内嵌网页自检(--webview-mac-smoke <url>):真开窗口,等 WKWebView 的 didFinishNavigation。
+            if (Session.MacWebViewSmoke.IsActive(args))
+                return Session.MacWebViewSmoke.Run(args[Array.IndexOf(args, Session.MacWebViewSmoke.Flag) + 1]);
+
             // M4-H P6:内嵌网页冒烟(--webview-smoke <url> <out.png> [--size WxH] [--settle-ms N])。
             // 必须走真 X11(Xvfb 也算),否则 NativeControlHost 拿不到 XID。
             if (Array.IndexOf(args, "--webview-smoke") >= 0)

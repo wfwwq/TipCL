@@ -1,0 +1,596 @@
+// macOS 版的插件网页承载:用系统 WebKit 的 WKWebView 直接嵌进 Avalonia 的原生控件宿主。
+//
+// 与 Linux 那套(WebKitEmbed.cs:GTK3 + python3-gi 辅助进程 + X11 XReparentWindow)的区别:
+// macOS 上 Avalonia 的 NativeControlHost 给的是 NSView*,WebKit 是系统框架,不需要辅助进程,
+// 也不需要跨窗口重挂 —— 建一个 WKWebView、addSubview 到父 NSView、按控件尺寸 setFrame 即可。
+//
+// 互操作全部走 ObjC runtime(不引入 Xamarin.Mac / .NET for macOS 依赖,保持单一 net8.0 目标):
+//   objc_getClass / sel_registerName / objc_msgSend / objc_allocateClassPair / class_addMethod。
+// 导航代理是自己注册的一个 ObjC 类(TipCLWKNavigationDelegate),用来把
+// webView:didFinishNavigation: / didFailProvisionalNavigation:withError: 回传成事件。
+//
+// ATS:插件网页走 http://127.0.0.1 回环。打包出的 .app 在 Info.plist 里声明
+// NSAppTransportSecurity → NSAllowsLocalNetworking;不带 bundle 直接 dotnet run 时
+// WebKit 可能按默认 ATS 拦下 http,页面会走 LoadFailed(错误条 + 外置浏览器),不会假装成功。
+using System;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using TipCL.App.Common;
+
+namespace TipCL.App.WebView;
+
+/// <summary>macOS 的 WKWebView 承载。</summary>
+internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
+{
+    public event Action? Ready;
+
+    public event Action? LoadFinished;
+
+    public event Action<string>? LoadFailed;
+
+    public event Action<string>? Fatal;
+
+    public string CurrentUrl => _url;
+
+    private string _url;
+    private IntPtr _view;
+    private IntPtr _delegate;
+    private bool _signalled;
+    private bool _readyFired;
+
+    /// <summary>导航代理回调时按 webView 指针找回实例(NativeControlHost 可能同时存在多个页面)。</summary>
+    private static readonly ConcurrentDictionary<IntPtr, MacWebKitEmbed> Live = new();
+
+    public MacWebKitEmbed(string url)
+    {
+        _url = url ?? "";
+    }
+
+    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+    {
+        if (!MacWebKit.Available)
+        {
+            PostFatal(MacWebKit.UnavailableReason);
+            return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+        }
+        try
+        {
+            _view = MacWebKit.CreateWebView(_url, parent.Handle);
+            if (_view == IntPtr.Zero)
+            {
+                PostFatal("WKWebView 创建失败");
+                return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+            }
+            Live[_view] = this;
+            _delegate = MacWebKit.CreateNavigationDelegate(_view);
+            _signalled = false;
+            // 控件已挂上,标题栏的「重新加载」可以点了
+            Dispatcher.UIThread.Post(delegate
+            {
+                if (_readyFired)
+                {
+                    return;
+                }
+                _readyFired = true;
+                try
+                {
+                    Ready?.Invoke();
+                }
+                catch (Exception)
+                {
+                }
+            });
+            return new PlatformHandle(_view, "NSView");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("macOS 内嵌网页创建失败: " + ex.Message);
+            PostFatal(ex.Message);
+            return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+        }
+    }
+
+    protected override void DestroyNativeControlCore(IPlatformHandle control)
+    {
+        IntPtr view = _view;
+        _view = IntPtr.Zero;
+        if (view != IntPtr.Zero)
+        {
+            Live.TryRemove(view, out _);
+            MacWebKit.DisposeWebView(view, _delegate);
+        }
+        _delegate = IntPtr.Zero;
+        base.DestroyNativeControlCore(control);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        Size size = base.ArrangeOverride(finalSize);
+        if (_view != IntPtr.Zero)
+        {
+            // OSX 的坐标就是点(Avalonia 与 AppKit 一致),不用乘缩放
+            MacWebKit.SetFrame(_view, 0, 0, finalSize.Width, finalSize.Height);
+        }
+        return size;
+    }
+
+    public void Navigate(string url)
+    {
+        _url = url ?? "";
+        if (_view != IntPtr.Zero)
+        {
+            _signalled = false;
+            MacWebKit.Load(_view, _url);
+        }
+    }
+
+    public void Reload()
+    {
+        if (_view != IntPtr.Zero)
+        {
+            _signalled = false;
+            MacWebKit.Reload(_view);
+        }
+    }
+
+    public void FocusWebView()
+    {
+        if (_view != IntPtr.Zero)
+        {
+            MacWebKit.Focus(_view);
+        }
+    }
+
+    private void PostFatal(string message)
+    {
+        Dispatcher.UIThread.Post(delegate
+        {
+            try
+            {
+                Fatal?.Invoke(message ?? "未知错误");
+            }
+            catch (Exception)
+            {
+            }
+        });
+    }
+
+    // ───────────────────────── 导航代理回调(由 ObjC 调回来) ─────────────────────────
+
+    internal static void OnLoadFinished(IntPtr webView)
+    {
+        if (Live.TryGetValue(webView, out MacWebKitEmbed? embed) && !embed._signalled)
+        {
+            embed._signalled = true;
+            Dispatcher.UIThread.Post(delegate
+            {
+                try
+                {
+                    embed.LoadFinished?.Invoke();
+                }
+                catch (Exception)
+                {
+                }
+            });
+        }
+    }
+
+    internal static void OnLoadFailed(IntPtr webView, string message)
+    {
+        if (Live.TryGetValue(webView, out MacWebKitEmbed? embed) && !embed._signalled)
+        {
+            embed._signalled = true;
+            Dispatcher.UIThread.Post(delegate
+            {
+                try
+                {
+                    embed.LoadFailed?.Invoke(message ?? "");
+                }
+                catch (Exception)
+                {
+                }
+            });
+        }
+    }
+}
+
+/// <summary>
+/// 直接调 ObjC runtime + WebKit/AppKit 的最小封装。只在 macOS 上被调用;
+/// Linux/Windows 上这些 P/Invoke 永远不会解析(方法体不执行就不会触发动态库加载)。
+/// </summary>
+internal static class MacWebKit
+{
+    private const string ObjCLib = "libobjc.dylib";
+    private const int RtldNow = 2;
+
+    [DllImport(ObjCLib)]
+    private static extern IntPtr objc_getClass(string name);
+
+    [DllImport(ObjCLib)]
+    private static extern IntPtr sel_registerName(string name);
+
+    [DllImport(ObjCLib)]
+    private static extern IntPtr objc_allocateClassPair(IntPtr superclass, string name, IntPtr extraBytes);
+
+    [DllImport(ObjCLib)]
+    private static extern bool class_addMethod(IntPtr cls, IntPtr name, IntPtr imp, string types);
+
+    [DllImport(ObjCLib)]
+    private static extern void objc_registerClassPair(IntPtr cls);
+
+    [DllImport("libc", EntryPoint = "dlopen")]
+    private static extern IntPtr dlopen_unix(string path, int mode);
+
+    [DllImport("libc", EntryPoint = "dlerror")]
+    private static extern IntPtr dlerror_unix();
+
+    [DllImport("libc", EntryPoint = "dlsym")]
+    private static extern IntPtr dlsym_unix(IntPtr handle, string symbol);
+
+    private static readonly object Gate = new();
+    private static bool _probed;
+    private static string _why = "";
+    private static IntPtr _webkit;
+    private static IntPtr _msgSend;
+    private static IntPtr _delegateClass;
+
+    /// <summary>WebKit 框架在不在(系统框架;取不到就当不可用,页面走降级)。</summary>
+    public static bool Available
+    {
+        get
+        {
+            Probe();
+            return _webkit != IntPtr.Zero && _msgSend != IntPtr.Zero;
+        }
+    }
+
+    public static string UnavailableReason
+    {
+        get
+        {
+            Probe();
+            return _why;
+        }
+    }
+
+    private static void Probe()
+    {
+        lock (Gate)
+        {
+            if (_probed)
+            {
+                return;
+            }
+            _probed = true;
+            try
+            {
+                if (!OperatingSystem.IsMacOS())
+                {
+                    _why = "不是 macOS";
+                    return;
+                }
+                _webkit = dlopen_unix("/System/Library/Frameworks/WebKit.framework/WebKit", RtldNow);
+                if (_webkit == IntPtr.Zero)
+                {
+                    _why = "dlopen WebKit.framework 失败：" + Dlerror();
+                    return;
+                }
+                IntPtr libobjc = dlopen_unix("/usr/lib/libobjc.A.dylib", RtldNow);
+                if (libobjc == IntPtr.Zero)
+                {
+                    _why = "dlopen libobjc 失败：" + Dlerror();
+                    return;
+                }
+                _msgSend = dlsym_unix(libobjc, "objc_msgSend");
+                if (_msgSend == IntPtr.Zero)
+                {
+                    _why = "取不到 objc_msgSend";
+                }
+            }
+            catch (Exception ex)
+            {
+                _why = ex.Message;
+            }
+        }
+    }
+
+    private static string Dlerror()
+    {
+        try
+        {
+            IntPtr err = dlerror_unix();
+            return err == IntPtr.Zero ? "" : (Marshal.PtrToStringUTF8(err) ?? "");
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    // ───────────────────────── objc_msgSend 的几种签名 ─────────────────────────
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Send0(IntPtr receiver, IntPtr selector);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Send1(IntPtr receiver, IntPtr selector, IntPtr arg);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Send2(IntPtr receiver, IntPtr selector, IntPtr a1, IntPtr a2);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr SendRect0(IntPtr receiver, IntPtr selector, CGRect rect);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr SendRect1(IntPtr receiver, IntPtr selector, CGRect rect, IntPtr arg);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SendVoid0(IntPtr receiver, IntPtr selector);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SendVoid1(IntPtr receiver, IntPtr selector, IntPtr arg);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SendVoidRect(IntPtr receiver, IntPtr selector, CGRect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CGRect
+    {
+        public double X;
+        public double Y;
+        public double Width;
+        public double Height;
+    }
+
+    private static T Fn<T>() where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(_msgSend);
+
+    private static IntPtr Cls(string name) => objc_getClass(name);
+
+    private static IntPtr Sel(string name) => sel_registerName(name);
+
+    private static IntPtr Send(IntPtr receiver, string selector) => Fn<Send0>()(receiver, Sel(selector));
+
+    private static IntPtr Send(IntPtr receiver, string selector, IntPtr arg) => Fn<Send1>()(receiver, Sel(selector), arg);
+
+    private static IntPtr Send(IntPtr receiver, string selector, IntPtr a1, IntPtr a2) => Fn<Send2>()(receiver, Sel(selector), a1, a2);
+
+    private static void SendVoid(IntPtr receiver, string selector, IntPtr arg) => Fn<SendVoid1>()(receiver, Sel(selector), arg);
+
+    private static IntPtr NsString(string text)
+    {
+        IntPtr utf8 = Marshal.StringToCoTaskMemUTF8(text ?? "");
+        try
+        {
+            return Send(Cls("NSString"), "stringWithUTF8String:", utf8);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(utf8);
+        }
+    }
+
+    /// <summary>父视图拿不到时用的空 NSView(占位,避免返回 0 句柄)。</summary>
+    public static IntPtr NewPlainView()
+    {
+        try
+        {
+            Probe();
+            if (_msgSend == IntPtr.Zero)
+            {
+                return IntPtr.Zero;
+            }
+            IntPtr view = Send(Cls("NSView"), "alloc");
+            return Fn<SendRect0>()(view, Sel("initWithFrame:"), default);
+        }
+        catch (Exception)
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>建 WKWebView、挂到父 NSView、发起首次导航,返回 webView 指针。</summary>
+    public static IntPtr CreateWebView(string url, IntPtr parentView)
+    {
+        Probe();
+        if (_webkit == IntPtr.Zero || _msgSend == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+        IntPtr cls = Cls("WKWebView");
+        if (cls == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+        IntPtr config = Send(Cls("WKWebViewConfiguration"), "new");
+        IntPtr alloc = Send(cls, "alloc");
+        IntPtr view = Fn<SendRect1>()(alloc, Sel("initWithFrame:configuration:"), default, config);
+        if (view == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+        if (parentView != IntPtr.Zero)
+        {
+            SendVoid(parentView, "addSubview:", view);
+        }
+        // 让 AppKit 跟着父视图放大缩小(宽高可伸缩)
+        Fn<SendVoid1>()(view, Sel("setAutoresizingMask:"), new IntPtr(18));
+        Load(view, url);
+        return view;
+    }
+
+    /// <summary>[webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]]</summary>
+    public static void Load(IntPtr view, string url)
+    {
+        try
+        {
+            IntPtr nsUrl = Send(Cls("NSURL"), "URLWithString:", NsString(url));
+            if (nsUrl == IntPtr.Zero)
+            {
+                return; // 地址不合法:留给 LoadFailed 由页面显示错误条
+            }
+            IntPtr request = Send(Cls("NSURLRequest"), "requestWithURL:", nsUrl);
+            SendVoid(view, "loadRequest:", request);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("macOS 内嵌网页导航失败: " + ex.Message);
+        }
+    }
+
+    public static void Reload(IntPtr view)
+    {
+        SendVoid0 fn = Fn<SendVoid0>();
+        fn(view, Sel("reload"));
+    }
+
+    public static void Focus(IntPtr view)
+    {
+        try
+        {
+            IntPtr window = Send(view, "window");
+            if (window != IntPtr.Zero)
+            {
+                SendVoid(window, "makeFirstResponder:", view);
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    public static void SetFrame(IntPtr view, double x, double y, double width, double height)
+    {
+        try
+        {
+            Fn<SendVoidRect>()(view, Sel("setFrame:"), new CGRect { X = x, Y = y, Width = width, Height = height });
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    public static void DisposeWebView(IntPtr view, IntPtr navigationDelegate)
+    {
+        try
+        {
+            if (navigationDelegate != IntPtr.Zero)
+            {
+                SendVoid(view, "setNavigationDelegate:", IntPtr.Zero);
+            }
+            SendVoid0 stop = Fn<SendVoid0>();
+            stop(view, Sel("stopLoading"));
+            SendVoid0 remove = Fn<SendVoid0>();
+            remove(view, Sel("removeFromSuperview"));
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    // ───────────────────────── 导航代理(自建 ObjC 类) ─────────────────────────
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void DidFinishFn(IntPtr self, IntPtr cmd, IntPtr webView, IntPtr navigation);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void DidFailFn(IntPtr self, IntPtr cmd, IntPtr webView, IntPtr navigation, IntPtr error);
+
+    private static DidFinishFn? _didFinish;
+    private static DidFailFn? _didFail;
+
+    private static void DidFinish(IntPtr self, IntPtr cmd, IntPtr webView, IntPtr navigation)
+    {
+        try
+        {
+            MacWebKitEmbed.OnLoadFinished(webView);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static void DidFail(IntPtr self, IntPtr cmd, IntPtr webView, IntPtr navigation, IntPtr error)
+    {
+        string message = "";
+        try
+        {
+            if (error != IntPtr.Zero)
+            {
+                IntPtr desc = Send(error, "localizedDescription");
+                if (desc != IntPtr.Zero)
+                {
+                    IntPtr utf8 = Send(desc, "UTF8String");
+                    message = utf8 == IntPtr.Zero ? "" : (Marshal.PtrToStringUTF8(utf8) ?? "");
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            MacWebKitEmbed.OnLoadFailed(webView, message.Length > 0 ? message : "加载失败");
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>建一次代理类并挂到 webView 上;返回代理对象(强引用由本进程持有,不释放)。</summary>
+    public static IntPtr CreateNavigationDelegate(IntPtr webView)
+    {
+        Probe();
+        if (_msgSend == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+        IntPtr cls = EnsureDelegateClass();
+        if (cls == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+        IntPtr alloc = Send(cls, "alloc");
+        IntPtr obj = Send(alloc, "init");
+        if (obj != IntPtr.Zero)
+        {
+            SendVoid(webView, "setNavigationDelegate:", obj);
+        }
+        return obj;
+    }
+
+    private static IntPtr EnsureDelegateClass()
+    {
+        lock (Gate)
+        {
+            if (_delegateClass != IntPtr.Zero)
+            {
+                return _delegateClass;
+            }
+            try
+            {
+                _didFinish ??= DidFinish;
+                _didFail ??= DidFail;
+                IntPtr cls = objc_allocateClassPair(Cls("NSObject"), "TipCLWKNavigationDelegate", IntPtr.Zero);
+                if (cls == IntPtr.Zero)
+                {
+                    return IntPtr.Zero;
+                }
+                class_addMethod(cls, Sel("webView:didFinishNavigation:"), Marshal.GetFunctionPointerForDelegate(_didFinish), "v@:@@");
+                class_addMethod(cls, Sel("webView:didFailProvisionalNavigation:withError:"), Marshal.GetFunctionPointerForDelegate(_didFail), "v@:@@@");
+                class_addMethod(cls, Sel("webView:didFailNavigation:withError:"), Marshal.GetFunctionPointerForDelegate(_didFail), "v@:@@@");
+                objc_registerClassPair(cls);
+                _delegateClass = cls;
+                return cls;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("macOS 内嵌网页代理注册失败: " + ex.Message);
+                return IntPtr.Zero;
+            }
+        }
+    }
+}

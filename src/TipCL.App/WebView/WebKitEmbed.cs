@@ -33,7 +33,7 @@ namespace TipCL.App.WebView;
 /// 再把像素尺寸作为 resize 指令发给 GTK 主循环,保证 WebView 自己的分配也跟上
 /// (无窗口管理器时 GTK 不会主动跟随外部 ConfigureNotify 到内容尺寸)。
 /// </summary>
-internal sealed class WebKitEmbed : NativeControlHost
+internal sealed class WebKitEmbed : NativeControlHost, IWebViewEmbed
 {
     private const string ResourceName = "TipCL.App.WebView.webkit_host.py";
     private const int RevertToParent = 1;

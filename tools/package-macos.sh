@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# tools/package-macos.sh — 把 TipCL 打成 macOS 的 .app / .zip / .dmg
+#
+# 用法(在 macOS 上跑;Linux 上没有 hdiutil/iconutil,只能出 .app 目录):
+#   tools/package-macos.sh                 # 两个 RID 都打(osx-arm64 + osx-x64)
+#   tools/package-macos.sh osx-arm64       # 只打 Apple Silicon
+#   tools/package-macos.sh osx-x64         # 只打 Intel
+#
+# 产物在 dist/:
+#   TipCL-<rid>.app        应用包(ad-hoc 签名,未公证)
+#   TipCL-<rid>.zip        给「下载即用」的压缩包
+#   TipCL-<rid>.dmg        磁盘镜像(macOS runner 上)
+#
+# 签名/公证:没有 Apple Developer 证书时只做 ad-hoc 签名(codesign -s -),Gatekeeper 仍会
+# 标记「无法验证开发者」;用户首次打开用右键 →「打开」,或 xattr -dr com.apple.quarantine。
+# 要出可直接双击安装的包,需要环境变量:
+#   MACOS_SIGN_IDENTITY="Developer ID Application: ..."  + 可选 MACOS_NOTARY_PROFILE(notarytool 的 keychain profile)
+# 本脚本只做签名;公证(notarytool submit --wait + stapler)留给有证书的机器,命令写在文末。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+RIDS=("${@:-}")
+if [ -z "${RIDS[0]:-}" ]; then
+    RIDS=(osx-arm64 osx-x64)
+fi
+
+CONFIG=Release
+DIST="$ROOT/dist"
+ICON_SRC="$ROOT/tools/AppImage/tipcl.png"
+BUNDLE_ID="app.tipcl.launcher"
+APP_VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/TipCL.App/TipCL.App.csproj | head -1)"
+APP_VERSION="${APP_VERSION:-1.3.0}"
+
+echo "===== 打包 macOS（$CONFIG，${RIDS[*]}）====="
+mkdir -p "$DIST"
+
+# 1024 的图标源不存在时退到现有 PNG;有 sips/iconutil 才做 .icns
+make_icns() {
+    local out="$1"
+    if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; then
+        return 1
+    fi
+    if [ ! -f "$ICON_SRC" ]; then
+        return 1
+    fi
+    local iconset
+    iconset="$(mktemp -d)/TipCL.iconset"
+    mkdir -p "$iconset"
+    for size in 16 32 64 128 256 512; do
+        sips -z "$size" "$size" "$ICON_SRC" --out "$iconset/icon_${size}x${size}.png" >/dev/null 2>&1 || true
+        local dbl=$((size * 2))
+        sips -z "$dbl" "$dbl" "$ICON_SRC" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null 2>&1 || true
+    done
+    iconutil -c icns "$iconset" -o "$out" >/dev/null 2>&1 || return 1
+    return 0
+}
+
+write_plist() {
+    local path="$1"
+    cat > "$path" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>TipCL</string>
+    <key>CFBundleDisplayName</key><string>TipCL</string>
+    <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+    <key>CFBundleVersion</key><string>$APP_VERSION</string>
+    <key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleExecutable</key><string>TipCL.App</string>
+    <key>CFBundleIconFile</key><string>tipcl</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <!-- 插件网页走 127.0.0.1 回环,ATS 默认会拦 http;只放开本地网络,不放开任意明文 -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key><true/>
+    </dict>
+</dict>
+</plist>
+PLIST
+}
+
+for RID in "${RIDS[@]}"; do
+    echo ""
+    echo "----- $RID -----"
+    OUT="$DIST/_publish-$RID"
+    rm -rf "$OUT"
+    dotnet publish src/TipCL.App/TipCL.App.csproj -c "$CONFIG" -r "$RID" \
+        --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
+        -o "$OUT"
+
+    APP="$DIST/TipCL-$RID.app"
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+    cp -R "$OUT/." "$APP/Contents/MacOS/"
+    write_plist "$APP/Contents/Info.plist"
+    if make_icns "$APP/Contents/Resources/tipcl.icns"; then
+        echo "图标: tipcl.icns"
+    else
+        echo "图标: 跳过（缺 sips/iconutil 或源 PNG）"
+    fi
+    chmod +x "$APP/Contents/MacOS/TipCL.App"
+
+    # 先 ad-hoc 签名,把包内所有 Mach-O 都覆盖到;有 Developer ID 就换成真签名
+    SIGN_ID="${MACOS_SIGN_IDENTITY:--}"
+    find "$APP/Contents/MacOS" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 \
+        | xargs -0 -I{} codesign --force --timestamp=none --sign "$SIGN_ID" {} 2>/dev/null || true
+    codesign --force --deep --sign "$SIGN_ID" "$APP" 2>/dev/null || echo "codesign 失败（ad-hoc 也失败:继续，包仍可运行但首次打开需要右键）"
+    echo "签名: $SIGN_ID"
+
+    (cd "$DIST" && rm -f "TipCL-$RID.zip" && ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "TipCL-$RID.zip")
+    echo "zip: $DIST/TipCL-$RID.zip ($(du -h "$DIST/TipCL-$RID.zip" | cut -f1))"
+
+    if command -v hdiutil >/dev/null 2>&1; then
+        rm -f "$DIST/TipCL-$RID.dmg"
+        hdiutil create -quiet -volname "TipCL" -srcfolder "$APP" -ov -format UDZO "$DIST/TipCL-$RID.dmg"
+        echo "dmg: $DIST/TipCL-$RID.dmg ($(du -h "$DIST/TipCL-$RID.dmg" | cut -f1))"
+    fi
+
+    rm -rf "$OUT"
+done
+
+echo ""
+echo "完成: $DIST"
+ls -1 "$DIST" | grep -v '^_' || true
+cat <<'NOTE'
+
+如果要出「双击即装、无 Gatekeeper 提示」的包（需要 Apple Developer 证书）：
+  codesign --force --deep --options runtime --timestamp --sign "Developer ID Application: <你的名字> (TEAMID)" dist/TipCL-osx-arm64.app
+  hdiutil create -volname TipCL -srcfolder dist/TipCL-osx-arm64.app -ov -format UDZO dist/TipCL-osx-arm64.dmg
+  xcrun notarytool submit dist/TipCL-osx-arm64.dmg --keychain-profile <profile> --wait
+  xcrun stapler staple dist/TipCL-osx-arm64.dmg
+未签名的包，用户首次打开：右键 → 打开 → 仍要打开；或 xattr -dr com.apple.quarantine TipCL-osx-arm64.app
+NOTE

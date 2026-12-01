@@ -38,7 +38,7 @@ public sealed class WebKitPage : PageBase
     private readonly TaskCompletionSource<bool> _loadDone =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private WebKitEmbed? _embed;
+    private IWebViewEmbed? _embed;
     private bool _started;
     private bool _externalOpened;
     private bool _loaded;
@@ -200,6 +200,12 @@ public sealed class WebKitPage : PageBase
     {
         if (_started)
             return;
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS 的 NativeControlHost 给的是 NSView,不是 X11 窗口;也不用等 XID。
+            TryStartEmbed(x11: false, allowExternal: true);
+            return;
+        }
         TopLevel? top = TopLevel.GetTopLevel(this);
         if (top == null)
             return;
@@ -227,11 +233,12 @@ public sealed class WebKitPage : PageBase
             return;
         _started = true;
 
-        WebKitCheck check = _availability ?? WebKitAvailable.Check();
-        WebViewPlan plan = WebViewPolicy.Decide(check, x11, allowExternal);
+        bool mac = OperatingSystem.IsMacOS();
+        WebKitCheck check = mac ? new WebKitCheck(true, "") : (_availability ?? WebKitAvailable.Check());
+        WebViewPlan plan = mac ? WebViewPolicy.DecideMac(allowExternal) : WebViewPolicy.Decide(check, x11, allowExternal);
         if (plan.Embed)
         {
-            var embed = new WebKitEmbed(_url);
+            IWebViewEmbed embed = mac ? new MacWebKitEmbed(_url) : new WebKitEmbed(_url);
             embed.Ready += () =>
             {
                 _reloadBtn.IsEnabled = true;
@@ -259,7 +266,7 @@ public sealed class WebKitPage : PageBase
                 OpenExternal();
             };
             _embed = embed;
-            _contentHost.Child = embed;
+            _contentHost.Child = (Control)embed; // 两个实现都是 NativeControlHost
             return;
         }
 
