@@ -56,17 +56,17 @@ jobs:
       - name: 原生 arm64 冒烟(--smoke)
         shell: pwsh
         run: |
-          $home = Join-Path $env:RUNNER_TEMP "tipcl-arm-home"
-          $work = Join-Path $env:RUNNER_TEMP "tipcl-arm-run"
-          New-Item -ItemType Directory -Force -Path $home, $work | Out-Null
-          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $home "config.json")
-          Push-Location $work
+          $tipHome = Join-Path $env:RUNNER_TEMP "tipcl-arm-home"
+          $workDir = Join-Path $env:RUNNER_TEMP "tipcl-arm-run"
+          New-Item -ItemType Directory -Force -Path $tipHome, $workDir | Out-Null
+          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $tipHome "config.json")
+          Push-Location $workDir
           try {
-            $env:TIPCL_HOME = $home
+            $env:TIPCL_HOME = $tipHome
             & "$env:GITHUB_WORKSPACE\dist\TipCL-win-arm64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-arm64.log
             if ($LASTEXITCODE -ne 0) { throw "arm64 --smoke exit=$LASTEXITCODE" }
           } finally { Pop-Location }
-          $png = Join-Path $work "smoke.png"
+          $png = Join-Path $workDir "smoke.png"
           if (-not (Test-Path $png)) { throw "arm64 冒烟没有产出 smoke.png" }
           $size = (Get-Item $png).Length
           if ($size -lt 10240) { throw "arm64 冒烟 png 太小: $size B" }
@@ -87,17 +87,17 @@ jobs:
       - name: x64 模拟冒烟(--smoke)
         shell: pwsh
         run: |
-          $home = Join-Path $env:RUNNER_TEMP "tipcl-x64-home"
-          $work = Join-Path $env:RUNNER_TEMP "tipcl-x64-run"
-          New-Item -ItemType Directory -Force -Path $home, $work | Out-Null
-          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $home "config.json")
-          Push-Location $work
+          $tipHome = Join-Path $env:RUNNER_TEMP "tipcl-x64-home"
+          $workDir = Join-Path $env:RUNNER_TEMP "tipcl-x64-run"
+          New-Item -ItemType Directory -Force -Path $tipHome, $workDir | Out-Null
+          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $tipHome "config.json")
+          Push-Location $workDir
           try {
-            $env:TIPCL_HOME = $home
+            $env:TIPCL_HOME = $tipHome
             & "$env:GITHUB_WORKSPACE\dist\TipCL-win-x64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-x64.log
             if ($LASTEXITCODE -ne 0) { throw "x64 --smoke exit=$LASTEXITCODE" }
           } finally { Pop-Location }
-          $png = Join-Path $work "smoke.png"
+          $png = Join-Path $workDir "smoke.png"
           if (-not (Test-Path $png)) { throw "x64 冒烟没有产出 smoke.png" }
           $size = (Get-Item $png).Length
           if ($size -lt 10240) { throw "x64 冒烟 png 太小: $size B" }
