@@ -344,6 +344,20 @@ public class AiLogsFsTests
     }
 
     [Fact]
+    public void MacDenyList_AllowsSystemTemp_ButBlocksPrivateSystemDirs()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return; // 这条规则只在 macOS 上生效(见 AiFsTools.DenyTopUnix 的注释)
+        }
+        string temp = AiFsTools.RealPath(Path.Combine(Path.GetTempPath(), "tipcl-deny-probe"));
+        Assert.False(AiFsTools.FsDenied(temp), "macOS 的临时目录在 /private/var/folders 下,不能被当成系统目录拒掉：" + temp);
+        Assert.True(AiFsTools.FsDenied("/private/etc/passwd"));
+        Assert.True(AiFsTools.FsDenied("/private/var/db/anything"));
+        Assert.True(AiFsTools.FsDenied("/private/var/root/anything"));
+    }
+
+    [Fact]
     public void FsResolve_BlocksTraversalAndAbsoluteEscape()
     {
         Instance inst = NewInstance("trav");

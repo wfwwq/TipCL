@@ -85,7 +85,19 @@ public static class AiFsTools
     private static readonly HashSet<string> DenyTopUnix = new(StringComparer.Ordinal)
     {
         "etc", "usr", "bin", "sbin", "lib", "lib32", "lib64", "libx32", "boot", "proc", "sys", "dev", "run",
-        "var", "snap", "srv", "root", "System", "Library", "private",
+        "var", "snap", "srv", "root", "System", "Library",
+    };
+
+    /// <summary>
+    /// macOS 上 /etc、/var、/tmp 的真实位置都在 /private 下,而 /private/var/folders 是系统临时目录。
+    /// 整片把 private 列进 DenyTopUnix 会把临时目录一起挡死(实例建在 /var/folders 下就全被拒);
+    /// 所以只拒 /private 下真正敏感的那几个子目录。
+    /// </summary>
+    private static readonly HashSet<string> DenyPrivateSecond = new(StringComparer.Ordinal) { "etc" };
+
+    private static readonly HashSet<string> DenyPrivateVarThird = new(StringComparer.Ordinal)
+    {
+        "db", "root", "vm", "audit", "log", "spool", "backups",
     };
 
     /// <summary>路径中任何一级是这些就拒(密钥目录)。</summary>
@@ -255,6 +267,17 @@ public static class AiFsTools
         if (parts.Length > 0)
         {
             if (Utils.IS_WINDOWS ? DenyTopWindows.Contains(parts[0]) : DenyTopUnix.Contains(parts[0]))
+            {
+                return true;
+            }
+        }
+        if (Utils.IS_MAC && parts.Length >= 2 && parts[0] == "private")
+        {
+            if (DenyPrivateSecond.Contains(parts[1]))
+            {
+                return true;
+            }
+            if (parts[1] == "var" && parts.Length >= 3 && DenyPrivateVarThird.Contains(parts[2]))
             {
                 return true;
             }
