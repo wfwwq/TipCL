@@ -389,6 +389,11 @@ public static class Utils
 			string text = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 			return PPath.Join(text, "TipCL");
 		}
+		if (IS_MAC)
+		{
+			// macOS 的约定位置:~/Library/Application Support/TipCL(TIPCL_HOME 仍可覆盖)
+			return PPath.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "TipCL");
+		}
 		return PPath.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".tipcl");
 	}
 

@@ -85,7 +85,19 @@ public static class AiFsTools
     private static readonly HashSet<string> DenyTopUnix = new(StringComparer.Ordinal)
     {
         "etc", "usr", "bin", "sbin", "lib", "lib32", "lib64", "libx32", "boot", "proc", "sys", "dev", "run",
-        "var", "snap", "srv", "root", "System", "Library", "private",
+        "var", "snap", "srv", "root", "System", "Library",
+    };
+
+    /// <summary>
+    /// macOS 上 /etc、/var、/tmp 的真实位置都在 /private 下,而 /private/var/folders 是系统临时目录。
+    /// 整片把 private 列进 DenyTopUnix 会把临时目录一起挡死(实例建在 /var/folders 下就全被拒);
+    /// 所以只拒 /private 下真正敏感的那几个子目录。
+    /// </summary>
+    private static readonly HashSet<string> DenyPrivateSecond = new(StringComparer.Ordinal) { "etc" };
+
+    private static readonly HashSet<string> DenyPrivateVarThird = new(StringComparer.Ordinal)
+    {
+        "db", "root", "vm", "audit", "log", "spool", "backups",
     };
 
     /// <summary>路径中任何一级是这些就拒(密钥目录)。</summary>
@@ -234,6 +246,27 @@ public static class AiFsTools
     {
         string p = Path.GetFullPath(path);
         string r = Path.GetFullPath(root);
+        if (IsWithinRaw(p, r))
+        {
+            return true;
+        }
+        // macOS 的系统临时目录是 /var/folders,而 /var 是指向 /private/var 的符号链接:
+        // 调用方给的 root 常常是没解析过的 /var/...、FsResolve 返回的是解析后的 /private/var/...,
+        // 纯字符串比较会把「明明在根里」的路径判成越界。这里再按真实路径比一次。
+        try
+        {
+            return IsWithinRaw(RealPath(p), RealPath(r));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsWithinRaw(string path, string root)
+    {
+        string p = Path.GetFullPath(path);
+        string r = Path.GetFullPath(root);
         string sep = Path.DirectorySeparatorChar.ToString();
         string pTrim = p.Length > (Path.GetPathRoot(p) ?? "").Length ? p.TrimEnd(Path.DirectorySeparatorChar) : p;
         string rTrim = r.Length > (Path.GetPathRoot(r) ?? "").Length ? r.TrimEnd(Path.DirectorySeparatorChar) : r;
@@ -255,6 +288,17 @@ public static class AiFsTools
         if (parts.Length > 0)
         {
             if (Utils.IS_WINDOWS ? DenyTopWindows.Contains(parts[0]) : DenyTopUnix.Contains(parts[0]))
+            {
+                return true;
+            }
+        }
+        if (Utils.IS_MAC && parts.Length >= 2 && parts[0] == "private")
+        {
+            if (DenyPrivateSecond.Contains(parts[1]))
+            {
+                return true;
+            }
+            if (parts[1] == "var" && parts.Length >= 3 && DenyPrivateVarThird.Contains(parts[2]))
             {
                 return true;
             }

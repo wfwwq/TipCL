@@ -215,9 +215,19 @@ public class PluginRuntimeTests
 	[Fact]
 	public void PlatformOfMapsArchitectures()
 	{
-		Assert.Equal("linux-x64", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.X64));
-		Assert.Equal("linux-arm64", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm64));
-		Assert.Equal("linux-armv7l", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm));
+		// 平台名跟着当前系统走：macOS 用 darwin-*，Windows 用 win-*，其余按 linux-*（2026-12-01 macOS 移植）
+		string os = OperatingSystem.IsMacOS() ? "darwin" : (OperatingSystem.IsWindows() ? "win" : "linux");
+		Assert.Equal(os + "-x64", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.X64));
+		Assert.Equal(os + "-arm64", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm64));
+		if (os == "linux")
+		{
+			Assert.Equal("linux-armv7l", NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm));
+		}
+		else
+		{
+			// nodejs.org 只有 linux-armv7l;darwin / win 的 32 位 arm 没有预编译包,如实报错
+			Assert.Throws<RuntimeError>(() => NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm));
+		}
 	}
 
 	[Fact]

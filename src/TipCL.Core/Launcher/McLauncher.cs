@@ -217,6 +217,30 @@ public static class McLauncher
 		return list2;
 	}
 
+	/// <summary>
+	/// 这个版本要不要 <c>-XstartOnFirstThread</c>:1.13(快照 17w43a)起 Minecraft 换成 LWJGL3/GLFW,
+	/// 而 macOS 上 GLFW 只允许在主线程建窗口。1.12 及更早是 LWJGL2,加了反而没意义。
+	/// </summary>
+	internal static bool NeedsStartOnFirstThread(string version_id)
+	{
+		string v = (version_id ?? "").Trim();
+		if (v.Length == 0)
+		{
+			return false;
+		}
+		if (System.Text.RegularExpressions.Regex.Match(v, @"^(\d{2})w\d{2}[a-z]") is { Success: true } snap
+			&& int.TryParse(snap.Groups[1].Value, out int year))
+		{
+			return year >= 17; // 17w43a = 1.13 的第一个快照
+		}
+		if (System.Text.RegularExpressions.Regex.Match(v, @"^1\.(\d+)") is { Success: true } rel
+			&& int.TryParse(rel.Groups[1].Value, out int minor))
+		{
+			return minor >= 13;
+		}
+		return false;
+	}
+
 	private static List<string> _apply_memory(List<string> jvm_args, object memory_mb)
 	{
 		long a = Math.Max(512L, Py.Int(Py.Or(memory_mb, 0L)));
@@ -687,6 +711,12 @@ public static class McLauncher
 		list3 = ArgSplit.SplitArgs(Py.Or(Config.CONFIG.Get("default_jvm_args"), "")).Concat<string>(list6).Concat(list3)
 			.ToList();
 		list3 = _apply_memory(list3, memory_mb);
+		// macOS:1.13 起是 LWJGL3/GLFW,GLFW 必须在进程主线程上建窗口,否则 GLFW 初始化直接失败、游戏秒退。
+		// 官方启动器与 Prism 在 mac 上同样加这一个参数;1.12 及更早的 LWJGL2 不能加。
+		if (Utils.IS_MAC && NeedsStartOnFirstThread(version_id) && !list3.Contains("-XstartOnFirstThread"))
+		{
+			list3.Add("-XstartOnFirstThread");
+		}
 		if (!Py.Truthy(authlib_api))
 		{
 			authlib_api = _offline_skin_api(pyDict4);

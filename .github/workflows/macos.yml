@@ -1,0 +1,187 @@
+# .github/workflows/macos.yml —— macOS 移植的构建 / 测试 / 出包(2026-12-01)
+#
+# 这条流水线是「macOS 版到底能不能用」的唯一证据来源:本机是 Linux,没有 Mac 可点。
+# 它做四件事:
+#   1) 全量测试(macOS runner 上跑,分两批 —— 与 ci.yml 同样的 OOM 边界);
+#   2) 无头冒烟(--smoke,Avalonia headless + Skia):UI 在 macOS 上真的画出来了(产物 png);
+#   3) WKWebView 运行时自检(--webview-mac-smoke <file://…>):真开窗口、把 WKWebView 挂上去、
+#      等 didFinishNavigation —— 证明内嵌网页那条链在 macOS 上真的通,而不只是编译通过;
+#   4) 出包(tools/package-macos.sh):osx-arm64 / osx-x64 两份 .app + .zip + .dmg,上传产物。
+#
+# 签名/公证需要 Apple Developer 证书,CI 里没有,所以产物是 ad-hoc 签名 + 未公证,
+# 首次打开要右键 → 打开(或 xattr -dr com.apple.quarantine)。这一点写在产物说明里,不假装。
+name: macos
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "windos/**"
+      - ".github/workflows/ci-windows.yml"
+      - ".github/workflows/release.yml"
+  pull_request:
+    paths-ignore:
+      - "windos/**"
+      - ".github/workflows/ci-windows.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  macos:
+    name: test + package (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: 环境(给日志留一条:架构/系统/dotnet/node)
+        run: |
+          uname -a
+          sw_vers || true
+          dotnet --info | head -20
+          node --version || true
+
+      # 两批的理由同 ci.yml:整批塞进同一个测试宿主会把内存顶到 OOM。
+      - name: dotnet test (batch 1/2 — App 界面组)
+        run: dotnet test tests/TipCL.Tests/TipCL.Tests.csproj --nologo --filter "FullyQualifiedName~TipCL.Tests.App"
+
+      - name: dotnet test (batch 2/2 — 其余全部)
+        run: dotnet test tests/TipCL.Tests/TipCL.Tests.csproj --nologo --filter "FullyQualifiedName!~TipCL.Tests.App"
+
+      - name: Release build
+        run: dotnet build src/TipCL.App/TipCL.App.csproj -c Release --nologo
+
+      # 无头冒烟:与 Linux 上同一条 --smoke 通道(Avalonia headless + Skia),
+      # 判据:退出码 0、smoke.png > 10 KB、0 个 [WARN] / 0 个 [ERROR]。
+      - name: 无头冒烟(--smoke)
+        run: |
+          set -uo pipefail
+          H="$(mktemp -d)"
+          W="$(mktemp -d)"
+          mkdir -p "$H"
+          printf '%s\n' '{"first_run": false, "feedback_consent": true}' > "$H/config.json"
+          set +e
+          (cd "$W" && TIPCL_HOME="$H" dotnet "$GITHUB_WORKSPACE/src/TipCL.App/bin/Release/net8.0/TipCL.App.dll" --smoke) > smoke.log 2>&1
+          CODE=$?
+          set -e
+          cat smoke.log
+          PNG="$W/smoke.png"
+          if [ "$CODE" -ne 0 ]; then echo "::error title=macOS 冒烟退出码非 0::$CODE"; exit 1; fi
+          if [ ! -f "$PNG" ]; then echo "::error title=macOS 冒烟没有产出 smoke.png"; exit 1; fi
+          SIZE=$(stat -f%z "$PNG")
+          if [ "$SIZE" -lt 10240 ]; then echo "::error title=macOS 冒烟 png 太小::$SIZE B"; exit 1; fi
+          WARN=$(grep -c '\[WARN\]' smoke.log || true)
+          ERR=$(grep -c '\[ERROR\]' smoke.log || true)
+          echo "smoke.png = $SIZE B, WARN=$WARN ERROR=$ERR"
+          if [ "$WARN" -ne 0 ] || [ "$ERR" -ne 0 ]; then echo "::error title=macOS 冒烟有 WARN/ERROR"; exit 1; fi
+          cp "$PNG" "$GITHUB_WORKSPACE/smoke-macos.png"
+          { echo "## macOS 无头冒烟"; echo ""; echo "- smoke.png: $SIZE B"; echo "- 日志: 0 WARN / 0 ERROR"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-smoke
+          path: smoke-macos.png
+          if-no-files-found: warn
+
+      # WKWebView 自检:真开一个 NSWindow,把 MacWebKitEmbed 挂上去,用 file:// 加载
+      # (file:// 不受 ATS 限制),等 didFinishNavigation。没 GUI 会话的 runner 上会超时/失败,
+      # 这一步红了就说明 macOS 内嵌网页没被真正证明 —— 不要放过。
+      - name: WKWebView 运行时自检(--webview-mac-smoke)
+        run: |
+          set -uo pipefail
+          W="$(mktemp -d)"
+          H="$(mktemp -d)"
+          cat > "$W/page.html" <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>tipcl-webview-smoke</title>
+          <h1>WKWebView OK</h1><script>document.title = 'tipcl-webview-smoke-done';</script>
+          HTML
+          URL="file://$W/page.html"
+          set +e
+          dotnet "$GITHUB_WORKSPACE/src/TipCL.App/bin/Release/net8.0/TipCL.App.dll" --webview-mac-smoke "$URL" > webview.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 90); do
+            if ! kill -0 "$PID" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if kill -0 "$PID" 2>/dev/null; then
+            echo "::error title=WKWebView 自检卡住::90 秒没有结束"
+            kill -9 "$PID" 2>/dev/null || true
+            cat webview.log
+            exit 1
+          fi
+          wait "$PID"; CODE=$?
+          set -e
+          cat webview.log
+          { echo "## macOS WKWebView 自检"; echo ""; echo '```'; cat webview.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CODE" -ne 0 ] || ! grep -q 'WEBVIEW OK' webview.log; then
+            echo "::error title=WKWebView 自检未通过::退出码 $CODE,日志里没有 WEBVIEW OK"
+            exit 1
+          fi
+
+      - name: 出包(.app / .zip / .dmg,osx-arm64 + osx-x64)
+        run: bash tools/package-macos.sh osx-arm64 osx-x64
+
+      # 打包产物自检:上面跑的是 bin/Release 里的构建,这里验的是 .app 里那份
+      # (self-contained 的原生库/Avalonia.Native 有没有被正确打进去)。
+      - name: 打包产物自检(.app 内的可执行文件真的能渲染)
+        run: |
+          set -uo pipefail
+          W="$(mktemp -d)"
+          H="$(mktemp -d)"
+          printf '%s\n' '{"first_run": false, "feedback_consent": true}' > "$H/config.json"
+          set +e
+          (cd "$W" && TIPCL_HOME="$H" "$GITHUB_WORKSPACE/dist/TipCL-osx-arm64.app/Contents/MacOS/TipCL.App" --smoke) > bundle-smoke.log 2>&1
+          CODE=$?
+          set -e
+          cat bundle-smoke.log
+          if [ "$CODE" -ne 0 ] || [ ! -f "$W/smoke.png" ]; then
+            echo "::error title=打包产物冒烟失败::exit=$CODE"
+            exit 1
+          fi
+          SIZE=$(stat -f%z "$W/smoke.png")
+          if [ "$SIZE" -lt 10240 ]; then echo "::error title=打包产物冒烟 png 太小::$SIZE B"; exit 1; fi
+          cp "$W/smoke.png" "$GITHUB_WORKSPACE/bundle-smoke-macos.png"
+          { echo "## macOS 打包产物冒烟"; echo ""; echo "- .app/Contents/MacOS/TipCL.App --smoke → smoke.png $SIZE B"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-bundle-smoke
+          path: bundle-smoke-macos.png
+          if-no-files-found: warn
+
+      - name: sha256
+        run: |
+          cd dist
+          for f in TipCL-*.zip TipCL-*.dmg; do [ -f "$f" ] && shasum -a 256 "$f"; done | tee "$GITHUB_WORKSPACE/sha256-macos.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-macos-arm64
+          path: |
+            dist/TipCL-osx-arm64.zip
+            dist/TipCL-osx-arm64.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-macos-x64
+          path: |
+            dist/TipCL-osx-x64.zip
+            dist/TipCL-osx-x64.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-macos-sha256
+          path: sha256-macos.txt

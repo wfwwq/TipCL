@@ -782,9 +782,16 @@ public static class ContentTools
                 child = parent;
                 parent = Path.GetDirectoryName(parent);
             }
-            if (parent != null && seen.Add(Path.Combine(parent, Path.GetFileName(child))))
+            if (parent != null)
             {
-                list.Add((parent, Path.GetFileName(child)));
+                // plan 里的路径可能一半来自未解析的实例根(/var/folders/...)、一半来自 Guard 解析后的
+                // 真实路径(/private/var/folders/...);按真实路径归一去重,免得同一个目录记两遍(macOS)。
+                string realParent = AiFsTools.RealPath(parent);
+                string childName = Path.GetFileName(child);
+                if (seen.Add(Path.Combine(realParent, childName)))
+                {
+                    list.Add((realParent, childName));
+                }
             }
         }
         return list;
