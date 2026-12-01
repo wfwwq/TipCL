@@ -225,6 +225,7 @@ public class PluginRuntimeTests
 		}
 		else
 		{
+			// nodejs.org 只有 linux-armv7l;darwin / win 的 32 位 arm 没有预编译包,如实报错
 			Assert.Throws<RuntimeError>(() => NodeRuntime.PlatformOf(System.Runtime.InteropServices.Architecture.Arm));
 		}
 	}

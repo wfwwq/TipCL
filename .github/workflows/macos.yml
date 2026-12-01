@@ -131,6 +131,35 @@ jobs:
       - name: 出包(.app / .zip / .dmg,osx-arm64 + osx-x64)
         run: bash tools/package-macos.sh osx-arm64 osx-x64
 
+      # 打包产物自检:上面跑的是 bin/Release 里的构建,这里验的是 .app 里那份
+      # (self-contained 的原生库/Avalonia.Native 有没有被正确打进去)。
+      - name: 打包产物自检(.app 内的可执行文件真的能渲染)
+        run: |
+          set -uo pipefail
+          W="$(mktemp -d)"
+          H="$(mktemp -d)"
+          printf '%s\n' '{"first_run": false, "feedback_consent": true}' > "$H/config.json"
+          set +e
+          (cd "$W" && TIPCL_HOME="$H" "$GITHUB_WORKSPACE/dist/TipCL-osx-arm64.app/Contents/MacOS/TipCL.App" --smoke) > bundle-smoke.log 2>&1
+          CODE=$?
+          set -e
+          cat bundle-smoke.log
+          if [ "$CODE" -ne 0 ] || [ ! -f "$W/smoke.png" ]; then
+            echo "::error title=打包产物冒烟失败::exit=$CODE"
+            exit 1
+          fi
+          SIZE=$(stat -f%z "$W/smoke.png")
+          if [ "$SIZE" -lt 10240 ]; then echo "::error title=打包产物冒烟 png 太小::$SIZE B"; exit 1; fi
+          cp "$W/smoke.png" "$GITHUB_WORKSPACE/bundle-smoke-macos.png"
+          { echo "## macOS 打包产物冒烟"; echo ""; echo "- .app/Contents/MacOS/TipCL.App --smoke → smoke.png $SIZE B"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-bundle-smoke
+          path: bundle-smoke-macos.png
+          if-no-files-found: warn
+
       - name: sha256
         run: |
           cd dist

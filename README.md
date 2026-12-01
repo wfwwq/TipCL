@@ -29,6 +29,8 @@
 ---
 
 > 本仓库有两个实现：**Windows 桌面版**（在 `windos/`，就是这份 README 介绍的这个）与 **Linux / Avalonia 移植**（在仓库根 `src/`，当前主线）；两者的分工与目录约定见[`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md)。
+>
+> macOS 预览版从 Linux 主线移植，构建、测试、插件网页（WKWebView）与出包已在 macOS CI 上跑通，签名/公证与真机点选仍缺；见 [`docs/MACOS.md`](docs/MACOS.md)。
 
 > 审计与核对笔记(两版逐条核对、实现差异表、平台口径、目录与仓库结构、插件契约、开发者启动参数)已迁至 [`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md)。
 

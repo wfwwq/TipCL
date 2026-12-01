@@ -62,11 +62,11 @@ public static class NodeRuntime
 		case Architecture.Arm64:
 			return os + "-arm64";
 		case Architecture.Arm:
-			if (os == "darwin")
+			if (os != "linux")
 			{
-				break; // nodejs.org 没有 darwin-armv7l
+				break; // nodejs.org 只有 linux-armv7l,没有 darwin / win 的 32 位 arm 包
 			}
-			return os + "-armv7l";
+			return "linux-armv7l";
 		case Architecture.Ppc64le:
 			if (os != "linux")
 			{
