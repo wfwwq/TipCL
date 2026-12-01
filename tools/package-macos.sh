@@ -33,7 +33,7 @@ BUNDLE_ID="app.tipcl.launcher"
 APP_VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/TipCL.App/TipCL.App.csproj | head -1)"
 APP_VERSION="${APP_VERSION:-1.3.0}"
 
-echo "===== 打包 macOS（$CONFIG，${RIDS[*]}）====="
+echo "===== 打包 macOS（${CONFIG}，${RIDS[*]}）====="
 mkdir -p "$DIST"
 
 # 1024 的图标源不存在时退到现有 PNG;有 sips/iconutil 才做 .icns
