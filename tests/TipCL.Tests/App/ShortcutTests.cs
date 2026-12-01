@@ -76,6 +76,10 @@ public class ShortcutTests : IDisposable
     [Fact]
     public void DesktopShortcut_CreatesDesktopEntry_WithLaunchArgs() => TestApp.RunAsync(async () =>
     {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // .desktop 是 Linux 交付物;macOS 走 .command(见 MacShortcut_*)
+        }
         string path = await _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst, version = Ver }) ?? "";
 
         Assert.EndsWith(".desktop", path);
@@ -122,8 +126,29 @@ public class ShortcutTests : IDisposable
     });
 
     [Fact]
+    public void MacShortcut_CreatesCommandFile() => TestApp.RunAsync(async () =>
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return; // macOS 交付物是 .command,只在 mac 上断言
+        }
+        string path = await _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst, version = Ver }) ?? "";
+        Assert.EndsWith(".command", path);
+        Assert.True(File.Exists(path));
+        string text = File.ReadAllText(path);
+        Assert.Contains("#!/bin/sh", text);
+        Assert.Contains("-i", text);
+        Assert.Contains(Ver, text);
+        Assert.True((File.GetUnixFileMode(path) & UnixFileMode.UserExecute) != 0, "双击要能跑,.command 必须有可执行位");
+    });
+
+    [Fact]
     public void DesktopShortcut_Delete_RemovesFile() => TestApp.RunAsync(async () =>
     {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // .desktop 是 Linux 交付物;macOS 走 .command(见 MacShortcut_*)
+        }
         string path = await _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst, version = Ver }) ?? "";
         Assert.True(File.Exists(path));
 
@@ -142,6 +167,10 @@ public class ShortcutTests : IDisposable
     [Fact]
     public void DesktopShortcut_UsesXdgDesktopDir() => TestApp.RunAsync(async () =>
     {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // .desktop 是 Linux 交付物;macOS 走 .command(见 MacShortcut_*)
+        }
         string custom = Path.Combine(_home, "桌面");
         Directory.CreateDirectory(custom);
         Environment.SetEnvironmentVariable("XDG_DESKTOP_DIR", custom);
@@ -160,6 +189,10 @@ public class ShortcutTests : IDisposable
     [Fact]
     public void DesktopShortcut_MissingVersion_Throws() => TestApp.RunAsync(async () =>
     {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // .desktop 是 Linux 交付物;macOS 走 .command(见 MacShortcut_*)
+        }
         await Assert.ThrowsAsync<ShortcutError>(() => _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst }));
     });
 

@@ -114,6 +114,16 @@ public class WebKitAvailabilityTests
     }
 
     [Fact]
+    public void Policy_Mac_AlwaysEmbeds()
+    {
+        // macOS:WKWebView 是系统框架,不需要 WebKitGTK 探测,也没有 X11 这回事
+        WebViewPlan plan = WebViewPolicy.DecideMac();
+        Assert.True(plan.Embed);
+        Assert.False(plan.OpenExternal);
+        Assert.Equal("", plan.Notice);
+    }
+
+    [Fact]
     public void Policy_AvailableOnX11_Embeds()
     {
         WebViewPlan plan = WebViewPolicy.Decide(new WebKitCheck(true, ""), x11: true);
@@ -146,6 +156,10 @@ public class WebKitAvailabilityTests
     [Fact]
     public void Page_MissingLib_ShowsVisibleNotice_AndCallsOpenerOnce() => TestApp.Run(() =>
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return; // macOS 走 WKWebView,不经过 WebKitGTK 探测/X11 判定(见 DecideMac 的用例)
+        }
         var opened = new List<string>();
         var page = new WebKitPage(
             "测试插件",
@@ -167,6 +181,10 @@ public class WebKitAvailabilityTests
     [Fact]
     public void Page_NotX11InHeadless_ShowsNoticeButDoesNotOpenBrowser() => TestApp.Run(() =>
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return; // macOS 走 WKWebView,不经过 WebKitGTK 探测/X11 判定(见 DecideMac 的用例)
+        }
         var opened = new List<string>();
         var page = new WebKitPage(
             "测试插件",
