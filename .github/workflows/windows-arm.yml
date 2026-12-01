@@ -1,0 +1,124 @@
+# .github/workflows/windows-arm.yml —— Windows on ARM 的构建与真机冒烟(2026-12-01)
+#
+# 背景:windos/ 是 net48 + WPF,而 .NET Framework 没有 ARM64 运行时 —— 那份实现只能靠
+# Windows 11 ARM 的 x64 模拟跑。Avalonia 主线(root src/)是 .NET 8,原生支持 win-arm64,
+# 这条流水线就是为了让「arm64 上到底能不能起来」有一份可复现的证据:
+#   * 在真实的 Windows 11 ARM64 runner 上,原生 publish win-arm64 并跑 --smoke;
+#   * 同一台机器上再跑一遍 win-x64 的构建,证明现有的 x64 包在 ARM 上靠模拟也能起;
+# 产物:TipCL-win-arm64.zip(self-contained)+ 两张冒烟截图。
+name: windows-arm
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "windos/**"
+  pull_request:
+    paths-ignore:
+      - "windos/**"
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  arm64:
+    name: native arm64 + x64 emulation
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: 环境(架构/系统)
+        shell: pwsh
+        run: |
+          "$env:PROCESSOR_ARCHITECTURE / $env:PROCESSOR_ARCHITEW6432" | Write-Host
+          [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture | Write-Host
+          (Get-CimInstance Win32_OperatingSystem).Caption | Write-Host
+          dotnet --info | Select-Object -First 12
+
+      - name: build
+        run: dotnet build src/TipCL.App/TipCL.App.csproj -c Release --nologo
+
+      # 原生 arm64:自己带的运行时,不依赖机器上装了什么
+      - name: publish win-arm64 (self-contained)
+        run: >
+          dotnet publish src/TipCL.App/TipCL.App.csproj -c Release -r win-arm64
+          --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false
+          -o dist/TipCL-win-arm64
+
+      - name: 原生 arm64 冒烟(--smoke)
+        shell: pwsh
+        run: |
+          $home = Join-Path $env:RUNNER_TEMP "tipcl-arm-home"
+          $work = Join-Path $env:RUNNER_TEMP "tipcl-arm-run"
+          New-Item -ItemType Directory -Force -Path $home, $work | Out-Null
+          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $home "config.json")
+          Push-Location $work
+          try {
+            $env:TIPCL_HOME = $home
+            & "$env:GITHUB_WORKSPACE\dist\TipCL-win-arm64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-arm64.log
+            if ($LASTEXITCODE -ne 0) { throw "arm64 --smoke exit=$LASTEXITCODE" }
+          } finally { Pop-Location }
+          $png = Join-Path $work "smoke.png"
+          if (-not (Test-Path $png)) { throw "arm64 冒烟没有产出 smoke.png" }
+          $size = (Get-Item $png).Length
+          if ($size -lt 10240) { throw "arm64 冒烟 png 太小: $size B" }
+          $warn = (Select-String -Path smoke-arm64.log -Pattern '\[WARN\]' -SimpleMatch).Count
+          $err = (Select-String -Path smoke-arm64.log -Pattern '\[ERROR\]' -SimpleMatch).Count
+          "smoke.png = $size B, WARN=$warn ERROR=$err" | Write-Host
+          if ($warn -ne 0 -or $err -ne 0) { throw "arm64 冒烟有 WARN/ERROR" }
+          Copy-Item $png "$env:GITHUB_WORKSPACE\smoke-win-arm64.png"
+          "## Windows ARM64 原生冒烟`n`n- smoke.png: $size B, 0 WARN / 0 ERROR" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      # 现有交付的 x64 包在同一台 ARM 机器上:靠系统模拟跑,证明「现在的包直接能用」
+      - name: publish win-x64 (x64 emulation on ARM)
+        run: >
+          dotnet publish src/TipCL.App/TipCL.App.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false
+          -o dist/TipCL-win-x64
+
+      - name: x64 模拟冒烟(--smoke)
+        shell: pwsh
+        run: |
+          $home = Join-Path $env:RUNNER_TEMP "tipcl-x64-home"
+          $work = Join-Path $env:RUNNER_TEMP "tipcl-x64-run"
+          New-Item -ItemType Directory -Force -Path $home, $work | Out-Null
+          '{"first_run": false, "feedback_consent": true}' | Set-Content -Encoding utf8 (Join-Path $home "config.json")
+          Push-Location $work
+          try {
+            $env:TIPCL_HOME = $home
+            & "$env:GITHUB_WORKSPACE\dist\TipCL-win-x64\TipCL.App.exe" --smoke 2>&1 | Tee-Object -FilePath smoke-x64.log
+            if ($LASTEXITCODE -ne 0) { throw "x64 --smoke exit=$LASTEXITCODE" }
+          } finally { Pop-Location }
+          $png = Join-Path $work "smoke.png"
+          if (-not (Test-Path $png)) { throw "x64 冒烟没有产出 smoke.png" }
+          $size = (Get-Item $png).Length
+          if ($size -lt 10240) { throw "x64 冒烟 png 太小: $size B" }
+          Copy-Item $png "$env:GITHUB_WORKSPACE\smoke-win-x64-on-arm.png"
+          "## Windows ARM64 上的 x64 模拟冒烟`n`n- smoke.png: $size B" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: 打 zip(TipCL-win-arm64.zip)
+        shell: pwsh
+        run: Compress-Archive -Path dist/TipCL-win-arm64/* -DestinationPath TipCL-win-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-win-arm64
+          path: TipCL-win-arm64.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-arm-smoke
+          path: |
+            smoke-win-arm64.png
+            smoke-win-x64-on-arm.png
+          if-no-files-found: warn
