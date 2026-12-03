@@ -7,6 +7,7 @@ using System.Linq;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Launcher.Rollback.Anvil;
+using TipCL.Core.Launcher.Sync;
 
 namespace TipCL.Tm;
 
@@ -253,6 +254,16 @@ gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
         return 0;
     }
 
+    private static void PrintSession(SessionRecord s)
+    {
+        string flag = s.IsRollback ? " [回滚]" : "";
+        Console.WriteLine($"会话 {s.Id}{flag}  {s.ChangeCount} 变化 / {s.NaturalCount} 自然 / 新生成 {s.NewChunkCount} 区块  {s.Note}");
+        foreach (WorldOperation op in s.Operations)
+        {
+            Console.WriteLine($"  {op.Id}  {op.Name}  {op.BlockCount} 块  ({op.MinX},{op.MinY},{op.MinZ})-({op.MaxX},{op.MaxY},{op.MaxZ})");
+        }
+    }
+
     private static string Need(string[] args, int i, string what)
     {
         if (args.Length <= i || string.IsNullOrWhiteSpace(args[i]))
@@ -274,7 +285,7 @@ internal static class SnapshotSyncPublic
         gameVersion = "";
         string path = Path.Combine(worldDir, "level.dat");
         if (!File.Exists(path)) return;
-        Sync.LevelDat? ld = Sync.LevelDat.ReadFile(path);
+        LevelDat? ld = LevelDat.ReadFile(path);
         if (ld == null) return;
         dataVersion = ld.DataVersion;
         gameVersion = ld.VersionName ?? "";

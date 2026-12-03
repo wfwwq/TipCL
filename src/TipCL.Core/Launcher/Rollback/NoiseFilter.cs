@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TipCL.Core.Launcher.Rollback.Anvil;
 
 namespace TipCL.Core.Launcher.Rollback;
 

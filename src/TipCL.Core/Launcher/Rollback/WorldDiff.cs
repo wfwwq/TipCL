@@ -157,8 +157,8 @@ public static class WorldDiff
             }
             for (int i = 0; i < 4096; i++)
             {
-                int before = bs != null ? bs.Blocks[i] : air;
-                int after = hs != null ? hs.Blocks[i] : air;
+                int before = bs != null ? StateAt(bs, i, air) : air;
+                int after = hs != null ? StateAt(hs, i, air) : air;
                 if (before == after) continue;
                 list.Add(new BlockChange
                 {
@@ -190,7 +190,7 @@ public static class WorldDiff
                 if (headChunk.Sections.TryGetValue(by >> 4, out SectionData? hs2))
                 {
                     int idx = ((by & 15) << 8) | ((bz & 15) << 4) | (bx & 15);
-                    state = hs2.Blocks[idx];
+                    state = StateAt(hs2, idx, air);
                 }
                 hit = new BlockChange { Dimension = dim, X = bx, Y = by, Z = bz, Before = state, After = state };
                 list.Add(hit);
@@ -218,6 +218,13 @@ public static class WorldDiff
             map[PackKey(x, y, z)] = NbtIo.Write(be);
         }
         return map;
+    }
+
+    /// <summary>section 里存的是 palette 下标，换成全局状态 id。</summary>
+    private static int StateAt(SectionData s, int index, int air)
+    {
+        int pi = s.Blocks[index];
+        return pi < s.PaletteIds.Length ? s.PaletteIds[pi] : air;
     }
 
     public static long PackKey(int x, int y, int z)
