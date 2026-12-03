@@ -298,6 +298,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		catch (Exception)
 		{
 		}
+		// 插件卸载后不会再有人报进度：它没结束的任务不能留在任务列表里永远转圈。
+		FailTasks(id);
 		OnState(id, "stopped", "");
 		return PyDict.Of("ok", true, "state", "stopped");
 	}
@@ -306,13 +308,21 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	public void ShutdownHost()
 	{
 		NodeHostProcess h;
+<<<<<<< HEAD
 		List<string> wasLoaded;
+=======
+		List<string> lost;
+>>>>>>> tm/api-v2-tasks-worlds
 		lock (_lock)
 		{
 			h = _host;
 			_host = null;
 			_hostState = "stopped";
+<<<<<<< HEAD
 			wasLoaded = _loaded.ToList();
+=======
+			lost = _loaded.ToList();
+>>>>>>> tm/api-v2-tasks-worlds
 			_loaded.Clear();
 			_wanted.Clear();
 			_subs.Clear();
@@ -320,15 +330,34 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_restartBlocked = false;
 			_restart.Reset();
 		}
+<<<<<<< HEAD
 		// 宿主没了，运行时注册的动作也不能留在世界行上（重启后插件会重新注册）。
 		foreach (string id in wasLoaded)
 		{
 			PluginActions.UnregisterPlugin(id);
+=======
+		foreach (string id in lost)
+		{
+			FailTasks(id);
+>>>>>>> tm/api-v2-tasks-worlds
 		}
 		if (h != null)
 		{
 			h.OnExit = null;
 			h.Shutdown(TimeSpan.FromSeconds(5.0));
+		}
+	}
+
+	/// <summary>插件已经不在了：它没结束的任务标失败，避免任务列表里留下永远转圈的条目。</summary>
+	private void FailTasks(string plugin)
+	{
+		try
+		{
+			_api.Tasks.FailPlugin(plugin, I18nCore.Tr("插件已退出"));
+		}
+		catch (Exception)
+		{
+			// 收尾失败不该把卸载/崩溃路径本身再炸一次。
 		}
 	}
 
@@ -562,6 +591,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		foreach (string id in lost)
 		{
 			OnState(id, "error", "Node 宿主已退出（退出码 " + code + "）");
+			// 宿主进程没了，插件的任务也报不了进度：按「插件已退出」收尾。
+			FailTasks(id);
 		}
 		if (!_restart.RecordCrash())
 		{

@@ -8,6 +8,7 @@
 //   · 游戏启动/退出 —— InProcessApi 的 game_started / game_exited / crash
 //   · 插件启停     —— App 门面 PluginRuntime.Changed → plugins.changed
 //   · 主题变化     —— ThemeService.VisualsChanged → theme.changed
+//   · 启动完成     —— LoadEnabled 拉完启动插件 → AnnounceAppReady() → app.ready（一次）
 //
 // 所有推送都走一条后台线程 + 有界队列：TaskStore 的事件是在 UI 线程上触发的，
 // 直接在 UI 线程里往 node 子进程的 stdin 写会卡界面；队列满时丢弃（插件事件是尽力而为的）。
@@ -47,6 +48,9 @@ public static class PluginHostBridge
 
     private static readonly HashSet<string> FinishedTasks = new(StringComparer.Ordinal);
 
+    /// <summary>app.ready 只广播一次（句柄 0/1）。延迟到插件加载完再发，见 <see cref="AnnounceAppReady"/>。</summary>
+    private static int _appReady;
+
     /// <summary>测试用出口：不为空时事件只交给它（不进队列、不碰插件宿主）。</summary>
     internal static Action<string, object?, IList<string>?>? Sink;
 
@@ -64,6 +68,8 @@ public static class PluginHostBridge
             {
                 PluginFacade.Host.Runtime.Api.Launcher = new PluginLauncherBackend(InProcessApi.Instance);
                 PluginFacade.Host.Runtime.Api.Ui = new PluginUiBackend();
+                // tasks.* 真的落到任务列表：插件任务和下载/安装任务并排显示，取消按钮走同一条行内动作。
+                PluginFacade.Host.Runtime.Api.Tasks.Backend = new PluginTaskBackend(PluginFacade.Host.Runtime.Api.Tasks);
                 // host.hello 的 theme：宿主启动时的初始视图用当前主题（此后由 theme.changed 更新）
                 PluginFacade.Host.Runtime.HelloTheme = () => PyDict.Of(
                     "mode", TipCL.App.Ui.Ui.IsDark ? "dark" : "light",
@@ -84,6 +90,27 @@ public static class PluginHostBridge
             SeedInstances();
         }
     }
+
+    /// <summary>
+    /// UI 起来后广播一次 <c>app.ready {version, home}</c>（契约 §1.4，公开主题，不要权限）。
+    ///
+    /// 为什么不放在 <see cref="Init"/> 里直接发：Init 在窗口还没建、插件一个都没加载时就跑了，
+    /// 那时候 Publish 出去没人订阅，等于没发。真正的调用点是 App 门面 LoadEnabled 把启动时
+    /// 该跑的插件拉起来之后（App.axaml.cs 建完主窗口才调它）。重复调用只有第一次生效。
+    /// </summary>
+    public static void AnnounceAppReady()
+    {
+        if (Interlocked.Exchange(ref _appReady, 1) != 0)
+        {
+            return;
+        }
+        Publish("app.ready", PyDict.Of(
+            "version", TipCL.Core.Launcher.AppInfo.APP_VERSION,
+            "home", PluginFacade.Host.Dirs.Home));
+    }
+
+    /// <summary>用例复位「只广播一次」的句柄（生产不调用）。</summary>
+    internal static void ResetAppReadyForTests() => Interlocked.Exchange(ref _appReady, 0);
 
     /// <summary>把一条事件排进推送队列（任何线程都可以调）。</summary>
     public static void Publish(string topic, object? data, IList<string>? only = null)

@@ -1,4 +1,4 @@
-# 插件宿主 API（Linux：launcher / events / ui / tools / hooks / plugin / attachments / llm / credentials / ai.chats / presets）
+# 插件宿主 API（Linux：launcher / events / ui / tools / hooks / plugin / attachments / llm / credentials / ai.chats / presets / tasks / worlds / app.ready）
 
 > 2026-11-30 / 分支 `feat/plugin-host-api`（基点 `feat/plugin-runtime-node`，PR #15）
 > 目标：把 Node 宿主（`host.mjs`）里 `ctx.*` 已经会发的那批请求，接到 Linux 侧真正有的能力上。
@@ -6,6 +6,10 @@
 >
 > 2026-11-30 续（分支 `feat/plugin-host-ai`）：补上 AI 与凭据一组 —— `llm.*` / `credentials.*` /
 > `ai.chats.*` / `presets.*`，以及 `host.hello` 的 `theme`。
+>
+> 2026-12-04（分支 `tm/api-v2-tasks-worlds`）：接上 v2 能力契约的 `tasks.*`（任务列表）、
+> `worlds.*`（存档发现）与 `app.ready` 事件。外部契约见 `docs/plugins/插件API-v2-能力契约.md`
+> §1.2–§1.4；本文件补实现口径与偏离。
 
 ## 一、方法清单（每个方法的契约）
 
@@ -62,7 +66,20 @@ Linux 侧真实喂进去的主题：
 | `game.log` | `{instance,line}` | `LaunchCore` 的游戏 stdout/stderr（只在有订阅者时推送） |
 | `plugins.changed` | `{id}` | App 门面的 `PluginRuntime.Changed` |
 | `theme.changed` | `{mode,colors:{accent}}` | `ThemeService.VisualsChanged` |
+| `app.ready` | `{version,home}` | App 启动桥在启动插件加载完后广播一次（公开主题） |
+| `tasks.cancel` | `{taskId}` | 用户在任务列表点取消时定向发给任务所属插件（要 `tasks` 权限订阅） |
 | `hook.failed` | `{plugin,hook,error,data}` | 插件钩子失败（详见 hooks） |
+
+### app.ready
+
+主题 `app.ready`，数据 `{version, home}`（`version` = `AppInfo.APP_VERSION`，`home` = `PluginDirs.Home`），
+不需要额外权限（和 `theme.changed` 同级公开）。发布点是 App 门面 `PluginRuntime.LoadEnabled()`：
+App 启动、主窗口建好后把已启用插件拉起来，紧接着 `PluginHostBridge.AnnounceAppReady()` 广播一次
+（`Interlocked` 保证只发一次）。不放在 `PluginHostBridge.Init()` 里直接发，是因为 Init 早于窗口与
+插件加载，那时广播没有任何订阅者。
+
+插件侧：`ctx.events.on('app.ready', fn)`。**启动之后**才启用的插件收不到这一次广播（契约就是
+「启动器 UI 起来后广播一次」）；需要的话在 `apply` 里自己做一次对账。
 
 ### ui.*
 
@@ -161,6 +178,51 @@ Linux 侧真实喂进去的主题：
 |---|---|---|
 | `plugin.reload` | — | `null`（立即返回，后台真重载：`plugin.unload` → `plugin.load`） |
 | `plugin.info` | — | `{id,name,version,author,description,runtime,dir,dataDir,state,running,permissions,tools,hooks}` |
+
+### tasks.start / progress / finish / cancel
+
+| 项 | 值 |
+|---|---|
+| 权限 | `tasks` |
+| `tasks.start` 入参 | `{title: string, detail?, indeterminate?: bool, total?: number}` → `{taskId}` |
+| `tasks.progress` 入参 | `{taskId, progress? 0..1, done?, total?, detail?}` → `null` |
+| `tasks.finish` 入参 | `{taskId, success: bool, message?}` → `null` |
+| `tasks.cancel` 入参 | `{taskId}` → `null`（插件自己取消，宿主只记状态） |
+| 错误 | 没权限 → `permission_denied`；缺/错参数、任务不存在或不属于本插件 → `invalid_args`；App 没注入任务后端 → `unsupported` |
+
+- 任务真的进 `TaskStore`（任务页/角标与下载、安装任务并排），标题前缀是插件清单里的 `name`
+  （`<插件名> · <title>`）。`taskId` 由宿主发，形如 `plugin:<插件id>:<n>`，`n` 按插件递增。
+- `progress` 的两种写法只能给一种：`progress` 0..1，或 `done` + `total`（`done ≤ total`）；
+  只给 `detail` 也可以（只更新状态行）。
+- 用户在任务列表点「取消」→ `PluginTasks.CancelFromHost` → 给插件发**定向**通知
+  `tasks.cancel {taskId}`（不走订阅过滤；插件用 `ctx.tasks.onCancel` 订阅）。任务保持「进行中」，
+  插件应尽快停并自己 `tasks.finish {success:false, message:"已取消"}`；期间任务行显示「取消中…」。
+- 插件卸载 / Node 宿主崩溃 / 应用退出 → `PluginTasks.FailPlugin` 把它没结束的任务全部
+  `Finish(success:false, "插件已退出")`，任务列表里不会留永远转圈的条目。
+- Node 宿主侧的 `ctx.tasks`：`start(opts)` / `progress(taskId, opts)` / `finish(taskId, opts)` /
+  `cancel(taskId)` / `onCancel(fn)`。`onCancel` 对 `tasks.cancel` 的订阅在 `host.mjs` 的
+  `permittedTopic` 里与 C# 侧同一口径（要 `tasks`）。
+
+### worlds.list / info / state
+
+| 项 | 值 |
+|---|---|
+| 权限 | `worlds` |
+| `worlds.list` 入参 | `{instance, version?}` → `[{name, worldDir, gameDir, levelName, dataVersion, sizeBytes, lastWriteMs, locked, running}]` |
+| `worlds.info` 入参 | `{instance, version?, world}` → 单个（字段同上）；找不到 → `invalid_args` |
+| `worlds.state` 入参 | `{instance, version?, world}` → `{locked, running}` |
+| 错误 | 没权限 → `permission_denied`；缺 `instance` / 实例不存在 / 版本 ID 非法 / 存档不存在 → `invalid_args` |
+
+- `gameDir` 与启动链同口径：给了 `version` 就走 `VersionSettings.GameDir`（隔离时
+  `<实例>/versions/<版本>`，否则实例根）；不给 `version` 就是实例根。`worldDir = <gameDir>/saves/<name>`。
+- `levelName` / `dataVersion` 读 `level.dat`（gzip 大端 NBT，兼容未压缩）；读不出来给 `""` / `0`，不报错。
+- `sizeBytes` 是存档目录递归总大小；**整次调用共享 5 秒预算**，到点返回已统计的部分（大存档不再把
+  插件请求拖死）。遍历跑在宿主 RPC 的工作线程上，不碰 UI 线程。
+- `locked`：`session.lock` 存在且不能以 `FileShare.None` 打开；文件不存在时**不会**为了探测去创建它。
+- `running`：`LaunchedGames` 里登记的、还活着的游戏进程是否属于这个实例（实例级；版本隔离由 `gameDir`
+  区分）。启动器没登记的进程（比如用户从别的启动器开游戏）不算 `running`，但 `locked` 仍会如实反映。
+- Node 宿主侧的 `ctx.worlds`：`list({instance, version?})` / `info({instance, version?, world})` /
+  `state({instance, version?, world})`。
 
 ### attachments.save
 
@@ -293,6 +355,30 @@ public interface IPluginUiBackend {
     void OpenPage(string plugin, string page);
 }
 
+public interface IPluginTaskBackend {
+    void Start(string plugin, string taskId, string title, string detail, bool indeterminate, long total);
+    void Progress(string plugin, string taskId, double? progress, long? done, long? total, string detail);
+    void Finish(string plugin, string taskId, bool success, string message);
+    void Cancelled(string plugin, string taskId);
+    void CancelPending(string plugin, string taskId);
+}
+
+public sealed class PluginTasks {
+    IPluginTaskBackend Backend { get; set; }
+    PyDict Start(PluginManifest m, PyDict prm);
+    void Progress(string plugin, PyDict prm);
+    void Finish(string plugin, PyDict prm);
+    bool CancelFromHost(string plugin, string taskId);
+    void FailPlugin(string plugin, string message);
+}
+
+public sealed class PluginWorlds {
+    Func<string, string, bool> IsRunning;
+    List<object> List(PyDict prm);
+    PyDict Info(PyDict prm);
+    PyDict State(PyDict prm);
+}
+
 public interface IPluginHostApiHost {
     PluginDirs Dirs { get; }
     PluginManifest RequireManifest(string plugin);
@@ -317,6 +403,9 @@ public sealed class PluginHostApi {
     static PyDict MergeArgs(string method, PyDict prm);
 }
 ```
+
+`PluginHostApi` 新增公开成员：`Tasks`（`PluginTasks`，App 注入 `IPluginTaskBackend`）、
+`Worlds`（`PluginWorlds`，纯 Core）。
 
 `PluginRuntime` 实现 `IPluginHostApiHost`，新增公开成员：
 `Api`（`PluginHostApi`）、`Publish(topic, data, only = null)`、`AnySubscriber(topic)`、
@@ -399,6 +488,32 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` 新增 `ActionsForSlo
 - App：`PluginUiBackend.OpenChat` → `PluginChatFocus` → `MainWindow.ShowPluginChat` → `AiPage`
   真的切到 AI 页、`active_id` 指向目标对话、历史条数与气泡数正确。
 
+### 2026-12-04（tasks / worlds / app.ready）
+
+`tests/TipCL.Tests/Core/PluginTasksWorldsTests.cs`（14 条）与
+`tests/TipCL.Tests/App/PluginTasksAppTests.cs`（3 条）：
+
+- `tasks.*`：正向（id `plugin:<插件>:<n>`、标题带插件名前缀、`progress` 两种写法、`detail` 更新）+
+  权限（没 `tasks` → `permission_denied`）+ 参数错误（缺 title、越界/负数/字符串数字、两种进度混用、
+  `done`/`total` 只给一个、`done > total`、未知/别人的 taskId、finish 缺 success）+ 无后端 → `unsupported`；
+- 取消：用户取消 → `CancelFromHost` 发 `tasks.cancel {taskId}` 定向通知（任务保持活动，等插件 finish）；
+  插件自己 `tasks.cancel` → 行标已取消；插件退出 → `FailPlugin` 把该插件所有未结束任务标失败，
+  不误伤别的插件；
+- `worlds.*`：用真实 fixture 存档（`level.dat` gzip NBT + `region/r.0.0.mca` + `DIM1/region`）验证
+  版本隔离的 `gameDir` / `worldDir`、`levelName`、`dataVersion`、`sizeBytes`、`lastWriteMs`；不给版本时
+  回落到实例根；`session.lock` 被独占 → `locked=true`，只读探测不会创建 `session.lock`；`LaunchedGames`
+  里登记存活的进程 → `running=true`；level.dat 损坏 → 空串 / 0 且列表不报错；没权限 / 缺 instance /
+  实例不存在 / 版本路径逃逸 / 存档不存在 → `permission_denied` / `invalid_args`；
+- `app.ready`：公开主题（无权限也能订阅，`PluginTopics.PermissionFor` 为 null）；`tasks.cancel` 订阅
+  要 `tasks` 权限；
+- 真 Node 端到端（有 Node 22+ 才跑，否则 return）：插件 `ctx.tasks.start/progress` 到宿主、
+  `ctx.worlds.list` 拿到 fixture 的路径与 dataVersion、`ctx.events.on('app.ready')` 真收到
+  `{version,home}`、`ctx.tasks.onCancel` 真收到 `tasks.cancel`；
+- App 侧：`tasks.start → progress → finish` 真的出现在 `TaskStore`（标题/状态/进度/Finished）；
+  点任务行的取消动作 → 宿主收到 `tasks.cancel`，行显示「取消中…」；`app.ready` 只广播一次且载荷正确。
+
+本轮全量：`dotnet test tests/TipCL.Tests/TipCL.Tests.csproj` → **2105 通过 / 0 失败 / 11 跳过（共 2116）**。
+
 ## 五、没做到（如实）
 
 1. `ui.overlayUpdate`：Linux 没有浮层宿主 → `unsupported`。
@@ -426,3 +541,10 @@ App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` 新增 `ActionsForSlo
     `ui.confirm` 的确认框，用户拒绝即不执行。
 16. 本机没有 `secret-tool`，「优先 libsecret」这条路径是用假 runner 验的（命令形状与 stdin 传值
     按 `secret-tool` 的契约实现）；真机装了 libsecret 后走同一条代码。
+17. `app.ready` 只发给「启动时已加载」的插件：它是一次性广播，启动之后才手动启用的插件收不到。
+18. `worlds.list` 的 `sizeBytes` 有 5 秒总预算；没算完时返回已统计的部分（不是最终大小），
+    插件若必须拿到精确大小只能自己再遍历。
+19. `worlds.*` 的 `running` 只认本启动器登记的游戏进程（`LaunchedGames`）；别的启动器/手动开的
+    `javaw` 不算 running（`locked` 仍会反映 session.lock）。判定是实例级，不区分同一实例的具体版本。
+20. `worlds.*` 不给 `version` 时只查实例根（大锅饭目录），不会自动枚举该实例下所有隔离版本的存档。
+21. `tasks.*` 依赖 App 在启动桥里注入 `IPluginTaskBackend`；Core 单测或无界面宿主下如实回 `unsupported`。

@@ -2,8 +2,9 @@
 //
 // 规则与 Node 宿主的 host.mjs permittedTopic() 逐条对齐（宿主那边也会自己再过滤一遍，
 // 两边是「双保险」而不是「二选一」）：
-//   · theme.changed / plugins.changed 公开；
+//   · theme.changed / plugins.changed / app.ready 公开；
 //   · ai.* 要 ai.sessions；
+//   · tasks.cancel（宿主发给插件的定向取消通知）要 tasks；
 //   · credentials.updated / config.changed / ui.action 只定向投递（订阅了也收不到广播）；
 //   · 其余（launcher 自己的 game.* / task.* / instances.* …）要 launcher。
 using System;
@@ -16,7 +17,7 @@ namespace TipCL.Core.Plugins;
 public static class PluginTopics
 {
 	/// <summary>不需要权限就能订阅的主题。</summary>
-	public static readonly string[] Public = { "theme.changed", "plugins.changed" };
+	public static readonly string[] Public = { "theme.changed", "plugins.changed", "app.ready" };
 
 	/// <summary>只做定向投递、不参与广播的主题（host.mjs 的 permittedTopic 里恒为 false）。</summary>
 	/// <remarks>
@@ -43,6 +44,10 @@ public static class PluginTopics
 		if (topic.StartsWith("ai.", StringComparison.Ordinal))
 		{
 			return PluginPermissions.AiSessions;
+		}
+		if (topic == "tasks.cancel")
+		{
+			return PluginPermissions.Tasks;
 		}
 		return PluginPermissions.Launcher;
 	}

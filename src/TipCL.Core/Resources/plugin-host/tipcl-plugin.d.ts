@@ -138,6 +138,32 @@ export interface SessionsService {
   subscribe(chatId: string, fn: (e: ChatEvent) => void): Dispose;
 }
 
+export interface TaskService {
+  start(opts: { title: string; detail?: string; indeterminate?: boolean; total?: number } | string): Promise<{ taskId: string }>;
+  progress(taskId: string, opts?: { progress?: number; done?: number; total?: number; detail?: string }): Promise<void>;
+  finish(taskId: string, opts: { success: boolean; message?: string }): Promise<void>;
+  cancel(taskId: string): Promise<void>;
+  onCancel(fn: (taskId: string, data: any) => void): Dispose;
+}
+
+export interface WorldInfo {
+  name: string;
+  worldDir: string;
+  gameDir: string;
+  levelName: string;
+  dataVersion: number;
+  sizeBytes: number;
+  lastWriteMs: number;
+  locked: boolean;
+  running: boolean;
+}
+
+export interface WorldsService {
+  list(opts: { instance: string; version?: string } | string): Promise<WorldInfo[]>;
+  info(opts: { instance: string; version?: string; world: string }): Promise<WorldInfo>;
+  state(opts: { instance: string; version?: string; world: string }): Promise<{ locked: boolean; running: boolean }>;
+}
+
 export interface RouteSpec {
   /** may contain `*` wildcards; keep it under /api/<plugin-id>/ */
   path: string;
@@ -165,6 +191,10 @@ export interface PluginContext {
   presets: { register(preset: AgentPreset): Dispose };
   connection: { fetch: { register(spec: RouteSpec): Dispose } };
   attachments: { saveImages(images: { data: Uint8Array | ArrayBuffer | string; mediaType?: string; name?: string }[]): Promise<Attachment[]> };
+  /** 长任务：真的进启动器任务列表（需要 `tasks` 权限）。 */
+  tasks: TaskService;
+  /** 世界发现：路径按版本隔离算，带锁状态与运行状态（需要 `worlds` 权限）。 */
+  worlds: WorldsService;
   launcher: { call<T = any>(method: string, kwargs?: Record<string, any> | any[]): Promise<T>; on(topic: string, fn: (data: any, topic: string) => void): Dispose };
   events: { on(topic: string, fn: (data: any, topic: string) => void): Dispose };
   hooks: {

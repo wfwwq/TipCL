@@ -16,6 +16,7 @@
 //
 // 这一支新增：llm.*（providers/models/stream/abort）、credentials.*（resolve/set/status）、
 // ai.chats.*（create/list/events/send/cancel/open/state）、presets.*（register/unregister/list）。
+// 另外接上 v2 契约的 tasks.*（任务列表）与 worlds.*（存档发现）；app.ready 由 App 启动桥广播。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -126,6 +127,7 @@ public sealed class PluginHostApi
 		_host = host ?? throw new ArgumentNullException(nameof(host));
 		Llm = new PluginLlm();
 		Sessions = new PluginSessions(_host);
+		Tasks = new PluginTasks(_host);
 		Sessions.Confirm = (plugin, label, reason) =>
 		{
 			IPluginUiBackend? ui = Ui;
@@ -154,6 +156,12 @@ public sealed class PluginHostApi
 
 	/// <summary>AI 会话服务（ai.chats.*）。App 可设置 Sessions.RunnerFactory 注入真实工具后端。</summary>
 	public PluginSessions Sessions { get; }
+
+	/// <summary>任务列表服务（tasks.*）。App 在启动桥里设置 Backend（TaskStore 实现）。</summary>
+	public PluginTasks Tasks { get; }
+
+	/// <summary>存档发现服务（worlds.*）。纯 Core，不需要 App 注入。</summary>
+	public PluginWorlds Worlds { get; } = new PluginWorlds();
 
 	/// <summary>秘密存储工厂（plugin id → store）；测试可换成 libsecret 假实现。</summary>
 	public Func<string, SecretStore> SecretStoreFactory { get; set; }
@@ -241,6 +249,48 @@ public sealed class PluginHostApi
 				return PluginReload(plugin);
 			case "plugin.info":
 				return PluginInfo(plugin);
+
+			// ───────────────────────── tasks.* ─────────────────────────
+			case "tasks.start":
+			{
+				PluginManifest m = RequirePlugin(plugin, PluginPermissions.Tasks);
+				return Tasks.Start(m, prm);
+			}
+			case "tasks.progress":
+			{
+				RequirePlugin(plugin, PluginPermissions.Tasks);
+				Tasks.Progress(plugin, prm);
+				return null;
+			}
+			case "tasks.finish":
+			{
+				RequirePlugin(plugin, PluginPermissions.Tasks);
+				Tasks.Finish(plugin, prm);
+				return null;
+			}
+			case "tasks.cancel":
+			{
+				RequirePlugin(plugin, PluginPermissions.Tasks);
+				Tasks.Cancel(plugin, prm);
+				return null;
+			}
+
+			// ───────────────────────── worlds.* ─────────────────────────
+			case "worlds.list":
+			{
+				RequirePlugin(plugin, PluginPermissions.Worlds);
+				return Worlds.List(prm);
+			}
+			case "worlds.info":
+			{
+				RequirePlugin(plugin, PluginPermissions.Worlds);
+				return Worlds.Info(prm);
+			}
+			case "worlds.state":
+			{
+				RequirePlugin(plugin, PluginPermissions.Worlds);
+				return Worlds.State(prm);
+			}
 
 			case "attachments.save":
 			{
