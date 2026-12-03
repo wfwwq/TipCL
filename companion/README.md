@@ -262,6 +262,10 @@ companion/
       Segmenter.java               # 游戏内简化切分（时间/距离/维度）
       InGameRollback.java          # 计划 + 分批写回 + redo
       TipclCommand.java            # /tipcl
+    gametest/
+      CompanionGameTests.java      # fabric-gametest 用例
+      JournalProbe.java            # 直接读 NDJSON 段做端到端断言
+      CommandProbe.java            # 捕获命令反馈文案
     mixin/
       LevelSetBlockMixin.java
       LevelChunkSetBlockStateMixin.java
@@ -271,6 +275,9 @@ companion/
       ServerLevelTickMixin.java
       CommandsMixin.java
       cause/*.java
+  tools/
+    loadtest.py                    # RCON 压测驱动（fill100k / mixed / 无模组基线）
+    analyze-journal.py             # 统计段数、记录数、字节数、q 序列
 ```
 
 ## 已验证 / 未验证
@@ -288,14 +295,24 @@ companion/
 - 分段：`segmentMaxBytes=2048` 时生成 `.000.tjl.gz` … `.003.tjl.gz`，`idx.json`
   列出每段 sha256；`tipcl.journal` 覆盖、`tipcl.mc` 覆盖、`confirmAbove` 确认路径、
   `blocksPerTick` 分批写回均已实测。
+- **Fabric gametest**（`fabric-gametest-api-v1`）：6 个用例全过，覆盖玩家破坏/放置上下文、
+  `command`、`explosion`、容器内容撤销、redo 幂等，以及单人开/关作弊闸门；无头服务端跑，
+  产出 JUnit XML。详见 `docs/timemachine/路线B-验收记录.md`。
+- **单人开/关作弊**：用 `MinecraftServer.setSingleplayerProfile(...)` 把专用服务端切到集成服务器
+  状态，配合权限 0/2 的命令源，逐字断言两条中文提示；关作弊拒绝且不崩，开作弊撤销成功。
+- **10 万方块压测**：4×25k `/fill`（10 万）与 8×25k fill/break（20 万），记录吞吐
+  11.4–17.4 万块/s，撤销 6.8–8.4 万块/s，日志约 100 B/方块、压缩比约 11:1，队列 0 丢弃；
+  同机无模组基线 35.6 万块/s。数字与复现命令见验收记录。
 
 未验证：
 
-- 没有 1.21.1 客户端/集成服务器实例，因此没有跑 Fabric gametest，也没有测试单人
-  “开作弊”权限分支；联机多人权限路径只做了代码审查。
+- **真实 1.21.1 客户端 GUI**：没有客户端实例和图形会话，单人开/关作弊只覆盖到服务端的
+  `isSingleplayer()` + 权限 0/2 这条等价路径；聊天栏输入与消息渲染未跑。
+  联机多人权限路径也只做了代码审查。
 - `player.bucket` 的 mixin 目标已按 1.21.1 反编译源码确认，但没有用真人客户端倒水实测。
 - 模组如果因为未来版本类结构变化导致 mixin **类转换**失败，Java 代码无法捕获
   Mixin 加载器抛出的异常；本工程用 `require = 0`、`defaultRequire = 0` 和每个
   handler 的 try/catch 把可降级的失败限制为“记录停用 + 写 `err`”，但不能保证
   所有类转换错误都不崩游戏。1.21.1 上已实测正常加载。
-- 没有跑 10 万方块 `/fill` 的服务器刻耗时压测；队列/分段/每刻预算按设计实现。
+- 压测是命令驱动，没有模拟玩家高频小批量破坏（每刻几个方块、带掉落物）；玩家路径的语义
+  由 gametest 的 mock player 覆盖，但吞吐没有。

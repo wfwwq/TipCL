@@ -17,6 +17,52 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    // GameTest only: the shipped jar declares no Fabric API dependency, so plain injection still works.
+    modImplementation "net.fabricmc.fabric-api:fabric-gametest-api-v1:${project.gametest_api_version}"
+}
+
+loom {
+    runs {
+        gameTest {
+            server()
+            name = "Game Test"
+            vmArg "-Dfabric-api.gametest"
+            vmArg "-Dfabric-api.gametest.report-file=${project.buildDir}/gametest/junit.xml"
+            vmArg "-Dtipcl.session=gametest"
+            vmArg "-Dtipcl.journal=${project.buildDir}/gametest/tipcl-journal"
+            vmArg "-Dtipcl.companion.config=${project.buildDir}/gametest/companion.json"
+            runDir "build/gametest"
+        }
+    }
+}
+
+// GameTest needs a short flush interval so tests can read the journal within a tick; also clears old logs.
+tasks.register('prepareGameTestConfig') {
+    def dir = file("${project.buildDir}/gametest")
+    def config = file("${dir}/companion.json")
+    outputs.file(config)
+    doLast {
+        dir.mkdirs()
+        project.delete(file("${dir}/tipcl-journal"))
+        config.text = '''{
+  "enabled": true,
+  "recordNatural": false,
+  "flushIntervalMs": 100,
+  "queueCapacity": 200000,
+  "segmentMaxBytes": 8388608,
+  "ingame": {
+    "enabled": true,
+    "blocksPerTick": 4096,
+    "confirmAbove": 20000,
+    "requireCheats": true
+  }
+}
+'''
+    }
+}
+
+tasks.named('runGameTest') {
+    dependsOn 'prepareGameTestConfig'
 }
 
 processResources {
