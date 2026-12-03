@@ -18,6 +18,13 @@ public sealed class SectionData
     public int Y;
     public int[] PaletteIds = Array.Empty<int>();
     public ushort[] Blocks = new ushort[4096];
+
+    /// <summary>
+    /// 这个 section 自己的 palette 写法。26.3 在同一区块里会混用：有属性的段写
+    /// {"":name} / {id,properties}，纯空气段写 "minecraft:air" 字符串；必须逐段记，
+    /// 不能拿最后一段的写法套全块（否则整段被写成字符串，游戏解析不了带属性的状态）。
+    /// </summary>
+    public PaletteStyle Style = PaletteStyle.Name;
 }
 
 /// <summary>解出来的区块：保留原始 NBT 树，Sections / BlockEntities 是便于读写的视图。</summary>
@@ -29,7 +36,11 @@ public sealed class DecodedChunk
     public int DataVersion;
     public string Status = "";
 
-    /// <summary>palette 的写法（各版本不同），Encode 按原样写回。</summary>
+    /// <summary>
+    /// 新 section 的默认写法（各版本不同）。已有 section 各带自己的 <see cref="SectionData.Style"/>，
+    /// 这里只用于 Decode 后新建（或手工构造）的 section：优先取区块里出现过的复合写法，
+    /// 全都只有字符串时退回 String。
+    /// </summary>
     public PaletteStyle Style = PaletteStyle.Name;
 
     /// <summary>兼容旧字段：字符串 palette。</summary>
@@ -63,7 +74,8 @@ public sealed class DecodedChunk
         int sy = ly >> 4;
         if (!Sections.TryGetValue(sy, out SectionData? s))
         {
-            s = new SectionData { Y = sy, PaletteIds = new[] { AirId }, Blocks = new ushort[4096] };
+            // 新段沿用区块的默认写法；不能落回 Name，否则 26.x 的区块会被塞进 {"Name":...}。
+            s = new SectionData { Y = sy, PaletteIds = new[] { AirId }, Blocks = new ushort[4096], Style = Style };
             Sections.Add(sy, s);
         }
 
@@ -133,6 +145,9 @@ public static class ChunkCodec
         NbtList? sections = root.GetList("sections");
         if (sections != null)
         {
+            bool sawString = false;
+            bool sawName = false;
+            bool sawId = false;
             foreach (NbtTag t in sections.Items)
             {
                 if (t is not NbtCompound sec) continue;
@@ -149,10 +164,15 @@ public static class ChunkCodec
                 }
 
                 ushort[] blocks = UnpackLongs(states.GetLongArray("data"), ids.Length);
-                chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks };
-                if (palette[0] is NbtString) chunk.Style = PaletteStyle.String;
-                else if (palette[0] is NbtCompound pc0 && !pc0.Has("Name") && (pc0.Has("id") || pc0.Has(""))) chunk.Style = PaletteStyle.Id;
+                PaletteStyle style = SectionStyleOf(palette[0]);
+                chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks, Style = style };
+                sawString |= style == PaletteStyle.String;
+                sawName |= style == PaletteStyle.Name;
+                sawId |= style == PaletteStyle.Id;
             }
+            // 区块默认写法只给新建 section 用：有复合条目就跟着复合（旧版 Name / 26.x Id），
+            // 全字符串才用 String；最后一段不参与判断（空气段天生就是字符串）。
+            chunk.Style = sawName ? PaletteStyle.Name : sawId ? PaletteStyle.Id : sawString ? PaletteStyle.String : PaletteStyle.Name;
         }
 
         NbtList? entities = root.GetList("block_entities");
@@ -193,7 +213,8 @@ public static class ChunkCodec
             existing.Add(y);
             if (!chunk.Sections.TryGetValue(y, out SectionData? data)) continue;
             NbtCompound states = sec.GetCompound("block_states") ?? new NbtCompound();
-            WriteStates(states, data, table, chunk.Style);
+            // 按段写回：同一区块里复合段与字符串段可以共存（26.3 就是如此）。
+            WriteStates(states, data, table, data.Style);
             sec.Set("block_states", states);
         }
 
@@ -207,7 +228,7 @@ public static class ChunkCodec
             NbtCompound sec = new NbtCompound();
             sec.Set("Y", new NbtByte((sbyte)kv.Key));
             NbtCompound states = new NbtCompound();
-            WriteStates(states, kv.Value, table, chunk.Style);
+            WriteStates(states, kv.Value, table, kv.Value.Style);
             sec.Set("block_states", states);
             sections.Add(sec);
         }
@@ -292,7 +313,13 @@ public static class ChunkCodec
             indices[i] = (ushort)idx;
         }
 
-        NbtList palette = new NbtList(style == PaletteStyle.String ? NbtTagType.String : NbtTagType.Compound);
+        // 字符串条目在 26.3 里按「资源名」解析，带属性的规范串（minecraft:wheat[age=7]）不是合法
+        // 资源名，整格会被当成空气。真实存档踩过：回滚只改金块，却把同段小麦写成字符串后全成了空气。
+        // 所以字符串段里只要出现带属性的状态，就改用复合写法（{"":name} / {id,properties}）。
+        PaletteStyle actual = style;
+        if (actual == PaletteStyle.String && HasProperties(paletteIds, table)) actual = PaletteStyle.Id;
+
+        NbtList palette = new NbtList(actual == PaletteStyle.String ? NbtTagType.String : NbtTagType.Compound);
         foreach (int id in paletteIds)
         {
             if (id < 0 || id >= table.Count)
@@ -300,7 +327,7 @@ public static class ChunkCodec
                 throw new InvalidDataException("方块状态 id " + id + " 不在 intern 表里");
             }
             string canonical = table.Get(id);
-            palette.Add(style switch
+            palette.Add(actual switch
             {
                 PaletteStyle.String => (NbtTag)new NbtString(canonical),
                 PaletteStyle.Id => StateToIdNbt(canonical),
@@ -317,6 +344,23 @@ public static class ChunkCodec
         {
             states.Set("data", new NbtLongArray(PackLongs(paletteIds.Count, indices)));
         }
+    }
+
+    /// <summary>按 palette 第一项判断这一段的写法；与 StateOf 支持的三套语义一一对应。</summary>
+    private static PaletteStyle SectionStyleOf(NbtTag first)
+    {
+        if (first is NbtString) return PaletteStyle.String;
+        if (first is NbtCompound c && !c.Has("Name") && (c.Has("id") || c.Has(""))) return PaletteStyle.Id;
+        return PaletteStyle.Name;
+    }
+
+    private static bool HasProperties(IEnumerable<int> ids, BlockStateTable table)
+    {
+        foreach (int id in ids)
+        {
+            if (table.Get(id).IndexOf('[') >= 0) return true;
+        }
+        return false;
     }
 
     private static string StateOf(NbtTag tag)
