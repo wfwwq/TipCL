@@ -1,0 +1,282 @@
+// 时光机命令行：不经过界面就能跑「拍快照 → 出操作 → 回滚 → 撤销」，用来做真机验收与排障。
+// 用法见 PrintUsage()。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Rollback;
+using TipCL.Core.Launcher.Rollback.Anvil;
+
+namespace TipCL.Tm;
+
+public static class Program
+{
+    public static int Main(string[] rawArgs)
+    {
+        if (rawArgs.Length == 0 || rawArgs[0] is "-h" or "--help" or "help")
+        {
+            PrintUsage();
+            return rawArgs.Length == 0 ? 2 : 0;
+        }
+        string cmd = rawArgs[0];
+        string[] args = rawArgs.Skip(1).ToArray();
+        try
+        {
+            switch (cmd)
+            {
+                case "snapshot": return Snapshot(args);
+                case "end": return End(args);
+                case "list": return ListSessions(args);
+                case "ops": return Ops(args);
+                case "plan": return PlanCmd(args);
+                case "apply": return ApplyCmd(args);
+                case "undo": return UndoCmd(args);
+                case "dump": return Dump(args);
+                default:
+                    Console.Error.WriteLine("未知命令: " + cmd);
+                    PrintUsage();
+                    return 2;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("失败: " + ex);
+            return 1;
+        }
+    }
+
+    private static void PrintUsage()
+    {
+        Console.WriteLine(@"tipcl-tm —— TipCL 时光机命令行
+
+  snapshot <gameDir>                         启动前：给 gameDir/saves 下每个世界拍基线
+  end      <gameDir>  [world]                退出后：算 diff / 聚类 / 落时间线（不给 world 就全部）
+  list     <gameDir>  <world>                列出会话
+  ops      <gameDir>  <world> [sessionId]    列出某会话的操作
+  plan     <gameDir>  <world> <sessionId> <opId,opId> [skip|force]
+  apply    <gameDir>  <world> <sessionId> <opId,opId> [skip|force]
+  undo     <gameDir>  <world>                撤销最近一次回滚
+  dump     <gameDir>  <world>                打印 level.dat 里的版本信息与各维度 region 文件数
+
+gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
+    }
+
+    private static Instance MakeInstance(string gameDir)
+    {
+        Instance inst = new Instance("timemachine-cli");
+        inst.name = Path.GetFileName(gameDir.TrimEnd('\\', '/'));
+        inst.path = Path.GetFullPath(gameDir);
+        return inst;
+    }
+
+    private static int Snapshot(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        Instance inst = MakeInstance(gameDir);
+        Console.WriteLine("拍基线快照: " + gameDir);
+        int n = RollbackService.BeginSession(inst, inst.path, (name, done, total) =>
+        {
+            if (done == total || done % 25 == 0) Console.WriteLine($"  [{done}/{total}] {name}");
+        });
+        Console.WriteLine("完成，共 " + n + " 个世界");
+        return 0;
+    }
+
+    private static int End(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        Instance inst = MakeInstance(gameDir);
+        List<SessionRecord> sessions = RollbackService.EndSession(inst, inst.path, Console.WriteLine);
+        if (sessions.Count == 0)
+        {
+            Console.WriteLine("没有待处理的会话（先跑 snapshot）");
+            return 0;
+        }
+        foreach (SessionRecord s in sessions) PrintSession(s);
+        return 0;
+    }
+
+    private static int ListSessions(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        List<SessionRecord> sessions = RollbackService.Sessions(gameDir, world);
+        if (sessions.Count == 0) Console.WriteLine("（没有会话）");
+        foreach (SessionRecord s in sessions)
+        {
+            string flag = s.IsRollback ? " [回滚]" : "";
+            Console.WriteLine($"{s.Id}  操作 {s.Operations.Count}  变化 {s.ChangeCount}  自然 {s.NaturalCount}{flag}  {s.Note}");
+        }
+        return 0;
+    }
+
+    private static int Ops(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string? sessionId = args.Length > 2 ? args[2] : null;
+        List<SessionRecord> sessions = RollbackService.Sessions(gameDir, world);
+        if (sessionId != null) sessions = sessions.Where(s => s.Id == sessionId).ToList();
+        foreach (SessionRecord index in sessions)
+        {
+            SessionRecord? s = RollbackService.Session(gameDir, world, index.Id);
+            if (s == null) continue;
+            Console.WriteLine($"== {s.Id}  {s.ChangeCount} 变化 / {s.NaturalCount} 自然 / 新生成 {s.NewChunkCount} 区块  {s.Note}");
+            foreach (WorldOperation op in s.Operations)
+            {
+                Console.WriteLine($"  {op.Id}  {op.Name}  类别={op.Category}  {op.BlockCount} 块  放{op.Placed}/挖{op.Removed}  " +
+                                  $"bbox=({op.MinX},{op.MinY},{op.MinZ})-({op.MaxX},{op.MaxY},{op.MaxZ})  dim={op.Dimension}");
+                if (op.TopBlocks.Count > 0)
+                {
+                    Console.WriteLine("      主要方块: " + string.Join(", ", op.TopBlocks.Select(kv => kv.Key + "×" + kv.Value)));
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static int PlanCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string sessionId = Need(args, 2, "<sessionId>");
+        string[] ids = Need(args, 3, "<opId,opId>").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        string mode = args.Length > 4 ? args[4] : "skip";
+
+        SessionRecord? s = RollbackService.Session(gameDir, world, sessionId);
+        if (s == null)
+        {
+            Console.Error.WriteLine("找不到会话: " + sessionId);
+            return 1;
+        }
+        List<BlockChange> changes = s.Operations.Where(o => ids.Contains(o.Id)).SelectMany(o => o.Changes).ToList();
+        Console.WriteLine($"选中 {changes.Count} 个变化，生成计划（{mode}）");
+        SnapshotStore store = RollbackService.StoreFor(gameDir, world);
+        BlockStateTable table = RollbackService.TableFor(store);
+        using HeadWorld head = new HeadWorld(store.WorldPath, table);
+        RollbackPlan plan = RollbackPlanner.Plan(changes, head, mode);
+        Console.WriteLine($"写入 {plan.Writes.Count} / 已是目标 {plan.AlreadyDone} / 冲突 {plan.Conflicts.Count} / 影响区块 {plan.AffectedChunks}");
+        foreach (RollbackConflict c in plan.Conflicts.Take(20))
+        {
+            Console.WriteLine($"  冲突 {c.Change.Dimension} {c.Change.X},{c.Change.Y},{c.Change.Z}  " +
+                              $"head={table.Get(c.HeadState)}  before={table.Get(c.Change.Before)}  after={table.Get(c.Change.After)}");
+        }
+        return 0;
+    }
+
+    private static int ApplyCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string sessionId = Need(args, 2, "<sessionId>");
+        string[] ids = Need(args, 3, "<opId,opId>").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        string mode = args.Length > 4 ? args[4] : "skip";
+        Instance inst = MakeInstance(gameDir);
+
+        SessionRecord? s = RollbackService.Session(gameDir, world, sessionId);
+        if (s == null)
+        {
+            Console.Error.WriteLine("找不到会话: " + sessionId);
+            return 1;
+        }
+        List<BlockChange> changes = s.Operations.Where(o => ids.Contains(o.Id)).SelectMany(o => o.Changes).ToList();
+        SnapshotStore store = RollbackService.StoreFor(gameDir, world);
+        BlockStateTable table = RollbackService.TableFor(store);
+        RollbackPlan plan;
+        using (HeadWorld head = new HeadWorld(store.WorldPath, table))
+        {
+            plan = RollbackPlanner.Plan(changes, head, mode);
+        }
+        plan.OperationIds = ids.ToList();
+        Console.WriteLine($"计划: 写入 {plan.Writes.Count} / 已是目标 {plan.AlreadyDone} / 冲突 {plan.Conflicts.Count}");
+        RollbackApplyResult result = RollbackService.Apply(inst, world, plan, (m, d, t) => Console.WriteLine($"  {m} [{d}/{t}]"), Console.WriteLine);
+        Console.WriteLine($"结果: 写回 {result.BlocksWritten} 块，方块实体 {result.BlockEntitiesWritten}，区域 {result.RegionsTouched}");
+        foreach (string e in result.Errors) Console.Error.WriteLine("  错误: " + e);
+        return result.Ok ? 0 : 1;
+    }
+
+    private static int UndoCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        Instance inst = MakeInstance(gameDir);
+        List<SessionRecord> sessions = RollbackService.Sessions(gameDir, world);
+        SessionRecord? last = sessions.FirstOrDefault(s => s.IsRollback);
+        if (last == null)
+        {
+            Console.Error.WriteLine("没有可撤销的回滚");
+            return 1;
+        }
+        SessionRecord? full = RollbackService.Session(gameDir, world, last.Id);
+        if (full == null)
+        {
+            Console.Error.WriteLine("回滚会话读不出来");
+            return 1;
+        }
+        List<BlockChange> changes = full.Operations.SelectMany(o => o.Changes).ToList();
+        SnapshotStore store = RollbackService.StoreFor(gameDir, world);
+        BlockStateTable table = RollbackService.TableFor(store);
+        RollbackPlan plan;
+        using (HeadWorld head = new HeadWorld(store.WorldPath, table))
+        {
+            plan = RollbackPlanner.Plan(changes, head, "skip");
+        }
+        plan.OperationIds = full.Operations.Select(o => o.Id).ToList();
+        Console.WriteLine($"撤销 {last.Id}: 写入 {plan.Writes.Count} / 冲突 {plan.Conflicts.Count}");
+        RollbackApplyResult result = RollbackService.Apply(inst, world, plan, null, Console.WriteLine);
+        Console.WriteLine($"结果: 写回 {result.BlocksWritten} 块");
+        foreach (string e in result.Errors) Console.Error.WriteLine("  错误: " + e);
+        return result.Ok ? 0 : 1;
+    }
+
+    private static int Dump(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string worldDir = Path.Combine(gameDir, "saves", world);
+        Console.WriteLine("世界目录: " + worldDir);
+        if (!Directory.Exists(worldDir))
+        {
+            Console.Error.WriteLine("不存在");
+            return 1;
+        }
+        SnapshotSyncPublic.ReadLevelDat(worldDir, out int dv, out string gv);
+        Console.WriteLine($"DataVersion={dv}  Version={gv}");
+        foreach (string d in new[] { "", "DIM-1", "DIM1" })
+        {
+            string dir = d.Length == 0 ? Path.Combine(worldDir, "region") : Path.Combine(worldDir, d, "region");
+            if (!Directory.Exists(dir)) continue;
+            int files = Directory.EnumerateFiles(dir, "*.mca").Count();
+            Console.WriteLine($"  {(d.Length == 0 ? "overworld" : d)}: {files} 个 region");
+        }
+        return 0;
+    }
+
+    private static string Need(string[] args, int i, string what)
+    {
+        if (args.Length <= i || string.IsNullOrWhiteSpace(args[i]))
+        {
+            Console.Error.WriteLine("缺少参数 " + what);
+            PrintUsage();
+            Environment.Exit(2);
+        }
+        return args[i];
+    }
+}
+
+/// <summary>暴露给命令行的小工具。</summary>
+internal static class SnapshotSyncPublic
+{
+    public static void ReadLevelDat(string worldDir, out int dataVersion, out string gameVersion)
+    {
+        dataVersion = 0;
+        gameVersion = "";
+        string path = Path.Combine(worldDir, "level.dat");
+        if (!File.Exists(path)) return;
+        Sync.LevelDat? ld = Sync.LevelDat.ReadFile(path);
+        if (ld == null) return;
+        dataVersion = ld.DataVersion;
+        gameVersion = ld.VersionName ?? "";
+    }
+}

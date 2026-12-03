@@ -1,0 +1,185 @@
+// 写回（§12）：只在游戏没运行时动存档；整档备份由调用方先做。
+// 逐个 region 文件重写受影响区块，最后紧凑重排 + 原子替换（RegionFile.Save 负责）。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using TipCL.Core.Launcher.Rollback.Anvil;
+using TipCL.Core.Launcher.Rollback.Nbt;
+
+namespace TipCL.Core.Launcher.Rollback;
+
+public sealed class RollbackApplyResult
+{
+    public int BlocksWritten;
+    public int BlockEntitiesWritten;
+    public int RegionsTouched;
+    public List<string> Errors = new List<string>();
+    public bool Ok => Errors.Count == 0;
+}
+
+public static class RollbackApplier
+{
+    /// <summary>
+    /// 独占打开世界的 session.lock：游戏在跑时这个文件被 Java 进程锁着。
+    /// 成功返回真正持锁的句柄，调用方用完要 Dispose。
+    /// </summary>
+    public static FileStream? TryAcquireWorldLock(string worldDir)
+    {
+        string path = Path.Combine(worldDir, "session.lock");
+        try
+        {
+            Directory.CreateDirectory(worldDir);
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 执行回滚计划。先做三方比对的二次校验（写之前再读一次 Head），
+    /// 然后按 region 分组改写。任何异常都记进 Errors，不吞掉。
+    /// </summary>
+    public static RollbackApplyResult Apply(RollbackPlan plan, string worldDir, BlockStateTable table,
+        Action<string, long, long>? onProgress = null, bool verifyHead = true)
+    {
+        RollbackApplyResult result = new RollbackApplyResult();
+        if (plan.Writes.Count == 0) return result;
+
+        HeadWorld head = new HeadWorld(worldDir, table);
+        try
+        {
+            if (verifyHead)
+            {
+                int drifted = 0;
+                foreach (PlannedWrite w in plan.Writes)
+                {
+                    try
+                    {
+                        int now = head.GetBlock(w.Change.Dimension, w.Change.X, w.Change.Y, w.Change.Z);
+                        if (now != w.HeadState) drifted++;
+                    }
+                    catch (RollbackChunkMissingException)
+                    {
+                        drifted++;
+                    }
+                }
+                if (drifted > 0)
+                {
+                    result.Errors.Add($"写回前复核发现 {drifted} 处状态已改变，已中止（请重新生成回滚计划）");
+                    return result;
+                }
+            }
+        }
+        finally
+        {
+            head.Dispose();
+        }
+
+        var byRegion = plan.Writes
+            .GroupBy(w => new
+            {
+                Dim = w.Change.Dimension,
+                Rx = w.Change.X >> 9,
+                Rz = w.Change.Z >> 9,
+            })
+            .ToList();
+
+        long doneRegions = 0;
+        foreach (var regionGroup in byRegion)
+        {
+            string path = Path.Combine(Dimensions.RegionDir(worldDir, regionGroup.Key.Dim),
+                "r." + regionGroup.Key.Rx + "." + regionGroup.Key.Rz + ".mca");
+            if (!File.Exists(path))
+            {
+                result.Errors.Add("区域文件不存在: " + path);
+                continue;
+            }
+            try
+            {
+                using RegionFile region = RegionFile.Open(path);
+                foreach (var chunkGroup in regionGroup.GroupBy(w => new
+                {
+                    Cx = w.Change.X >> 4,
+                    Cz = w.Change.Z >> 4,
+                }))
+                {
+                    int lx = chunkGroup.Key.Cx & 31;
+                    int lz = chunkGroup.Key.Cz & 31;
+                    if (!region.HasChunk(lx, lz))
+                    {
+                        result.Errors.Add($"区块不存在，跳过: {regionGroup.Key.Dim} {chunkGroup.Key.Cx},{chunkGroup.Key.Cz}");
+                        continue;
+                    }
+                    byte[]? raw = region.ReadChunkRaw(lx, lz);
+                    if (raw == null)
+                    {
+                        result.Errors.Add($"区块读不出来: {regionGroup.Key.Dim} {chunkGroup.Key.Cx},{chunkGroup.Key.Cz}");
+                        continue;
+                    }
+                    DecodedChunk chunk = ChunkCodec.Decode((NbtCompound)NbtIo.Read(raw), table);
+                    foreach (PlannedWrite w in chunkGroup)
+                    {
+                        chunk.SetBlock(w.Change.X & 15, w.Change.Y, w.Change.Z & 15, w.Change.Before);
+                        result.BlocksWritten++;
+                        if (w.WriteBe)
+                        {
+                            ApplyBlockEntity(chunk.Root, w.Change);
+                            result.BlockEntitiesWritten++;
+                        }
+                    }
+                    // 让游戏重算光照（§12.4）；不生效时游戏也会因为缺少光照数据自行补算。
+                    chunk.Root.Set("isLightOn", new NbtByte(0));
+                    NbtCompound outRoot = ChunkCodec.Encode(chunk, table);
+                    byte compression = region.CompressionType(lx, lz);
+                    if (compression == 0 || compression == 4) compression = 2;
+                    region.SetChunk(lx, lz, NbtIo.Write(outRoot), compression);
+                }
+                region.Save();
+                result.RegionsTouched++;
+            }
+            catch (Exception ex)
+            {
+                result.Errors.Add(Path.GetFileName(path) + ": " + ex.Message);
+            }
+            onProgress?.Invoke(Path.GetFileName(path), ++doneRegions, byRegion.Count);
+        }
+        return result;
+    }
+
+    /// <summary>把某个坐标的方块实体换成 BeBefore（null = 删掉）。</summary>
+    private static void ApplyBlockEntity(NbtCompound root, BlockChange change)
+    {
+        NbtList old = root.GetList("block_entities") ?? new NbtList(NbtTagType.Compound);
+        NbtList next = new NbtList(NbtTagType.Compound);
+        foreach (NbtTag t in old.Items)
+        {
+            if (t is NbtCompound be
+                && be.GetInt("x", int.MinValue) == change.X
+                && be.GetInt("y", int.MinValue) == change.Y
+                && be.GetInt("z", int.MinValue) == change.Z)
+            {
+                continue;
+            }
+            next.Add(t);
+        }
+        if (change.BeBefore != null)
+        {
+            NbtTag parsed = NbtIo.Read(change.BeBefore);
+            if (parsed is NbtCompound be)
+            {
+                be.Set("x", new NbtInt(change.X));
+                be.Set("y", new NbtInt(change.Y));
+                be.Set("z", new NbtInt(change.Z));
+                next.Add(be);
+            }
+        }
+        root.Set("block_entities", next);
+    }
+}

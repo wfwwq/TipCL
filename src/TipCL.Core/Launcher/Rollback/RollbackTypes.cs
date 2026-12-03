@@ -79,6 +79,18 @@ public sealed class BlockChange
     /// <summary>被噪声规则认定为自然变化（默认不回滚，但保留在记录里）。</summary>
     public bool Natural;
 
+    /// <summary>路线 B：会话内序号（排序 / 去重）。</summary>
+    public long? Seq;
+
+    /// <summary>路线 B：毫秒时间戳。</summary>
+    public long? TimeMs;
+
+    /// <summary>路线 B：来源串（player.break / explosion / command / natural …）。</summary>
+    public string? Cause;
+
+    /// <summary>路线 B：玩家名（没有就 null）。</summary>
+    public string? Actor;
+
     public int ChunkX => X >> 4;
     public int ChunkZ => Z >> 4;
 
@@ -113,6 +125,16 @@ public sealed class WorldOperation
 
     /// <summary>出现最多的几种方块（规范名 → 块数），最多 5 条。</summary>
     public List<KeyValuePair<string, int>> TopBlocks = new List<KeyValuePair<string, int>>();
+
+    // —— 混合方案（A+B）加的可选字段：路线 A 产出时留默认值 ——
+    public string SessionId = "";
+    public OperationKind Kind = OperationKind.Mixed;
+    public SourceKind Source = SourceKind.SnapshotDiff;
+    public Confidence Confidence = Confidence.Medium;
+    public long? StartMs;
+    public long? EndMs;
+    public string? PlayerUuid;
+    public string? PlayerName;
 
     public int BlockCount => Changes.Count;
 
@@ -167,11 +189,22 @@ public sealed class SessionRecord
 
     public List<WorldOperation> Operations = new List<WorldOperation>();
 
+    /// <summary>被噪声规则判定为自然变化、不参与聚类的那些 Change（默认不回滚）。</summary>
+    public List<BlockChange> NaturalChanges = new List<BlockChange>();
+
     /// <summary>diff 是否算完；算完但没有变化时也为 true。</summary>
     public bool Analyzed;
 
     /// <summary>算完 diff 后的说明（错误、暂不支持等）。</summary>
     public string Note = "";
+
+    // —— 混合方案（A+B）——
+    public string WorldId = "";
+    public SourceKind Source = SourceKind.SnapshotDiff;
+    public SessionHealth Health = SessionHealth.Unverified;
+
+    /// <summary>对账发现的「日志没记到的变化」，单独一组，默认不勾选。</summary>
+    public List<WorldOperation> Unrecorded = new List<WorldOperation>();
 }
 
 /// <summary>冲突：Head 既不是 before 也不是 after。</summary>

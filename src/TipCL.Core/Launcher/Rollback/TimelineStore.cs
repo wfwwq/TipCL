@@ -1,0 +1,315 @@
+// 时间线持久化（§4 TimelineStore）：索引在 timeline.json，每个会话的变更块单独落 changes/<id>.json，
+// 这样列表页不用把几万条坐标读进内存。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace TipCL.Core.Launcher.Rollback;
+
+public static class TimelineStore
+{
+    public static string TimelinePath(SnapshotStore store) => Path.Combine(store.Root, "timeline.json");
+
+    public static List<SessionRecord> LoadSessions(SnapshotStore store)
+    {
+        List<SessionRecord> list = new List<SessionRecord>();
+        string path = TimelinePath(store);
+        if (!File.Exists(path)) return list;
+        try
+        {
+            if (Utils.ReadJson(path) is PyDict d && d.Get("sessions") is IEnumerable<object> sessions)
+            {
+                foreach (object o in sessions)
+                {
+                    if (o is PyDict sd) list.Add(SessionFromJson(sd));
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        list.Sort((a, b) => b.StartedAt.CompareTo(a.StartedAt));
+        return list;
+    }
+
+    public static void SaveSessions(SnapshotStore store, IEnumerable<SessionRecord> sessions)
+    {
+        List<object> outList = new List<object>();
+        foreach (SessionRecord s in sessions.OrderByDescending(x => x.StartedAt)) outList.Add(SessionToJson(s));
+        Utils.WriteJson(TimelinePath(store), PyDict.Of("world", store.WorldName, "sessions", outList));
+    }
+
+    public static void Upsert(SnapshotStore store, SessionRecord session)
+    {
+        List<SessionRecord> all = LoadSessions(store);
+        all.RemoveAll(s => s.Id == session.Id);
+        all.Add(session);
+        SaveSessions(store, all);
+    }
+
+    public static void Delete(SnapshotStore store, string sessionId)
+    {
+        List<SessionRecord> all = LoadSessions(store);
+        all.RemoveAll(s => s.Id == sessionId);
+        SaveSessions(store, all);
+        string changes = Path.Combine(store.ChangesDir, sessionId + ".json");
+        try { if (File.Exists(changes)) File.Delete(changes); } catch (Exception) { }
+    }
+
+    /// <summary>读一个会话的完整变更块（operations 的 Changes 会被填回）。</summary>
+    public static SessionRecord? LoadFull(SnapshotStore store, string sessionId)
+    {
+        SessionRecord? s = LoadSessions(store).FirstOrDefault(x => x.Id == sessionId);
+        if (s == null) return null;
+        string path = Path.Combine(store.ChangesDir, sessionId + ".json");
+        if (!File.Exists(path)) return s;
+        try
+        {
+            if (Utils.ReadJson(path) is not PyDict d) return s;
+            if (d.Get("operations") is PyDict ops)
+            {
+                foreach (string opId in ops.Keys)
+                {
+                    WorldOperation? op = s.Operations.FirstOrDefault(o => o.Id == opId);
+                    if (op == null) continue;
+                    op.Changes = ReadChanges(ops.Get(opId));
+                }
+            }
+            if (d.Get("natural") is IEnumerable<object> nat)
+            {
+                s.NaturalChanges = ReadChanges(nat);
+            }
+            if (d.Get("unrecorded_ops") is IEnumerable<object> unrec)
+            {
+                foreach (object o in unrec)
+                {
+                    if (o is PyDict od) s.Unrecorded.Add(OperationFromJson(od));
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return s;
+    }
+
+    public static void SaveFull(SnapshotStore store, SessionRecord session)
+    {
+        PyDict ops = new PyDict();
+        foreach (WorldOperation op in session.Operations) ops[op.Id] = WriteChanges(op.Changes);
+        List<object> nat = WriteChanges(session.NaturalChanges);
+        List<object> unrec = UnrecordedJson(session.Unrecorded);
+        Utils.WriteJson(Path.Combine(store.ChangesDir, session.Id + ".json"),
+            PyDict.Of("id", session.Id, "operations", ops, "natural", nat, "unrecorded_ops", unrec));
+        Upsert(store, session);
+    }
+
+    private static List<object> UnrecordedJson(IEnumerable<WorldOperation> ops)
+    {
+        List<object> list = new List<object>();
+        foreach (WorldOperation op in ops) list.Add(OperationToJson(op));
+        return list;
+    }
+
+    private static List<object> WriteChanges(IEnumerable<BlockChange> changes)
+    {
+        List<object> list = new List<object>();
+        foreach (BlockChange c in changes)
+        {
+            PyDict d = PyDict.Of(
+                "x", (long)c.X, "y", (long)c.Y, "z", (long)c.Z,
+                "b", (long)c.Before, "a", (long)c.After);
+            if (c.BeBefore != null) d["bb"] = Convert.ToBase64String(c.BeBefore);
+            if (c.BeAfter != null) d["ba"] = Convert.ToBase64String(c.BeAfter);
+            if (c.Natural) d["n"] = true;
+            if (c.Seq.HasValue) d["q"] = c.Seq.Value;
+            if (c.TimeMs.HasValue) d["ts"] = c.TimeMs.Value;
+            if (!string.IsNullOrEmpty(c.Cause)) d["c"] = c.Cause!;
+            if (!string.IsNullOrEmpty(c.Actor)) d["p"] = c.Actor!;
+            if (!string.IsNullOrEmpty(c.Dimension) && c.Dimension != Dimensions.Overworld) d["d"] = c.Dimension;
+            list.Add(d);
+        }
+        return list;
+    }
+
+    private static List<BlockChange> ReadChanges(object? raw)
+    {
+        List<BlockChange> list = new List<BlockChange>();
+        if (raw is not IEnumerable<object> items) return list;
+        foreach (object o in items)
+        {
+            if (o is not PyDict d) continue;
+            BlockChange c = new BlockChange
+            {
+                Dimension = Py.Str(Py.Or(d.Get("d"), Dimensions.Overworld)),
+                X = (int)Py.Int(Py.Or(d.Get("x"), 0L)),
+                Y = (int)Py.Int(Py.Or(d.Get("y"), 0L)),
+                Z = (int)Py.Int(Py.Or(d.Get("z"), 0L)),
+                Before = (int)Py.Int(Py.Or(d.Get("b"), 0L)),
+                After = (int)Py.Int(Py.Or(d.Get("a"), 0L)),
+                Natural = Py.Truthy(d.Get("n")),
+                Seq = d.Get("q") is null ? null : Py.Int(d.Get("q")),
+                TimeMs = d.Get("ts") is null ? null : Py.Int(d.Get("ts")),
+                Cause = d.Get("c") is string cs ? cs : null,
+                Actor = d.Get("p") is string ps ? ps : null,
+            };
+            if (d.Get("bb") is string bb) { try { c.BeBefore = Convert.FromBase64String(bb); } catch (Exception) { } }
+            if (d.Get("ba") is string ba) { try { c.BeAfter = Convert.FromBase64String(ba); } catch (Exception) { } }
+            list.Add(c);
+        }
+        return list;
+    }
+
+    public static PyDict SessionToJson(SessionRecord s)
+    {
+        List<object> ops = new List<object>();
+        foreach (WorldOperation op in s.Operations) ops.Add(OperationToJson(op));
+        return PyDict.Of(
+            "id", s.Id,
+            "world", s.WorldName,
+            "world_path", s.WorldPath,
+            "started", s.StartedAt,
+            "ended", s.EndedAt,
+            "data_version", (long)s.DataVersion,
+            "game_version", s.GameVersion,
+            "is_rollback", s.IsRollback,
+            "rollback_of", s.RollbackOf,
+            "snapshot", s.SnapshotId,
+            "change_count", (long)s.ChangeCount,
+            "natural_count", (long)s.NaturalCount,
+            "new_chunks", (long)s.NewChunkCount,
+            "analyzed", s.Analyzed,
+            "note", s.Note,
+            "world_id", s.WorldId,
+            "source", (long)(int)s.Source,
+            "health", (long)(int)s.Health,
+            "unrecorded", UnrecordedJson(s.Unrecorded),
+            "operations", ops);
+    }
+
+    public static SessionRecord SessionFromJson(PyDict d)
+    {
+        SessionRecord s = new SessionRecord
+        {
+            Id = Py.Str(Py.Or(d.Get("id"), "")),
+            WorldName = Py.Str(Py.Or(d.Get("world"), "")),
+            WorldPath = Py.Str(Py.Or(d.Get("world_path"), "")),
+            StartedAt = Py.Int(Py.Or(d.Get("started"), 0L)),
+            EndedAt = Py.Int(Py.Or(d.Get("ended"), 0L)),
+            DataVersion = (int)Py.Int(Py.Or(d.Get("data_version"), 0L)),
+            GameVersion = Py.Str(Py.Or(d.Get("game_version"), "")),
+            IsRollback = Py.Truthy(d.Get("is_rollback")),
+            RollbackOf = Py.Str(Py.Or(d.Get("rollback_of"), "")),
+            SnapshotId = Py.Str(Py.Or(d.Get("snapshot"), "")),
+            ChangeCount = (int)Py.Int(Py.Or(d.Get("change_count"), 0L)),
+            NaturalCount = (int)Py.Int(Py.Or(d.Get("natural_count"), 0L)),
+            NewChunkCount = (int)Py.Int(Py.Or(d.Get("new_chunks"), 0L)),
+            Analyzed = Py.Truthy(d.Get("analyzed")),
+            Note = Py.Str(Py.Or(d.Get("note"), "")),
+            WorldId = Py.Str(Py.Or(d.Get("world_id"), "")),
+            Source = (SourceKind)(int)Py.Int(Py.Or(d.Get("source"), 0L)),
+            Health = (SessionHealth)(int)Py.Int(Py.Or(d.Get("health"), 0L)),
+        };
+        if (d.Get("unrecorded") is IEnumerable<object> unrec)
+        {
+            foreach (object o in unrec)
+            {
+                if (o is PyDict od) s.Unrecorded.Add(OperationFromJson(od));
+            }
+        }
+        if (d.Get("operations") is IEnumerable<object> ops)
+        {
+            foreach (object o in ops)
+            {
+                if (o is PyDict od) s.Operations.Add(OperationFromJson(od));
+            }
+        }
+        return s;
+    }
+
+    private static PyDict OperationToJson(WorldOperation op)
+    {
+        PyDict counts = new PyDict();
+        foreach (KeyValuePair<BlockCategory, int> kv in op.CategoryCounts) counts[((int)kv.Key).ToString()] = (long)kv.Value;
+        List<object> top = new List<object>();
+        foreach (KeyValuePair<string, int> kv in op.TopBlocks)
+        {
+            List<object> pair = new List<object>();
+            pair.Add(kv.Key);
+            pair.Add((long)kv.Value);
+            top.Add(pair);
+        }
+        List<object> bbox = new List<object>();
+        bbox.Add((long)op.MinX); bbox.Add((long)op.MinY); bbox.Add((long)op.MinZ);
+        bbox.Add((long)op.MaxX); bbox.Add((long)op.MaxY); bbox.Add((long)op.MaxZ);
+        return PyDict.Of(
+            "id", op.Id,
+            "name", op.Name,
+            "category", (long)(int)op.Category,
+            "dim", op.Dimension,
+            "placed", (long)op.Placed,
+            "removed", (long)op.Removed,
+            "count", (long)op.BlockCount,
+            "bbox", bbox,
+            "counts", counts,
+            "top", top,
+            "session", op.SessionId,
+            "kind", (long)(int)op.Kind,
+            "source", (long)(int)op.Source,
+            "confidence", (long)(int)op.Confidence,
+            "start", op.StartMs.HasValue ? op.StartMs.Value : (long?)null,
+            "end", op.EndMs.HasValue ? op.EndMs.Value : (long?)null,
+            "player_uuid", op.PlayerUuid,
+            "player", op.PlayerName);
+    }
+
+    private static WorldOperation OperationFromJson(PyDict d)
+    {
+        WorldOperation op = new WorldOperation
+        {
+            Id = Py.Str(Py.Or(d.Get("id"), "")),
+            Name = Py.Str(Py.Or(d.Get("name"), "")),
+            Category = (BlockCategory)(int)Py.Int(Py.Or(d.Get("category"), 0L)),
+            Dimension = Py.Str(Py.Or(d.Get("dim"), Dimensions.Overworld)),
+            Placed = (int)Py.Int(Py.Or(d.Get("placed"), 0L)),
+            Removed = (int)Py.Int(Py.Or(d.Get("removed"), 0L)),
+            SessionId = Py.Str(Py.Or(d.Get("session"), "")),
+            Kind = (OperationKind)(int)Py.Int(Py.Or(d.Get("kind"), 0L)),
+            Source = (SourceKind)(int)Py.Int(Py.Or(d.Get("source"), 0L)),
+            Confidence = (Confidence)(int)Py.Int(Py.Or(d.Get("confidence"), 1L)),
+        };
+        if (d.Get("start") is not null) op.StartMs = Py.Int(d.Get("start"));
+        if (d.Get("end") is not null) op.EndMs = Py.Int(d.Get("end"));
+        if (d.Get("player_uuid") is string pu) op.PlayerUuid = pu;
+        if (d.Get("player") is string pn) op.PlayerName = pn;
+        if (d.Get("bbox") is IEnumerable<object> bbox)
+        {
+            long[] v = bbox.Select(Py.Int).ToArray();
+            if (v.Length >= 6)
+            {
+                op.MinX = (int)v[0]; op.MinY = (int)v[1]; op.MinZ = (int)v[2];
+                op.MaxX = (int)v[3]; op.MaxY = (int)v[4]; op.MaxZ = (int)v[5];
+            }
+        }
+        if (d.Get("counts") is PyDict counts)
+        {
+            foreach (string k in counts.Keys)
+            {
+                if (int.TryParse(k, out int cat)) op.CategoryCounts[(BlockCategory)cat] = (int)Py.Int(counts[k]);
+            }
+        }
+        if (d.Get("top") is IEnumerable<object> top)
+        {
+            foreach (object o in top)
+            {
+                if (o is IEnumerable<object> pair)
+                {
+                    object[] arr = pair.ToArray();
+                    if (arr.Length >= 2) op.TopBlocks.Add(new KeyValuePair<string, int>(Py.Str(arr[0]), (int)Py.Int(arr[1])));
+                }
+            }
+        }
+        return op;
+    }
+}

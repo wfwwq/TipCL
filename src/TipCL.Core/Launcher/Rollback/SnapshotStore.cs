@@ -1,0 +1,326 @@
+// 快照仓库（§6）：内容寻址存放 region 文件，只复制变化过的文件。
+// 布局：<实例>/backups/timemachine/<世界名>/
+//   objects/<sha 前两位>/<sha>.mca   内容块
+//   sessions/<会话 id>.json          该会话的基线清单（相对路径 → sha256 + size + mtime）
+//   states.idx                       方块状态 intern 表（时间线里存 id，必须跨进程稳定）
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+
+namespace TipCL.Core.Launcher.Rollback;
+
+public sealed class SnapshotFile
+{
+    public string Sha = "";
+    public long Size;
+    public long MTime;
+}
+
+public sealed class SnapshotManifest
+{
+    public string Id = "";
+    public string WorldName = "";
+    public string WorldPath = "";
+    public string GameVersion = "";
+    public int DataVersion;
+    public long CreatedAt;
+
+    /// <summary>世界目录内的相对路径（正斜杠）→ 文件指纹。只含 level.dat 与各维度 region/*.mca。</summary>
+    public Dictionary<string, SnapshotFile> Files = new Dictionary<string, SnapshotFile>(StringComparer.Ordinal);
+
+    public PyDict ToJson()
+    {
+        PyDict files = new PyDict();
+        foreach (KeyValuePair<string, SnapshotFile> kv in Files)
+        {
+            files[kv.Key] = PyDict.Of("sha", kv.Value.Sha, "size", kv.Value.Size, "mtime", kv.Value.MTime);
+        }
+        return PyDict.Of(
+            "id", Id,
+            "world", WorldName,
+            "world_path", WorldPath,
+            "game_version", GameVersion,
+            "data_version", (long)DataVersion,
+            "created_at", CreatedAt,
+            "files", files);
+    }
+
+    public static SnapshotManifest FromJson(PyDict d)
+    {
+        SnapshotManifest m = new SnapshotManifest
+        {
+            Id = Py.Str(Py.Or(d.Get("id"), "")),
+            WorldName = Py.Str(Py.Or(d.Get("world"), "")),
+            WorldPath = Py.Str(Py.Or(d.Get("world_path"), "")),
+            GameVersion = Py.Str(Py.Or(d.Get("game_version"), "")),
+            DataVersion = (int)Py.Int(Py.Or(d.Get("data_version"), 0L)),
+            CreatedAt = Py.Int(Py.Or(d.Get("created_at"), 0L)),
+        };
+        if (d.Get("files") is PyDict files)
+        {
+            foreach (string key in files.Keys)
+            {
+                if (files[key] is not PyDict f) continue;
+                m.Files[key] = new SnapshotFile
+                {
+                    Sha = Py.Str(Py.Or(f.Get("sha"), "")),
+                    Size = Py.Int(Py.Or(f.Get("size"), 0L)),
+                    MTime = Py.Int(Py.Or(f.Get("mtime"), 0L)),
+                };
+            }
+        }
+        return m;
+    }
+}
+
+public sealed class SnapshotStore
+{
+    public string Root { get; }
+    public string ObjectsDir => Path.Combine(Root, "objects");
+    public string SessionsDir => Path.Combine(Root, "sessions");
+    public string ChangesDir => Path.Combine(Root, "changes");
+    public string StatesPath => Path.Combine(Root, "states.idx");
+    public string WorldName { get; }
+    public string WorldPath { get; }
+
+    public SnapshotStore(string instanceDir, string worldName, string worldPath)
+    {
+        WorldName = worldName;
+        WorldPath = worldPath;
+        Root = Path.Combine(instanceDir, "backups", "timemachine", SafeName(worldName));
+        Directory.CreateDirectory(ObjectsDir);
+        Directory.CreateDirectory(SessionsDir);
+        Directory.CreateDirectory(ChangesDir);
+    }
+
+    private static string SafeName(string name)
+    {
+        char[] bad = Path.GetInvalidFileNameChars();
+        System.Text.StringBuilder sb = new System.Text.StringBuilder(name.Length);
+        foreach (char c in name) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
+        string s = sb.ToString().Trim();
+        return s.Length == 0 ? "world" : s;
+    }
+
+    public string ObjectPath(string sha)
+    {
+        if (string.IsNullOrEmpty(sha) || sha.Length < 2) return Path.Combine(ObjectsDir, "invalid");
+        return Path.Combine(ObjectsDir, sha.Substring(0, 2), sha + ".mca");
+    }
+
+    /// <summary>世界目录里要参与快照的文件（level.dat + 各维度 region/*.mca），返回相对路径。</summary>
+    public static List<string> EnumerateWorldFiles(string worldDir)
+    {
+        List<string> list = new List<string>();
+        string level = Path.Combine(worldDir, "level.dat");
+        if (File.Exists(level)) list.Add("level.dat");
+        foreach (string regionDir in RegionDirs(worldDir))
+        {
+            if (!Directory.Exists(regionDir)) continue;
+            string rel = Rel(worldDir, regionDir).Replace('\\', '/');
+            foreach (string f in Directory.EnumerateFiles(regionDir, "*.mca"))
+            {
+                string name = Path.GetFileName(f);
+                if (name.StartsWith("r.", StringComparison.Ordinal) || name.EndsWith(".mca", StringComparison.Ordinal))
+                {
+                    list.Add((rel.Length == 0 ? "" : rel + "/") + name);
+                }
+            }
+        }
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
+    internal static IEnumerable<string> RegionDirs(string worldDir)
+    {
+        yield return Path.Combine(worldDir, "region");
+        yield return Path.Combine(worldDir, "DIM-1", "region");
+        yield return Path.Combine(worldDir, "DIM1", "region");
+        string dims = Path.Combine(worldDir, "dimensions");
+        if (Directory.Exists(dims))
+        {
+            foreach (string ns in Directory.EnumerateDirectories(dims))
+            {
+                foreach (string name in Directory.EnumerateDirectories(ns))
+                {
+                    yield return Path.Combine(name, "region");
+                }
+            }
+        }
+    }
+
+    private static string Rel(string root, string path)
+    {
+        string r = Path.GetFullPath(root);
+        string p = Path.GetFullPath(path);
+        if (!r.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)) r += Path.DirectorySeparatorChar;
+        return p.StartsWith(r, StringComparison.OrdinalIgnoreCase) ? p.Substring(r.Length) : p;
+    }
+
+    public static string Sha256File(string path)
+    {
+        using FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 16);
+        using SHA256 sha = SHA256.Create();
+        byte[] hash = sha.ComputeHash(fs);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// 拍一次基线快照。上一份清单里 size+mtime 相同的文件直接沿用 sha（§6.4 加速）。
+    /// </summary>
+    public SnapshotManifest TakeSnapshot(string worldDir, string id, SnapshotManifest? previous, Action<string, long, long>? onProgress = null)
+    {
+        SnapshotManifest m = new SnapshotManifest
+        {
+            Id = id,
+            WorldName = WorldName,
+            WorldPath = worldDir,
+            CreatedAt = (long)Py.Time(),
+        };
+        SnapshotSync.ReadLevelDat(worldDir, out int dataVersion, out string gameVersion);
+        m.DataVersion = dataVersion;
+        m.GameVersion = gameVersion;
+
+        List<string> files = EnumerateWorldFiles(worldDir);
+        long done = 0;
+        foreach (string rel in files)
+        {
+            string abs = Path.Combine(worldDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            FileInfo fi = new FileInfo(abs);
+            long mtime = fi.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerSecond;
+            SnapshotFile sf = new SnapshotFile { Size = fi.Length, MTime = mtime };
+            bool reused = previous != null
+                && previous.Files.TryGetValue(rel, out SnapshotFile? old)
+                && old != null && old.Size == sf.Size && old.MTime == sf.MTime && old.Sha.Length > 0
+                && File.Exists(ObjectPath(old.Sha));
+            sf.Sha = reused ? previous!.Files[rel].Sha : Sha256File(abs);
+            string obj = ObjectPath(sf.Sha);
+            if (!File.Exists(obj))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(obj)!);
+                string tmp = obj + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                File.Copy(abs, tmp, overwrite: true);
+                try { File.Move(tmp, obj, overwrite: true); }
+                catch (IOException) { if (File.Exists(tmp)) File.Delete(tmp); }
+            }
+            m.Files[rel] = sf;
+            onProgress?.Invoke(rel, ++done, files.Count);
+        }
+        SaveManifest(m);
+        return m;
+    }
+
+    public void SaveManifest(SnapshotManifest m)
+    {
+        Directory.CreateDirectory(SessionsDir);
+        string path = Path.Combine(SessionsDir, m.Id + ".json");
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, PyJson.DumpsU(m.ToJson(), 1));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    public SnapshotManifest? LoadManifest(string id)
+    {
+        string path = Path.Combine(SessionsDir, id + ".json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            return Py.Or(Utils.ReadJson(path), null) is PyDict d ? SnapshotManifest.FromJson(d) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>按创建时间倒序的清单（新的在前）。</summary>
+    public List<SnapshotManifest> ListManifests()
+    {
+        List<SnapshotManifest> list = new List<SnapshotManifest>();
+        if (!Directory.Exists(SessionsDir)) return list;
+        foreach (string f in Directory.EnumerateFiles(SessionsDir, "*.json"))
+        {
+            try
+            {
+                if (Utils.ReadJson(f) is PyDict d) list.Add(SnapshotManifest.FromJson(d));
+            }
+            catch (Exception)
+            {
+            }
+        }
+        list.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
+        return list;
+    }
+
+    /// <summary>最近一份（拍新快照时用来复用哈希）。</summary>
+    public SnapshotManifest? Latest()
+    {
+        List<SnapshotManifest> all = ListManifests();
+        return all.Count > 0 ? all[0] : null;
+    }
+
+    /// <summary>引用计数回收：只留被任何清单引用的对象（§6.3）。</summary>
+    public long CollectGarbage(ISet<string> keepManifests)
+    {
+        HashSet<string> referenced = new HashSet<string>(StringComparer.Ordinal);
+        long freed = 0;
+        foreach (SnapshotManifest m in ListManifests())
+        {
+            if (keepManifests.Count > 0 && !keepManifests.Contains(m.Id)) continue;
+            foreach (SnapshotFile f in m.Files.Values) referenced.Add(f.Sha);
+        }
+        if (!Directory.Exists(ObjectsDir)) return 0;
+        foreach (string dir in Directory.EnumerateDirectories(ObjectsDir))
+        {
+            foreach (string f in Directory.EnumerateFiles(dir, "*.mca"))
+            {
+                string sha = Path.GetFileNameWithoutExtension(f);
+                if (referenced.Contains(sha)) continue;
+                try { freed += new FileInfo(f).Length; File.Delete(f); }
+                catch (Exception) { }
+            }
+        }
+        return freed;
+    }
+
+    /// <summary>磁盘占用（对象 + 清单）。</summary>
+    public long DiskUsage()
+    {
+        long total = 0;
+        try
+        {
+            foreach (string f in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+            {
+                try { total += new FileInfo(f).Length; } catch (Exception) { }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return total;
+    }
+}
+
+internal static class SnapshotSync
+{
+    /// <summary>读 level.dat 的 DataVersion / Version.Name（失败给 0 / 空）。</summary>
+    public static void ReadLevelDat(string worldDir, out int dataVersion, out string gameVersion)
+    {
+        dataVersion = 0;
+        gameVersion = "";
+        string path = Path.Combine(worldDir, "level.dat");
+        if (!File.Exists(path)) return;
+        try
+        {
+            Sync.LevelDat ld = Sync.LevelDat.ReadFile(path);
+            if (ld == null) return;
+            dataVersion = ld.DataVersion;
+            gameVersion = ld.VersionName ?? "";
+        }
+        catch (Exception)
+        {
+        }
+    }
+}
