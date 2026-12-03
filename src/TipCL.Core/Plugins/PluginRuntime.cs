@@ -308,21 +308,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	public void ShutdownHost()
 	{
 		NodeHostProcess h;
-<<<<<<< HEAD
 		List<string> wasLoaded;
-=======
-		List<string> lost;
->>>>>>> tm/api-v2-tasks-worlds
 		lock (_lock)
 		{
 			h = _host;
 			_host = null;
 			_hostState = "stopped";
-<<<<<<< HEAD
 			wasLoaded = _loaded.ToList();
-=======
-			lost = _loaded.ToList();
->>>>>>> tm/api-v2-tasks-worlds
 			_loaded.Clear();
 			_wanted.Clear();
 			_subs.Clear();
@@ -330,16 +322,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_restartBlocked = false;
 			_restart.Reset();
 		}
-<<<<<<< HEAD
-		// 宿主没了，运行时注册的动作也不能留在世界行上（重启后插件会重新注册）。
+		// 宿主没了：运行时注册的动作不能留在世界行上（重启后插件会重新注册），
+		// 没结束的任务也要标失败，否则任务列表里会留下永远转圈的条目。
 		foreach (string id in wasLoaded)
 		{
 			PluginActions.UnregisterPlugin(id);
-=======
-		foreach (string id in lost)
-		{
 			FailTasks(id);
->>>>>>> tm/api-v2-tasks-worlds
 		}
 		if (h != null)
 		{
