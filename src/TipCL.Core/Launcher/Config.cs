@@ -193,6 +193,9 @@ public static class Config
 		// 插件市场：索引地址（默认空，由项目方自建）、是否允许安装未审核插件
 		pyDict["plugin_market_indexes"] = new List<object>();
 		pyDict["plugin_allow_unverified"] = false;
+		// 时光机：总开关 + 来源模式（auto / snapshot / companion）。界面在存档管理 → 时光机里切换。
+		pyDict["timemachine.enabled"] = true;
+		pyDict["timemachine.source"] = "auto";
 		return pyDict;
 	}
 

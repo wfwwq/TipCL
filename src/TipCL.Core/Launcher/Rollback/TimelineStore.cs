@@ -82,6 +82,8 @@ public static class TimelineStore
             }
             if (d.Get("unrecorded_ops") is IEnumerable<object> unrec)
             {
+                // 索引里也带着 unrecorded（SessionToJson），这里先清掉再按明细重建，否则每读一次翻一倍。
+                s.Unrecorded.Clear();
                 foreach (object o in unrec)
                 {
                     if (o is PyDict od) s.Unrecorded.Add(OperationFromJson(od));
@@ -278,6 +280,7 @@ public static class TimelineStore
             Kind = (OperationKind)(int)Py.Int(Py.Or(d.Get("kind"), 0L)),
             Source = (SourceKind)(int)Py.Int(Py.Or(d.Get("source"), 0L)),
             Confidence = (Confidence)(int)Py.Int(Py.Or(d.Get("confidence"), 1L)),
+            CountHint = (int)Py.Int(Py.Or(d.Get("count"), 0L)),
         };
         if (d.Get("start") is not null) op.StartMs = Py.Int(d.Get("start"));
         if (d.Get("end") is not null) op.EndMs = Py.Int(d.Get("end"));

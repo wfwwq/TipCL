@@ -1,0 +1,48 @@
+{
+  // 时光机界面巡检（AI3-visual）：存档管理 → 世界行「时光机」→ 来源切换 / 列表 / 点操作定位 / 冲突对话框 → NeoForge 空态。
+  // fixture 会给 .minecraft 的「新的世界」造三条会话（精确记录 / 自动识别 / 回滚）与一条未记录变化。
+  "width": 1180, "height": 820, "theme": "light", "fixture": true, "settleMs": 400,
+  "steps": [
+    { "op": "wait", "ms": 1600 },
+    { "op": "navigate", "page": "instance" },
+    { "op": "wait", "ms": 800 },
+    { "op": "rightclick", "text": "fabric-loader-0.15.11-1.20.1" },
+    { "op": "click", "text": "存档管理..." },
+    { "op": "wait", "ms": 800 },
+    { "op": "shot", "name": "tm-01-saves-with-entry", "note": "存档行多了「时光机」入口" },
+    { "op": "click", "name": "OpenTimeMachine" },
+    { "op": "wait", "ms": 1000 },
+    { "op": "shot", "name": "tm-02-dialog-auto", "note": "自动模式：日志会话显示精确记录，快照会话显示自动识别" },
+    { "op": "click", "name": "TimeMachineSourceSnapshot" },
+    { "op": "wait", "ms": 700 },
+    { "op": "shot", "name": "tm-03-source-snapshot", "note": "切到自动识别后，所有会话标签都变成自动识别" },
+    { "op": "click", "name": "TimeMachineSourceCompanion" },
+    { "op": "wait", "ms": 700 },
+    { "op": "shot", "name": "tm-04-source-companion", "note": "切到精确记录：Fabric + 伴生模组已就绪" },
+    { "op": "click", "text": "橡木小屋" },
+    { "op": "wait", "ms": 700 },
+    { "op": "shot", "name": "tm-05-focus-house", "note": "点操作 → 右侧定位 + 包围盒坐标" },
+    { "op": "click", "name": "TmOpCheck_s1-house" },
+    { "op": "wait", "ms": 700 },
+    { "op": "shot", "name": "tm-06-selected", "note": "勾选后预览出现红框，底部显示已选块数" },
+    { "op": "click", "name": "TimeMachineApplyButton" },
+    { "op": "wait", "ms": 1200 },
+    { "op": "shot", "name": "tm-07-conflicts", "note": "冲突对话框（fake 世界没有真实区块，全部按冲突计算）" },
+    { "op": "click", "text": "取消" },
+    { "op": "wait", "ms": 400 },
+    { "op": "close" },
+    { "op": "close" },
+    { "op": "wait", "ms": 400 },
+    // NeoForge：没有时光机会话 + 精确记录不可用（不是 Fabric）
+    { "op": "click", "text": "NeoForge 整合包" },
+    { "op": "wait", "ms": 900 },
+    { "op": "rightclick", "text": "neoforge-21.1.77" },
+    { "op": "click", "text": "存档管理..." },
+    { "op": "wait", "ms": 700 },
+    { "op": "click", "name": "OpenTimeMachine" },
+    { "op": "wait", "ms": 900 },
+    { "op": "shot", "name": "tm-08-empty-neoforge", "note": "空态 + 精确记录按钮禁用（NeoForge 不支持）" },
+    { "op": "close" },
+    { "op": "close" }
+  ]
+}
