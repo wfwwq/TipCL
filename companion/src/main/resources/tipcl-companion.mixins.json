@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "package": "net.tipcl.companion.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "tipcl-companion-refmap.json",
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "mixins": [
+    "BlockEntitySetChangedMixin",
+    "CommandsMixin",
+    "LevelChunkBlockEntityMixin",
+    "LevelChunkSetBlockStateMixin",
+    "LevelSetBlockMixin",
+    "MinecraftServerMixin",
+    "ServerLevelTickMixin",
+    "cause.BlockItemPlaceMixin",
+    "cause.BucketItemUseMixin",
+    "cause.CommandsCauseMixin",
+    "cause.ExplosionMixin",
+    "cause.ServerPlayerGameModeDestroyMixin",
+    "cause.ServerPlayerGameModeUseMixin"
+  ]
+}
