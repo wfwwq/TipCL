@@ -13,7 +13,9 @@
 
 ### 结论
 
-Build 0 error / 0 warning，Rollback 测试 **83 个用例全部通过**（52 个测试方法，其中 2 个 Theory 展开成 19 个用例）。
+Build 0 error；Rollback 过滤下 **83 个用例全部通过**，其中本次新增 **69 个用例**（52 个测试方法，2 个 Theory 展开成 19 个用例），
+另外 14 个是仓库里本来就有、名字里带 Rollback 的用例（Checkpoint / AiContent3 等），一起跑也全绿。
+新增文件没有引入任何新 warning（`Rollback` 相关的 warning 一条都没有；全解决方案剩下的 41 条 warning 都在 App/Plugin/Api 等既有文件里）。
 设计稿 §16.1 要求的四类用例（NBT 字节级往返、palette 位宽边界、RegionFile 往返 + .mcc 外置、BlockState 规范化）都覆盖到了，
 另加一条宽松上限的性能基线。
 
@@ -42,12 +44,14 @@ Build 0 error / 0 warning，Rollback 测试 **83 个用例全部通过**（52 �
 ```text
 $ cd /workspace/TipCL && dotnet build TipCL.Linux.sln -c Debug --nologo -v q
 Build succeeded.
-    0 Warning(s)
+    41 Warning(s)      # 全部是既有文件（App/Plugin/Api 等），新增的 Rollback 文件 0 条
     0 Error(s)
 
 $ dotnet test tests/TipCL.Tests/TipCL.Tests.csproj -c Debug --nologo -v q --filter FullyQualifiedName~Rollback
 Passed!  - Failed:     0, Passed:    83, Skipped:     0, Total:    83, Duration: 1 s - TipCL.Tests.dll (net8.0)
 ```
+
+只跑本波新增的四个测试类时是 69 个用例全绿（`--filter "FullyQualifiedName~TipCL.Tests.Core.Rollback"`）。
 
 覆盖到的点（对应 §16.1）：
 
