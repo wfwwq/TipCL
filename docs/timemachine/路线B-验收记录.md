@@ -93,7 +93,7 @@ java -Xms1G -Xmx2G   -Dfabric-api.gametest   -Dfabric-api.gametest.report-file=<
 </testsuite>
 ```
 
-> 容器用例的 `time=0.028` 是方法本身的时间；三段 `runAfterDelay` 的断言在方法返回后继续跑，最终计入 batch 总时长。
+> 容器用例的 `time` 只是方法本身的时间；三段 `runAfterDelay` 的断言在方法返回后继续跑，计入 batch 总时长。
 
 ### 2.4 限制
 
