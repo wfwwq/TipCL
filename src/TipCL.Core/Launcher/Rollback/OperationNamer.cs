@@ -1,0 +1,157 @@
+// 时光机（§9.2）：操作命名。纯本地模板，不依赖 AI；AI 命名失败或关闭时用它兜底。
+// 模板：建造 · 橡木木板为主 · 412 块 / 农田 · 小麦 · 96 块 / 挖掘 · 1,203 块 / 红石 · 中继器 · 12 块。
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using TipCL.Core.Launcher.Rollback.Anvil;
+
+namespace TipCL.Core.Launcher.Rollback;
+
+public static class OperationNamer
+{
+    /// <summary>
+    /// 给操作起一个中文短名。已经带名字的操作（例如聚类的「零散改动」）原样返回。
+    /// 数字用千分位逗号；认不出的方块退回注册名（去掉 minecraft:）。
+    /// </summary>
+    public static string Name(WorldOperation op, BlockStateTable table)
+    {
+        if (op == null) return "改动 · 0 块";
+        if (!string.IsNullOrEmpty(op.Name)) return op.Name;
+        if (table == null) table = BlockStateTable.Shared;
+
+        int count = op.BlockCount;
+        string number = count.ToString("N0", CultureInfo.InvariantCulture);
+        if (count == 0) return "改动 · " + number + " 块";
+
+        // 操作可能来自时间线反序列化，统计字段不一定齐；缺了就地从 Changes 算，命名永远不依赖调用顺序。
+        OperationStats.Stats s = OperationStats.Compute(op, table);
+        BlockCategory category = op.CategoryCounts.Count > 0 ? op.Category : s.Category;
+        string primary = op.TopBlocks.Count > 0 ? op.TopBlocks[0].Key : (s.Top.Count > 0 ? s.Top[0].Key : "");
+        string? zh = ChineseName(primary);
+        if (zh == "空气") zh = null;
+
+        switch (category)
+        {
+            case BlockCategory.Building:
+                if (s.Placed == 0 && s.Removed > 0) return "拆除 · " + number + " 块";
+                if (zh == null) return "改动 · " + number + " 块";
+                return "建造 · " + zh + "为主 · " + number + " 块";
+
+            case BlockCategory.Farming:
+                return zh == null ? "改动 · " + number + " 块" : "农田 · " + zh + " · " + number + " 块";
+
+            case BlockCategory.Redstone:
+                return zh == null ? "改动 · " + number + " 块" : "红石 · " + zh + " · " + number + " 块";
+
+            case BlockCategory.Terrain:
+                if (s.Removed > s.Placed) return "挖掘 · " + number + " 块";
+                return zh == null ? "改动 · " + number + " 块" : "地形 · " + zh + " · " + number + " 块";
+
+            case BlockCategory.Decor:
+                return zh == null ? "改动 · " + number + " 块" : "布置 · " + zh + " · " + number + " 块";
+
+            default:
+                return zh == null ? "改动 · " + number + " 块" : "改动 · " + zh + " · " + number + " 块";
+        }
+    }
+
+    private static string? ChineseName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (ZhNames.TryGetValue(name, out string? zh)) return zh;
+        string fallback = name.StartsWith("minecraft:", StringComparison.Ordinal) ? name.Substring("minecraft:".Length) : name;
+        return fallback.Length == 0 ? null : fallback;
+    }
+
+    // 常用方块的中文名（30~60 条即可）。没有的就用注册名，UI 上也不会难看。
+    private static readonly Dictionary<string, string> ZhNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["minecraft:air"] = "空气",
+        ["minecraft:oak_planks"] = "橡木木板",
+        ["minecraft:spruce_planks"] = "云杉木板",
+        ["minecraft:birch_planks"] = "白桦木板",
+        ["minecraft:jungle_planks"] = "丛林木板",
+        ["minecraft:acacia_planks"] = "金合欢木板",
+        ["minecraft:dark_oak_planks"] = "深色橡木木板",
+        ["minecraft:cherry_planks"] = "樱花木板",
+        ["minecraft:bamboo_planks"] = "竹板",
+        ["minecraft:crimson_planks"] = "绯红木板",
+        ["minecraft:warped_planks"] = "诡异木板",
+        ["minecraft:oak_log"] = "橡木原木",
+        ["minecraft:spruce_log"] = "云杉原木",
+        ["minecraft:birch_log"] = "白桦原木",
+        ["minecraft:oak_stairs"] = "橡木楼梯",
+        ["minecraft:oak_slab"] = "橡木台阶",
+        ["minecraft:oak_door"] = "橡木门",
+        ["minecraft:oak_trapdoor"] = "橡木活板门",
+        ["minecraft:oak_fence"] = "橡木栅栏",
+        ["minecraft:glass"] = "玻璃",
+        ["minecraft:glass_pane"] = "玻璃板",
+        ["minecraft:dirt"] = "泥土",
+        ["minecraft:grass_block"] = "草方块",
+        ["minecraft:stone"] = "石头",
+        ["minecraft:cobblestone"] = "圆石",
+        ["minecraft:deepslate"] = "深板岩",
+        ["minecraft:sand"] = "沙子",
+        ["minecraft:gravel"] = "沙砾",
+        ["minecraft:water"] = "水",
+        ["minecraft:lava"] = "岩浆",
+        ["minecraft:snow"] = "雪",
+        ["minecraft:snow_block"] = "雪块",
+        ["minecraft:ice"] = "冰",
+        ["minecraft:clay"] = "黏土",
+        ["minecraft:bedrock"] = "基岩",
+        ["minecraft:obsidian"] = "黑曜石",
+        ["minecraft:netherrack"] = "下界岩",
+        ["minecraft:end_stone"] = "末地石",
+        ["minecraft:sandstone"] = "砂岩",
+        ["minecraft:farmland"] = "耕地",
+        ["minecraft:wheat"] = "小麦",
+        ["minecraft:carrots"] = "胡萝卜",
+        ["minecraft:potatoes"] = "马铃薯",
+        ["minecraft:beetroots"] = "甜菜根",
+        ["minecraft:pumpkin"] = "南瓜",
+        ["minecraft:melon"] = "西瓜",
+        ["minecraft:sugar_cane"] = "甘蔗",
+        ["minecraft:composter"] = "堆肥桶",
+        ["minecraft:hay_block"] = "干草捆",
+        ["minecraft:sweet_berry_bush"] = "甜浆果丛",
+        ["minecraft:redstone_wire"] = "红石线",
+        ["minecraft:redstone_torch"] = "红石火把",
+        ["minecraft:redstone_lamp"] = "红石灯",
+        ["minecraft:repeater"] = "中继器",
+        ["minecraft:comparator"] = "比较器",
+        ["minecraft:piston"] = "活塞",
+        ["minecraft:sticky_piston"] = "黏性活塞",
+        ["minecraft:piston_head"] = "活塞头",
+        ["minecraft:hopper"] = "漏斗",
+        ["minecraft:dropper"] = "投掷器",
+        ["minecraft:dispenser"] = "发射器",
+        ["minecraft:observer"] = "侦测器",
+        ["minecraft:lever"] = "拉杆",
+        ["minecraft:torch"] = "火把",
+        ["minecraft:lantern"] = "灯笼",
+        ["minecraft:sea_lantern"] = "海晶灯",
+        ["minecraft:glowstone"] = "萤石",
+        ["minecraft:white_wool"] = "白色羊毛",
+        ["minecraft:white_concrete"] = "白色混凝土",
+        ["minecraft:terracotta"] = "陶瓦",
+        ["minecraft:bricks"] = "砖块",
+        ["minecraft:stone_bricks"] = "石砖",
+        ["minecraft:deepslate_bricks"] = "深板岩砖",
+        ["minecraft:blackstone"] = "黑石",
+        ["minecraft:copper_block"] = "铜块",
+        ["minecraft:iron_block"] = "铁块",
+        ["minecraft:gold_block"] = "金块",
+        ["minecraft:coal_block"] = "煤炭块",
+        ["minecraft:diamond_block"] = "钻石块",
+        ["minecraft:emerald_block"] = "绿宝石块",
+        ["minecraft:chest"] = "箱子",
+        ["minecraft:trapped_chest"] = "陷阱箱",
+        ["minecraft:crafting_table"] = "工作台",
+        ["minecraft:furnace"] = "熔炉",
+        ["minecraft:bookshelf"] = "书架",
+        ["minecraft:white_bed"] = "白色床",
+        ["minecraft:nether_portal"] = "下界传送门",
+    };
+}
