@@ -247,6 +247,20 @@ gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
         var table = new BlockStateTable();
         var root = (TipCL.Core.Launcher.Rollback.Nbt.NbtCompound)TipCL.Core.Launcher.Rollback.Nbt.NbtIo.Read(raw);
         Console.WriteLine("root keys: " + string.Join(",", root.Keys));
+        var lightOn = root.Get("isLightOn");
+        Console.WriteLine("isLightOn=" + (lightOn == null ? "(无)"
+            : lightOn.Type + ":" + (lightOn is TipCL.Core.Launcher.Rollback.Nbt.NbtByte lb ? lb.Value.ToString() : lightOn.ToString())));
+        var heightmaps = root.GetCompound("Heightmaps") ?? root.GetCompound("heightmaps");
+        if (heightmaps == null) Console.WriteLine("Heightmaps=(无)");
+        else
+        {
+            foreach (var kv in heightmaps)
+            {
+                var la = kv.Value as TipCL.Core.Launcher.Rollback.Nbt.NbtLongArray;
+                string first = la == null || la.Value.Length < 2 ? "" : $" first2={la.Value[0]},{la.Value[1]}";
+                Console.WriteLine($"  {kv.Key}={(la == null ? kv.Value.Type.ToString() : la.Value.Length + " longs")}{first}");
+            }
+        }
         var sections = root.GetList("sections");
         Console.WriteLine($"sections={sections?.Count}");
         if (sections != null)
@@ -272,6 +286,16 @@ gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
             }
         }
         var chunk = ChunkCodec.Decode(root, table);
+        int lightSections = 0;
+        if (sections != null)
+        {
+            foreach (var t in sections.Items)
+            {
+                if (t is TipCL.Core.Launcher.Rollback.Nbt.NbtCompound ls && (ls.Has("SkyLight") || ls.Has("BlockLight")))
+                    lightSections++;
+            }
+        }
+        Console.WriteLine($"sectionsWithLight={lightSections}/{sections?.Count}");
         foreach (var kv in chunk.Sections.OrderBy(k => k.Key))
         {
             var sd = kv.Value;
