@@ -3861,5 +3861,8 @@
  "个操作": " operation(s)",
  "块": " block(s)",
  "基线快照失败,已跳过: ": "baseline snapshot failed, skipped: ",
- "时光机: ": "Time Machine: "
+ "时光机: ": "Time Machine: ",
+ "时光机: 已为": "Time Machine: took",
+ "时光机快照": "Time machine snapshot",
+ "时光机:": "Time Machine:"
 }
