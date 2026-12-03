@@ -105,8 +105,7 @@ public sealed class SnapshotDiffSource : IOperationSource
             Source = SourceKind.SnapshotDiff,
             Health = SessionHealth.Unverified,
         };
-        if (diff.HasLz4) session.Note = "存档里有 LZ4 压缩区块，本版本暂不支持回滚";
-        else if (diff.Warnings.Count > 0) session.Note = string.Join("; ", diff.Warnings.Take(3));
+        if (diff.Warnings.Count > 0) session.Note = string.Join("; ", diff.Warnings.Take(3));
         if (ops.Count == 0 && session.Note.Length == 0) session.Note = "这次没有检测到方块变化";
         log?.Invoke($"时光机: {world} 检测到 {ops.Count} 个操作（{real.Count} 块）+ {naturalChanges.Count} 处自然变化");
         return session;

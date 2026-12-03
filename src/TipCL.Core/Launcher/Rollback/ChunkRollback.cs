@@ -61,7 +61,7 @@ public static class ChunkRollback
                         continue;
                     }
                     byte compression = headRegion.HasChunk(lx, lz) ? headRegion.CompressionType(lx, lz) : (byte)2;
-                    if (compression == 0 || compression == 4) compression = 2;
+                    if (compression == 0) compression = 2;
                     headRegion.SetChunk(lx, lz, raw, compression);
                     result.BlocksWritten++;
                 }
