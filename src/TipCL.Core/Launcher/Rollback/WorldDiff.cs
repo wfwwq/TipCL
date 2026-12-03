@@ -20,9 +20,6 @@ public sealed class DiffResult
     public int ComparedChunks;
     public int ChangedChunks;
 
-    /// <summary>存档里出现 LZ4 压缩区块：MVP 不支持（§5.1）。</summary>
-    public bool HasLz4;
-
     public List<string> Warnings = new List<string>();
 }
 
@@ -34,7 +31,6 @@ public static class WorldDiff
         DiffResult result = new DiffResult();
         ConcurrentBag<BlockChange> changes = new ConcurrentBag<BlockChange>();
         int newChunks = 0, deletedChunks = 0, compared = 0, changedChunks = 0;
-        bool lz4 = false;
 
         // region 相对路径：基线清单里的 + 当前世界里的（后者是新生成的文件）
         SortedSet<string> relPaths = new SortedSet<string>(StringComparer.Ordinal);
@@ -78,7 +74,6 @@ public static class WorldDiff
 
                 using RegionFile? baseRegion = baseExists ? RegionFile.Open(basePath!) : null;
                 using RegionFile? headRegion = headExists ? RegionFile.Open(headPath) : null;
-                if (baseRegion?.HasLz4 == true || headRegion?.HasLz4 == true) lz4 = true;
 
                 for (int lz = 0; lz < 32; lz++)
                 {
@@ -125,7 +120,6 @@ public static class WorldDiff
         result.DeletedChunks = deletedChunks;
         result.ComparedChunks = compared;
         result.ChangedChunks = changedChunks;
-        result.HasLz4 = lz4;
         log?.Invoke($"diff: {compared} 个区块比对，{changedChunks} 个有变化，{result.Changes.Count} 个方块变化，新生成 {newChunks} 个区块");
         return result;
     }

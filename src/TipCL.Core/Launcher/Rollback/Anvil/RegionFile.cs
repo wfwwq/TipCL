@@ -2,7 +2,7 @@
 // 布局：前 4 KiB = 1024 个位置项（3 字节大端扇区偏移 + 1 字节扇区数），
 // 接着 4 KiB = 1024 个时间戳（int32 大端，Unix 秒），扇区固定 4096 字节。
 // 区块载荷 = int32 大端长度（含后面的压缩类型字节）+ 1 字节压缩类型 + 数据。
-// 压缩类型低 7 位：1=gzip、2=zlib、3=未压缩、4=LZ4（本层只识别、不实现）；
+// 压缩类型低 7 位：1=gzip、2=zlib、3=未压缩、4=LZ4（lz4-java 块流，见 Lz4Block）；
 // 0x80 位置位表示数据外置在 c.<chunkX>.<chunkZ>.mcc（chunkX = regionX*32 + localX）。
 // 每个实例只服务一个线程，内部不加锁；Dispose 不自动保存。
 using System;
@@ -87,37 +87,7 @@ public sealed class RegionFile : IDisposable
         return one[0];
     }
 
-    /// <summary>整个文件里是否出现 LZ4 区块（供整档判断，不做解压）。</summary>
-    public bool HasLz4
-    {
-        get
-        {
-            ThrowIfDisposed();
-            for (int i = 0; i < ChunkCount; i++)
-            {
-                byte type;
-                if (_pending[i] != null)
-                {
-                    type = _pending[i]!.Compression;
-                }
-                else if (_offsets[i] != 0)
-                {
-                    EnsureStream();
-                    byte[] one = new byte[1];
-                    ReadAt(_stream!, (long)_offsets[i] * SectorSize + 4, one);
-                    type = one[0];
-                }
-                else
-                {
-                    continue;
-                }
-                if ((type & 0x7F) == 4) return true;
-            }
-            return false;
-        }
-    }
-
-    /// <summary>读区块并解压；没有区块返回 null。LZ4 抛 NotSupportedException("LZ4")。</summary>
+    /// <summary>读区块并解压；没有区块返回 null。</summary>
     public byte[]? ReadChunkRaw(int localX, int localZ)
     {
         ThrowIfDisposed();
@@ -158,8 +128,7 @@ public sealed class RegionFile : IDisposable
         if (nbt == null) throw new ArgumentNullException(nameof(nbt));
         int i = Index(localX, localZ);
         int compression = compressionType & 0x7F;
-        if (compression == 4) throw new NotSupportedException("LZ4");
-        if (compression != 1 && compression != 2 && compression != 3)
+        if (compression != 1 && compression != 2 && compression != 3 && compression != 4)
         {
             throw new NotSupportedException("压缩类型 " + compression);
         }
@@ -386,7 +355,7 @@ public sealed class RegionFile : IDisposable
             case 3:
                 return (byte[])nbt.Clone();
             case 4:
-                throw new NotSupportedException("LZ4");
+                return Lz4Block.Compress(nbt);
             default:
                 throw new NotSupportedException("压缩类型 " + (rawType & 0x7F));
         }
@@ -415,7 +384,7 @@ public sealed class RegionFile : IDisposable
             case 3:
                 return payload;
             case 4:
-                throw new NotSupportedException("LZ4");
+                return Lz4Block.Decompress(payload);
             default:
                 throw new InvalidDataException("未知压缩类型 " + compression);
         }

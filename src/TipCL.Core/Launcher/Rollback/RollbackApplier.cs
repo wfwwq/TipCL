@@ -141,7 +141,7 @@ public static class RollbackApplier
                     chunk.Root.Set("isLightOn", new NbtByte(0));
                     NbtCompound outRoot = ChunkCodec.Encode(chunk, table);
                     byte compression = region.CompressionType(lx, lz);
-                    if (compression == 0 || compression == 4) compression = 2;
+                    if (compression == 0) compression = 2;
                     region.SetChunk(lx, lz, NbtIo.Write(outRoot), compression);
                 }
                 region.Save();

@@ -134,7 +134,6 @@ public sealed class NbtAnvilTests : IDisposable
             Assert.Null(rf.ReadChunkRaw(5, 5));
             Assert.Equal((byte)1, rf.CompressionType(1, 2));
             Assert.Equal((byte)3, rf.CompressionType(3, 4));
-            Assert.False(rf.HasLz4);
 
             rf.SetChunk(4, 4, d);
             rf.Save();
@@ -197,31 +196,6 @@ public sealed class NbtAnvilTests : IDisposable
         {
             Assert.Equal((byte)0x82, rf.CompressionType(2, 3));
             Assert.Equal(ext, rf.ReadChunkRaw(2, 3));
-            Assert.False(rf.HasLz4);
-        }
-    }
-
-    [Fact]
-    public void RegionFile_Lz4_IsReportedButNotDecoded()
-    {
-        string path = Path.Combine(_dir, "r.0.0.mca");
-        using (RegionFile rf = RegionFile.Open(path))
-        {
-            rf.SetChunk(0, 0, Patterned(400, 5), 3);
-            rf.Save();
-        }
-
-        byte[] bytes = File.ReadAllBytes(path);
-        int loc = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(0, 4));
-        int offset = (loc >> 8) & 0xFFFFFF;
-        bytes[(long)offset * RegionFile.SectorSize + 4] = 4;
-        File.WriteAllBytes(path, bytes);
-
-        using (RegionFile rf = RegionFile.Open(path))
-        {
-            Assert.True(rf.HasLz4);
-            NotSupportedException ex = Assert.Throws<NotSupportedException>(() => rf.ReadChunkRaw(0, 0));
-            Assert.Equal("LZ4", ex.Message);
         }
     }
 
