@@ -93,7 +93,6 @@ public sealed class SnapshotDiffSource : IOperationSource
         ops.AddRange(extras);
         if (entityDiff.SkippedLegacy || playerDiff.SkippedLegacy)
             log?.Invoke("时光机: 基线快照是旧格式，本次不比对实体与玩家数据"); // i18n:ignore(日志,不面向用户)
-        if (entityDiff.HasLz4) diff.HasLz4 = true;
 
         SessionRecord session = new SessionRecord
         {

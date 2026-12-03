@@ -23,7 +23,6 @@ public sealed class EntityDiffResult
     /// <summary>基线清单格式太旧、没有实体文件：本次不比对。</summary>
     public bool SkippedLegacy;
 
-    public bool HasLz4;
     public List<string> Warnings = new List<string>();
 }
 
@@ -59,7 +58,6 @@ public static class EntityDiff
 
         ConcurrentBag<EntityChange> changes = new ConcurrentBag<EntityChange>();
         int compared = 0, changedChunks = 0, naturalChunks = 0;
-        bool lz4 = false;
         Parallel.ForEach(relPaths, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, rel =>
         {
             ct.ThrowIfCancellationRequested();
@@ -86,7 +84,6 @@ public static class EntityDiff
                 (int rx, int rz) = ParseRegionName(Path.GetFileName(rel));
                 using RegionFile? baseRegion = baseExists ? RegionFile.Open(basePath!) : null;
                 using RegionFile? headRegion = headExists ? RegionFile.Open(headPath) : null;
-                if (baseRegion?.HasLz4 == true || headRegion?.HasLz4 == true) lz4 = true;
 
                 for (int lz = 0; lz < 32; lz++)
                 {
@@ -124,7 +121,6 @@ public static class EntityDiff
         result.ComparedChunks = compared;
         result.ChangedChunks = changedChunks;
         result.NaturalChunks = naturalChunks;
-        result.HasLz4 = lz4;
         return result;
     }
 
