@@ -322,6 +322,7 @@ public class PartnerRepairTests
     }
 }
 
+[Collection(GlobalStateCollection.Name)]
 public class CategoryTests
 {
     [Fact]
