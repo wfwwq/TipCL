@@ -447,6 +447,7 @@ RUNTIME_TR_CALLEE = "(runtime-tr)"
 RUNTIME_TR_FILES = (
     "src/TipCL.Core/Launcher/Ai/Tools.cs",
     "src/TipCL.Core/Launcher/Ai/AiUiText.cs",
+    "src/TipCL.Core/Launcher/Rollback/OperationNamer.cs",
 )
 
 

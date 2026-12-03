@@ -2,6 +2,7 @@
 // 这里只放类型与纯换算，不放算法：Nbt/Anvil 与 Diff/Cluster/Planner 各自引用本文件，互相不引用。
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace TipCL.Core.Launcher.Rollback;
 
@@ -56,14 +57,19 @@ public static class Dimensions
     /// 维度在存档里的 region 目录。26.x 把主世界/下界/末地也挪到了 dimensions/&lt;ns&gt;/&lt;name&gt;/region/，
     /// 这里先探测磁盘上真实存在的那个，再退回经典布局。
     /// </summary>
-    public static string RegionDir(string worldDir, string dimension)
+    public static string RegionDir(string worldDir, string dimension) => LeafDir(worldDir, dimension, "region");
+
+    /// <summary>维度在存档里的实体目录（26.3 起为 entities/，与 region/ 同级）。</summary>
+    public static string EntityDir(string worldDir, string dimension) => LeafDir(worldDir, dimension, "entities");
+
+    private static string LeafDir(string worldDir, string dimension, string leaf)
     {
         string rel = DirOf(dimension);
         string classic = rel.Length == 0 || rel.StartsWith("dimensions/", StringComparison.Ordinal)
-            ? System.IO.Path.Combine(worldDir, "region")
-            : System.IO.Path.Combine(worldDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar), "region");
+            ? System.IO.Path.Combine(worldDir, leaf)
+            : System.IO.Path.Combine(worldDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar), leaf);
         string modern = System.IO.Path.Combine(worldDir,
-            ModernDirOf(dimension).Replace('/', System.IO.Path.DirectorySeparatorChar), "region");
+            ModernDirOf(dimension).Replace('/', System.IO.Path.DirectorySeparatorChar), leaf);
         if (System.IO.Directory.Exists(modern)) return modern;
         if (System.IO.Directory.Exists(classic)) return classic;
         return classic;
@@ -79,6 +85,12 @@ public enum BlockCategory
     Redstone = 3,
     Terrain = 4,
     Decor = 5,
+
+    /// <summary>实体（26.3 起在维度目录的 entities/*.mca）。</summary>
+    Entity = 6,
+
+    /// <summary>玩家数据（playerdata / advancements / stats / level.dat），文件级整体恢复。</summary>
+    PlayerData = 7,
 }
 
 /// <summary>单个坐标上的方块变化。<see cref="Before"/> / <see cref="After"/> 是 BlockStateTable 的 id。</summary>
@@ -125,6 +137,76 @@ public sealed class BlockChange
     }
 }
 
+/// <summary>
+/// 一个区块的实体变化（26.3 的 entities/*.mca，与 region 同格式）。
+/// Before/After 是区块 Entities 列表的规范化 NBT（外层包一个只含 Entities 的 compound，方便 NbtIo 编解码）；
+/// null 表示当时区块里没有实体。回滚时只替换 Entities 键，区块里其它数据原样保留。
+/// </summary>
+public sealed class EntityChange
+{
+    public string Dimension = Dimensions.Overworld;
+    public int ChunkX;
+    public int ChunkZ;
+
+    public byte[]? Before;
+    public byte[]? After;
+
+    /// <summary>本次 diff 里该区块新增 / 消失 / 改动的实体数（按 UUID 对齐后统计）。</summary>
+    public int Added;
+    public int Removed;
+    public int Modified;
+
+    /// <summary>只有位置、运动这些每 tick 都会变的字段不同：算噪声，默认不参与回滚。</summary>
+    public bool Natural;
+
+    /// <summary>变化实体里出现最多的类型（注册名），用于命名；没有就空串。</summary>
+    public string TopType = "";
+
+    public int MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
+
+    public int EntityCount => Added + Removed + Modified;
+
+    public bool Changed => Added + Removed + Modified > 0 || !ByteEq(Before, After);
+
+    public static bool ByteEq(byte[]? a, byte[]? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null) return a == null && b == null;
+        return a.AsSpan().SequenceEqual(b);
+    }
+}
+
+/// <summary>
+/// 一个玩家数据文件的整文件变化。回滚是文件级复制（不是 NBT patch）：
+/// BeforeSha 为空表示当时没有这个文件，回滚时删除；否则从快照对象库复制回原位。
+/// </summary>
+public sealed class PlayerDataChange
+{
+    public string RelativePath = "";
+
+    /// <summary>会话前的内容对象 sha；空 = 会话前没有这个文件。</summary>
+    public string BeforeSha = "";
+
+    /// <summary>会话结束时的内容对象 sha；空 = 会话结束时没有这个文件。</summary>
+    public string AfterSha = "";
+
+    public long BeforeSize;
+    public long AfterSize;
+
+    /// <summary>playerdata / advancements / stats / level。</summary>
+    public string Kind = PlayerDataKind.Player;
+
+    public bool Changed => !string.Equals(BeforeSha, AfterSha, StringComparison.Ordinal);
+}
+
+public static class PlayerDataKind
+{
+    public const string Player = "playerdata";
+    public const string Advancements = "advancements";
+    public const string Stats = "stats";
+    public const string Level = "level";
+}
+
 /// <summary>一个「操作」：一次会话里玩家做的一件事（房子、农田、挖掘……）。</summary>
 public sealed class WorldOperation
 {
@@ -136,6 +218,33 @@ public sealed class WorldOperation
 
     public string Dimension = Dimensions.Overworld;
     public List<BlockChange> Changes = new List<BlockChange>();
+
+    /// <summary>实体操作：按区块的 Entities 列表变化（见 <see cref="EntityChange"/>）。</summary>
+    public List<EntityChange> EntityChanges = new List<EntityChange>();
+
+    /// <summary>玩家数据操作：按文件的整体内容变化。</summary>
+    public List<PlayerDataChange> FileChanges = new List<PlayerDataChange>();
+
+    /// <summary>时间线索引里的实体数；明细没读进来时命名 / 界面用它。</summary>
+    public int EntityCountHint;
+
+    /// <summary>玩家数据操作影响的文件数；明细没读进来时用它。</summary>
+    public int FileCountHint;
+
+    /// <summary>
+    /// 默认是否勾选。玩家数据会影响玩家本人（背包/位置/进度），默认不勾；方块与实体默认勾。
+    /// 界面可以在批量勾选时读它，单个操作仍由用户自己决定。
+    /// </summary>
+    public bool DefaultSelected = true;
+
+    public int EntityCount => EntityChanges.Count > 0
+        ? EntityChanges.Sum(c => c.EntityCount)
+        : EntityCountHint;
+
+    public int FileCount => FileChanges.Count > 0 ? FileChanges.Count : FileCountHint;
+
+    /// <summary>操作影响的「条目数」：方块按块、实体按只、玩家数据按文件。</summary>
+    public int ItemCount => BlockCount + EntityCount + FileCount;
 
     public int Placed;
     public int Removed;
@@ -216,6 +325,9 @@ public sealed class SessionRecord
     /// <summary>被噪声规则判定为自然变化、不参与聚类的那些 Change（默认不回滚）。</summary>
     public List<BlockChange> NaturalChanges = new List<BlockChange>();
 
+    /// <summary>只有位置/运动变化的实体区块（同样默认不回滚，留档备查）。</summary>
+    public List<EntityChange> NaturalEntityChanges = new List<EntityChange>();
+
     /// <summary>diff 是否算完；算完但没有变化时也为 true。</summary>
     public bool Analyzed;
 
@@ -250,12 +362,43 @@ public sealed class PlannedWrite
     public bool WriteBe;
 }
 
+/// <summary>一条待写入的实体区块：把 Entities 列表恢复成 before。</summary>
+public sealed class PlannedEntityWrite
+{
+    public EntityChange Change = null!;
+}
+
+/// <summary>一条待写入的玩家数据文件：整文件恢复（BeforeSha 为空则删除）。</summary>
+public sealed class PlannedFileWrite
+{
+    public PlayerDataChange Change = null!;
+}
+
+/// <summary>实体冲突：Head 的 Entities 既不是 before 也不是 after。</summary>
+public sealed class EntityRollbackConflict
+{
+    public EntityChange Change = null!;
+    public byte[]? HeadEntities;
+}
+
+/// <summary>玩家数据冲突：文件在会话之后又被改过。</summary>
+public sealed class FileRollbackConflict
+{
+    public PlayerDataChange Change = null!;
+    public string HeadSha = "";
+}
+
 /// <summary>回滚计划（纯数据，UI 与 AI 都读它）。</summary>
 public sealed class RollbackPlan
 {
     public List<string> OperationIds = new List<string>();
     public List<PlannedWrite> Writes = new List<PlannedWrite>();
+    public List<PlannedEntityWrite> EntityWrites = new List<PlannedEntityWrite>();
+    public List<PlannedFileWrite> FileWrites = new List<PlannedFileWrite>();
+
     public List<RollbackConflict> Conflicts = new List<RollbackConflict>();
+    public List<EntityRollbackConflict> EntityConflicts = new List<EntityRollbackConflict>();
+    public List<FileRollbackConflict> FileConflicts = new List<FileRollbackConflict>();
 
     /// <summary>Head 已经是 before，不需要写。</summary>
     public int AlreadyDone;
@@ -266,7 +409,12 @@ public sealed class RollbackPlan
     /// <summary>冲突处理策略：skip / force。</summary>
     public string ConflictMode = "skip";
 
-    public int Total => Writes.Count + Conflicts.Count;
+    public int ConflictCount => Conflicts.Count + EntityConflicts.Count + FileConflicts.Count;
+
+    /// <summary>有没有任何要写的东西（方块、实体、玩家数据、冲突）。</summary>
+    public bool HasWork => Writes.Count > 0 || EntityWrites.Count > 0 || FileWrites.Count > 0 || ConflictCount > 0;
+
+    public int Total => Writes.Count + EntityWrites.Count + FileWrites.Count + ConflictCount;
 }
 
 /// <summary>阈值与保留策略（来自 config.json 的 timemachine.* 键）。</summary>
@@ -286,6 +434,12 @@ public sealed class RollbackOptions
     /// <summary>并入邻近操作的最大距离（格）。</summary>
     public int MergeRadius = 6;
 
+    /// <summary>单个实体操作最多包含多少只实体；超过就拆成多个操作。</summary>
+    public int EntityMaxPerOp = 200;
+
+    /// <summary>一次会话最多保留多少个实体操作；超出的并成一个，避免刷怪塔刷屏。</summary>
+    public int EntityMaxOps = 100;
+
     public static RollbackOptions FromConfig()
     {
         RollbackOptions o = new RollbackOptions();
@@ -300,6 +454,8 @@ public sealed class RollbackOptions
             double ratio = Py.Float(Py.Or(cfg.Get("timemachine.split_min_ratio"), o.SplitMinRatio));
             o.SplitMinRatio = ratio;
             o.AiNaming = Py.Truthy(Py.Or(cfg.Get("timemachine.ai_naming"), true));
+            o.EntityMaxPerOp = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_per_op"), (long)o.EntityMaxPerOp));
+            o.EntityMaxOps = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_ops"), (long)o.EntityMaxOps));
         }
         catch (Exception)
         {
@@ -317,6 +473,12 @@ public interface IBlockReader
 
     /// <summary>读方块实体 NBT（无压缩大端）；没有返回 null。</summary>
     byte[]? GetBlockEntity(string dimension, int x, int y, int z);
+}
+
+/// <summary>读当前世界某个区块的 Entities 列表（规范化 NBT；没有实体返回 null）。</summary>
+public interface IEntityReader
+{
+    byte[]? GetEntityChunk(string dimension, int chunkX, int chunkZ);
 }
 
 /// <summary>坐标所在区块不存在（世界被删过 / 只读了一部分）。</summary>

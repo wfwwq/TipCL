@@ -96,6 +96,26 @@ public static class TimelineStore
             {
                 s.NaturalChanges = ReadChanges(nat);
             }
+            if (d.Get("natural_entities") is IEnumerable<object> natEnt)
+            {
+                s.NaturalEntityChanges = ReadEntityChanges(natEnt);
+            }
+            if (d.Get("entity_ops") is PyDict entOps)
+            {
+                foreach (string opId in entOps.Keys)
+                {
+                    WorldOperation? op = s.Operations.FirstOrDefault(o => o.Id == opId);
+                    if (op != null) op.EntityChanges = ReadEntityChanges(entOps.Get(opId));
+                }
+            }
+            if (d.Get("player_ops") is PyDict playerOps)
+            {
+                foreach (string opId in playerOps.Keys)
+                {
+                    WorldOperation? op = s.Operations.FirstOrDefault(o => o.Id == opId);
+                    if (op != null) op.FileChanges = ReadFileChanges(playerOps.Get(opId));
+                }
+            }
             if (d.Get("unrecorded_ops") is IEnumerable<object> unrec)
             {
                 // 索引里也带着 unrecorded（SessionToJson），这里先清掉再按明细重建，否则每读一次翻一倍。
@@ -115,11 +135,20 @@ public static class TimelineStore
     public static void SaveFull(SnapshotStore store, SessionRecord session)
     {
         PyDict ops = new PyDict();
-        foreach (WorldOperation op in session.Operations) ops[op.Id] = WriteChanges(op.Changes);
+        PyDict entityOps = new PyDict();
+        PyDict playerOps = new PyDict();
+        foreach (WorldOperation op in session.Operations)
+        {
+            ops[op.Id] = WriteChanges(op.Changes);
+            if (op.EntityChanges.Count > 0) entityOps[op.Id] = WriteEntityChanges(op.EntityChanges);
+            if (op.FileChanges.Count > 0) playerOps[op.Id] = WriteFileChanges(op.FileChanges);
+        }
         List<object> nat = WriteChanges(session.NaturalChanges);
+        List<object> natEnt = WriteEntityChanges(session.NaturalEntityChanges);
         List<object> unrec = UnrecordedJson(session.Unrecorded);
         Utils.WriteJson(Path.Combine(store.ChangesDir, session.Id + ".json"),
-            PyDict.Of("id", session.Id, "operations", ops, "natural", nat, "unrecorded_ops", unrec));
+            PyDict.Of("id", session.Id, "operations", ops, "entity_ops", entityOps, "player_ops", playerOps,
+                "natural", nat, "natural_entities", natEnt, "unrecorded_ops", unrec));
         Upsert(store, session);
     }
 
@@ -147,6 +176,100 @@ public static class TimelineStore
             if (!string.IsNullOrEmpty(c.Actor)) d["p"] = c.Actor!;
             if (!string.IsNullOrEmpty(c.Dimension) && c.Dimension != Dimensions.Overworld) d["d"] = c.Dimension;
             list.Add(d);
+        }
+        return list;
+    }
+
+    private static List<object> WriteEntityChanges(IEnumerable<EntityChange> changes)
+    {
+        List<object> list = new List<object>();
+        foreach (EntityChange c in changes)
+        {
+            PyDict d = PyDict.Of(
+                "cx", (long)c.ChunkX, "cz", (long)c.ChunkZ,
+                "ad", (long)c.Added, "rm", (long)c.Removed, "md", (long)c.Modified);
+            if (c.Before != null) d["bb"] = Convert.ToBase64String(c.Before);
+            if (c.After != null) d["ba"] = Convert.ToBase64String(c.After);
+            if (c.Natural) d["n"] = true;
+            if (c.TopType.Length > 0) d["t"] = c.TopType;
+            if (!string.IsNullOrEmpty(c.Dimension) && c.Dimension != Dimensions.Overworld) d["d"] = c.Dimension;
+            List<object> box = new List<object>
+            {
+                (long)c.MinX, (long)c.MinY, (long)c.MinZ,
+                (long)c.MaxX, (long)c.MaxY, (long)c.MaxZ,
+            };
+            d["box"] = box;
+            list.Add(d);
+        }
+        return list;
+    }
+
+    private static List<EntityChange> ReadEntityChanges(object? raw)
+    {
+        List<EntityChange> list = new List<EntityChange>();
+        if (raw is not IEnumerable<object> items) return list;
+        foreach (object o in items)
+        {
+            if (o is not PyDict d) continue;
+            EntityChange c = new EntityChange
+            {
+                Dimension = Py.Str(Py.Or(d.Get("d"), Dimensions.Overworld)),
+                ChunkX = (int)Py.Int(Py.Or(d.Get("cx"), 0L)),
+                ChunkZ = (int)Py.Int(Py.Or(d.Get("cz"), 0L)),
+                Added = (int)Py.Int(Py.Or(d.Get("ad"), 0L)),
+                Removed = (int)Py.Int(Py.Or(d.Get("rm"), 0L)),
+                Modified = (int)Py.Int(Py.Or(d.Get("md"), 0L)),
+                Natural = Py.Truthy(d.Get("n")),
+                TopType = Py.Str(Py.Or(d.Get("t"), "")),
+            };
+            if (d.Get("bb") is string bb) { try { c.Before = Convert.FromBase64String(bb); } catch (Exception) { } }
+            if (d.Get("ba") is string ba) { try { c.After = Convert.FromBase64String(ba); } catch (Exception) { } }
+            if (d.Get("box") is IEnumerable<object> box)
+            {
+                long[] v = box.Select(Py.Int).ToArray();
+                if (v.Length >= 6)
+                {
+                    c.MinX = (int)v[0]; c.MinY = (int)v[1]; c.MinZ = (int)v[2];
+                    c.MaxX = (int)v[3]; c.MaxY = (int)v[4]; c.MaxZ = (int)v[5];
+                }
+            }
+            list.Add(c);
+        }
+        return list;
+    }
+
+    private static List<object> WriteFileChanges(IEnumerable<PlayerDataChange> changes)
+    {
+        List<object> list = new List<object>();
+        foreach (PlayerDataChange c in changes)
+        {
+            list.Add(PyDict.Of(
+                "p", c.RelativePath,
+                "bs", c.BeforeSha,
+                "as", c.AfterSha,
+                "sb", c.BeforeSize,
+                "sa", c.AfterSize,
+                "k", c.Kind));
+        }
+        return list;
+    }
+
+    private static List<PlayerDataChange> ReadFileChanges(object? raw)
+    {
+        List<PlayerDataChange> list = new List<PlayerDataChange>();
+        if (raw is not IEnumerable<object> items) return list;
+        foreach (object o in items)
+        {
+            if (o is not PyDict d) continue;
+            list.Add(new PlayerDataChange
+            {
+                RelativePath = Py.Str(Py.Or(d.Get("p"), "")),
+                BeforeSha = Py.Str(Py.Or(d.Get("bs"), "")),
+                AfterSha = Py.Str(Py.Or(d.Get("as"), "")),
+                BeforeSize = Py.Int(Py.Or(d.Get("sb"), 0L)),
+                AfterSize = Py.Int(Py.Or(d.Get("sa"), 0L)),
+                Kind = Py.Str(Py.Or(d.Get("k"), PlayerDataKind.Player)),
+            });
         }
         return list;
     }
@@ -271,6 +394,9 @@ public static class TimelineStore
             "placed", (long)op.Placed,
             "removed", (long)op.Removed,
             "count", (long)op.BlockCount,
+            "entity_count", (long)op.EntityCount,
+            "file_count", (long)op.FileCount,
+            "default_selected", op.DefaultSelected,
             "bbox", bbox,
             "counts", counts,
             "top", top,
@@ -301,6 +427,10 @@ public static class TimelineStore
             Confidence = d.Get("confidence") is null ? Confidence.Medium : (Confidence)(int)Py.Int(d.Get("confidence")),
             // 列表页只读索引时也要能显示块数(明细没加载时回退到它)
             CountHint = (int)Py.Int(Py.Or(d.Get("count"), 0L)),
+            EntityCountHint = (int)Py.Int(Py.Or(d.Get("entity_count"), 0L)),
+            FileCountHint = (int)Py.Int(Py.Or(d.Get("file_count"), 0L)),
+            // 旧时间线没有这个键：默认按「可勾选」读，玩家数据操作新写入时才是 false。
+            DefaultSelected = d.Get("default_selected") is null || Py.Truthy(d.Get("default_selected")),
         };
         if (d.Get("start") is not null) op.StartMs = Py.Int(d.Get("start"));
         if (d.Get("end") is not null) op.EndMs = Py.Int(d.Get("end"));

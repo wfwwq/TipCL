@@ -36,11 +36,11 @@ public static class WorldDiff
         SortedSet<string> relPaths = new SortedSet<string>(StringComparer.Ordinal);
         foreach (string rel in baseManifest.Files.Keys)
         {
-            if (rel.EndsWith(".mca", StringComparison.OrdinalIgnoreCase)) relPaths.Add(rel);
+            if (rel.EndsWith(".mca", StringComparison.OrdinalIgnoreCase) && !EntityDiff.IsEntityRegion(rel, out _)) relPaths.Add(rel);
         }
         foreach (string rel in SnapshotStore.EnumerateWorldFiles(headWorldDir))
         {
-            if (rel.EndsWith(".mca", StringComparison.OrdinalIgnoreCase)) relPaths.Add(rel);
+            if (rel.EndsWith(".mca", StringComparison.OrdinalIgnoreCase) && !EntityDiff.IsEntityRegion(rel, out _)) relPaths.Add(rel);
         }
 
         List<string> jobs = relPaths.ToList();
@@ -49,6 +49,8 @@ public static class WorldDiff
             ct.ThrowIfCancellationRequested();
             try
             {
+                // entities/*.mca 也是 .mca，但不是方块 region：交给 EntityDiff，别在这里当区块解析。
+                if (EntityDiff.IsEntityRegion(rel, out _)) return;
                 string? basePath = baseManifest.Files.TryGetValue(rel, out SnapshotFile? bf) ? store.ResolveObjectPath(bf.Sha) : null;
                 string headPath = Path.Combine(headWorldDir, rel.Replace('/', Path.DirectorySeparatorChar));
                 bool baseExists = basePath != null && File.Exists(basePath);

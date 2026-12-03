@@ -274,6 +274,21 @@ public sealed class RollbackService
             SnapshotManifest? baseManifest = store.LoadManifest(snapshotId);
             if (baseManifest != null)
             {
+                // 日志只记方块；实体与玩家数据仍然从快照 diff 补进来，单独成操作。
+                try
+                {
+                    EntityDiffResult entityDiff = EntityDiff.Diff(baseManifest, store, store.WorldPath);
+                    PlayerDataDiffResult playerDiff = PlayerDataDiff.Diff(baseManifest, store, store.WorldPath);
+                    List<WorldOperation> extras = SnapshotDiffSource.BuildExtraOps(entityDiff, playerDiff, table, options, 0);
+                    int n = 1;
+                    foreach (WorldOperation op in extras) op.Id = session.Id + "#x" + n++;
+                    session.Operations.AddRange(extras);
+                    session.NaturalEntityChanges = entityDiff.Changes.Where(c => c.Natural).ToList();
+                }
+                catch (Exception ex)
+                {
+                    log?.Invoke("时光机: 实体/玩家数据比对失败（不影响日志切分）: " + ex.Message); // i18n:ignore(日志,不面向用户)
+                }
                 try
                 {
                     ReconcileResult reconciled = Reconciler.Reconcile(session, store, baseManifest, store.WorldPath, table, options, log);
@@ -316,6 +331,8 @@ public sealed class RollbackService
         List<SessionRecord> sessions = TimelineStore.LoadSessions(store);
         HashSet<string> wanted = new HashSet<string>(operationIds ?? Array.Empty<string>(), StringComparer.Ordinal);
         List<BlockChange> changes = new List<BlockChange>();
+        List<EntityChange> entityChanges = new List<EntityChange>();
+        List<PlayerDataChange> fileChanges = new List<PlayerDataChange>();
         RollbackPlan plan = new RollbackPlan { ConflictMode = conflictMode };
         foreach (SessionRecord index in sessions)
         {
@@ -330,12 +347,14 @@ public sealed class RollbackService
                 if (plan.OperationIds.Contains(op.Id)) continue;
                 plan.OperationIds.Add(op.Id);
                 changes.AddRange(op.Changes);
+                entityChanges.AddRange(op.EntityChanges);
+                fileChanges.AddRange(op.FileChanges);
                 wanted.Remove(op.Id);
             }
         }
-        if (changes.Count == 0) return plan;
+        if (changes.Count == 0 && entityChanges.Count == 0 && fileChanges.Count == 0) return plan;
         using HeadWorld head = new HeadWorld(store.WorldPath, table);
-        plan = RollbackPlanner.Plan(changes, head, conflictMode);
+        plan = RollbackPlanner.Plan(changes, entityChanges, fileChanges, head, head, store, conflictMode);
         plan.OperationIds = new List<string>(operationIds ?? Array.Empty<string>());
         plan.ConflictMode = conflictMode;
         return plan;
@@ -346,7 +365,7 @@ public sealed class RollbackService
         Action<string, long, long>? progress = null, Action<string>? log = null)
     {
         RollbackApplyResult result = new RollbackApplyResult();
-        if (!plan.Writes.Any() && !plan.Conflicts.Any())
+        if (!plan.HasWork)
         {
             result.Errors.Add("没有可写入的改动");
             return result;
@@ -382,10 +401,14 @@ public sealed class RollbackService
             forceRehash: true);
         long startedAt = (long)Py.Time();
 
-        RollbackApplyResult applied = RollbackApplier.Apply(plan, worldDir, table, progress);
+        RollbackApplyResult applied = RollbackApplier.Apply(plan, worldDir, table, progress, store: store);
         result.BlocksWritten = applied.BlocksWritten;
         result.BlockEntitiesWritten = applied.BlockEntitiesWritten;
         result.RegionsTouched = applied.RegionsTouched;
+        result.EntitiesWritten = applied.EntitiesWritten;
+        result.EntityChunksWritten = applied.EntityChunksWritten;
+        result.EntityRegionsTouched = applied.EntityRegionsTouched;
+        result.FilesWritten = applied.FilesWritten;
         result.Errors.AddRange(applied.Errors);
         if (!applied.Ok)
         {

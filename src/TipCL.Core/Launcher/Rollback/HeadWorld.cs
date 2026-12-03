@@ -8,12 +8,14 @@ using TipCL.Core.Launcher.Rollback.Nbt;
 
 namespace TipCL.Core.Launcher.Rollback;
 
-public sealed class HeadWorld : IBlockReader, IDisposable
+public sealed class HeadWorld : IBlockReader, IEntityReader, IDisposable
 {
     private readonly string _worldDir;
     private readonly BlockStateTable _table;
     private readonly Dictionary<string, RegionFile?> _regions = new Dictionary<string, RegionFile?>(StringComparer.Ordinal);
+    private readonly Dictionary<string, RegionFile?> _entityRegions = new Dictionary<string, RegionFile?>(StringComparer.Ordinal);
     private readonly Dictionary<string, DecodedChunk?> _chunks = new Dictionary<string, DecodedChunk?>(StringComparer.Ordinal);
+    private readonly Dictionary<string, byte[]?> _entityChunks = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<long, byte[]>> _beCache = new Dictionary<string, Dictionary<long, byte[]>>(StringComparer.Ordinal);
 
     public HeadWorld(string worldDir, BlockStateTable table)
@@ -73,6 +75,36 @@ public sealed class HeadWorld : IBlockReader, IDisposable
         return chunk.GetBlock(x & 15, y, z & 15);
     }
 
+    /// <summary>读实体区块的规范化 Entities 载荷；文件 / 区块不存在都当作「没有实体」。</summary>
+    public byte[]? GetEntityChunk(string dimension, int chunkX, int chunkZ)
+    {
+        string key = ChunkKey(dimension, chunkX, chunkZ);
+        if (_entityChunks.TryGetValue(key, out byte[]? cached)) return cached;
+        int rx = chunkX >> 5;
+        int rz = chunkZ >> 5;
+        string regionKey = dimension + "|" + rx + "|" + rz;
+        if (!_entityRegions.TryGetValue(regionKey, out RegionFile? region))
+        {
+            string path = Path.Combine(Dimensions.EntityDir(_worldDir, dimension), "r." + rx + "." + rz + ".mca");
+            region = File.Exists(path) ? RegionFile.Open(path) : null;
+            _entityRegions[regionKey] = region;
+        }
+        byte[]? payload = null;
+        int lx = chunkX & 31;
+        int lz = chunkZ & 31;
+        if (region != null && region.HasChunk(lx, lz))
+        {
+            byte[]? raw = region.ReadChunkRaw(lx, lz);
+            if (raw != null)
+            {
+                NbtCompound root = (NbtCompound)NbtIo.Read(raw);
+                payload = EntityDiff.CanonicalEntities(root.GetList("Entities"));
+            }
+        }
+        _entityChunks[key] = payload;
+        return payload;
+    }
+
     public byte[]? GetBlockEntity(string dimension, int x, int y, int z)
     {
         string key = ChunkKey(dimension, x >> 4, z >> 4);
@@ -90,7 +122,10 @@ public sealed class HeadWorld : IBlockReader, IDisposable
     {
         foreach (RegionFile? rf in _regions.Values) rf?.Dispose();
         _regions.Clear();
+        foreach (RegionFile? rf in _entityRegions.Values) rf?.Dispose();
+        _entityRegions.Clear();
         _chunks.Clear();
+        _entityChunks.Clear();
         _beCache.Clear();
     }
 

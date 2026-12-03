@@ -60,6 +60,8 @@ internal static class TimeMachineColors
         BlockCategory.Redstone => Color.FromRgb(0xD6, 0x45, 0x45),
         BlockCategory.Terrain => Color.FromRgb(0xA0, 0x78, 0x50),
         BlockCategory.Decor => Color.FromRgb(0xB8, 0x5F, 0xCB),
+        BlockCategory.Entity => Color.FromRgb(0xE0, 0x8A, 0x2E),
+        BlockCategory.PlayerData => Color.FromRgb(0x2E, 0x9B, 0x6B),
         _ => Color.FromRgb(0x8A, 0x8A, 0x8A),
     };
 
@@ -70,6 +72,8 @@ internal static class TimeMachineColors
         BlockCategory.Redstone => I18nCore.Tr("红石"),
         BlockCategory.Terrain => I18nCore.Tr("地形"),
         BlockCategory.Decor => I18nCore.Tr("装饰"),
+        BlockCategory.Entity => I18nCore.Tr("实体"),
+        BlockCategory.PlayerData => I18nCore.Tr("玩家数据"),
         _ => I18nCore.Tr("其他"),
     };
 }
