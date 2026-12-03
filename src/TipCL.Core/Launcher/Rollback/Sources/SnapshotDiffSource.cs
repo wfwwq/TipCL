@@ -86,6 +86,15 @@ public sealed class SnapshotDiffSource : IOperationSource
             op.Confidence = Confidence.Medium;
         }
 
+        // 实体与玩家数据是独立类别：各自 diff、各自成操作，和方块共享 op 编号空间。
+        EntityDiffResult entityDiff = EntityDiff.Diff(manifest, store, store.WorldPath, ct);
+        PlayerDataDiffResult playerDiff = PlayerDataDiff.Diff(manifest, store, store.WorldPath);
+        List<WorldOperation> extras = BuildExtraOps(entityDiff, playerDiff, table, options, ops.Count);
+        ops.AddRange(extras);
+        if (entityDiff.SkippedLegacy || playerDiff.SkippedLegacy)
+            log?.Invoke("时光机: 基线快照是旧格式，本次不比对实体与玩家数据"); // i18n:ignore(日志,不面向用户)
+        if (entityDiff.HasLz4) diff.HasLz4 = true;
+
         SessionRecord session = new SessionRecord
         {
             Id = endedId,
@@ -102,14 +111,42 @@ public sealed class SnapshotDiffSource : IOperationSource
             Analyzed = true,
             Operations = ops,
             NaturalChanges = naturalChanges,
+            NaturalEntityChanges = entityDiff.Changes.Where(c => c.Natural).ToList(),
             Source = SourceKind.SnapshotDiff,
             Health = SessionHealth.Unverified,
         };
         if (diff.HasLz4) session.Note = "存档里有 LZ4 压缩区块，本版本暂不支持回滚";
         else if (diff.Warnings.Count > 0) session.Note = string.Join("; ", diff.Warnings.Take(3));
-        if (ops.Count == 0 && session.Note.Length == 0) session.Note = "这次没有检测到方块变化";
-        log?.Invoke($"时光机: {world} 检测到 {ops.Count} 个操作（{real.Count} 块）+ {naturalChanges.Count} 处自然变化");
+        if (ops.Count == 0 && session.Note.Length == 0) session.Note = "这次没有检测到变化";
+        log?.Invoke($"时光机: {world} 检测到 {ops.Count} 个操作（{real.Count} 块、{extras.Sum(o => o.EntityCount)} 只实体、{extras.Sum(o => o.FileCount)} 个玩家数据文件）+ {naturalChanges.Count} 处自然变化");
         return session;
+    }
+
+    /// <summary>
+    /// 实体与玩家数据的操作。编号从已有方块操作数接着排，保证同一会话里 op id 不重名。
+    /// 旧快照的 diff 结果是空集，这里自然什么都不产出。
+    /// </summary>
+    internal static List<WorldOperation> BuildExtraOps(EntityDiffResult entityDiff, PlayerDataDiffResult playerDiff,
+        BlockStateTable table, RollbackOptions options, int startIndex)
+    {
+        List<WorldOperation> ops = new List<WorldOperation>();
+        int next = startIndex + 1;
+        foreach (WorldOperation op in EntityClusterer.Cluster(entityDiff.Changes.Where(c => !c.Natural).ToList(), options))
+        {
+            op.Name = OperationNamer.Name(op, table);
+            op.Id = "op-" + next++;
+            op.Source = SourceKind.SnapshotDiff;
+            op.Confidence = Confidence.Medium;
+            ops.Add(op);
+        }
+        foreach (WorldOperation op in PlayerDataDiff.BuildOperations(playerDiff.Changes))
+        {
+            op.Id = "op-" + next++;
+            op.Source = SourceKind.SnapshotDiff;
+            op.Confidence = Confidence.Medium;
+            ops.Add(op);
+        }
+        return ops;
     }
 
     internal static string ResolveWorldDir(WorldRef world)

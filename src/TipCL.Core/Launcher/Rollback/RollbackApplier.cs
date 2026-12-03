@@ -15,6 +15,18 @@ public sealed class RollbackApplyResult
     public int BlockEntitiesWritten;
     public int RegionsTouched;
 
+    /// <summary>写回的实体数（按区块 Entities 列表里的增删改条目计）。</summary>
+    public int EntitiesWritten;
+
+    /// <summary>写回的实体区块数。</summary>
+    public int EntityChunksWritten;
+
+    /// <summary>实体 region 文件数。</summary>
+    public int EntityRegionsTouched;
+
+    /// <summary>恢复 / 删除的玩家数据文件数。</summary>
+    public int FilesWritten;
+
     /// <summary>这次写回登记成的「回滚」会话 id（AI 工具拿它回给模型；空 = 没登记成功，只能靠备份 zip 恢复）。</summary>
     public string UndoSessionId = "";
     public List<string> Errors = new List<string>();
@@ -50,10 +62,10 @@ public static class RollbackApplier
     /// 然后按 region 分组改写。任何异常都记进 Errors，不吞掉。
     /// </summary>
     public static RollbackApplyResult Apply(RollbackPlan plan, string worldDir, BlockStateTable table,
-        Action<string, long, long>? onProgress = null, bool verifyHead = true)
+        Action<string, long, long>? onProgress = null, bool verifyHead = true, SnapshotStore? store = null)
     {
         RollbackApplyResult result = new RollbackApplyResult();
-        if (plan.Writes.Count == 0) return result;
+        if (!plan.HasWork) return result;
 
         HeadWorld head = new HeadWorld(worldDir, table);
         try
@@ -73,6 +85,12 @@ public static class RollbackApplier
                         drifted++;
                     }
                 }
+                foreach (PlannedEntityWrite w in plan.EntityWrites)
+                {
+                    byte[]? now = head.GetEntityChunk(w.Change.Dimension, w.Change.ChunkX, w.Change.ChunkZ);
+                    if (!EntityChange.ByteEq(now, w.Change.After)) drifted++;
+                }
+                drifted += CountFileDrift(plan.FileWrites, worldDir);
                 if (drifted > 0)
                 {
                     result.Errors.Add($"写回前复核发现 {drifted} 处状态已改变，已中止（请重新生成回滚计划）");
@@ -93,8 +111,17 @@ public static class RollbackApplier
                 Rz = w.Change.Z >> 9,
             })
             .ToList();
+        var entityRegions = plan.EntityWrites
+            .GroupBy(w => new
+            {
+                Dim = w.Change.Dimension,
+                Rx = w.Change.ChunkX >> 5,
+                Rz = w.Change.ChunkZ >> 5,
+            })
+            .ToList();
+        long total = byRegion.Count + entityRegions.Count + plan.FileWrites.Count;
+        long done = 0;
 
-        long doneRegions = 0;
         foreach (var regionGroup in byRegion)
         {
             string path = Path.Combine(Dimensions.RegionDir(worldDir, regionGroup.Key.Dim),
@@ -102,6 +129,7 @@ public static class RollbackApplier
             if (!File.Exists(path))
             {
                 result.Errors.Add("区域文件不存在: " + path);
+                onProgress?.Invoke(Path.GetFileName(path), ++done, total);
                 continue;
             }
             try
@@ -151,9 +179,139 @@ public static class RollbackApplier
             {
                 result.Errors.Add(Path.GetFileName(path) + ": " + ex.Message);
             }
-            onProgress?.Invoke(Path.GetFileName(path), ++doneRegions, byRegion.Count);
+            onProgress?.Invoke(Path.GetFileName(path), ++done, total);
         }
+
+        ApplyEntities(plan.EntityWrites, worldDir, result, (name) => onProgress?.Invoke(name, ++done, total));
+        ApplyFiles(plan.FileWrites, worldDir, store, result, (name) => onProgress?.Invoke(name, ++done, total));
         return result;
+    }
+
+    private static int CountFileDrift(IEnumerable<PlannedFileWrite> writes, string worldDir)
+    {
+        int drifted = 0;
+        foreach (PlannedFileWrite w in writes)
+        {
+            string path = Path.Combine(worldDir, w.Change.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            string now = File.Exists(path) ? SnapshotStore.Sha256File(path) : "";
+            if (!string.Equals(now, w.Change.AfterSha, StringComparison.Ordinal)) drifted++;
+        }
+        return drifted;
+    }
+
+    /// <summary>实体回滚：只替换区块的 Entities 键，区块其它数据（方块、光照等）原样保留。</summary>
+    private static void ApplyEntities(List<PlannedEntityWrite> writes, string worldDir, RollbackApplyResult result,
+        Action<string> progress)
+    {
+        foreach (var regionGroup in writes.GroupBy(w => new
+        {
+            Dim = w.Change.Dimension,
+            Rx = w.Change.ChunkX >> 5,
+            Rz = w.Change.ChunkZ >> 5,
+        }))
+        {
+            string path = Path.Combine(Dimensions.EntityDir(worldDir, regionGroup.Key.Dim),
+                "r." + regionGroup.Key.Rx + "." + regionGroup.Key.Rz + ".mca");
+            if (!File.Exists(path))
+            {
+                result.Errors.Add(I18nCore.Tr("实体区域文件不存在：{path}").Replace("{path}", path));
+                progress(Path.GetFileName(path));
+                continue;
+            }
+            try
+            {
+                using RegionFile region = RegionFile.Open(path);
+                foreach (var chunkGroup in regionGroup.GroupBy(w => new
+                {
+                    Cx = w.Change.ChunkX,
+                    Cz = w.Change.ChunkZ,
+                }))
+                {
+                    int lx = chunkGroup.Key.Cx & 31;
+                    int lz = chunkGroup.Key.Cz & 31;
+                    if (!region.HasChunk(lx, lz))
+                    {
+                        result.Errors.Add(I18nCore.Tr("实体区块不存在，跳过：{dim} {cx},{cz}")
+                        .Replace("{dim}", regionGroup.Key.Dim)
+                        .Replace("{cx}", chunkGroup.Key.Cx.ToString())
+                        .Replace("{cz}", chunkGroup.Key.Cz.ToString()));
+                        continue;
+                    }
+                    byte[]? raw = region.ReadChunkRaw(lx, lz);
+                    if (raw == null)
+                    {
+                        result.Errors.Add(I18nCore.Tr("实体区块读不出来：{dim} {cx},{cz}")
+                        .Replace("{dim}", regionGroup.Key.Dim)
+                        .Replace("{cx}", chunkGroup.Key.Cx.ToString())
+                        .Replace("{cz}", chunkGroup.Key.Cz.ToString()));
+                        continue;
+                    }
+                    NbtCompound root = (NbtCompound)NbtIo.Read(raw);
+                    PlannedEntityWrite first = chunkGroup.First();
+                    root.Set("Entities", EntityDiff.EntitiesOf(first.Change.Before));
+                    byte compression = region.CompressionType(lx, lz);
+                    if (compression == 0 || compression == 4) compression = 2;
+                    region.SetChunk(lx, lz, NbtIo.Write(root), compression);
+                    result.EntityChunksWritten++;
+                    foreach (PlannedEntityWrite w in chunkGroup) result.EntitiesWritten += w.Change.EntityCount;
+                }
+                region.Save();
+                result.EntityRegionsTouched++;
+            }
+            catch (Exception ex)
+            {
+                result.Errors.Add(Path.GetFileName(path) + ": " + ex.Message);
+            }
+            progress(Path.GetFileName(path));
+        }
+    }
+
+    /// <summary>玩家数据回滚：整文件从快照对象库复制；BeforeSha 为空就删除（会话前没有这个文件）。</summary>
+    private static void ApplyFiles(List<PlannedFileWrite> writes, string worldDir, SnapshotStore? store,
+        RollbackApplyResult result, Action<string> progress)
+    {
+        foreach (PlannedFileWrite w in writes)
+        {
+            string rel = w.Change.RelativePath.Replace('\\', '/');
+            string path = Path.Combine(worldDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            try
+            {
+                if (w.Change.BeforeSha.Length == 0)
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                    result.FilesWritten++;
+                }
+                else
+                {
+                    if (store == null)
+                    {
+                        result.Errors.Add(I18nCore.Tr("没有快照仓库，无法恢复：{path}").Replace("{path}", rel));
+                        continue;
+                    }
+                    string src = store.ResolveObjectPath(w.Change.BeforeSha);
+                    if (!File.Exists(src))
+                    {
+                        result.Errors.Add(I18nCore.Tr("快照内容块丢失：{path}").Replace("{path}", rel));
+                        continue;
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    string tmp = path + ".tm-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    File.Copy(src, tmp, overwrite: true);
+                    try { File.Move(tmp, path, overwrite: true); }
+                    catch (IOException)
+                    {
+                        if (File.Exists(tmp)) File.Delete(tmp);
+                        throw;
+                    }
+                    result.FilesWritten++;
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Errors.Add(rel + ": " + ex.Message);
+            }
+            progress(rel);
+        }
     }
 
     /// <summary>把某个坐标的方块实体换成 BeBefore（null = 删掉）。</summary>

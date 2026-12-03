@@ -29,7 +29,13 @@ public sealed class SnapshotManifest
     public int DataVersion;
     public long CreatedAt;
 
-    /// <summary>世界目录内的相对路径（正斜杠）→ 文件指纹。只含 level.dat 与各维度 region/*.mca。</summary>
+    /// <summary>
+    /// 清单格式版本。0 = 旧版（只有 level.dat + region/*.mca），1 = 26.3 的实体与玩家数据也进快照。
+    /// 旧快照缺文件时按空集处理，不拿新代码去猜「会话前没有实体/玩家数据」。
+    /// </summary>
+    public int FormatVersion;
+
+    /// <summary>世界目录内的相对路径（正斜杠）→ 文件指纹。含 level.dat、各维度 region|entities/*.mca、playerdata|advancements|stats/*。</summary>
     public Dictionary<string, SnapshotFile> Files = new Dictionary<string, SnapshotFile>(StringComparer.Ordinal);
 
     public PyDict ToJson()
@@ -46,6 +52,7 @@ public sealed class SnapshotManifest
             "game_version", GameVersion,
             "data_version", (long)DataVersion,
             "created_at", CreatedAt,
+            "format", (long)FormatVersion,
             "files", files);
     }
 
@@ -59,6 +66,7 @@ public sealed class SnapshotManifest
             GameVersion = Py.Str(Py.Or(d.Get("game_version"), "")),
             DataVersion = (int)Py.Int(Py.Or(d.Get("data_version"), 0L)),
             CreatedAt = Py.Int(Py.Or(d.Get("created_at"), 0L)),
+            FormatVersion = (int)Py.Int(Py.Or(d.Get("format"), 0L)),
         };
         if (d.Get("files") is PyDict files)
         {
@@ -155,38 +163,75 @@ public sealed class SnapshotStore
         return File.Exists(legacy) ? legacy : path;
     }
 
-    /// <summary>世界目录里要参与快照的文件（level.dat + 各维度 region/*.mca），返回相对路径。</summary>
+    /// <summary>当前清单格式版本；改动文件集时递增。</summary>
+    public const int CurrentFormat = 1;
+
+    /// <summary>
+    /// 世界目录里要参与快照的文件，返回相对路径：
+    /// level.dat、各维度 region|entities/*.mca、世界根的 playerdata/*.dat、advancements|stats/*.json。
+    /// 旧快照没有这些文件就是空集，读取方按「当时不存在」处理。
+    /// </summary>
     public static List<string> EnumerateWorldFiles(string worldDir)
     {
         List<string> list = new List<string>();
         string level = Path.Combine(worldDir, "level.dat");
         if (File.Exists(level)) list.Add("level.dat");
-        foreach (string regionDir in RegionDirs(worldDir))
+        foreach (string parent in new[] { "region", "entities" })
         {
-            if (!Directory.Exists(regionDir)) continue;
-            string rel = Rel(worldDir, regionDir).Replace('\\', '/');
-            // tipcl/ 里是日志和 world-id：绝不能打进快照（路线 B §6.1）。
-            if (rel.Equals("tipcl", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith("tipcl/", StringComparison.OrdinalIgnoreCase)
-                || rel.StartsWith("tipcl\\", StringComparison.OrdinalIgnoreCase)) continue;
-            foreach (string f in Directory.EnumerateFiles(regionDir, "*.mca"))
+            foreach (string dir in RegionDirs(worldDir, parent))
             {
-                string name = Path.GetFileName(f);
-                if (name.StartsWith("r.", StringComparison.Ordinal) || name.EndsWith(".mca", StringComparison.Ordinal))
-                {
-                    list.Add((rel.Length == 0 ? "" : rel + "/") + name);
-                }
+                if (!Directory.Exists(dir)) continue;
+                string rel = Rel(worldDir, dir).Replace('\\', '/');
+                AddMca(list, dir, rel);
             }
         }
+        AddGlob(list, worldDir, "playerdata", "*.dat");
+        AddGlob(list, worldDir, "advancements", "*.json");
+        AddGlob(list, worldDir, "stats", "*.json");
         list.Sort(StringComparer.Ordinal);
         return list;
     }
 
-    internal static IEnumerable<string> RegionDirs(string worldDir)
+    private static void AddMca(List<string> list, string dir, string rel)
     {
-        yield return Path.Combine(worldDir, "region");
-        yield return Path.Combine(worldDir, "DIM-1", "region");
-        yield return Path.Combine(worldDir, "DIM1", "region");
+        // tipcl/ 里是日志和 world-id：绝不能打进快照（路线 B §6.1）。
+        if (rel.Equals("tipcl", StringComparison.OrdinalIgnoreCase)
+            || rel.StartsWith("tipcl/", StringComparison.OrdinalIgnoreCase)) return;
+        foreach (string f in Directory.EnumerateFiles(dir, "*.mca"))
+        {
+            string name = Path.GetFileName(f);
+            list.Add((rel.Length == 0 ? "" : rel + "/") + name);
+        }
+    }
+
+    private static void AddGlob(List<string> list, string worldDir, string sub, string pattern)
+    {
+        string dir = Path.Combine(worldDir, sub);
+        if (!Directory.Exists(dir)) return;
+        foreach (string f in Directory.EnumerateFiles(dir, pattern))
+        {
+            list.Add(sub + "/" + Path.GetFileName(f));
+        }
+    }
+
+    /// <summary>玩家数据路径（level.dat 与三个世界根子目录）。</summary>
+    public static bool IsPlayerDataPath(string rel)
+    {
+        if (string.IsNullOrEmpty(rel)) return false;
+        if (rel.Equals("level.dat", StringComparison.OrdinalIgnoreCase)) return true;
+        return rel.StartsWith("playerdata/", StringComparison.OrdinalIgnoreCase)
+            || rel.StartsWith("advancements/", StringComparison.OrdinalIgnoreCase)
+            || rel.StartsWith("stats/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static IEnumerable<string> RegionDirs(string worldDir) => RegionDirs(worldDir, "region");
+
+    /// <summary>各维度的 region/ 或 entities/ 目录（26.3 的 dimensions/&lt;ns&gt;/&lt;name&gt;/ 也包含）。</summary>
+    internal static IEnumerable<string> RegionDirs(string worldDir, string leaf)
+    {
+        yield return Path.Combine(worldDir, leaf);
+        yield return Path.Combine(worldDir, "DIM-1", leaf);
+        yield return Path.Combine(worldDir, "DIM1", leaf);
         string dims = Path.Combine(worldDir, "dimensions");
         if (Directory.Exists(dims))
         {
@@ -194,7 +239,7 @@ public sealed class SnapshotStore
             {
                 foreach (string name in Directory.EnumerateDirectories(ns))
                 {
-                    yield return Path.Combine(name, "region");
+                    yield return Path.Combine(name, leaf);
                 }
             }
         }
@@ -231,6 +276,7 @@ public sealed class SnapshotStore
             WorldName = WorldName,
             WorldPath = worldDir,
             CreatedAt = (long)Py.Time(),
+            FormatVersion = CurrentFormat,
         };
         SnapshotSync.ReadLevelDat(worldDir, out int dataVersion, out string gameVersion);
         m.DataVersion = dataVersion;

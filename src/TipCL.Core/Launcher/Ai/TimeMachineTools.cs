@@ -410,17 +410,21 @@ public static class TimeMachineTools
         }
         string source = SourceName(selection);
         Confidence confidence = MinConfidence(selection);
-        string message = plan.Writes.Count == 0 && plan.Conflicts.Count == 0
+        string message = !plan.HasWork
             ? "这些操作现在没有可写入的改动（可能已经回滚过）"
-            : "将写回 " + plan.Writes.Count + " 块，跳过 " + plan.AlreadyDone + " 块已经是目标状态的，冲突 " + plan.Conflicts.Count + " 处";
+            : "将写回 " + plan.Writes.Count + " 块、" + plan.EntityWrites.Count + " 个实体区块、"
+              + plan.FileWrites.Count + " 个玩家数据文件，跳过 " + plan.AlreadyDone
+              + " 处已经是目标状态的，冲突 " + plan.ConflictCount + " 处";
         PyDict result = PyDict.Of(
             "ok", true,
             "world", selection.World,
             "sessions", selection.Sessions.Select(s => (object)s.Id).ToList(),
             "operations", opRows,
             "writes", (long)plan.Writes.Count,
+            "entity_writes", (long)plan.EntityWrites.Count,
+            "file_writes", (long)plan.FileWrites.Count,
             "already_done", (long)plan.AlreadyDone,
-            "conflicts", (long)plan.Conflicts.Count,
+            "conflicts", (long)plan.ConflictCount,
             "affected_chunks", (long)plan.AffectedChunks,
             "conflict_mode", plan.ConflictMode,
             "conflicts_preview", conflicts,
@@ -439,9 +443,9 @@ public static class TimeMachineTools
     private static PyDict ApplySelected(Instance inst, Selection selection, string mode, string undoneSession)
     {
         RollbackPlan plan = BuildPlan(inst.path, selection, mode);
-        if (plan.Writes.Count == 0)
+        if (plan.Writes.Count == 0 && plan.EntityWrites.Count == 0 && plan.FileWrites.Count == 0)
         {
-            return plan.Conflicts.Count > 0
+            return plan.ConflictCount > 0
                 ? Fail("nothing_to_do", "这些改动现在都成了冲突（回滚后又被改过），mode=skip 不会写任何东西；用户同意覆盖后用 mode=force 再试")
                 : Fail("nothing_to_do", "这些操作现在没有可写入的改动（可能已经回滚过）");
         }
@@ -455,9 +459,11 @@ public static class TimeMachineTools
         string undoId = applied.UndoSessionId;
         string names = string.Join("、", selection.Ops.Select(o => o.Op.Name).Where(n => n.Length > 0).Distinct());
         string message = "已回滚 " + selection.Ops.Count + " 个操作" + (names.Length > 0 ? "（" + names + "）" : "")
-                         + "：写回 " + applied.BlocksWritten + " 块，跳过 " + plan.Conflicts.Count + " 处冲突，影响 "
-                         + plan.AffectedChunks + " 个区块（" + applied.RegionsTouched + " 个 region 文件）。回滚前已把整个存档备份到 "
-                         + Saves.BackupsDir(inst) + "。";
+                         + "：写回 " + applied.BlocksWritten + " 块、" + applied.EntitiesWritten + " 只实体（"
+                         + applied.EntityChunksWritten + " 个实体区块）、" + applied.FilesWritten + " 个玩家数据文件，跳过 "
+                         + plan.ConflictCount + " 处冲突，影响 " + plan.AffectedChunks + " 个区块（"
+                         + applied.RegionsTouched + " 个方块 region、" + applied.EntityRegionsTouched
+                         + " 个实体 region）。回滚前已把整个存档备份到 " + Saves.BackupsDir(inst) + "。";
         message += undoId.Length > 0
             ? "已登记撤销会话 " + undoId + "，可用 undo_rollback 撤销。"
             : "这次没能登记撤销会话；要恢复请用备份目录里的 zip。";
@@ -467,9 +473,13 @@ public static class TimeMachineTools
             "operations", selection.Ops.Select(o => (object)(o.Session.Id + "#" + o.Op.Id)).ToList(),
             "blocks_written", (long)applied.BlocksWritten,
             "block_entities", (long)applied.BlockEntitiesWritten,
+            "entities_written", (long)applied.EntitiesWritten,
+            "entity_chunks", (long)applied.EntityChunksWritten,
+            "files_written", (long)applied.FilesWritten,
             "regions", (long)applied.RegionsTouched,
+            "entity_regions", (long)applied.EntityRegionsTouched,
             "already_done", (long)plan.AlreadyDone,
-            "conflicts_skipped", (long)plan.Conflicts.Count,
+            "conflicts_skipped", (long)plan.ConflictCount,
             "affected_chunks", (long)plan.AffectedChunks,
             "backup_dir", Saves.BackupsDir(inst),
             "undo_session", undoId,
@@ -497,13 +507,25 @@ public static class TimeMachineTools
         {
             merged.OperationIds.AddRange(plan.OperationIds);
             merged.Writes.AddRange(plan.Writes);
+            merged.EntityWrites.AddRange(plan.EntityWrites);
+            merged.FileWrites.AddRange(plan.FileWrites);
             merged.Conflicts.AddRange(plan.Conflicts);
+            merged.EntityConflicts.AddRange(plan.EntityConflicts);
+            merged.FileConflicts.AddRange(plan.FileConflicts);
             merged.AlreadyDone += plan.AlreadyDone;
             foreach (PlannedWrite write in plan.Writes)
             {
                 chunks.Add((write.Change.Dimension ?? Dimensions.Overworld, write.Change.ChunkX, write.Change.ChunkZ));
             }
+            foreach (PlannedEntityWrite write in plan.EntityWrites)
+            {
+                chunks.Add((write.Change.Dimension ?? Dimensions.Overworld, write.Change.ChunkX, write.Change.ChunkZ));
+            }
             foreach (RollbackConflict conflict in plan.Conflicts)
+            {
+                chunks.Add((conflict.Change.Dimension ?? Dimensions.Overworld, conflict.Change.ChunkX, conflict.Change.ChunkZ));
+            }
+            foreach (EntityRollbackConflict conflict in plan.EntityConflicts)
             {
                 chunks.Add((conflict.Change.Dimension ?? Dimensions.Overworld, conflict.Change.ChunkX, conflict.Change.ChunkZ));
             }
@@ -545,6 +567,9 @@ public static class TimeMachineTools
             "kind", op.Kind.ToString(),
             "category", op.Category.ToString(),
             "blocks", (long)op.BlockCount,
+            "entities", (long)op.EntityCount,
+            "files", (long)op.FileCount,
+            "default_selected", op.DefaultSelected,
             "placed", (long)op.Placed,
             "removed", (long)op.Removed,
             "bbox", new List<object>
@@ -561,6 +586,10 @@ public static class TimeMachineTools
         if (op.Confidence == Confidence.Low)
         {
             row["hint"] = LowConfidenceHint;
+        }
+        if (op.Category == BlockCategory.PlayerData)
+        {
+            row["warning"] = "会影响玩家本人：背包/位置/进度";
         }
         return row;
     }

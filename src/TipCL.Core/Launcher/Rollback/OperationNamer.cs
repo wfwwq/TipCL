@@ -19,6 +19,11 @@ public static class OperationNamer
         if (!string.IsNullOrEmpty(op.Name)) return op.Name;
         if (table == null) table = BlockStateTable.Shared;
 
+        if (op.Category == BlockCategory.Entity) return EntityName(op);
+        if (op.Category == BlockCategory.PlayerData)
+            return I18nCore.Tr("玩家数据 · {n} 个文件")
+                .Replace("{n}", op.FileCount.ToString(CultureInfo.InvariantCulture));
+
         int count = op.BlockCount;
         string number = count.ToString("N0", CultureInfo.InvariantCulture);
         if (count == 0) return "改动 · " + number + " 块";
@@ -53,6 +58,43 @@ public static class OperationNamer
             default:
                 return zh == null ? "改动 · " + number + " 块" : "改动 · " + zh + " · " + number + " 块";
         }
+    }
+
+    /// <summary>实体操作用「实体 · 僵尸 · 3 只」；认不出的类型归到「生物」。</summary>
+    private static string EntityName(WorldOperation op)
+    {
+        string raw = op.TopBlocks.Count > 0 ? op.TopBlocks[0].Key : "";
+        string type = raw.Length > 0 ? I18nCore.Tr(EntityZh(raw)) : I18nCore.Tr("生物");
+        int count = Math.Max(1, op.EntityCount);
+        return I18nCore.Tr("实体 · {type} · {n} 只")
+            .Replace("{type}", type)
+            .Replace("{n}", count.ToString("N0", CultureInfo.InvariantCulture));
+    }
+
+    // 只翻译常见实体；认不出的退回注册名（去掉 minecraft:）。表里的值都会过 I18nCore.Tr。
+    // i18n:runtime-tr-begin
+    private static readonly Dictionary<string, string> EntityNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["minecraft:zombie"] = "僵尸",
+        ["minecraft:skeleton"] = "骷髅",
+        ["minecraft:creeper"] = "苦力怕",
+        ["minecraft:spider"] = "蜘蛛",
+        ["minecraft:enderman"] = "末影人",
+        ["minecraft:cow"] = "牛",
+        ["minecraft:pig"] = "猪",
+        ["minecraft:sheep"] = "羊",
+        ["minecraft:chicken"] = "鸡",
+        ["minecraft:villager"] = "村民",
+        ["minecraft:item"] = "掉落物",
+        ["minecraft:experience_orb"] = "经验球",
+    };
+    // i18n:runtime-tr-end
+
+    private static string EntityZh(string name)
+    {
+        if (EntityNames.TryGetValue(name, out string? zh)) return zh;
+        int i = name.IndexOf(':');
+        return i >= 0 ? name.Substring(i + 1) : name;
     }
 
     private static string? ChineseName(string name)

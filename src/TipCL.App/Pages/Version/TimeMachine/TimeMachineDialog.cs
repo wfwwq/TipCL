@@ -192,7 +192,8 @@ internal sealed class TimeMachineDialog
         foreach (BlockCategory category in new[]
                  {
                      BlockCategory.Building, BlockCategory.Farming, BlockCategory.Redstone,
-                     BlockCategory.Terrain, BlockCategory.Decor, BlockCategory.Other,
+                     BlockCategory.Terrain, BlockCategory.Decor, BlockCategory.Entity,
+                     BlockCategory.PlayerData, BlockCategory.Other,
                  })
         {
             row.Children.Add(UiClass.H(4, Dot(category), UiClass.Small(TimeMachineColors.Label(category))));
@@ -304,7 +305,8 @@ internal sealed class TimeMachineDialog
     private void FitNewestSession()
     {
         if (_sessions.Count == 0) return;
-        List<WorldOperation> ops = _sessions[0].Operations;
+        // 玩家数据没有空间位置，不参与取景，否则会把地图缩到 0,0。
+        List<WorldOperation> ops = _sessions[0].Operations.Where(o => o.Category != BlockCategory.PlayerData).ToList();
         if (ops.Count == 0) return;
         string dimension = ops[0].Dimension;
         List<WorldOperation> same = ops.Where(o => string.Equals(o.Dimension, dimension, StringComparison.Ordinal)).ToList();
@@ -334,6 +336,8 @@ internal sealed class TimeMachineDialog
     {
         foreach (WorldOperation op in operations)
         {
+            // 玩家数据没有空间位置，画在地图上会误导（0,0 处冒出个框）。
+            if (op.Category == BlockCategory.PlayerData) continue;
             List<BlockChange>? changes = null;
             if (op.Changes.Count > 0) changes = op.Changes;
             _previewOps.Add(new PreviewOperation
@@ -455,7 +459,8 @@ internal sealed class TimeMachineDialog
         var name = UiClass.Txt(op.Name.Length > 0 ? op.Name : I18nCore.Tr("未命名操作"), 12.5, bold: !low);
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         name.HorizontalAlignment = HorizontalAlignment.Left;
-        var meta = new List<string> { I18nCore.Tr("{n} 块").Replace("{n}", op.BlockCount.ToString("N0", CultureInfo.InvariantCulture)) };
+        var meta = new List<string> { ItemCountLabel(op) };
+        if (op.Category == BlockCategory.PlayerData) meta.Add(I18nCore.Tr("默认不勾选"));
         if (op.Dimension != Dimensions.Overworld) meta.Add(DimensionName(op.Dimension));
         if (companion)
         {
@@ -481,19 +486,34 @@ internal sealed class TimeMachineDialog
         card.Margin = new Thickness(0);
         if (low) card.Opacity = 0.68;
         if (unrecorded) card.Opacity = 0.55;
+        if (op.Category == BlockCategory.PlayerData)
+            ToolTip.SetTip(card, I18nCore.Tr("会影响玩家本人：背包/位置/进度"));
         return card;
+    }
+
+    private static string ItemCountLabel(WorldOperation op)
+    {
+        return op.Category switch
+        {
+            BlockCategory.Entity => I18nCore.Tr("{n} 只").Replace("{n}", op.EntityCount.ToString("N0", CultureInfo.InvariantCulture)),
+            BlockCategory.PlayerData => I18nCore.Tr("{n} 个文件").Replace("{n}", op.FileCount.ToString("N0", CultureInfo.InvariantCulture)),
+            _ => I18nCore.Tr("{n} 块").Replace("{n}", op.BlockCount.ToString("N0", CultureInfo.InvariantCulture)),
+        };
     }
 
     /// <summary>会话明细按需读；超过 12 MB 的 changes 直接跳过，避免点一下卡住界面。</summary>
     private bool LoadChanges(SessionRecord session, WorldOperation op)
     {
-        if (op.Changes.Count > 0) return true;
+        // 实体 / 玩家数据操作没有方块明细，但各自的改动已经在索引或会话里，能直接回滚。
+        if (op.Changes.Count > 0 || op.EntityChanges.Count > 0 || op.FileChanges.Count > 0) return true;
         if (_loaded.TryGetValue(session.Id, out SessionRecord? full))
         {
             WorldOperation? hit = full.Operations.Concat(full.Unrecorded).FirstOrDefault(o => o.Id == op.Id);
-            if (hit != null && hit.Changes.Count > 0)
+            if (hit != null && HasDetails(hit))
             {
                 op.Changes = hit.Changes;
+                op.EntityChanges = hit.EntityChanges;
+                op.FileChanges = hit.FileChanges;
                 return true;
             }
             return false;
@@ -510,10 +530,15 @@ internal sealed class TimeMachineDialog
         if (loaded == null) return false;
         _loaded[session.Id] = loaded;
         WorldOperation? found = loaded.Operations.Concat(loaded.Unrecorded).FirstOrDefault(o => o.Id == op.Id);
-        if (found == null || found.Changes.Count == 0) return false;
+        if (found == null || !HasDetails(found)) return false;
         op.Changes = found.Changes;
+        op.EntityChanges = found.EntityChanges;
+        op.FileChanges = found.FileChanges;
         return true;
     }
+
+    private static bool HasDetails(WorldOperation op)
+        => op.Changes.Count > 0 || op.EntityChanges.Count > 0 || op.FileChanges.Count > 0;
 
     private void FocusOperation(SessionRecord session, WorldOperation op)
     {
@@ -645,7 +670,7 @@ internal sealed class TimeMachineDialog
         {
             _status.Text = selectedOps == 0
                 ? I18nCore.Tr("勾选左侧操作后可以预览或回档")
-                : I18nCore.Tr("已选 {n} 个操作 · {k} 块").Replace("{n}", selectedOps.ToString(CultureInfo.InvariantCulture))
+                : I18nCore.Tr("已选 {n} 个操作 · {k} 项").Replace("{n}", selectedOps.ToString(CultureInfo.InvariantCulture))
                     .Replace("{k}", selectedBlocks.ToString("N0", CultureInfo.InvariantCulture));
         }
     }
@@ -656,7 +681,7 @@ internal sealed class TimeMachineDialog
         foreach (SessionRecord session in _sessions)
         {
             foreach (WorldOperation op in session.Operations)
-                if (_selected.Contains(op.Id)) n += op.BlockCount;
+                if (_selected.Contains(op.Id)) n += op.ItemCount;
         }
         return n;
     }
@@ -682,9 +707,11 @@ internal sealed class TimeMachineDialog
         try
         {
             RollbackPlan plan = await Task.Run(() => RollbackService.Preview(_gameDir, _worldName, ids, "skip"));
-            _status.Text = I18nCore.Tr("预览：写入 {n} 块 · 冲突 {c} 处 · 影响 {k} 个区块 · 已是目标状态 {d} 块")
+            _status.Text = I18nCore.Tr("预览：方块 {n} 块 · 实体 {e} 个区块 · 玩家数据 {f} 个文件 · 冲突 {c} 处 · 影响 {k} 个区块 · 已是目标状态 {d} 处")
                 .Replace("{n}", plan.Writes.Count.ToString("N0", CultureInfo.InvariantCulture))
-                .Replace("{c}", plan.Conflicts.Count.ToString("N0", CultureInfo.InvariantCulture))
+                .Replace("{e}", plan.EntityWrites.Count.ToString("N0", CultureInfo.InvariantCulture))
+                .Replace("{f}", plan.FileWrites.Count.ToString("N0", CultureInfo.InvariantCulture))
+                .Replace("{c}", plan.ConflictCount.ToString("N0", CultureInfo.InvariantCulture))
                 .Replace("{k}", plan.AffectedChunks.ToString("N0", CultureInfo.InvariantCulture))
                 .Replace("{d}", plan.AlreadyDone.ToString("N0", CultureInfo.InvariantCulture));
         }
@@ -719,12 +746,12 @@ internal sealed class TimeMachineDialog
             await Dlg.Alert(I18nCore.Tr("预览失败"), ex.Message, HostWindow());
             return;
         }
-        if (plan.Writes.Count == 0 && plan.Conflicts.Count == 0)
+        if (!plan.HasWork)
         {
             await Dlg.Alert(I18nCore.Tr("没有可回档的改动"),
                 plan.AlreadyDone > 0
-                    ? I18nCore.Tr("选中的操作已经是回档后的状态（{n} 块不需要写）。").Replace("{n}", plan.AlreadyDone.ToString(CultureInfo.InvariantCulture))
-                    : I18nCore.Tr("选中的操作没有可写入的方块变化。"),
+                    ? I18nCore.Tr("选中的操作已经是回档后的状态（{n} 处不需要写）。").Replace("{n}", plan.AlreadyDone.ToString(CultureInfo.InvariantCulture))
+                    : I18nCore.Tr("选中的操作没有可写入的方块、实体或玩家数据变化。"),
                 HostWindow());
             return;
         }
@@ -758,9 +785,14 @@ internal sealed class TimeMachineDialog
             : I18nCore.Tr("{n} 处冲突将被跳过").Replace("{n}", plan.Conflicts.Count.ToString("N0", CultureInfo.InvariantCulture));
         var card = UiClass.V(6,
             UiClass.Txt(I18nCore.Tr("将写入 {n} 块，涉及 {k} 个区块。").Replace("{n}", plan.Writes.Count.ToString("N0", CultureInfo.InvariantCulture)).Replace("{k}", plan.AffectedChunks.ToString(CultureInfo.InvariantCulture)), 13),
+            plan.EntityWrites.Count > 0 || plan.FileWrites.Count > 0
+                ? UiClass.Muted(I18nCore.Tr("另外：实体 {e} 个区块、玩家数据 {f} 个文件。")
+                    .Replace("{e}", plan.EntityWrites.Count.ToString(CultureInfo.InvariantCulture))
+                    .Replace("{f}", plan.FileWrites.Count.ToString(CultureInfo.InvariantCulture)))
+                : null,
             plan.Conflicts.Count > 0 ? UiClass.Muted(conflicts) : null,
             UiClass.Muted(I18nCore.Tr("写入前会自动整档备份；完成后可在时间线里用「撤销上次回滚」恢复。")),
-            UiClass.Muted(I18nCore.Tr("实体（生物、掉落物）不会回滚。")));
+            UiClass.Muted(I18nCore.Tr("玩家数据会影响玩家本人：背包/位置/进度。")));
         if (!await Dlg.Ask(action, card, I18nCore.Tr("开始回档"), I18nCore.Tr("取消"), width: 520, owner: HostWindow())) return;
 
         var bar = UiClass.Prog(0);
@@ -790,12 +822,17 @@ internal sealed class TimeMachineDialog
             await Dlg.Alert(I18nCore.Tr("回档失败"), string.Join("\n", result.Errors), HostWindow());
             return;
         }
-        await Dlg.Alert(I18nCore.Tr("回档完成"),
-            I18nCore.Tr("已备份，可在时间线里撤销。\n写入 {n} 块，涉及 {k} 个区块。")
-                .Replace("{n}", result.BlocksWritten.ToString("N0", CultureInfo.InvariantCulture))
-                .Replace("{k}", result.RegionsTouched.ToString(CultureInfo.InvariantCulture))
-                .Replace("\\n", "\n"),
-            HostWindow());
+        string summary = I18nCore.Tr("已备份，可在时间线里撤销。\n写入 {n} 块，涉及 {k} 个区块。")
+            .Replace("{n}", result.BlocksWritten.ToString("N0", CultureInfo.InvariantCulture))
+            .Replace("{k}", result.RegionsTouched.ToString(CultureInfo.InvariantCulture))
+            .Replace("\\n", "\n");
+        if (result.EntityChunksWritten > 0 || result.FilesWritten > 0)
+        {
+            summary += "\n" + I18nCore.Tr("实体 {e} 个区块、玩家数据 {f} 个文件。")
+                .Replace("{e}", result.EntityChunksWritten.ToString(CultureInfo.InvariantCulture))
+                .Replace("{f}", result.FilesWritten.ToString(CultureInfo.InvariantCulture));
+        }
+        await Dlg.Alert(I18nCore.Tr("回档完成"), summary, HostWindow());
     }
 
     private async Task UndoLastAsync()
