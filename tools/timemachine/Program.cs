@@ -7,6 +7,7 @@ using System.Linq;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Launcher.Rollback.Anvil;
+using TipCL.Core.Launcher.Rollback.Nbt;
 using TipCL.Core.Launcher.Sync;
 
 namespace TipCL.Tm;
@@ -38,6 +39,7 @@ public static class Program
                 case "chunks": return ChunksCmd(args);
                 case "block": return BlockCmd(args);
                 case "rawchunk": return RawChunkCmd(args);
+                case "verify": return VerifyCmd(args);
                 default:
                     Console.Error.WriteLine("未知命令: " + cmd);
                     PrintUsage();
@@ -63,6 +65,7 @@ public static class Program
   apply    <gameDir>  <world> <sessionId> <opId,opId> [skip|force]
   undo     <gameDir>  <world>                撤销最近一次回滚
   dump     <gameDir>  <world>                打印 level.dat 里的版本信息与各维度 region 文件数
+  verify   <regionDir>                       逐区块做 解码→改一块→编码→再解码 的全量比对
 
 gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
     }
@@ -305,6 +308,129 @@ gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
         }
         Console.WriteLine($"PaletteAsString={chunk.PaletteAsString}");
         return 0;
+    }
+
+    /// <summary>
+    /// 逐区块验证 ChunkCodec：解码 → 每段改一个方块 → 编码（NBT 落一遍）→ 再解码，
+    /// 逐格比较 4096×N 个状态 id；同时检查写出的字符串 palette 里不能出现带属性的规范串
+    /// （26.3 会把 "minecraft:wheat[age=7]" 当资源名解析失败 → 空气）。
+    /// 任何不一致都打印 区域/区块/段/坐标/改前改后。
+    /// </summary>
+    private static int VerifyCmd(string[] args)
+    {
+        string regionDir = Need(args, 0, "<regionDir>");
+        if (!Directory.Exists(regionDir))
+        {
+            Console.Error.WriteLine("目录不存在: " + regionDir);
+            return 1;
+        }
+        BlockStateTable table = new BlockStateTable();
+        int farmlandWet = table.Intern("minecraft:farmland[moisture=7]");
+        int gold = table.Intern("minecraft:gold_block");
+        long files = 0, chunks = 0, sections = 0, blocks = 0;
+        int mismatches = 0, propertyStrings = 0;
+        List<string> examples = new List<string>();
+
+        foreach (string file in Directory.EnumerateFiles(regionDir, "*.mca").OrderBy(x => x, StringComparer.Ordinal))
+        {
+            files++;
+            using RegionFile region = RegionFile.Open(file);
+            for (int lz = 0; lz < 32; lz++)
+            {
+                for (int lx = 0; lx < 32; lx++)
+                {
+                    if (!region.HasChunk(lx, lz)) continue;
+                    string at = Path.GetFileName(file) + " 区块 " + lx + "," + lz;
+                    byte[]? raw = region.ReadChunkRaw(lx, lz);
+                    if (raw == null)
+                    {
+                        mismatches++;
+                        examples.Add(at + ": 读不出来");
+                        continue;
+                    }
+                    DecodedChunk chunk;
+                    try
+                    {
+                        chunk = ChunkCodec.Decode((NbtCompound)NbtIo.Read(raw), table);
+                    }
+                    catch (Exception ex)
+                    {
+                        mismatches++;
+                        examples.Add(at + ": 解码失败 " + ex.Message);
+                        continue;
+                    }
+                    chunks++;
+
+                    // 期望值：先在改块前把每段的 4096 格状态拍下来，改完再把目标格换成新 id。
+                    Dictionary<int, int[]> expected = new Dictionary<int, int[]>();
+                    foreach (KeyValuePair<int, SectionData> kv in chunk.Sections)
+                    {
+                        int[] states = new int[4096];
+                        for (int i = 0; i < 4096; i++) states[i] = kv.Value.PaletteIds[kv.Value.Blocks[i]];
+                        expected[kv.Key] = states;
+                        int y = kv.Key * 16;
+                        int current = chunk.GetBlock(0, y, 0);
+                        int next = current == farmlandWet ? gold : farmlandWet;
+                        chunk.SetBlock(0, y, 0, next);
+                        states[0] = next;
+                        sections++;
+                    }
+
+                    NbtCompound encoded = ChunkCodec.Encode(chunk, table);
+                    // 26.3 的字符串 palette 条目只接受资源名；带属性的规范串必须走复合写法。
+                    NbtList? outSections = encoded.GetList("sections");
+                    if (outSections != null)
+                    {
+                        foreach (NbtTag t in outSections.Items)
+                        {
+                            if (t is not NbtCompound sec) continue;
+                            NbtList? palette = sec.GetCompound("block_states")?.GetList("palette");
+                            if (palette == null) continue;
+                            foreach (NbtTag entry in palette.Items)
+                            {
+                                if (entry is NbtString s && s.Value.IndexOf('[') >= 0)
+                                {
+                                    propertyStrings++;
+                                    if (examples.Count < 40) examples.Add(at + ": 字符串 palette 里出现带属性的状态 " + s.Value);
+                                }
+                            }
+                        }
+                    }
+
+                    DecodedChunk again = ChunkCodec.Decode((NbtCompound)NbtIo.Read(NbtIo.Write(encoded)), table);
+                    foreach (KeyValuePair<int, int[]> kv in expected)
+                    {
+                        if (!again.Sections.TryGetValue(kv.Key, out SectionData? sec))
+                        {
+                            mismatches++;
+                            examples.Add(at + " Y=" + kv.Key + ": 编码后整段丢失");
+                            continue;
+                        }
+                        for (int i = 0; i < 4096; i++)
+                        {
+                            blocks++;
+                            int got = sec.PaletteIds[sec.Blocks[i]];
+                            int want = kv.Value[i];
+                            if (got == want) continue;
+                            mismatches++;
+                            if (examples.Count < 40)
+                            {
+                                int y = kv.Key * 16 + ((i >> 8) & 15);
+                                int z = (i >> 4) & 15;
+                                int x = i & 15;
+                                examples.Add(at + " Y=" + kv.Key + " (" + x + "," + y + "," + z + "): 改前 " +
+                                    table.Get(want) + " → 改后 " + table.Get(got));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Console.WriteLine($"文件 {files} 个，区块 {chunks} 个，段 {sections} 个，逐格比较 {blocks} 格；" +
+            $"不一致 {mismatches} 处，字符串 palette 带属性 {propertyStrings} 处");
+        foreach (string e in examples) Console.WriteLine("  " + e);
+        return mismatches == 0 && propertyStrings == 0 ? 0 : 1;
     }
 
     private static int BlockCmd(string[] args)
