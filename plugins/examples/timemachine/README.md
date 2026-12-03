@@ -92,17 +92,14 @@ TM_E2E_SERVE=1 node e2e/run.mjs   # 跑完后保持宿主运行并打印页面 U
 - 回滚写回时区域文件重排扇区并原子替换；原来 LZ4 的区块按参考实现改写为 zlib（类型 2），
   避免我们还没有 LZ4 压缩器的问题。
 
-## 已知宿主缺口（不假装已实现）
+## 宿主缺口（本仓库已修，留档说明为什么插件里还有兜底代码）
 
-- Node 宿主的 `tools.register` 目前只转发 name/description/parameters/timeoutMs/label，
-  **丢掉 `sideEffect`/`affectedPaths`**；C# 侧会把未声明副作用的插件工具按写操作处理，
-  所以三个工具都会走“每次确认”（保守但可用）。插件仍然在工具对象里声明
-  `sideEffect: 'read' | 'write_local'`，宿主补上转发后立即生效。
-- 主线 `PluginUiBackend.OpenPage` 按 id 先命中 manifest 静态页（没有 `url`），
-  `Dispatch` 返回 null → `unsupported`。插件因此在 `ui.openPage` 失败时退回
-  `ui.openExternal(ctx.ui.viewUrl('main'))`；Linux 本来就是浏览器承载插件页，这条路等价可用。
-  manifest 与运行时 `ui.page` 都声明同一个页面，是为了同时满足“静态贡献可列出”和“运行时有 URL”；
-  如果宿主把两份都列出来，需要按 `plugin:id` 去重。
+- ~~`tools.register` 丢 `sideEffect`/`affectedPaths`~~：宿主已转发（host-plugin 组装 spec 时带上），
+  e2e 断言“丢失数 = 0”。插件里的 `sideEffect: 'read' | 'write_local'` 现在真的生效：
+  两个读工具不再要求确认，写工具仍走确认。
+- ~~`ui.openPage` 命中无 URL 的 manifest 静态页~~：`PluginUiBackend.OpenPage` 现在跳过打不开的贡献，
+  优先打开带 viewUrl 的那条。插件里“openPage 失败就 openExternal(viewUrl)”的兜底保留 ——
+  用户自己装了旧宿主时仍然可用。
 - 回滚是同步写盘，用户点任务取消不会中断当前区域文件写入；宿主会把任务标成失败，
   插件在本次写入结束后收尾。没有做“可中断”的假进度条。
 
