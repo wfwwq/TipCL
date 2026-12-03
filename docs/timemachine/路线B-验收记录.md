@@ -160,7 +160,8 @@ server.setSingleplayerProfile(null);                          // 还原
 - 服务端：本仓库构建的发布 jar，用 `-Dfabric.addMods=` 注入（不写 `mods/`），配置 `queueCapacity=1000000`、
   `flushIntervalMs=2000`、`segmentMaxBytes=8388608`、`ingame.blocksPerTick=4096`。
 - 驱动：`companion/tools/loadtest.py`（RCON，`localhost:25586`），所有耗时都是**从 RCON 发出到收到命令响应**的墙钟时间。
-- 场景 A（写入 10 万）：`forceload add 0 0 99 99` 后，4 条 `/fill` 拼成 100×100×10，y=100..109（空中，保证全是真实变化）。
+- 场景 A（写入 10 万）：`forceload add 0 0 99 99` 后，4 条 `/fill` 拼成 100×100×10，y=100..109（高空；
+  合计 99,877 块真实变化，差 123 块是山体本来就有的石头）。
   原版 `/fill` 单条上限 32768 块，所以 10 万必然是连续多条命令。
 - 场景 B（fill/break 混合）：4 轮「`/fill stone` + `/fill air`」，每轮 50×10×50=25000 块，共 200000 块变化。
 - 基线：同样 8 条命令，不加载模组，跑一遍作对比。
