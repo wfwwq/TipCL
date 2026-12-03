@@ -1,0 +1,368 @@
+// 区块 NBT ⇄ 方块状态数组（1.18+ 格式，§4 Anvil/ChunkCodec.cs）。
+// 方块状态统一走 BlockStateTable 的 int id；palette 项按 ["Name" + Properties] 还原成规范串。
+// 坐标约定：GetBlock/SetBlock 的 x/z 是区块内 0..15 的局部坐标，y 是绝对世界 Y（section = y >> 4，
+// 段内索引 = (y & 15) * 256 + (z & 15) * 16 + (x & 15)）。
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Numerics;
+using TipCL.Core.Launcher.Rollback.Nbt;
+
+namespace TipCL.Core.Launcher.Rollback.Anvil;
+
+/// <summary>一个 section 的方块数据。<see cref="Blocks"/> 是 palette 下标，不是全局状态 id。</summary>
+public sealed class SectionData
+{
+    public int Y;
+    public int[] PaletteIds = Array.Empty<int>();
+    public ushort[] Blocks = new ushort[4096];
+}
+
+/// <summary>解出来的区块：保留原始 NBT 树，Sections / BlockEntities 是便于读写的视图。</summary>
+public sealed class DecodedChunk
+{
+    public NbtCompound Root = new NbtCompound();
+    public Dictionary<int, SectionData> Sections = new Dictionary<int, SectionData>();
+    public Dictionary<long, byte[]> BlockEntities = new Dictionary<long, byte[]>();
+    public int DataVersion;
+    public string Status = "";
+
+    /// <summary>palette 解出来的状态 id 属于哪张表；Decode 会设置。手工构造时请先赋值。</summary>
+    public BlockStateTable Table = BlockStateTable.Shared;
+
+    private int _air = -1;
+
+    /// <summary>空气 id（同一次 Decode 内缓存；新 section 的 palette 用它）。</summary>
+    public int AirId => _air >= 0 ? _air : (_air = Table.Air);
+
+    /// <summary>方块实体字典的键：x、z 各 9 位，y 12 位，互不重叠。</summary>
+    public static long BlockEntityKey(int x, int y, int z)
+        => ((long)(x & 511) << 38) | ((long)(z & 511) << 26) | ((long)(y & 4095) << 12);
+
+    /// <summary>读区块内某个方块的全局状态 id；没有对应 section 返回空气。</summary>
+    public int GetBlock(int lx, int ly, int lz)
+    {
+        if (!Sections.TryGetValue(ly >> 4, out SectionData? s)) return AirId;
+        int i = ((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15);
+        int pi = s.Blocks[i];
+        return pi < s.PaletteIds.Length ? s.PaletteIds[pi] : AirId;
+    }
+
+    /// <summary>写区块内某个方块；缺 section 时新建一个整段空气的 section。</summary>
+    public void SetBlock(int lx, int ly, int lz, int id)
+    {
+        if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
+        int sy = ly >> 4;
+        if (!Sections.TryGetValue(sy, out SectionData? s))
+        {
+            s = new SectionData { Y = sy, PaletteIds = new[] { AirId }, Blocks = new ushort[4096] };
+            Sections.Add(sy, s);
+        }
+
+        int pi = Array.IndexOf(s.PaletteIds, id);
+        if (pi < 0)
+        {
+            if (s.PaletteIds.Length >= ushort.MaxValue)
+            {
+                throw new InvalidOperationException("section " + sy + " 的 palette 超过 65535 项");
+            }
+            Array.Resize(ref s.PaletteIds, s.PaletteIds.Length + 1);
+            s.PaletteIds[^1] = id;
+            pi = s.PaletteIds.Length - 1;
+        }
+        s.Blocks[((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15)] = (ushort)pi;
+    }
+
+    /// <summary>读方块实体 NBT（无压缩大端）；x/y/z 是绝对坐标。</summary>
+    public byte[]? GetBlockEntity(int x, int y, int z)
+        => BlockEntities.TryGetValue(BlockEntityKey(x, y, z), out byte[]? be) ? (byte[])be.Clone() : null;
+}
+
+public static class ChunkCodec
+{
+    /// <summary>1.18+ section 的位宽：max(4, ceil(log2(palette 项数)))；1 项时没有 data。</summary>
+    public static int BitsFor(int paletteCount)
+    {
+        if (paletteCount <= 1) return 0;
+        return Math.Max(4, 32 - BitOperations.LeadingZeroCount((uint)(paletteCount - 1)));
+    }
+
+    /// <summary>把 palette 下标数组打成 long[] 的大端字节（每个 long 装 floor(64/bits) 个值，不跨 long）。</summary>
+    public static byte[] PackStates(int[] paletteIds, ushort[] blocks)
+    {
+        if (paletteIds == null) throw new ArgumentNullException(nameof(paletteIds));
+        if (blocks == null) throw new ArgumentNullException(nameof(blocks));
+        if (paletteIds.Length == 0) throw new ArgumentException("palette 不能为空", nameof(paletteIds));
+        if (blocks.Length != 4096) throw new ArgumentException("blocks 必须 4096 项", nameof(blocks));
+
+        long[] data = PackLongs(paletteIds.Length, blocks);
+        byte[] bytes = new byte[data.Length * 8];
+        for (int i = 0; i < data.Length; i++)
+        {
+            BinaryPrimitives.WriteInt64BigEndian(bytes.AsSpan(i * 8, 8), data[i]);
+        }
+        return bytes;
+    }
+
+    /// <summary>解析 1.18+ 区块 NBT；不认识的 section（缺 block_states）跳过。</summary>
+    public static DecodedChunk Decode(NbtCompound root, BlockStateTable table)
+    {
+        if (root == null) throw new ArgumentNullException(nameof(root));
+        if (table == null) throw new ArgumentNullException(nameof(table));
+
+        DecodedChunk chunk = new DecodedChunk { Root = root, Table = table };
+        chunk.DataVersion = root.GetInt("DataVersion");
+        chunk.Status = root.GetString("Status");
+
+        NbtList? sections = root.GetList("sections");
+        if (sections != null)
+        {
+            foreach (NbtTag t in sections.Items)
+            {
+                if (t is not NbtCompound sec) continue;
+                int y = SectionY(sec);
+                NbtCompound? states = sec.GetCompound("block_states");
+                if (states == null) continue;
+                NbtList? palette = states.GetList("palette");
+                if (palette == null || palette.Count == 0) continue;
+
+                int[] ids = new int[palette.Count];
+                for (int i = 0; i < palette.Count; i++)
+                {
+                    ids[i] = table.Intern(StateOf(palette[i]));
+                }
+
+                ushort[] blocks = UnpackLongs(states.GetLongArray("data"), ids.Length);
+                chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks };
+            }
+        }
+
+        NbtList? entities = root.GetList("block_entities");
+        if (entities != null)
+        {
+            foreach (NbtTag t in entities.Items)
+            {
+                if (t is not NbtCompound be) continue;
+                int x = be.GetInt("x");
+                int y = be.GetInt("y");
+                int z = be.GetInt("z");
+                chunk.BlockEntities[DecodedChunk.BlockEntityKey(x, y, z)] = NbtIo.Write(be);
+            }
+        }
+        return chunk;
+    }
+
+    /// <summary>把 Sections 写回区块 NBT：只重写 block_states，其余键（biomes / BlockLight / SkyLight …）原样保留。</summary>
+    public static NbtCompound Encode(DecodedChunk chunk, BlockStateTable table)
+    {
+        if (chunk == null) throw new ArgumentNullException(nameof(chunk));
+        if (table == null) throw new ArgumentNullException(nameof(table));
+
+        NbtCompound root = chunk.Root;
+        NbtList? sections = root.GetList("sections");
+        if (sections == null)
+        {
+            if (chunk.Sections.Count == 0) return root;
+            sections = new NbtList(NbtTagType.Compound);
+            root.Set("sections", sections);
+        }
+
+        HashSet<int> existing = new HashSet<int>();
+        foreach (NbtTag t in sections.Items)
+        {
+            if (t is not NbtCompound sec) continue;
+            int y = SectionY(sec);
+            existing.Add(y);
+            if (!chunk.Sections.TryGetValue(y, out SectionData? data)) continue;
+            NbtCompound states = sec.GetCompound("block_states") ?? new NbtCompound();
+            WriteStates(states, data, table);
+            sec.Set("block_states", states);
+        }
+
+        foreach (KeyValuePair<int, SectionData> kv in chunk.Sections)
+        {
+            if (existing.Contains(kv.Key)) continue;
+            if (kv.Key < sbyte.MinValue || kv.Key > sbyte.MaxValue)
+            {
+                throw new InvalidDataException("section Y 超出 byte 范围: " + kv.Key);
+            }
+            NbtCompound sec = new NbtCompound();
+            sec.Set("Y", new NbtByte((sbyte)kv.Key));
+            NbtCompound states = new NbtCompound();
+            WriteStates(states, kv.Value, table);
+            sec.Set("block_states", states);
+            sections.Add(sec);
+        }
+        return root;
+    }
+
+    // ————— 内部 —————
+
+    internal static long[] PackLongs(int paletteCount, ushort[] blocks)
+    {
+        int bits = BitsFor(paletteCount);
+        if (bits == 0) return Array.Empty<long>();
+
+        int perLong = 64 / bits;
+        uint mask = (1u << bits) - 1;
+        long[] data = new long[(blocks.Length + perLong - 1) / perLong];
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            if (blocks[i] >= paletteCount)
+            {
+                throw new InvalidDataException("方块索引 " + blocks[i] + " 超出 palette 项数 " + paletteCount);
+            }
+            data[i / perLong] |= (long)(((ulong)blocks[i] & mask) << ((i % perLong) * bits));
+        }
+        return data;
+    }
+
+    internal static ushort[] UnpackLongs(long[]? data, int paletteCount)
+    {
+        ushort[] blocks = new ushort[4096];
+        int bits = BitsFor(paletteCount);
+        if (bits == 0) return blocks;
+        if (data == null) throw new InvalidDataException("section 缺少 block_states.data");
+
+        int perLong = 64 / bits;
+        int need = (4096 + perLong - 1) / perLong;
+        if (data.Length < need)
+        {
+            throw new InvalidDataException("block_states.data 长度 " + data.Length + "，至少需要 " + need);
+        }
+        uint mask = (1u << bits) - 1;
+        for (int i = 0; i < 4096; i++)
+        {
+            uint v = (uint)((ulong)data[i / perLong] >> ((i % perLong) * bits)) & mask;
+            if (v >= paletteCount)
+            {
+                throw new InvalidDataException("block_states.data 里的索引 " + v + " 超出 palette 项数 " + paletteCount);
+            }
+            blocks[i] = (ushort)v;
+        }
+        return blocks;
+    }
+
+    private static void WriteStates(NbtCompound states, SectionData data, BlockStateTable table)
+    {
+        if (data.PaletteIds == null || data.PaletteIds.Length == 0)
+        {
+            throw new InvalidDataException("section " + data.Y + " 的 palette 为空");
+        }
+        if (data.Blocks == null || data.Blocks.Length != 4096)
+        {
+            throw new InvalidDataException("section " + data.Y + " 的 Blocks 必须 4096 项");
+        }
+
+        Dictionary<int, int> lookup = new Dictionary<int, int>();
+        List<int> paletteIds = new List<int>();
+        ushort[] indices = new ushort[4096];
+        for (int i = 0; i < 4096; i++)
+        {
+            int pi = data.Blocks[i];
+            if (pi >= data.PaletteIds.Length)
+            {
+                throw new InvalidDataException("section " + data.Y + " 的方块索引越界");
+            }
+            int id = data.PaletteIds[pi];
+            if (!lookup.TryGetValue(id, out int idx))
+            {
+                idx = paletteIds.Count;
+                lookup.Add(id, idx);
+                paletteIds.Add(id);
+            }
+            indices[i] = (ushort)idx;
+        }
+
+        NbtList palette = new NbtList(NbtTagType.Compound);
+        foreach (int id in paletteIds)
+        {
+            if (id < 0 || id >= table.Count)
+            {
+                throw new InvalidDataException("方块状态 id " + id + " 不在 intern 表里");
+            }
+            palette.Add(StateToNbt(table.Get(id)));
+        }
+        states.Set("palette", palette);
+
+        if (paletteIds.Count == 1)
+        {
+            states.Remove("data");
+        }
+        else
+        {
+            states.Set("data", new NbtLongArray(PackLongs(paletteIds.Count, indices)));
+        }
+    }
+
+    private static string StateOf(NbtTag tag)
+    {
+        if (tag is not NbtCompound c) throw new InvalidDataException("palette 项不是 Compound");
+        string name = c.GetString("Name", "minecraft:air");
+        List<KeyValuePair<string, string>>? props = null;
+        if (c.GetCompound("Properties") is NbtCompound pc && pc.Count > 0)
+        {
+            props = new List<KeyValuePair<string, string>>(pc.Count);
+            foreach (KeyValuePair<string, NbtTag> kv in pc)
+            {
+                props.Add(new KeyValuePair<string, string>(kv.Key, ScalarText(kv.Value)));
+            }
+        }
+        return BlockStateTable.Canonical(name, props);
+    }
+
+    /// <summary>属性值理论上都是字符串；遇到数字类型也按本文形式接住，避免整档解析失败。</summary>
+    private static string ScalarText(NbtTag tag)
+    {
+        switch (tag)
+        {
+            case NbtString s: return s.Value;
+            case NbtByte b: return b.Value.ToString(CultureInfo.InvariantCulture);
+            case NbtShort s: return s.Value.ToString(CultureInfo.InvariantCulture);
+            case NbtInt i: return i.Value.ToString(CultureInfo.InvariantCulture);
+            case NbtLong l: return l.Value.ToString(CultureInfo.InvariantCulture);
+            case NbtFloat f: return f.Value.ToString("R", CultureInfo.InvariantCulture);
+            case NbtDouble d: return d.Value.ToString("R", CultureInfo.InvariantCulture);
+            default: throw new InvalidDataException("不支持的属性值类型 " + tag.Type);
+        }
+    }
+
+    private static NbtCompound StateToNbt(string canonical)
+    {
+        if (string.IsNullOrEmpty(canonical)) canonical = "minecraft:air";
+        NbtCompound c = new NbtCompound();
+        int bracket = canonical.IndexOf('[');
+        string name = bracket < 0 ? canonical : canonical.Substring(0, bracket);
+        c.Set("Name", new NbtString(name));
+        if (bracket >= 0 && canonical.EndsWith("]", StringComparison.Ordinal))
+        {
+            string inner = canonical.Substring(bracket + 1, canonical.Length - bracket - 2);
+            if (inner.Length > 0)
+            {
+                NbtCompound props = new NbtCompound();
+                foreach (string pair in inner.Split(','))
+                {
+                    int eq = pair.IndexOf('=');
+                    if (eq <= 0) continue;
+                    props.Set(pair.Substring(0, eq), new NbtString(pair.Substring(eq + 1)));
+                }
+                if (props.Count > 0) c.Set("Properties", props);
+            }
+        }
+        return c;
+    }
+
+    private static int SectionY(NbtCompound sec)
+    {
+        switch (sec.Get("Y"))
+        {
+            case NbtByte b: return b.Value;
+            case NbtShort s: return s.Value;
+            case NbtInt i: return i.Value;
+            case NbtLong l: return (int)l.Value;
+            default: return 0;
+        }
+    }
+}
