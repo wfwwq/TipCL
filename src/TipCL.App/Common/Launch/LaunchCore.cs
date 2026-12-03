@@ -232,6 +232,20 @@ public static class LaunchCore
             // game.log 只在有插件订阅时才推（这一行每条 stdout/stderr 都会走到）
             PluginHostBridge.PublishIfAny("game.log", PyDict.Of("instance", instName, "line", line));
         }
+        // 时光机:游戏打开世界前先把基线快照拍完(之后只复制变化过的 region,很快)。
+        // 拍不出来不能挡住启动 —— 失败只记一行日志。
+        var tmSessionWorlds = 0;
+        try
+        {
+            tmSessionWorlds = TipCL.Core.Launcher.Rollback.RollbackService.BeginSession(
+                inst, gameDir, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t));
+            if (tmSessionWorlds > 0) Log(I18nCore.Tr("时光机: 已为") + " " + tmSessionWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
+        }
+        catch (Exception exTm)
+        {
+            Log("[时光机] " + I18nCore.Tr("基线快照失败,已跳过: ") + exTm.Message); // i18n:ignore(日志前缀)
+        }
+
         var gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
         lock (_gameLock) _gameProc = gp.proc;
         // AI3-moddev:按启动任务 id 登记这个进程(run_test_launch 只关自己那次 launch_game 拉起的进程,
@@ -275,6 +289,35 @@ public static class LaunchCore
             }
             TipCL.Core.Launcher.Ai.LaunchedGames.Unregister(progress.TaskId, tracked);
             api.RaiseEvent(new ApiEvent { Event = "game_exited", Message = instName, Text = version, Current = pid });
+
+            // 时光机:退出后算 diff、聚类成「操作」并落时间线。放后台,别让「游戏已退出」等它。
+            if (tmSessionWorlds > 0)
+            {
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        var tmSessions = TipCL.Core.Launcher.Rollback.RollbackService.EndSession(inst, gameDir, l => api.RaiseEvent(new ApiEvent { Event = "log", Message = l }));
+                        foreach (var tmS in tmSessions)
+                        {
+                            if (tmS.Operations.Count == 0) continue;
+                            string msg = I18nCore.Tr("时光机:") + " " + tmS.WorldName + " " + tmS.Operations.Count + " " + I18nCore.Tr("个操作") + " (" + tmS.ChangeCount + " " + I18nCore.Tr("块") + ")";
+                            api.RaiseEvent(new ApiEvent { Event = "log", Message = msg });
+                            api.RaiseEvent(new ApiEvent
+                            {
+                                Event = "timemachine_sessions",
+                                Message = tmS.WorldName,
+                                Text = tmS.Id,
+                                Current = tmS.Operations.Count,
+                            });
+                        }
+                    }
+                    catch (Exception exTm)
+                    {
+                        api.RaiseEvent(new ApiEvent { Event = "log", Message = "[时光机] " + exTm.Message });
+                    }
+                });
+            }
         }
         ct.ThrowIfCancellationRequested();
 
