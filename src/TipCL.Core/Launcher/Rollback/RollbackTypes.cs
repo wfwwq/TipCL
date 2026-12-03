@@ -231,7 +231,7 @@ public sealed class RollbackOptions
         RollbackOptions o = new RollbackOptions();
         try
         {
-            PyDict cfg = Config.CONFIG;
+            PyDict cfg = Config.CONFIG.data;
             if (Py.Truthy(cfg.Get("timemachine.enabled"))) o.Enabled = Py.Truthy(cfg.Get("timemachine.enabled"));
             o.KeepSessions = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_sessions"), (long)o.KeepSessions));
             o.KeepDays = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_days"), (long)o.KeepDays));
