@@ -1,15 +1,17 @@
 {
-  "name": "tipcl-plugin-timemachine-engine",
-  "version": "0.1.0",
+  "name": "tipcl-plugin-timemachine",
+  "version": "0.2.0",
   "private": true,
-  "description": "TipCL 时光机插件的纯逻辑层：NBT / Anvil region / 26.3 区块 / 内容寻址快照 / diff / 操作命名 / 回滚",
+  "description": "TipCL 时光机插件：世界行入口、快照会话、方块级 diff、按操作回滚、写前整档备份与撤销；纯 Node，无第三方依赖",
   "type": "module",
-  "main": "lib/index.mjs",
+  "main": "index.mjs",
   "exports": {
-    ".": "./lib/index.mjs"
+    ".": "./index.mjs",
+    "./engine": "./lib/index.mjs"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "e2e": "node e2e/run.mjs"
   },
   "engines": {
     "node": ">=20"

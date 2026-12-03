@@ -1,0 +1,39 @@
+{
+  "id": "timemachine",
+  "name": "时光机",
+  "version": "0.2.0",
+  "author": "TipCL",
+  "description": "按操作回滚 Minecraft 存档：世界行入口、快照会话、方块级 diff、只回滚选中的操作、写前整档备份与撤销。纯 Node，无第三方依赖。",
+  "runtime": "node",
+  "main": "index.mjs",
+  "client": "web/client.js",
+  "permissions": [
+    "ui",
+    "launcher",
+    "ai.tools",
+    "tasks",
+    "worlds"
+  ],
+  "contributes": {
+    "actions": [
+      {
+        "id": "open",
+        "slot": "saves.world.row",
+        "label": "时光机（插件）",
+        "icon": "history",
+        "order": 100
+      }
+    ],
+    "pages": [
+      {
+        "id": "main",
+        "label": "时光机",
+        "view": "main",
+        "icon": "history"
+      }
+    ]
+  },
+  "engines": {
+    "tipcl": ">=0.1.0"
+  }
+}

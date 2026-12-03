@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { COMPRESSION, RegionFile, SECTOR_SIZE } from '../lib/region.mjs';
-import { decompressBlock, decompress } from '../lib/lz4.mjs';
+import { decompressBlock, decompress, xxhash32 } from '../lib/lz4.mjs';
 import { NbtCompound, NbtInt, NbtString, readNbt, writeNbt } from '../lib/nbt.mjs';
 import { BlockStateTable, decodeChunk, encodeChunk } from '../lib/chunk.mjs';
 
@@ -99,21 +99,32 @@ test('region：外置 .mcc（0x80）读写', () => {
   region.close();
 });
 
-test('LZ4：裸 block 与 LZ4Block 帧都能解压', () => {
+test('LZ4：裸 block 与 LZ4Block 块流都能解压，XXHash32 对已知向量', () => {
   // "hello" 只有 literals：token 高 4 位 = 5。
   assert.equal(decompressBlock(Buffer.from([0x50, 0x68, 0x65, 0x6c, 0x6c, 0x6f])).toString(), 'hello');
   // "abcabcabc"：literal "abc"（3），match offset 3、长度 6（token 低 4 位 = 2）。
   const block = Buffer.from([0x32, 0x61, 0x62, 0x63, 0x03, 0x00]);
   assert.equal(decompressBlock(block).toString(), 'abcabcabc');
 
-  // LZ4Block 帧：魔数 + flags(0) + 块大小(4) + [压缩长度, 原始长度, 数据]
+  // XXHash32 的已知向量（lz4-java seed）。
+  assert.equal(xxhash32(Buffer.alloc(0)), 0x8d3b42d8);
+  assert.equal(xxhash32(Buffer.from('a')), 0x12b7e114);
+  assert.equal(xxhash32(Buffer.from('abc')), 0x4d4cb222);
+  assert.equal(xxhash32(Buffer.from('Hello LZ4Block stream!')), 0xa38d0404);
+
+  // Minecraft 的 LZ4Block 块流：21 字节头 + 数据 + 空块收尾。
   const magic = Buffer.from('LZ4Block', 'ascii');
   const payload = Buffer.from([0x50, 0x68, 0x65, 0x6c, 0x6c, 0x6f]);
-  const head = Buffer.from([0x00, 0x04]);
-  const lens = Buffer.alloc(8);
-  lens.writeUInt32LE(payload.length, 0);
-  lens.writeUInt32LE(5, 4); // 原始长度是 "hello" 的 5 字节
-  const framed = Buffer.concat([magic, head, lens, payload]);
+  const head = Buffer.alloc(21);
+  magic.copy(head, 0);
+  head[8] = 0x20 | 6;
+  head.writeInt32LE(payload.length, 9);
+  head.writeInt32LE(5, 13);
+  head.writeUInt32LE(xxhash32(Buffer.from('hello')) & 0x0fffffff, 17);
+  const end = Buffer.alloc(21);
+  magic.copy(end, 0);
+  end[8] = 0x20 | 6;
+  const framed = Buffer.concat([head, payload, end]);
   assert.equal(decompress(framed).toString(), 'hello');
 });
 
@@ -169,4 +180,34 @@ test('真实 region：读 → 改一个方块 → 写回 → 再读一致', (t) 
   assert.equal(table.get(after.getBlock(5, -60, 4)), 'minecraft:oak_planks', '相邻方块不受影响');
   assert.ok(again.readChunkRaw(0, 0).equals(untouched), '没改的区块应逐字节保留');
   again.close();
+});
+
+test('真实 LZ4 region：26.3 服务端存档的 900 个区块全部可解', (t) => {
+  const dir = path.join(os.homedir(), '.capy', 'work', 'tm-lz4', 'saves', 'tm3',
+    'dimensions', 'minecraft', 'overworld', 'region');
+  if (!fs.existsSync(dir)) {
+    t.skip(`没有真实 LZ4 存档: ${dir}`);
+    return;
+  }
+  const table = new BlockStateTable();
+  let chunks = 0;
+  let lz4Regions = 0;
+  for (const name of fs.readdirSync(dir).filter((x) => x.endsWith('.mca'))) {
+    const region = RegionFile.open(path.join(dir, name));
+    try {
+      if (region.hasLz4()) lz4Regions += 1;
+      for (let lz = 0; lz < 32; lz++) {
+        for (let lx = 0; lx < 32; lx++) {
+          if (!region.hasChunk(lx, lz)) continue;
+          const root = readNbt(region.readChunkRaw(lx, lz));
+          decodeChunk(root, table);
+          chunks += 1;
+        }
+      }
+    } finally {
+      region.close();
+    }
+  }
+  assert.ok(lz4Regions > 0, '这些 region 应包含 LZ4 区块');
+  assert.ok(chunks >= 900, `应解出至少 900 个区块，实际 ${chunks}`);
 });
