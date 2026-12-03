@@ -148,11 +148,14 @@ def main():
                    "queueCapacity": 1000000, "segmentMaxBytes": seg_bytes,
                    "ingame": {"enabled": True, "blocksPerTick": 4096,
                               "confirmAbove": 20000, "requireCheats": True}}, f)
-    # 每次从空世界开始，段数/日志大小才可复现
-    for sub in (WORLD, "data"):
-        target = os.path.join(BASE, sub) if sub == WORLD else journal
+    # 每次从空世界开始，段数/日志大小才可复现；但绝不能误删别人的存档。
+    if os.environ.get("TIPCL_TM_ALLOW_WIPE") != "1":
+        raise SystemExit(
+            "refusing to wipe %s; point TIPCL_TM_SERVER at a throwaway test server "
+            "and set TIPCL_TM_ALLOW_WIPE=1" % os.path.join(BASE, WORLD))
+    import shutil
+    for target in (os.path.join(BASE, WORLD), journal):
         if os.path.isdir(target):
-            import shutil
             shutil.rmtree(target, ignore_errors=True)
     os.makedirs(journal, exist_ok=True)
 

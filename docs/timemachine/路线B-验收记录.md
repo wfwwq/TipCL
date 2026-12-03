@@ -271,7 +271,8 @@ java -Xms1G -Xmx2G -Dfabric-api.gametest \
   -jar fabric-server.jar nogui
 # 期望最后两行：6 GAME TESTS COMPLETE ... / All 6 required tests passed :)
 
-# 3. 压测（先准备一个 1.21.1 Fabric 服务端目录，改 tools/loadtest.py 顶部的 BASE/JAVA/RCON）
+# 3. 压测（先准备一个**一次性** 1.21.1 Fabric 服务端目录；脚本会清空它的世界目录）
+export TIPCL_TM_SERVER=<服务端目录> TIPCL_TM_ALLOW_WIPE=1
 python companion/tools/loadtest.py <tipcl-companion-0.1.0.jar> fill100k   # 4×25k
 python companion/tools/loadtest.py <tipcl-companion-0.1.0.jar> mixed      # 8×25k fill/break
 python companion/tools/loadtest.py none                          mixed     # 无模组基线
