@@ -10,7 +10,7 @@
 
 | 项 | 结论 | 关键数字 |
 |---|---|---|
-| Fabric gametest | 通过 | 6 个用例、6/6 通过，三次运行 2.2–3.3 s；覆盖玩家破坏/放置上下文、command、explosion、容器撤销、redo 幂等、单人作弊闸门 |
+| Fabric gametest | 通过 | 6 个用例、6/6 通过，四次运行 1.8–3.3 s；覆盖玩家破坏/放置上下文、command、explosion、容器撤销、redo 幂等、单人作弊闸门 |
 | 单人 + 开/关作弊 | 通过（服务端等价路径） | 关作弊：`[TipCL] 单人游戏需要开启作弊才能使用 /tipcl undo`，方块不变、服务端不崩；开作弊：`[TipCL] 开始撤销 op-N（1 块）` |
 | 10 万方块压测 | 可接受，有一处需要留意 | 记录吞吐 11.4–17.4 万块/s（同机基线 35.6 万块/s）；撤销 6.8–8.4 万块/s；日志约 100 B/方块；队列 0 丢弃；单条 25k `/fill` 的刻耗时约为无模组的 2 倍 |
 
@@ -69,26 +69,27 @@ java -Xms1G -Xmx2G   -Dfabric-api.gametest   -Dfabric-api.gametest.report-file=<
 ### 2.3 原始输出
 
 ```
-[07:29:39] [Server thread/INFO]: [gametest] explosion op=op-1 blocks=47
-[07:29:40] [Server thread/INFO]: [gametest] place result=CONSUME at class_2338{x=10606204, y=-58, z=3517894}
-[07:29:40] [Server thread/INFO]: [gametest] container step1 op=op-6
-[07:29:40] [Server thread/INFO]: [gametest] container undo=[TipCL] 开始撤销 op-6（1 块）
-[07:29:40] [Server thread/INFO]: [gametest] container step2 empty=true
-[07:29:40] [Server thread/INFO]: [gametest] container step3 redo=[TipCL] 开始重做 op-6（1 块）
-[07:29:40] [Server thread/INFO]: ========= 6 GAME TESTS COMPLETE IN 3.294 s ======================
-[07:29:40] [Server thread/INFO]: All 6 required tests passed :)
+[07:35:02] [Server thread/INFO] (tipcl-companion) [gametest] explosion op=op-1 blocks=43
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] place result=CONSUME at BlockPos{x=11061887, y=-58, z=7849338}
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] container step1 block=Block{minecraft:chest}[facing=north,type=single,waterlogged=false]
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] container step1 op=op-6
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] container undo=[TipCL] 开始撤销 op-6（1 块）
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] container step2 empty=true
+[07:35:03] [Server thread/INFO] (tipcl-companion) [gametest] container step3 redo=[TipCL] 开始重做 op-6（1 块）
+[07:35:03] [Server thread/INFO] (Minecraft) ========= 6 GAME TESTS COMPLETE IN 1.770 s ======================
+[07:35:03] [Server thread/INFO] (Minecraft) All 6 required tests passed :)
 ```
 
 `junit.xml`（`-Dfabric-api.gametest.report-file` 生成）：
 
 ```xml
-<testsuite time="5.617" ...>
-  <testcase classname="fabric-gametest-api-v1:empty" name="companiongametests.explosionmarksexplosion" time="0.127"/>
-  <testcase ... name="companiongametests.commandmarkscommand" time="0.070"/>
-  <testcase ... name="companiongametests.singleplayercheatgate" time="0.509"/>
-  <testcase ... name="companiongametests.playerbreakrecordscontext" time="0.114"/>
+<testsuite time="3.636" ...>
+  <testcase classname="fabric-gametest-api-v1:empty" name="companiongametests.explosionmarksexplosion" time="0.180"/>
+  <testcase ... name="companiongametests.commandmarkscommand" time="0.063"/>
+  <testcase ... name="companiongametests.singleplayercheatgate" time="0.391"/>
+  <testcase ... name="companiongametests.playerbreakrecordscontext" time="0.063"/>
   <testcase ... name="companiongametests.playerplacerecordscontext" time="0.064"/>
-  <testcase ... name="companiongametests.containerundoandredo" time="0.018"/>
+  <testcase ... name="companiongametests.containerundoandredo" time="0.034"/>
 </testsuite>
 ```
 

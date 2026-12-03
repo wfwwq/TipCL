@@ -100,10 +100,6 @@ public final class CompanionGameTests implements FabricGameTest {
 
         BlockPlaceContext placeContext = new BlockPlaceContext(player,
                 InteractionHand.MAIN_HAND, stack, hit);
-        Companion.LOGGER.info("[gametest] place canPlace={} clicked={} stateAtClicked={} stateAtSupport={}",
-                placeContext.canPlace(), placeContext.getClickedPos(),
-                level.getBlockState(placeContext.getClickedPos()),
-                level.getBlockState(support));
         InteractionResult result = ((BlockItem) Blocks.OAK_PLANKS.asItem()).place(placeContext);
         Companion.LOGGER.info("[gametest] place result={} at {}", result, support.above());
         check(helper, result.consumesAction(), "放置没有生效：" + result);
@@ -216,8 +212,7 @@ public final class CompanionGameTests implements FabricGameTest {
 
         // 方块实体的变化在维度刻末才进 journal/Segmenter，等两刻再找操作。
         helper.runAfterDelay(3L, () -> {
-            Companion.LOGGER.info("[gametest] container step1 containerHasDiamond={}",
-                    helper.getBlockState(rel).getBlock() == Blocks.CHEST);
+            Companion.LOGGER.info("[gametest] container step1 block={}", helper.getBlockState(rel));
             helper.assertContainerContains(rel, Items.DIAMOND);
             Segmenter.Op op = opAt(pos, CauseContext.COMMAND);
             Companion.LOGGER.info("[gametest] container step1 op={}", op == null ? "null" : op.id);
