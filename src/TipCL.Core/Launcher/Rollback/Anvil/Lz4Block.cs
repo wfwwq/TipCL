@@ -26,6 +26,9 @@ public static class Lz4Block
     private const int LastLiterals = 5;
     private const int MatchFindLimit = 12;
 
+    /// <summary>块头校验字段的有效位（见 DecompressBlockStream 里的说明）。</summary>
+    private const uint ChecksumMask = 0x0FFFFFFF;
+
     private static readonly byte[] Magic = "LZ4Block"u8.ToArray();
 
     /// <summary>按 Minecraft 的块流格式压缩；空输入也带收尾空块，游戏端才认。</summary>
@@ -177,7 +180,11 @@ public static class Lz4Block
             ReadOnlySpan<byte> block = payload.Slice(pos, compressedLength);
             pos += compressedLength;
             byte[] decoded = method == MethodRaw ? block.ToArray() : DecodeRaw(block, originalLength);
-            if (XxHash32(decoded) != (uint)checksum) throw new InvalidDataException("LZ4: 块校验失败");
+            // 头的校验字段只有 28 位有效（lz4-java 写的是 hash & 0x0FFFFFFF）：拿真实 26.3
+            // 服务端（region-file-compression=lz4）生成的 900 个区块验过，全量比对只有 1/16
+            // 碰巧高位为 0 的能过。这里按同样口径比与写，读写两边自洽，也和游戏一致。
+            if ((XxHash32(decoded) & ChecksumMask) != ((uint)checksum & ChecksumMask))
+                throw new InvalidDataException("LZ4: 块校验失败");
             output.Write(decoded, 0, decoded.Length);
         }
         return output.ToArray();
@@ -190,7 +197,7 @@ public static class Lz4Block
         header[MagicLength] = (byte)(method | CompressionLevel);
         BinaryPrimitives.WriteInt32LittleEndian(header.Slice(9, 4), compressedLength);
         BinaryPrimitives.WriteInt32LittleEndian(header.Slice(13, 4), originalLength);
-        BinaryPrimitives.WriteInt32LittleEndian(header.Slice(17, 4), (int)checksum);
+        BinaryPrimitives.WriteInt32LittleEndian(header.Slice(17, 4), (int)(checksum & ChecksumMask));
         output.Write(header);
     }
 
