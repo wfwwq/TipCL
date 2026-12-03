@@ -74,6 +74,45 @@ Linux 侧真实喂进去的主题：
 | `ui.openPage` | `ui` | `{page}` | 在 `PluginRuntime.UiContributions()` 里找本插件的 page 贡献 → `PluginRuntime.Dispatch` → 浏览器；找不到 → `invalid_args` |
 | `ui.openExternal` | `ui` | `{url}` | 只允许 http/https（否则 `invalid_args`），走 `ShellOpen.Url` |
 | `ui.overlayUpdate` | `ui.overlay` | — | `unsupported`（Linux 没有浮层宿主） |
+| `ui.actions.register` | `ui` | `{action:{id,slot,label?,icon?,order?}}` | `null`；详见下节 |
+| `ui.actions.unregister` | `ui` | `{id}` | `null`（幂等） |
+
+### ui.actions.register / ui.actions.unregister（v2 §1.1 动作槽）
+
+| 项 | 值 |
+|---|---|
+| 权限 | `ui` |
+| 支持的 slot | `saves.world.row`（存档管理的每个世界行，按钮紧挨内置「时光机」） |
+| 返回 | `null` |
+| 错误 | 缺 `action` / `action.id` / `action.slot` → `invalid_args`；slot 不在支持表里 → `invalid_args`；本插件内 id 已存在（运行时注册或 manifest 声明都算）→ `conflict`；没权限 → `permission_denied` |
+
+- **声明方式与合并**：manifest 的 `contributes.actions` 与运行时 `ui.actions.register` 等价。界面读取
+  `PluginHost.ActionsForSlot(slot)`，把三份来源合并：manifest 静态声明、`ui.actions.register`
+  （`PluginActions` 注册表）、以及老的 `ui.register {kind:"action", spec:{slot,...}}`（`_uiRuntime`）。
+  按 `order` 升序（缺省 100，同 order 再按插件 id / 动作 id），按钮文案用 `label`，没有就用 action id。
+- **启用门槛**：只渲染「`plugins.json` 里 Enabled 且状态不是 `error`」的插件；manifest 声明还要求
+  manifest（或 `plugins.json` 的授权表）里有 `ui` 权限 —— 没权限的静态动作不渲染。
+- **卸载语义**：`ui.actions.unregister` 只撤回运行时注册；manifest 声明随插件启停。插件停用、崩溃、
+  卸载或 Node 宿主整体退出时，`PluginHost.OnRuntimeState` / `PluginRuntime.ShutdownHost` 会清掉它的
+  运行时动作，世界行上不留死按钮。
+- **点击回调**：宿主发定向通知（`credentials.updated` 同一条 `event` 通道，`topic="ui.action"`，
+  只发给拥有这个按钮的插件），不等待插件返回：
+
+  ```jsonc
+  { "topic": "ui.action", "data": { "type": "ui.action", "action": "open",
+      "slot": "saves.world.row", "context": { "instance": "…", "version": "fabric-…",
+      "gameDir": "…", "world": "新的世界", "worldDir": "…\\saves\\新的世界" } },
+    "plugins": ["插件 id"] }
+  ```
+
+  插件侧用 `ctx.ui.onAction(({action, slot, context}) => …)`（Node 宿主里它就是
+  `ctx.events.on('ui.action')`，不额外要求 launcher 权限）；老的
+  `ctx.ui.action(spec, handler)` 也接到了这条通知上（handler 收到 `context`）。
+  `gameDir` 由 `list_saves` 给的 `worldDir` 反推（`worldDir = <gameDir>/saves/<world>`），
+  隔离版本与共享存档两种布局都对。
+- **图标**：`icon` 会被接收并原样保留在 spec 里，但 Linux 现有的 Chip 按钮没有图标位，界面暂不绘制。
+- 测试：`tests/TipCL.Tests/Core/PluginActionTests.cs`（假宿主 + 真 PluginHost + 真 Node 端到端）、
+  `tests/TipCL.Tests/App/SavesPluginActionTests.cs`（世界行渲染 / 排序 / 点击发通知 / 停用后消失）。
 
 ### tools.register / tools.unregister
 
@@ -281,7 +320,8 @@ public sealed class PluginHostApi {
 
 `PluginRuntime` 实现 `IPluginHostApiHost`，新增公开成员：
 `Api`（`PluginHostApi`）、`Publish(topic, data, only = null)`、`AnySubscriber(topic)`、
-`SubscriptionsOf(plugin)`、`EmitToPlugins(...)`、`CreateToolExecutor`、`CreateHookHandler`，
+`SubscriptionsOf(plugin)`、`EmitToPlugins(...)`、`CreateToolExecutor`、`CreateHookHandler`、
+`NotifyAction(plugin, actionId, slot, context)`（v2 §1.1 的 ui.action 定向通知），
 以及把 `RequireManifest` / `RequirePermission` 从 private 提到 public。
 
 App 新增：
@@ -290,12 +330,15 @@ App 新增：
 `PluginHostBridge.cs`（事件桥 + `Init()` 注入后端）。
 
 其它文件的小改动：
-`PluginHost`（钩子失败落日志+广播、插件非 running 时清工具/钩子注册、`Publish`/`AnySubscriber`）、
+`PluginHost`（钩子失败落日志+广播、插件非 running 时清工具/钩子/动作注册、`ActionsForSlot` /
+`DispatchAction` / `Publish` / `AnySubscriber`）、
 `Tools.SelectToolSchemas`（追加插件工具 schema）、`ToolMeta.Get`（插件工具兜底）、
 `ToolRunner`（未知工具判据改 `ToolMeta.Get`、插件工具执行分支）、
-`LaunchCore`（三个钩子 + `game.log`）、`App.axaml.cs`（启动时 `PluginHostBridge.Init()`）。
+`LaunchCore`（三个钩子 + `game.log`）、`App.axaml.cs`（启动时 `PluginHostBridge.Init()`）、
+`SavesDialog`（世界行渲染动作槽按钮并订阅 `PluginRuntime.Changed`）。
 
-App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` **没有改动**。
+App 门面 `src/TipCL.App/Common/Plugins/PluginRuntime.cs` 新增 `ActionsForSlot` / `DispatchAction`
+（动作槽按钮唯一入口；测试出口 `ActionSink`）。
 
 ## 三、偏离参考版（都写在代码注释里）
 

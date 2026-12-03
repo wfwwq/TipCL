@@ -11,14 +11,17 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using TipCL.App.Common;
 using TipCL.App.Pages.Download;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Pages.Version.TimeMachine;
 using TipCL.App.Ui;
 using TipCL.Core;
+using TipCL.Core.Plugins;
 using UiClass = TipCL.App.Ui.Ui;
 using TipCL.Core.Launcher;
+using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
 
 namespace TipCL.App.Pages.Version;
 
@@ -43,11 +46,18 @@ public static class SavesDialog
         var kind = UiClass.Combo(mediaLabels, mediaLabels[0], 130);
         var mediaCount = UiClass.Small("");
 
+        // 插件启停会同时触发 Changed(id) 和 Changed("")，两次回调并发重载会互相清空/重填。
+        // 每次重载领一个递增号，回来发现号变了就丢弃结果（只让最新一次落界面）。
+        int reloadGeneration = 0;
+
         async Task ReloadAsync()
         {
-            list.Children.Clear();
-            backups.Children.Clear();
+            int generation = ++reloadGeneration;
             var saves = await api.TryCallAsync<List<object?>>("list_saves", null, new { instance, version }) ?? new();
+            if (generation != reloadGeneration) return;
+            // 动作槽按钮（§1.1）：每次重载现取，插件停用/崩溃后按钮跟着消失。
+            var pluginActions = PluginFacade.ActionsForSlot(PluginActions.SavesWorldRow);
+            list.Children.Clear();
             if (saves.Count == 0)
                 list.Children.Add(UiClass.Empty("World", I18nCore.Tr("这个版本还没有存档"), I18nCore.Tr("进游戏创建世界后会出现在这里")));
             foreach (var item in saves)
@@ -64,6 +74,10 @@ public static class SavesDialog
                 timeMachine.Name = "OpenTimeMachine";
                 timeMachine.Click += (_, _) => _ = Run(() => TimeMachineDialog.ShowAsync(instance, version, name, TopLevel.GetTopLevel(timeMachine) as Window), I18nCore.Tr("时光机打开失败"));
                 acts.Children.Add(timeMachine);
+                // 插件动作槽按钮紧挨着「时光机」：顺序由 Core 按 order 排好，这里不再重排。
+                string worldDir = Py.S(d.Get("path"));
+                foreach (PyDict action in pluginActions)
+                    acts.Children.Add(PluginActionButton(instance, version, name, worldDir, action));
                 acts.Children.Add(Chip(I18nCore.Tr("备份"), async () =>
                 {
                     await api.CallAsync<string>("backup_save", new { instance, name, version });
@@ -99,6 +113,8 @@ public static class SavesDialog
             }
 
             var backRows = await api.TryCallAsync<List<object?>>("list_save_backups", null, new { instance, version }) ?? new();
+            if (generation != reloadGeneration) return;
+            backups.Children.Clear();
             backups.Children.Add(UiClass.Txt(I18nCore.Tr("备份({n})").Replace("{n}", backRows.Count.ToString()), 12.5, bold: true));
             if (backRows.Count == 0) backups.Children.Add(UiClass.Muted(I18nCore.Tr("还没有备份")));
             // AI2-i18n-ux:游戏运行中存档还在被写入 → 禁用还原并提示(与 AI 工具 restore_save_backup 同口径)
@@ -214,9 +230,23 @@ public static class SavesDialog
             kindBar,
             Scroll(media, 170));
 
-        await ReloadAsync();
-        await ReloadMediaAsync();
-        await Dlg.Panel(I18nCore.Tr("存档管理 · {instance}").Replace("{instance}", instance) + (string.IsNullOrEmpty(version) ? "" : " / " + version), body, 780);
+        bool alive = true;
+        Action<string> onPluginsChanged = id => Dispatcher.UIThread.Post(() =>
+        {
+            if (alive) _ = Run(ReloadAsync, I18nCore.Tr("读取失败"));
+        });
+        PluginFacade.Changed += onPluginsChanged;
+        try
+        {
+            await ReloadAsync();
+            await ReloadMediaAsync();
+            await Dlg.Panel(I18nCore.Tr("存档管理 · {instance}").Replace("{instance}", instance) + (string.IsNullOrEmpty(version) ? "" : " / " + version), body, 780);
+        }
+        finally
+        {
+            alive = false;
+            PluginFacade.Changed -= onPluginsChanged;
+        }
 
         static ScrollViewer Scroll(Control inner, double h) => new()
         {
@@ -232,6 +262,35 @@ public static class SavesDialog
             b.Click += (_, _) => _ = Run(act, err);
             return b;
         }
+    }
+
+    /// <summary>
+    /// 插件动作槽按钮（v2 §1.1）：点击只发 ui.action 通知，不等插件返回；
+    /// context 的 gameDir 从 list_saves 给的 worldDir 反推（worldDir = &lt;gameDir&gt;/saves/&lt;world&gt;），
+    /// 这样隔离版本 / 共享存档两种布局都不用在这里再算一遍。
+    /// </summary>
+    private static Button PluginActionButton(string instance, string version, string world, string worldDir, PyDict action)
+    {
+        PyDict spec = action.Get("spec") as PyDict ?? new PyDict();
+        string id = Py.S(action.Get("id"));
+        string label = Py.Strip(Py.S(spec.Get("label")));
+        var btn = UiClass.Btn(label.Length > 0 ? label : id, BtnKind.Chip);
+        btn.Name = "PluginAction_" + Py.S(action.Get("plugin")) + "_" + id;
+        PyDict context = PyDict.Of(
+            "instance", instance,
+            "version", version,
+            "gameDir", GameDirOf(worldDir),
+            "world", world,
+            "worldDir", worldDir);
+        btn.Click += (_, _) => PluginFacade.DispatchAction(Py.S(action.Get("plugin")), id, PluginActions.SavesWorldRow, context);
+        return btn;
+    }
+
+    private static string GameDirOf(string worldDir)
+    {
+        if (string.IsNullOrEmpty(worldDir)) return "";
+        string savesDir = Path.GetDirectoryName(worldDir) ?? "";
+        return savesDir.Length == 0 ? "" : (Path.GetDirectoryName(savesDir) ?? "");
     }
 
     /// <summary>把数据包装进某个存档的 datapacks(照 Windows InstallDatapackAsync)。</summary>

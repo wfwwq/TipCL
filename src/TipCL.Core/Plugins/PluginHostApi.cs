@@ -198,6 +198,11 @@ public sealed class PluginHostApi
 				return UiOpenPage(plugin, prm);
 			case "ui.openExternal":
 				return UiOpenExternal(plugin, prm);
+			// v2 §1.1 动作槽：世界行按钮的运行时注册（manifest contributes.actions 走清单合并）。
+			case "ui.actions.register":
+				return ActionsRegister(plugin, prm);
+			case "ui.actions.unregister":
+				return ActionsUnregister(plugin, prm);
 			case "ui.overlayUpdate":
 			{
 				RequirePlugin(plugin, PluginPermissions.UiOverlay);
@@ -681,6 +686,67 @@ public sealed class PluginHostApi
 		}
 		ui.OpenExternal(plugin, u.AbsoluteUri);
 		return null;
+	}
+
+	// ───────────────────────────── ui.actions.* ─────────────────────────────
+
+	/// <summary>
+	/// ui.actions.register：{action:{id, slot, label?, icon?, order?}}。
+	/// manifest 已经声明过的 id 也算重复（同一个插件内动作 id 唯一，界面按 id 去重/打点）。
+	/// </summary>
+	private object ActionsRegister(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Ui);
+		if (prm.Get("action") is not PyDict spec)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 action");
+		}
+		string id = Py.Strip(Py.S(spec.Get("id")));
+		if (id.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 action.id");
+		}
+		string slot = Py.Strip(Py.S(spec.Get("slot")));
+		if (slot.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 action.slot");
+		}
+		if (!PluginActions.IsKnownSlot(slot))
+		{
+			throw new PluginRpcException("invalid_args", "未知动作槽：" + slot + "（可用：" + string.Join(" / ", PluginActions.KnownSlots) + "）");
+		}
+		if (PluginActions.Has(m.Id, id) || ManifestHasAction(m, id))
+		{
+			throw new PluginRpcException("conflict", "动作 id 在本插件里已存在：" + id);
+		}
+		PluginActions.Register(PluginActions.FromSpec(m.Id, spec));
+		_host.LogPlugin(m.Id, "info", "已注册动作：" + slot + "/" + id);
+		return null;
+	}
+
+	/// <summary>ui.actions.unregister：{id}。只撤回运行时注册；manifest 静态声明随插件启停。</summary>
+	private object ActionsUnregister(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Ui);
+		string id = Py.Strip(Py.S(prm.Get("id")));
+		if (id.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 id");
+		}
+		PluginActions.Unregister(m.Id, id);
+		return null;
+	}
+
+	private static bool ManifestHasAction(PluginManifest m, string id)
+	{
+		foreach ((string kind, PyDict spec) one in m.UiContributions)
+		{
+			if (one.kind == "action" && Py.Strip(Py.S(one.spec.Get("id"))) == id)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// ───────────────────────────── tools.* ─────────────────────────────

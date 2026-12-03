@@ -170,6 +170,8 @@ public sealed class PluginHost : IDisposable
 			// 插件已经不在了：它注册的 AI 工具与钩子不能留着 —— 留着会让模型把调用发到一个死掉的宿主上。
 			PluginTools.UnregisterPlugin(id);
 			PluginHooks.UnregisterPlugin(id);
+			// 动作槽同理：按钮留在世界行上就是个点了没反应的死按钮。
+			PluginActions.UnregisterPlugin(id);
 		}
 		Changed?.Invoke(id);
 	}
@@ -724,6 +726,98 @@ public sealed class PluginHost : IDisposable
 			}
 		}
 		return list;
+	}
+
+	/// <summary>
+	/// 某个动作槽当前该渲染的按钮（v2 §1.1）：manifest contributes.actions + 运行时
+	/// ui.actions.register + 老的 ui.register kind=action，三份合并后按 order 升序。
+	/// 只算「已启用且不是 error」的插件 —— 停用/崩溃后按钮必须消失；manifest 声明还要求 ui 权限。
+	/// </summary>
+	public List<PyDict> ActionsForSlot(string slot)
+	{
+		List<PyDict> rows = new List<PyDict>();
+		if (!PluginActions.IsKnownSlot(slot))
+		{
+			return rows;
+		}
+		HashSet<string> enabled = new HashSet<string>(StringComparer.Ordinal);
+		foreach (PluginInstanceInfo info in Discover())
+		{
+			if (!info.Enabled || info.Manifest == null || info.State == "error")
+			{
+				continue;
+			}
+			enabled.Add(info.Id);
+			if (!HasUiPermission(info.Manifest))
+			{
+				continue;
+			}
+			foreach ((string kind, PyDict spec) one in info.Manifest.UiContributions)
+			{
+				if (one.kind == "action" && MatchesSlot(one.spec, slot))
+				{
+					rows.Add(ActionRow(info.Id, one.spec));
+				}
+			}
+			lock (_uiLock)
+			{
+				if (_uiRuntime.TryGetValue(info.Id, out List<(string kind, PyDict spec)> regs))
+				{
+					foreach ((string kind, PyDict spec) one2 in regs)
+					{
+						if (one2.kind == "action" && MatchesSlot(one2.spec, slot))
+						{
+							rows.Add(ActionRow(info.Id, one2.spec));
+						}
+					}
+				}
+			}
+		}
+		foreach (PluginActionEntry entry in PluginActions.ForSlot(slot))
+		{
+			if (enabled.Contains(entry.Plugin))
+			{
+				rows.Add(ActionRow(entry.Plugin, entry.Spec));
+			}
+		}
+		return rows
+			.OrderBy((PyDict r) => Py.IntOr(((PyDict)r.Get("spec")).Get("order"), PluginActions.DefaultOrder))
+			.ThenBy((PyDict r) => Py.S(r.Get("plugin")), StringComparer.Ordinal)
+			.ThenBy((PyDict r) => Py.S(r.Get("id")), StringComparer.Ordinal)
+			.ToList();
+	}
+
+	/// <summary>
+	/// 点了动作槽按钮：把 ui.action 定向发给插件（不等待插件返回）。
+	/// 走 credentials.updated 同一条定向事件通道 —— 插件端 ctx.ui.onAction 收 data。
+	/// </summary>
+	public void DispatchAction(string plugin, string actionId, string slot, PyDict context)
+	{
+		if (string.IsNullOrEmpty(plugin) || string.IsNullOrEmpty(actionId))
+		{
+			return;
+		}
+		Runtime.NotifyAction(plugin, actionId, slot, context);
+	}
+
+	private bool HasUiPermission(PluginManifest m)
+	{
+		if (m.Permissions.Contains(PluginPermissions.Ui))
+		{
+			return true;
+		}
+		return _store.Get(m.Id)?.GrantedPermissions?.Contains(PluginPermissions.Ui) ?? false;
+	}
+
+	private static bool MatchesSlot(PyDict spec, string slot)
+	{
+		return Py.Strip(Py.S(spec.Get("id"))).Length > 0
+			&& string.Equals(Py.Strip(Py.S(spec.Get("slot"))), slot, StringComparison.Ordinal);
+	}
+
+	private static PyDict ActionRow(string plugin, PyDict spec)
+	{
+		return PyDict.Of("plugin", plugin, "kind", "action", "id", Py.Strip(Py.S(spec.Get("id"))), "spec", spec);
 	}
 
 	public void AppendLog(string id, string line)
