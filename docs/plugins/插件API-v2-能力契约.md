@@ -10,7 +10,7 @@
 | 时光机需要 | 现有能力 | 结论 |
 |---|---|---|
 | 被启动器调起（世界行入口） | 只有 `ui.page`（浏览器） | **缺**：没有「往某个页面/行里加个按钮」的扩展点 |
-| 自己的界面 | `ui.page` 开浏览器、`ui.toast/confirm/prompt` | 够用（Linux 没有内嵌 WebView，页面在浏览器里跑） |
+| 自己的界面 | `ui.register` 注册页面 + `ctx.ui.viewUrl()` 拿宿主本地 URL + `ui.openPage` 在浏览器打开、`ui.toast/confirm/prompt` | 够用（Linux 没有内嵌 WebView，页面在浏览器里跑；页面带一次性 token） |
 | 知道存档目录在哪 | `launcher.call('get_instance')` 只给实例元数据 | **缺**：世界目录/是否被占用要插件自己猜 |
 | 读写存档文件 | Node 插件有本机文件权限 | 够用 |
 | 会话结束后自动快照 | `events.subscribe('game.exited')`、`game.exit` 钩子 | 够用 |
