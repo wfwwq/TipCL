@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "net.tipcl.companion.Companion"
+    ],
+    "fabric-gametest": [
+      "net.tipcl.companion.gametest.CompanionGameTests"
     ]
   },
   "mixins": [
