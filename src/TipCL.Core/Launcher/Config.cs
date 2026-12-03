@@ -140,6 +140,16 @@ public static class Config
 		pyDict["ai_gateway_defaults"] = "";
 		pyDict["default_jvm_args"] = "";
 		pyDict["default_priority"] = "normal";
+		// 时光机(路线 A/B + 混合)。键名与 docs/timemachine 设计稿 §15 一致。
+		pyDict["timemachine.enabled"] = true;
+		pyDict["timemachine.keep_sessions"] = 20L;
+		pyDict["timemachine.keep_days"] = 30L;
+		pyDict["timemachine.cluster_gap"] = 2L;
+		pyDict["timemachine.split_min_blocks"] = 30L;
+		pyDict["timemachine.split_min_ratio"] = 0.15;
+		pyDict["timemachine.ai_naming"] = true;
+		pyDict["timemachine.source"] = "auto";
+		pyDict["timemachine.world_limit"] = 0L;
 		pyDict["update_url"] = "https://raw.githubusercontent.com/wfwwq/TipCL/main/update-linux.json";
 		pyDict["theme_color"] = "#2E9B6B";
 		pyDict["ui_dark"] = false;
