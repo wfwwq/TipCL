@@ -14,6 +14,9 @@ public sealed class RollbackApplyResult
     public int BlocksWritten;
     public int BlockEntitiesWritten;
     public int RegionsTouched;
+
+    /// <summary>这次写回登记成的「回滚」会话 id（AI 工具拿它回给模型；空 = 没登记成功，只能靠备份 zip 恢复）。</summary>
+    public string UndoSessionId = "";
     public List<string> Errors = new List<string>();
     public bool Ok => Errors.Count == 0;
 }

@@ -773,6 +773,13 @@ public sealed partial class ToolRunner
             case "run_test_launch":
             case "get_task_status":
                 return await ExecuteModDevAsync(call, args, ct).ConfigureAwait(false);
+            // ── AI-timemachine:时光机(实现见 ToolRunner.TimeMachine.cs 与 TimeMachineTools.cs)──
+            case "list_world_sessions":
+            case "list_operations":
+            case "preview_rollback":
+            case "rollback_operations":
+            case "undo_rollback":
+                return await TimeMachineAsync(call.name, args, ct).ConfigureAwait(false);
             // ── AI-workshop:模组工坊(实现见 ToolRunner.Workshop.cs 与 ModWorkshop/)──
             case "mod_workshop_info":
             case "mod_workshop_create":

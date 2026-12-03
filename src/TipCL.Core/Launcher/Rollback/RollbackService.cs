@@ -202,6 +202,7 @@ public sealed class RollbackService
         return session;
     }
 
+
     /// <summary>
     /// 按来源选择（§5）算一个会话：auto 时日志优先、不可用退回快照；
     /// 日志来源会再做一次对账（§6），未记录的变化放进 Unrecorded。
@@ -214,6 +215,7 @@ public sealed class RollbackService
         string worldDir = Path.Combine(gameDir, "saves", world);
         string worldId = WorldId.TryRead(worldDir) ?? "";
         stub ??= new SessionStub
+
         {
             WorldName = world,
             WorldPath = worldDir,
@@ -301,8 +303,13 @@ public sealed class RollbackService
     public static SessionRecord? Session(string gameDir, string world, string sessionId)
         => TimelineStore.LoadFull(StoreFor(gameDir, world), sessionId);
 
-    /// <summary>生成回滚计划（三方比对），不写盘。</summary>
-    public static RollbackPlan Preview(string gameDir, string world, IEnumerable<string> operationIds, string conflictMode = "skip")
+    /// <summary>
+    /// 生成回滚计划（三方比对），不写盘。
+    /// <paramref name="sessionId"/> 非空时只在该会话里找操作：AI 工具的 id 带会话前缀，
+    /// 同一个世界多个会话的操作 id 会重名（都是 op-1、op-2…），不带这一层会回滚到别的会话。
+    /// </summary>
+    public static RollbackPlan Preview(string gameDir, string world, IEnumerable<string> operationIds, string conflictMode = "skip",
+        string? sessionId = null)
     {
         SnapshotStore store = StoreFor(gameDir, world);
         Anvil.BlockStateTable table = TableFor(store);
@@ -312,6 +319,7 @@ public sealed class RollbackService
         RollbackPlan plan = new RollbackPlan { ConflictMode = conflictMode };
         foreach (SessionRecord index in sessions)
         {
+            if (!string.IsNullOrEmpty(sessionId) && index.Id != sessionId) continue;
             if (!index.Operations.Any(o => wanted.Contains(o.Id))) continue;
             SessionRecord? full = TimelineStore.LoadFull(store, index.Id);
             if (full == null) continue;
@@ -369,7 +377,9 @@ public sealed class RollbackService
 
         SnapshotStore store = StoreFor(instance.path, world);
         Anvil.BlockStateTable table = TableFor(store);
-        SnapshotManifest before = store.TakeSnapshot(worldDir, "base-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), store.Latest(), null);
+        // forceRehash：size+mtime 只到秒，同一秒内的改动会被误判成「没变」，撤销会话就会记错内容。
+        SnapshotManifest before = store.TakeSnapshot(worldDir, "base-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), store.Latest(), null,
+            forceRehash: true);
         long startedAt = (long)Py.Time();
 
         RollbackApplyResult applied = RollbackApplier.Apply(plan, worldDir, table, progress);
@@ -392,6 +402,7 @@ public sealed class RollbackService
                 inverse.RollbackOf = string.Join(",", plan.OperationIds);
                 inverse.Note = "这次回滚自身，可撤销";
                 TimelineStore.SaveFull(store, inverse);
+                result.UndoSessionId = inverse.Id;
             }
         }
         catch (Exception ex)

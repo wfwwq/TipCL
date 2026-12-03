@@ -16,8 +16,10 @@ public sealed partial class ToolRunner
     /// <summary>游戏运行中拒绝写存档时回给模型的错误码(工具结果里的 error 字段)。</summary>
     public const string GameRunningError = "game_running";
 
-    /// <summary>该工具是否永远不记「本对话都允许」(见 <see cref="PerfSavesTools.NeverAlwaysAllow"/>)。</summary>
-    public static bool NeverAlwaysAllow(string tool) => PerfSavesTools.NeverAlwaysAllow(tool);
+    /// <summary>该工具是否永远不记「本对话都允许」(见 <see cref="PerfSavesTools.NeverAlwaysAllow"/> /
+    /// <see cref="TimeMachineTools.NeverAlwaysAllow"/>)：回滚方块改动与回滚存档备份一样，每次都要先看预览再点。</summary>
+    public static bool NeverAlwaysAllow(string tool)
+        => PerfSavesTools.NeverAlwaysAllow(tool) || TimeMachineTools.NeverAlwaysAllow(tool);
 
     private async Task<object?> PerfSavesAsync(string name, PyDict args, CancellationToken ct)
     {

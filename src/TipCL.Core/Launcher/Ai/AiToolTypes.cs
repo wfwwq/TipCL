@@ -139,6 +139,13 @@ public static class ToolMeta
         new("revert_local_mod", false, "delete", "high", false),
         new("run_test_launch", false, "launch", "medium", true),
         new("get_task_status", true, "read", "low", true),
+        // AI-timemachine:时光机(§14)。读三个只读;两个写工具改存档的 region(整档备份 + 撤销会话),
+        // 按高风险的 write_local 记,并且永不「本对话都允许」(见 TimeMachineTools.NeverAlwaysAllow)
+        new("list_world_sessions", true, "read", "low", false),
+        new("list_operations", true, "read", "low", false),
+        new("preview_rollback", true, "read", "low", false),
+        new("rollback_operations", false, "write_local", "high", false),
+        new("undo_rollback", false, "write_local", "high", false),
         // AI-workshop:模组工坊。create 只写脚手架;build 会起 Gradle(长任务,不并行);install 往实例 mods 写(high);
         // clean 删 JDK/Gradle/工程(删除类)。模型没有任意命令执行能力,唯一会跑进程的是 build。
         new("mod_workshop_info", true, "read", "low", false),

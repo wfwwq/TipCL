@@ -60,6 +60,17 @@ public sealed class SnapshotDiffSource : IOperationSource
         BlockStateTable.UseShared(table);
 
         string endedId = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        // 会话 id 是时间线主键，只精确到秒：同一秒里再来一次（自动化 / 回滚自身）会覆盖上一条，撞了加后缀。
+        HashSet<string> taken = new HashSet<string>(TimelineStore.LoadSessions(store).Select(x => x.Id), StringComparer.Ordinal);
+        if (taken.Contains(endedId))
+        {
+            string baseId = endedId;
+            for (int n = 2; ; n++)
+            {
+                endedId = baseId + "-" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (!taken.Contains(endedId)) break;
+            }
+        }
         DiffResult diff = WorldDiff.Diff(manifest, store, store.WorldPath, table, log, ct);
         int natural = NoiseFilter.MarkNatural(diff.Changes, table);
 

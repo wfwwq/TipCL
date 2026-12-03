@@ -25,7 +25,9 @@ public static class AiData
         "6. 扫描模组冲突、缺依赖、加载器不匹配,提出禁用/补装方案。\n" +
         "7. 阅读并修改实例 config 目录里的模组配置(改之前先读再改)。\n" +
         "8. 查看/下载 Java,创建实例,启动游戏。\n" +
-        "9. 读实例的运行日志与崩溃现场,按现象给排查顺序。\n\n" +
+        "9. 读实例的运行日志与崩溃现场,按现象给排查顺序。\n" +
+        // AI-timemachine:能力说明只写这几件(§14):列会话 / 列操作 / 预览 / 回滚 / 撤销回滚
+        "10. 时光机（选择性回档）:按操作回滚存档里的方块改动（建筑、农田、挖掘……），回滚前整档备份，回滚本身也能撤销。先用 list_world_sessions 找会话、list_operations 挑操作，preview_rollback 预览后再 rollback_operations；置信度 Low 的操作先向用户说明，游戏运行中请用户先退出游戏。\n\n" + // i18n:ignore(AI-timemachine:给模型看的提示词,同 perf-saves 口径)
         "# 工具规矩\n" +
         "- 先 get_launcher_state,除非用户已经说清实例和版本。\n" +
         "- 多步任务要边干边说:每换一个阶段、或查到什么值得说的发现,先用一两句话告诉用户(写了什么、查到了什么、下一步干什么),再继续调工具。界面会把你的话和工具调用按时间顺序交错显示,别把所有话攒到最后一起说。\n" +
@@ -163,6 +165,9 @@ public static class AiData
             new[] { "get_system_info", "diagnose_lag", "tune_jvm" }),
         (new[] { "备份", "回滚", "还原", "恢复", "存档", "坏档", "世界", "save", "backup" }, // i18n:ignore
             new[] { "list_saves", "backup_save", "list_save_backups", "restore_save_backup" }),
+        // AI-timemachine:时光机(按操作回滚方块改动;「把昨天盖的房子撤了」这类说法)
+        (new[] { "时光机", "回档", "撤销回滚", "回滚方块", "倒回去", "撤掉", "撤了", "timemachine" }, // i18n:ignore
+            new[] { "list_world_sessions", "list_operations", "preview_rollback", "rollback_operations", "undo_rollback" }),
         // AI-new-features
         (new[] { "升级", "更新到", "升到", "迁移到", "upgrade" }, new[] { "plan_instance_upgrade", "apply_instance_upgrade", "search_versions" }), // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
         (new[] { "预检", "启动前", "能不能启动", "检查一下", "体检", "preflight" }, new[] { "preflight_check" }), // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)

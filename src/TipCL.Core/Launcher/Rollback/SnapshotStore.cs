@@ -218,8 +218,12 @@ public sealed class SnapshotStore
 
     /// <summary>
     /// 拍一次基线快照。上一份清单里 size+mtime 相同的文件直接沿用 sha（§6.4 加速）。
+    /// <paramref name="forceRehash"/> 为 true 时不看 size+mtime，全部重算 sha —— 回滚的「写回前」快照要它：
+    /// mtime 只到秒，同一秒内改了同样大小的 region（测试 / 自动化）会被误当成没变，撤销会话就记错了内容。
+    /// 内容寻址的对象没变就不复制，代价只是重算一遍哈希（回滚本来就要整档打 zip）。
     /// </summary>
-    public SnapshotManifest TakeSnapshot(string worldDir, string id, SnapshotManifest? previous, Action<string, long, long>? onProgress = null)
+    public SnapshotManifest TakeSnapshot(string worldDir, string id, SnapshotManifest? previous, Action<string, long, long>? onProgress = null,
+        bool forceRehash = false)
     {
         SnapshotManifest m = new SnapshotManifest
         {
@@ -240,7 +244,7 @@ public sealed class SnapshotStore
             FileInfo fi = new FileInfo(abs);
             long mtime = fi.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerSecond;
             SnapshotFile sf = new SnapshotFile { Size = fi.Length, MTime = mtime };
-            bool reused = previous != null
+            bool reused = !forceRehash && previous != null
                 && previous.Files.TryGetValue(rel, out SnapshotFile? old)
                 && old != null && old.Size == sf.Size && old.MTime == sf.MTime && old.Sha.Length > 0
                 && File.Exists(ObjectPath(old.Sha));
