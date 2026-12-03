@@ -27,7 +27,7 @@ public static class Dimensions
     public static string? FromDir(string dir)
     {
         string d = (dir ?? "").Replace('\\', '/').Trim('/');
-        if (d.Length == 0) return Overworld;
+        if (d.Length == 0 || d == "region") return Overworld;
         if (d == "DIM-1") return Nether;
         if (d == "DIM1") return End;
         if (d.StartsWith("dimensions/", StringComparison.Ordinal))
