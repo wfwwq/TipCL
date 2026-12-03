@@ -46,8 +46,22 @@ public static class PluginRuntime
     /// <summary>
     /// 启动时把已启用、能跑的插件全部拉起来。每个 Node 插件要起子进程，必须放在后台线程上。
     /// 返回真的被拉起来的插件 id。
+    ///
+    /// 拉完之后广播一次 app.ready：契约要求「UI 起来后」且插件要收得到，太早发（Init 阶段）
+    /// 没有任何插件订阅，等于白发。
     /// </summary>
-    public static List<string> LoadEnabled() => Host.LoadEnabled();
+    public static List<string> LoadEnabled()
+    {
+        try
+        {
+            return Host.LoadEnabled();
+        }
+        finally
+        {
+            // 插件加载失败也要广播：UI 已经起来了，别的插件可能正等着 app.ready 做对账。
+            PluginHostBridge.AnnounceAppReady();
+        }
+    }
 
     /// <summary>退出时收起所有插件宿主（杀掉 node 子进程，别留孤儿）。</summary>
     public static void Shutdown()

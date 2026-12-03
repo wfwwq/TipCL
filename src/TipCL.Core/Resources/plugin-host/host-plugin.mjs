@@ -427,7 +427,32 @@ export function createContext(plugin, scope) {
   };
   const sessions = createSessionsService(plugin, track);
 
-  const builtins = { llm, credentials, sessions, attachments, tools, connection, presets, launcher, events, hooks, config, ui, logger, paths };
+  // tasks.*（契约 §1.2）：任务 id 由宿主发，插件只拿返回的 taskId 报进度/收尾。
+  // onCancel 订阅的是宿主定向发来的 tasks.cancel（用户在任务列表点了取消）。
+  const tasks = {
+    /** @param {{title: string, detail?: string, indeterminate?: boolean, total?: number} | string} opts */
+    start: (opts = {}) => plugin.request('tasks.start', typeof opts === 'string' ? { title: opts } : opts),
+    /** @param {string} taskId @param {{progress?: number, done?: number, total?: number, detail?: string}} [opts] */
+    progress: (taskId, opts = {}) => plugin.request('tasks.progress', typeof taskId === 'object' ? taskId : { taskId, ...opts }),
+    /** @param {string} taskId @param {{success: boolean, message?: string}} opts */
+    finish: (taskId, opts = {}) => plugin.request('tasks.finish', typeof taskId === 'object' ? taskId : { taskId, ...opts }),
+    /** 插件自己取消（宿主只记状态）；用户在列表里取消走 onCancel。 */
+    cancel: (taskId) => plugin.request('tasks.cancel', typeof taskId === 'object' ? taskId : { taskId }),
+    /** @param {(taskId: string, data: any) => void} fn */
+    onCancel(fn) { return events.on('tasks.cancel', (data) => fn(data?.taskId ?? '', data)); },
+  };
+
+  // worlds.*（契约 §1.3）：路径、锁状态、是否在跑都由宿主算好，插件不用猜隔离目录。
+  const worlds = {
+    /** @param {{instance: string, version?: string} | string} opts */
+    list: (opts = {}) => plugin.request('worlds.list', typeof opts === 'string' ? { instance: opts } : opts),
+    /** @param {{instance: string, version?: string, world: string}} opts */
+    info: (opts = {}) => plugin.request('worlds.info', opts),
+    /** @param {{instance: string, version?: string, world: string}} opts */
+    state: (opts = {}) => plugin.request('worlds.state', opts),
+  };
+
+  const builtins = { llm, credentials, sessions, tasks, worlds, attachments, tools, connection, presets, launcher, events, hooks, config, ui, logger, paths };
 
   const ctx = {
     id: plugin.id,
@@ -436,7 +461,7 @@ export function createContext(plugin, scope) {
     version: plugin.version,
     paths,
     logger,
-    tools, presets, connection, attachments, launcher, events, hooks, config, ui,
+    tools, presets, connection, attachments, launcher, events, hooks, config, ui, tasks, worlds,
     /** Ask TipCL to unload and load this plugin again (DESIGN §4 `plugin.reload`); resolves once the request is accepted. */
     reload: () => plugin.request('plugin.reload', {}),
     /** @param {() => (void | (() => any))} setup @param {string} [label] */

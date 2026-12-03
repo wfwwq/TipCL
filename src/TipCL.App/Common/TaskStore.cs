@@ -36,6 +36,15 @@ public sealed class TaskRow
 
     public bool Indeterminate { get; set; } = true;
 
+    /// <summary>
+    /// 用户点「取消」时执行的任务专属动作。插件任务在这里把取消转成 tasks.cancel 通知；
+    /// 为 null 时 TasksPage 退回 Api.CancelTask（下载/安装/启动那批内置任务）。
+    /// </summary>
+    public Action? Cancel { get; set; }
+
+    /// <summary>取消通知已经发出去、等插件收尾：取消按钮在这段时间里保持禁用，避免重复通知。</summary>
+    public bool CancelRequested { get; set; }
+
     public bool Finished { get; set; }
 
     public bool Success { get; set; }

@@ -155,7 +155,15 @@ public sealed class TasksPage : PageBase
             else
             {
                 cancel.IsEnabled = false;
-                Api.CancelTask(row.Id);
+                if (row.Cancel != null)
+                {
+                    // 插件任务：没有进程内的 CTS，取消要转成给插件的 tasks.cancel 通知。
+                    row.Cancel();
+                }
+                else
+                {
+                    Api.CancelTask(row.Id);
+                }
             }
         };
 
@@ -191,7 +199,7 @@ public sealed class TasksPage : PageBase
         card.Bar.IsIndeterminate = row.Indeterminate && !row.Finished;
         if (!card.Bar.IsIndeterminate)
             Motion.Progress(card.Bar, row.Progress);
-        card.Cancel.IsEnabled = !row.Finished;
+        card.Cancel.IsEnabled = !row.Finished && !row.CancelRequested;
         card.Cancel.Content = row.Finished ? I18nCore.Tr("清除") : I18nCore.Tr("取消");
         card.Bar.Dyn(ProgressBar.ForegroundProperty, row.Finished && !row.Success ? "B.Danger" : "B.Accent");
         if (card.Expanded && (row.Finished || DateTime.UtcNow - card.LogPainted >= LogInterval))

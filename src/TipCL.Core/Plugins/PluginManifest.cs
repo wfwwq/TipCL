@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
@@ -26,9 +27,13 @@ public static class PluginPermissions
 
 	public const string UiOverlay = "ui.overlay";
 
+	public const string Tasks = "tasks";
+
+	public const string Worlds = "worlds";
+
 	public const string System = "system";
 
-	public static readonly string[] All = new string[9] { Launcher, AiTools, AiPresets, AiSessions, AiLlm, Credentials, Ui, UiOverlay, System };
+	public static readonly string[] All = new string[11] { Launcher, AiTools, AiPresets, AiSessions, AiLlm, Credentials, Ui, UiOverlay, Tasks, Worlds, System };
 
 	public static bool IsKnown(string p)
 	{
@@ -56,6 +61,10 @@ public static class PluginPermissions
 			return "添加页面、AI 标签、首页卡片和提示框";
 		case UiOverlay:
 			return "在主窗口上显示浮层";
+		case Tasks:
+			return I18nCore.Tr("在任务列表里显示长任务（带进度与取消）");
+		case Worlds:
+			return I18nCore.Tr("读取存档目录、锁状态与是否在运行");
 		case System:
 			return "完整电脑权限：可以读写文件、联网、运行程序";
 		default:

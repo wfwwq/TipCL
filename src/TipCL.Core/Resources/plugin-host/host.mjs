@@ -36,7 +36,8 @@ const DEFAULT_THEME = {
 
 /** Topics a plugin may receive when TipCL broadcasts an event without naming its recipients. */
 function permittedTopic(plugin, topic) {
-  if (topic === 'theme.changed' || topic === 'plugins.changed') return true;
+  if (topic === 'theme.changed' || topic === 'plugins.changed' || topic === 'app.ready') return true;
+  if (topic === 'tasks.cancel') return plugin.can('tasks');
   if (topic.startsWith('ai.')) return plugin.can('ai.sessions');
   if (topic === 'credentials.updated' || topic === 'config.changed') return false; // always targeted
   return plugin.can('launcher');
