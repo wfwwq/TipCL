@@ -1,8 +1,10 @@
 // 快照仓库（§6）：内容寻址存放 region 文件，只复制变化过的文件。
-// 布局：<实例>/backups/timemachine/<世界名>/
+// 布局：<实例>/backups/timemachine/<world-id>/（老数据在 <世界名>/，只读兼容）
 //   objects/<sha 前两位>/<sha>.mca   内容块
 //   sessions/<会话 id>.json          该会话的基线清单（相对路径 → sha256 + size + mtime）
 //   states.idx                       方块状态 intern 表（时间线里存 id，必须跨进程稳定）
+// 迁移规则：世界有 tipcl/world-id 后，新快照/时间线写 world-id 目录；
+// 老的世界名目录继续被读取（清单、objects、timeline.json），第一次落到新目录时沿用老 states.idx。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -85,14 +87,46 @@ public sealed class SnapshotStore
     public string WorldName { get; }
     public string WorldPath { get; }
 
+    /// <summary>世界稳定 id（没有就是空串：这时仍按世界名存，和旧版完全一致）。</summary>
+    public string WorldId { get; }
+
+    /// <summary>老的按世界名目录；新数据写 world-id 目录时，这里提供只读回退。</summary>
+    public string? LegacyRoot { get; }
+
     public SnapshotStore(string instanceDir, string worldName, string worldPath)
     {
         WorldName = worldName;
         WorldPath = worldPath;
-        Root = Path.Combine(instanceDir, "backups", "timemachine", SafeName(worldName));
+        WorldId = Companion.WorldId.TryRead(worldPath) ?? "";
+        string legacy = Path.Combine(instanceDir, "backups", "timemachine", SafeName(worldName));
+        if (WorldId.Length > 0)
+        {
+            Root = Path.Combine(instanceDir, "backups", "timemachine", SafeName(WorldId));
+            LegacyRoot = string.Equals(SafeName(WorldId), SafeName(worldName), StringComparison.OrdinalIgnoreCase) ? null : legacy;
+        }
+        else
+        {
+            Root = legacy;
+            LegacyRoot = null;
+        }
         Directory.CreateDirectory(ObjectsDir);
         Directory.CreateDirectory(SessionsDir);
         Directory.CreateDirectory(ChangesDir);
+        MigrateStates();
+    }
+
+    /// <summary>首次落到 world-id 目录时，沿用老 states.idx（方块状态 id 跨进程、跨版本必须稳定）。</summary>
+    private void MigrateStates()
+    {
+        try
+        {
+            if (LegacyRoot == null || File.Exists(StatesPath)) return;
+            string old = Path.Combine(LegacyRoot, "states.idx");
+            if (File.Exists(old)) File.Copy(old, StatesPath, overwrite: false);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private static string SafeName(string name)
@@ -104,10 +138,21 @@ public sealed class SnapshotStore
         return s.Length == 0 ? "world" : s;
     }
 
-    public string ObjectPath(string sha)
+    public string ObjectPath(string sha) => ObjectPathAt(ObjectsDir, sha);
+
+    private static string ObjectPathAt(string objectsDir, string sha)
     {
-        if (string.IsNullOrEmpty(sha) || sha.Length < 2) return Path.Combine(ObjectsDir, "invalid");
-        return Path.Combine(ObjectsDir, sha.Substring(0, 2), sha + ".mca");
+        if (string.IsNullOrEmpty(sha) || sha.Length < 2) return Path.Combine(objectsDir, "invalid");
+        return Path.Combine(objectsDir, sha.Substring(0, 2), sha + ".mca");
+    }
+
+    /// <summary>读路径：新目录优先，没有再回退老的世界名目录。</summary>
+    public string ResolveObjectPath(string sha)
+    {
+        string path = ObjectPath(sha);
+        if (File.Exists(path) || LegacyRoot == null) return path;
+        string legacy = ObjectPathAt(Path.Combine(LegacyRoot, "objects"), sha);
+        return File.Exists(legacy) ? legacy : path;
     }
 
     /// <summary>世界目录里要参与快照的文件（level.dat + 各维度 region/*.mca），返回相对路径。</summary>
@@ -120,6 +165,10 @@ public sealed class SnapshotStore
         {
             if (!Directory.Exists(regionDir)) continue;
             string rel = Rel(worldDir, regionDir).Replace('\\', '/');
+            // tipcl/ 里是日志和 world-id：绝不能打进快照（路线 B §6.1）。
+            if (rel.Equals("tipcl", StringComparison.OrdinalIgnoreCase)
+                || rel.StartsWith("tipcl/", StringComparison.OrdinalIgnoreCase)
+                || rel.StartsWith("tipcl\\", StringComparison.OrdinalIgnoreCase)) continue;
             foreach (string f in Directory.EnumerateFiles(regionDir, "*.mca"))
             {
                 string name = Path.GetFileName(f);
@@ -223,7 +272,14 @@ public sealed class SnapshotStore
 
     public SnapshotManifest? LoadManifest(string id)
     {
-        string path = Path.Combine(SessionsDir, id + ".json");
+        SnapshotManifest? found = LoadManifestAt(Root, id);
+        if (found != null || LegacyRoot == null) return found;
+        return LoadManifestAt(LegacyRoot, id);
+    }
+
+    private static SnapshotManifest? LoadManifestAt(string root, string id)
+    {
+        string path = Path.Combine(root, "sessions", id + ".json");
         if (!File.Exists(path)) return null;
         try
         {
@@ -239,19 +295,31 @@ public sealed class SnapshotStore
     public List<SnapshotManifest> ListManifests()
     {
         List<SnapshotManifest> list = new List<SnapshotManifest>();
-        if (!Directory.Exists(SessionsDir)) return list;
-        foreach (string f in Directory.EnumerateFiles(SessionsDir, "*.json"))
+        Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+        AddManifests(Root, list, seen);
+        if (LegacyRoot != null) AddManifests(LegacyRoot, list, seen);
+        list.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
+        return list;
+    }
+
+    private static void AddManifests(string root, List<SnapshotManifest> list, Dictionary<string, bool> seen)
+    {
+        string sessions = Path.Combine(root, "sessions");
+        if (!Directory.Exists(sessions)) return;
+        foreach (string f in Directory.EnumerateFiles(sessions, "*.json"))
         {
             try
             {
-                if (Utils.ReadJson(f) is PyDict d) list.Add(SnapshotManifest.FromJson(d));
+                if (Utils.ReadJson(f) is not PyDict d) continue;
+                SnapshotManifest m = SnapshotManifest.FromJson(d);
+                if (m.Id.Length == 0 || seen.ContainsKey(m.Id)) continue;
+                seen[m.Id] = true;
+                list.Add(m);
             }
             catch (Exception)
             {
             }
         }
-        list.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
-        return list;
     }
 
     /// <summary>最近一份（拍新快照时用来复用哈希）。</summary>

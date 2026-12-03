@@ -53,7 +53,7 @@ public static class WorldDiff
             ct.ThrowIfCancellationRequested();
             try
             {
-                string? basePath = baseManifest.Files.TryGetValue(rel, out SnapshotFile? bf) ? store.ObjectPath(bf.Sha) : null;
+                string? basePath = baseManifest.Files.TryGetValue(rel, out SnapshotFile? bf) ? store.ResolveObjectPath(bf.Sha) : null;
                 string headPath = Path.Combine(headWorldDir, rel.Replace('/', Path.DirectorySeparatorChar));
                 bool baseExists = basePath != null && File.Exists(basePath);
                 bool headExists = File.Exists(headPath);

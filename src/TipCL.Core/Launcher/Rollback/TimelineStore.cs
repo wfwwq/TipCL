@@ -13,24 +13,33 @@ public static class TimelineStore
 
     public static List<SessionRecord> LoadSessions(SnapshotStore store)
     {
+        // 老时间线在按世界名的目录里：world-id 迁移后仍然读得到，新数据只写新目录。
+        Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
         List<SessionRecord> list = new List<SessionRecord>();
-        string path = TimelinePath(store);
-        if (!File.Exists(path)) return list;
+        ReadTimelineFile(TimelinePath(store), list, seen);
+        if (store.LegacyRoot != null) ReadTimelineFile(Path.Combine(store.LegacyRoot, "timeline.json"), list, seen);
+        list.Sort((a, b) => b.StartedAt.CompareTo(a.StartedAt));
+        return list;
+    }
+
+    private static void ReadTimelineFile(string path, List<SessionRecord> list, Dictionary<string, bool> seen)
+    {
+        if (!File.Exists(path)) return;
         try
         {
-            if (Utils.ReadJson(path) is PyDict d && d.Get("sessions") is IEnumerable<object> sessions)
+            if (Utils.ReadJson(path) is not PyDict d || d.Get("sessions") is not IEnumerable<object> sessions) return;
+            foreach (object o in sessions)
             {
-                foreach (object o in sessions)
-                {
-                    if (o is PyDict sd) list.Add(SessionFromJson(sd));
-                }
+                if (o is not PyDict sd) continue;
+                SessionRecord s = SessionFromJson(sd);
+                if (s.Id.Length == 0 || seen.ContainsKey(s.Id)) continue;
+                seen[s.Id] = true;
+                list.Add(s);
             }
         }
         catch (Exception)
         {
         }
-        list.Sort((a, b) => b.StartedAt.CompareTo(a.StartedAt));
-        return list;
     }
 
     public static void SaveSessions(SnapshotStore store, IEnumerable<SessionRecord> sessions)
@@ -55,6 +64,11 @@ public static class TimelineStore
         SaveSessions(store, all);
         string changes = Path.Combine(store.ChangesDir, sessionId + ".json");
         try { if (File.Exists(changes)) File.Delete(changes); } catch (Exception) { }
+        if (store.LegacyRoot != null)
+        {
+            string legacy = Path.Combine(store.LegacyRoot, "changes", sessionId + ".json");
+            try { if (File.Exists(legacy)) File.Delete(legacy); } catch (Exception) { }
+        }
     }
 
     /// <summary>读一个会话的完整变更块（operations 的 Changes 会被填回）。</summary>
@@ -63,6 +77,8 @@ public static class TimelineStore
         SessionRecord? s = LoadSessions(store).FirstOrDefault(x => x.Id == sessionId);
         if (s == null) return null;
         string path = Path.Combine(store.ChangesDir, sessionId + ".json");
+        if (!File.Exists(path) && store.LegacyRoot != null)
+            path = Path.Combine(store.LegacyRoot, "changes", sessionId + ".json");
         if (!File.Exists(path)) return s;
         try
         {
@@ -185,6 +201,7 @@ public static class TimelineStore
             "source", (long)(int)s.Source,
             "health", (long)(int)s.Health,
             "unrecorded", UnrecordedJson(s.Unrecorded),
+            "external", s.External,
             "operations", ops);
     }
 
@@ -210,6 +227,7 @@ public static class TimelineStore
             WorldId = Py.Str(Py.Or(d.Get("world_id"), "")),
             Source = (SourceKind)(int)Py.Int(Py.Or(d.Get("source"), 0L)),
             Health = (SessionHealth)(int)Py.Int(Py.Or(d.Get("health"), 0L)),
+            External = Py.Truthy(d.Get("external")),
         };
         if (d.Get("unrecorded") is IEnumerable<object> unrec)
         {

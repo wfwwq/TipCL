@@ -226,6 +226,9 @@ public sealed class SessionRecord
 
     /// <summary>对账发现的「日志没记到的变化」，单独一组，默认不勾选。</summary>
     public List<WorldOperation> Unrecorded = new List<WorldOperation>();
+
+    /// <summary>外部会话：世界里有伴生模组日志，但 TipCL 没有这次会话前的快照（只读展示）。</summary>
+    public bool External;
 }
 
 /// <summary>冲突：Head 既不是 before 也不是 after。</summary>
