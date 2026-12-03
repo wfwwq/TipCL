@@ -22,6 +22,7 @@ using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Launcher.Rollback.Anvil;
 using Res = TipCL.App.Common.Res;
@@ -65,6 +66,10 @@ internal sealed class TimeMachineDialog
 
     private Border? _banner;
     private TextBlock? _bannerText;
+    private ToggleButton? _aiToggle;
+    private Control? _aiRow;
+    private TextBox? _aiInput;
+    private Button? _aiButton;
     private Button? _previewButton;
     private Button? _applyButton;
     private Button? _undoButton;
@@ -108,6 +113,7 @@ internal sealed class TimeMachineDialog
         if (_root != null) return _root;
 
         BuildSourceBar();
+        BuildAiBar();
         _bannerText = UiClass.Txt("", 12.5, bold: true, fg: "B.WarnInk");
         var bannerLine = UiClass.V(1,
             _bannerText,
@@ -153,8 +159,9 @@ internal sealed class TimeMachineDialog
         actions.Add(_status, 0, 0);
         actions.Add(UiClass.H(8, _previewButton, _applyButton, _undoButton), 0, 1);
 
-        _root = UiClass.V(10, UiClass.V(6, _sourceRail, _sourceNote), _banner, main, actions);
+        _root = UiClass.V(10, UiClass.V(6, _sourceRail, _aiRow, _sourceNote), _banner, main, actions);
         UpdateSourceUi();
+        UpdateAiUi();
         return _root;
     }
 
@@ -184,6 +191,141 @@ internal sealed class TimeMachineDialog
         _sourceNote.TextWrapping = TextWrapping.Wrap;
         _sourceNote.MaxWidth = 760;
         _sourceNote.HorizontalAlignment = HorizontalAlignment.Left;
+    }
+
+    /// <summary>
+    /// 「AI 助手」开关：开着时多一行输入框，用一句话让模型挑操作。
+    /// 它只是一条更省事的勾选方式 —— 挑完照样要用户按「回档所选」，模型碰不到存档。
+    /// </summary>
+    private void BuildAiBar()
+    {
+        _aiToggle = new ToggleButton
+        {
+            Theme = UiClass.Theme("Seg.Item"),
+            Content = UiClass.Txt(I18nCore.Tr("AI 助手"), 13),
+            Name = "TimeMachineAiToggle",
+            IsChecked = TimeMachineSource.ReadAi(),
+        };
+        _aiToggle.Click += (_, _) => OnAiToggled();
+        _sourceRail.Children.Add(_aiToggle);
+
+        _aiInput = UiClass.Input(I18nCore.Tr("一句话说你要撤销什么，例如：把昨天盖的房子撤了"), "", 420);
+        _aiInput.Name = "TimeMachineAiInput";
+        _aiButton = UiClass.Btn(I18nCore.Tr("让 AI 选"), BtnKind.Soft, (_, _) => _ = RunAsync(SuggestAsync));
+        _aiButton.Name = "TimeMachineAiButton";
+        _aiRow = UiClass.H(8, _aiInput, _aiButton);
+        _aiRow.IsVisible = _aiToggle.IsChecked == true;
+    }
+
+    private void OnAiToggled()
+    {
+        bool on = _aiToggle?.IsChecked == true;
+        try
+        {
+            TimeMachineSource.WriteAi(on);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("时光机: 保存 AI 开关失败: " + ex.Message); // i18n:ignore(日志,不面向用户)
+        }
+        UpdateAiUi();
+        _status.Text = on
+            ? I18nCore.Tr("AI 助手已开启：写一句话，再点「让 AI 选」")
+            : I18nCore.Tr("AI 助手已关闭");
+    }
+
+    private void UpdateAiUi()
+    {
+        bool on = _aiToggle?.IsChecked == true;
+        if (_aiRow != null) _aiRow.IsVisible = on;
+        if (_aiButton != null) _aiButton.IsEnabled = on;
+        if (_aiInput != null) _aiInput.IsEnabled = on;
+    }
+
+    /// <summary>
+    /// 把当前时间线里可回滚的操作喂给模型。只送 id/名字/类别/块数/维度/时间 ——
+    /// 不送逐块明细，几万块的操作也就是一行字，省 token 也避免模型被坐标带跑。
+    /// </summary>
+    private void CollectAiCandidates(List<object> candidates, HashSet<string> known, Dictionary<string, (SessionRecord, WorldOperation)> byId)
+    {
+        foreach (SessionRecord session in _sessions)
+        {
+            if (session.IsRollback) continue;
+            foreach (WorldOperation op in session.Operations)
+            {
+                known.Add(op.Id);
+                byId[op.Id] = (session, op);
+                string time = op.StartMs is long ms && ms > 0
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("MM/dd HH:mm", CultureInfo.InvariantCulture)
+                    : "";
+                candidates.Add(PyDict.Of(
+                    "id", op.Id,
+                    "name", op.Name,
+                    "category", TimeMachineColors.Label(op.Category),
+                    "blocks", op.BlockCount,
+                    "dimension", DimensionName(op.Dimension),
+                    "time", time,
+                    "session", session.Id));
+            }
+        }
+    }
+
+    private async Task SuggestAsync()
+    {
+        string intent = (_aiInput?.Text ?? "").Trim();
+        if (intent.Length == 0)
+        {
+            _status.Text = I18nCore.Tr("先写一句你想撤销什么");
+            return;
+        }
+
+        var candidates = new List<object>();
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, (SessionRecord Session, WorldOperation Op)>(StringComparer.Ordinal);
+        CollectAiCandidates(candidates, known, byId);
+        if (candidates.Count == 0)
+        {
+            _status.Text = I18nCore.Tr("时间线里还没有可以回滚的操作");
+            return;
+        }
+
+        string json = PyJson.Dumps(candidates, null, ensureAscii: false);
+        _status.Text = I18nCore.Tr("AI 正在挑操作…");
+        TimeMachineSuggestion suggestion;
+        try
+        {
+            suggestion = await Task.Run(() => TimeMachineAi.Suggest(intent, json));
+        }
+        catch (Exception ex)
+        {
+            _status.Text = I18nCore.Tr("AI 调用失败：") + ex.Message;
+            return;
+        }
+
+        var picked = suggestion.OperationIds.Where(known.Contains).Distinct(StringComparer.Ordinal).ToList();
+        var usable = new List<string>();
+        foreach (string id in picked)
+        {
+            (SessionRecord session, WorldOperation op) = byId[id];
+            if (!LoadChanges(session, op)) continue;
+            usable.Add(id);
+            _preview.UpdateChanges(id, op.Changes);
+        }
+        if (usable.Count == 0)
+        {
+            string why = suggestion.Reason.Length > 0 ? suggestion.Reason : I18nCore.Tr("模型没有给出理由");
+            _status.Text = I18nCore.Tr("AI 没挑出可回滚的操作：") + why;
+            return;
+        }
+
+        _selected.Clear();
+        foreach (string id in usable) _selected.Add(id);
+        _preview.SetSelected(_selected);
+        RebuildTimeline();
+        UpdateActions();
+        _status.Text = I18nCore.Tr("AI 选了 {n} 个操作：{reason}")
+            .Replace("{n}", usable.Count.ToString(CultureInfo.InvariantCulture))
+            .Replace("{reason}", suggestion.Reason);
     }
 
     private Control BuildLegend()

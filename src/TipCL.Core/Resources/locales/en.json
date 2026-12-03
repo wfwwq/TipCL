@@ -3864,5 +3864,16 @@
  "时光机: ": "Time Machine: ",
  "时光机: 已为": "Time Machine: took",
  "时光机快照": "Time machine snapshot",
- "时光机:": "Time Machine:"
+ "时光机:": "Time Machine:",
+ "让 AI 选": "Let AI pick",
+ "一句话说你要撤销什么，例如：把昨天盖的房子撤了": "Say what you want undone, e.g. the house I built yesterday",
+ "AI 助手已开启：写一句话，再点「让 AI 选」": "AI helper is on: type a sentence, then press “Let AI pick”",
+ "AI 助手已关闭": "AI helper is off",
+ "先写一句你想撤销什么": "Type what you want undone first",
+ "时间线里还没有可以回滚的操作": "The timeline has no rollback-able operation yet",
+ "AI 正在挑操作…": "AI is picking operations…",
+ "AI 调用失败：": "AI call failed: ",
+ "AI 没挑出可回滚的操作：": "AI picked nothing to roll back: ",
+ "模型没有给出理由": "the model gave no reason",
+ "AI 选了 {n} 个操作：{reason}": "AI picked {n} operation(s): {reason}"
 }

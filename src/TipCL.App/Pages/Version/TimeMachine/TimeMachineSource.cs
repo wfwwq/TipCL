@@ -22,6 +22,25 @@ internal static class TimeMachineSource
 {
     public const string ConfigKey = "timemachine.source";
 
+    /// <summary>「AI 助手」开关（on / off）：只影响界面里那行输入框，不影响默认来源。</summary>
+    public const string AiKey = "timemachine.ai";
+
+    public static bool ReadAi() => ParseAi(Py.S(Config.CONFIG.Get(AiKey, "off")));
+
+    public static bool ParseAi(string? raw) => (raw ?? "").Trim().ToLowerInvariant() switch
+    {
+        "on" => true,
+        "1" => true,
+        "true" => true,
+        _ => false,
+    };
+
+    public static void WriteAi(bool on)
+    {
+        Config.CONFIG.Set(AiKey, on ? "on" : "off");
+        Config.CONFIG.Save();
+    }
+
     /// <summary>伴生模组由启动器从 &lt;TIPCL_HOME&gt;/runtime/companion 注入，不进实例 mods。</summary>
     public static string CompanionDir => Path.Combine(Utils.ROOT, "runtime", "companion");
 
