@@ -137,8 +137,10 @@ public static class RollbackApplier
                             result.BlockEntitiesWritten++;
                         }
                     }
-                    // 让游戏重算光照（§12.4）；不生效时游戏也会因为缺少光照数据自行补算。
-                    chunk.Root.Set("isLightOn", new NbtByte(0));
+                    // 方块变了，随区块存的光照数组和高度图就都过期了（§12.4）：
+                    // 删掉每个 section 的 SkyLight/BlockLight 并置 isLightOn=0，让游戏重算光照；
+                    // 再按写回后的方块重算 Heightmaps，避免客户端按旧高度算天空。
+                    ChunkPostWrite.Prepare(chunk);
                     NbtCompound outRoot = ChunkCodec.Encode(chunk, table);
                     byte compression = region.CompressionType(lx, lz);
                     if (compression == 0) compression = 2;
