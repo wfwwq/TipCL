@@ -10,7 +10,7 @@
 
 | 项 | 结论 | 关键数字 |
 |---|---|---|
-| Fabric gametest | 通过 | 6 个用例、6/6 通过，两次运行 2.2 s / 3.3 s；覆盖玩家破坏/放置上下文、command、explosion、容器撤销、redo 幂等、单人作弊闸门 |
+| Fabric gametest | 通过 | 6 个用例、6/6 通过，三次运行 2.2–3.3 s；覆盖玩家破坏/放置上下文、command、explosion、容器撤销、redo 幂等、单人作弊闸门 |
 | 单人 + 开/关作弊 | 通过（服务端等价路径） | 关作弊：`[TipCL] 单人游戏需要开启作弊才能使用 /tipcl undo`，方块不变、服务端不崩；开作弊：`[TipCL] 开始撤销 op-N（1 块）` |
 | 10 万方块压测 | 可接受，有一处需要留意 | 记录吞吐 11.4–17.4 万块/s（同机基线 35.6 万块/s）；撤销 6.8–8.4 万块/s；日志约 100 B/方块；队列 0 丢弃；单条 25k `/fill` 的刻耗时约为无模组的 2 倍 |
 
@@ -42,17 +42,14 @@
 classpath），产物 jar 的 `fabric.mod.json` 不声明 Fabric API。
 
 ```
-# 1) 构建（JDK 21）
-cd companion && gradlew --offline build        # 产物 build/libs/tipcl-companion-0.1.0.jar
+# 1) 构建 + 跑 gametest（loom 的 server run；首次会自动准备 build/gametest 与 eula.txt）
+cd companion && gradlew build runGameTest
+# 报告：build/gametest/junit.xml
+# 期望结尾：6 GAME TESTS COMPLETE ... / All 6 required tests passed :)
 
-# 2) 起一个只用于测试的服务端（mods/ 放 fabric-api 完整包 + gametest 模块 + 本模组）
-java -Xms1G -Xmx2G \
-  -Dfabric-api.gametest \
-  -Dfabric-api.gametest.report-file=<dir>/gt/junit.xml \
-  -Dtipcl.session=gametest \
-  -Dtipcl.journal=<dir>/gt/journal \
-  -Dtipcl.companion.config=<dir>/gt/companion.json \
-  -jar fabric-server.jar nogui
+# 2) 等价的"真实发布 jar"跑法：起一个一次性服务端，mods/ 放
+#    fabric-api 完整包 + fabric-gametest-api-v1 + 本模组
+java -Xms1G -Xmx2G   -Dfabric-api.gametest   -Dfabric-api.gametest.report-file=<dir>/gt/junit.xml   -Dtipcl.session=gametest   -Dtipcl.journal=<dir>/gt/journal   -Dtipcl.companion.config=<dir>/gt/companion.json   -jar fabric-server.jar nogui
 ```
 
 `companion.json` 里 `flushIntervalMs=100`，测试才能在同一个刻内读到 journal；其余与默认一致。
