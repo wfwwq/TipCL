@@ -248,3 +248,19 @@ public sealed class RollbackOptions
         return o;
     }
 }
+
+/// <summary>读当前世界（Head）的方块与方块实体。实现见 HeadWorld（WorldDiff 一侧）。</summary>
+public interface IBlockReader
+{
+    /// <summary>读方块状态 id；区块不存在抛 <see cref="RollbackChunkMissingException"/>。</summary>
+    int GetBlock(string dimension, int x, int y, int z);
+
+    /// <summary>读方块实体 NBT（无压缩大端）；没有返回 null。</summary>
+    byte[]? GetBlockEntity(string dimension, int x, int y, int z);
+}
+
+/// <summary>坐标所在区块不存在（世界被删过 / 只读了一部分）。</summary>
+public sealed class RollbackChunkMissingException : Exception
+{
+    public RollbackChunkMissingException(string message) : base(message) { }
+}
