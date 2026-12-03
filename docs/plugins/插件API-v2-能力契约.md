@@ -11,13 +11,13 @@
 |---|---|---|
 | 被启动器调起（世界行入口） | 只有 `ui.page`（浏览器） | **缺**：没有「往某个页面/行里加个按钮」的扩展点 |
 | 自己的界面 | `ui.page` 开浏览器、`ui.toast/confirm/prompt` | 够用（Linux 没有内嵌 WebView，页面在浏览器里跑） |
-| 知道存档目录在哪 | `launcher.call('get_instance')` 只给实例元数据 | **缺**：世界目录/是否被占用要插件自己猜 |
+| 知道存档目录在哪 | `launcher.call('get_instance')` 只给实例元数据 | **已补**（v2）：`worlds.*` |
 | 读写存档文件 | Node 插件有本机文件权限 | 够用 |
 | 会话结束后自动快照 | `events.subscribe('game.exited')`、`game.exit` 钩子 | 够用 |
-| 长任务（备份/回滚几十万方块） | 只有 `ui.toast` | **缺**：没有任务条 + 进度 + 取消 |
+| 长任务（备份/回滚几十万方块） | 只有 `ui.toast` | **已补**（v2）：`tasks.*` |
 | AI 工具 | `tools.register` + 预置 schema | 够用 |
 | 持久化自己的会话索引 | `ctx.paths.data`（plugin-data/<id>） | 够用 |
-| 应用启动时做清理/对账 | 无 | **缺**：没有 `app.ready` 事件 |
+| 应用启动时做清理/对账 | 无 | **已补**（v2）：`app.ready` |
 
 ## 1. 新增能力（v2）
 
@@ -101,6 +101,41 @@
 
 主题 `app.ready`，数据 `{version, home}`，UI 起来后广播一次；不需要额外权限（和 `theme.changed` 同级公开）。
 用途：插件启动时做对账（比如把上次没写完的回滚收尾）。
+
+## 1.5 实现状态（2026-12-04）
+
+本支（`tm/api-v2-tasks-worlds`）实现 §1.2 / §1.3 / §1.4，逐条测试见
+`tests/TipCL.Tests/Core/PluginTasksWorldsTests.cs` 与 `tests/TipCL.Tests/App/PluginTasksAppTests.cs`。
+§1.1 `ui.action` 不在本支范围（本支没有改动；Node 侧现有的 `ctx.ui.action` 仍走旧的 `ui.register('action')`）。
+
+实现口径（契约没写死、这里定下来的细节）：
+
+- **tasks**
+  - `taskId` 严格是 `plugin:<插件id>:<n>`，`n` 按插件从 1 递增；宿主记活动任务表，插件不能用
+    别的插件的 id。
+  - `progress` 的 `progress` 与 `done/total` 互斥；只给 `detail` 也合法（只更新状态行）。
+    `done > total` 按 `invalid_args` 拒绝。
+  - 用户在任务列表取消 → 定向通知 `tasks.cancel {taskId}`（不需要插件先订阅 `task.*`；插件用
+    `ctx.tasks.onCancel(fn)` 订阅这个主题，订阅要 `tasks` 权限）。任务在插件 `finish` 前保持进行中，
+    期间界面显示「取消中…」。
+  - 插件自己调 `tasks.cancel` → 任务当场标成「已取消」（插件已经自己停了，宿主只记状态）。
+  - 插件卸载 / Node 宿主崩溃 / 应用退出 → 未结束任务标失败「插件已退出」。
+  - 标题前缀用 manifest 的 `name`（`<name> · <title>`）；Node 侧入口是 `ctx.tasks.*`。
+  - 任务列表后端由 App 启动桥注入；Core 单测/无界面宿主下 `tasks.*` 回 `unsupported`。
+- **worlds**
+  - 给了 `version` 按 `VersionSettings.GameDir` 算（隔离时 `<实例>/versions/<版本>`），没给就是实例根；
+    `worldDir = <gameDir>/saves/<name>`。
+  - `level.dat` 读 `Data.LevelName` / `Data.DataVersion`；gzip 与未压缩 NBT 都试，失败给 `""` / `0`。
+  - `locked` 只在 `session.lock` 已存在时探测，绝不为了探测创建文件。
+  - `running` 只看 `LaunchedGames` 里登记且存活的进程，实例级（同一实例开哪个版本都算 running）。
+  - `sizeBytes` 整次 `worlds.list` 共享 5 秒预算，超时返回已统计的部分。
+  - Node 侧入口是 `ctx.worlds.*`。
+- **app.ready**
+  - 数据 `{version, home}`；公开主题（与 `theme.changed` 同级，不需要权限）。
+  - 发布点：App 启动、主窗口建好后 `PluginRuntime.LoadEnabled()` 拉完启动插件，紧接着
+    `PluginHostBridge.AnnounceAppReady()` 广播；进程内只发一次。不放在 `PluginHostBridge.Init()`
+    里，因为那时插件还没加载、广播无人订阅。
+  - 启动之后才手动启用的插件收不到这一次广播（契约说的就是「启动器 UI 起来后广播一次」）。
 
 ## 2. 权限
 
