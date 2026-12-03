@@ -38,7 +38,7 @@ const DEFAULT_THEME = {
 function permittedTopic(plugin, topic) {
   if (topic === 'theme.changed' || topic === 'plugins.changed') return true;
   if (topic.startsWith('ai.')) return plugin.can('ai.sessions');
-  if (topic === 'credentials.updated' || topic === 'config.changed') return false; // always targeted
+  if (topic === 'credentials.updated' || topic === 'config.changed' || topic === 'ui.action') return false; // always targeted
   return plugin.can('launcher');
 }
 

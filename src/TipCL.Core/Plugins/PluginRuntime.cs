@@ -306,17 +306,24 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	public void ShutdownHost()
 	{
 		NodeHostProcess h;
+		List<string> wasLoaded;
 		lock (_lock)
 		{
 			h = _host;
 			_host = null;
 			_hostState = "stopped";
+			wasLoaded = _loaded.ToList();
 			_loaded.Clear();
 			_wanted.Clear();
 			_subs.Clear();
 			_perms.Clear();
 			_restartBlocked = false;
 			_restart.Reset();
+		}
+		// 宿主没了，运行时注册的动作也不能留在世界行上（重启后插件会重新注册）。
+		foreach (string id in wasLoaded)
+		{
+			PluginActions.UnregisterPlugin(id);
 		}
 		if (h != null)
 		{
@@ -529,6 +536,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			{
 				_subs.Remove(id);
 				_perms.Remove(id);
+				PluginActions.UnregisterPlugin(id);
 				try
 				{
 					_api.Llm.AbortAll(id);
@@ -991,6 +999,25 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			OnHostLog("推送事件 " + topic + " 失败：" + Py.ExcStr(ex)); // i18n:ignore(宿主诊断日志)
 		}
+	}
+
+	/// <summary>
+	/// v2 §1.1：动作槽按钮被点击 → 向插件发 ui.action 通知。
+	/// 走 credentials.updated 同一条定向 event 通道（topic=ui.action，只发给这一个插件），
+	/// 插件端 ctx.ui.onAction 从 data 里拿 {type, action, slot, context}。
+	/// 宿主不等待插件返回；插件不在跑就静默丢弃（界面已经按启用状态隐藏了按钮）。
+	/// </summary>
+	public void NotifyAction(string plugin, string actionId, string slot, PyDict context)
+	{
+		if (string.IsNullOrEmpty(plugin) || string.IsNullOrEmpty(actionId))
+		{
+			return;
+		}
+		EmitToPlugins("ui.action", PyDict.Of(
+			"type", "ui.action",
+			"action", actionId,
+			"slot", slot ?? "",
+			"context", context ?? new PyDict()), new List<string> { plugin });
 	}
 
 	PyDict IPluginHostApiHost.ReloadPlugin(string plugin)

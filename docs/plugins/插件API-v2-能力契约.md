@@ -46,8 +46,13 @@
 
 | 方法 | 入参 | 返回 | 错误 |
 |---|---|---|---|
-| `ui.actions.register` | `{action: {id, slot, label, icon?, order?}}` | `null` | 缺字段 / slot 不认识 → `invalid_args`；本插件里 id 重复 → `conflict` |
-| `ui.actions.unregister` | `{id}` | `null`（幂等） | — |
+| `ui.actions.register` | `{action: {id, slot, label?, icon?, order?}}` | `null` | 缺 `action` / `action.id` / `action.slot` → `invalid_args`；slot 不认识 → `invalid_args`；本插件里 id 重复（manifest 已声明也算）→ `conflict`；没 `ui` 权限 → `permission_denied` |
+| `ui.actions.unregister` | `{id}` | `null`（幂等） | 缺 `id` → `invalid_args`；没 `ui` 权限 → `permission_denied` |
+
+- `label` 可省（界面回落到 action id），`order` 可省（缺省 100）。
+- `ui.actions.unregister` 只撤回运行时注册；manifest 的静态声明跟着插件启停走，不单独撤。
+- 老的 `ui.register {kind:"action", spec}` 仍然可用：spec 带 `slot` 时会进同一个世界行；
+  `ctx.ui.action(spec, handler)` 的 handler 也接到了点击通知上（收到 `context`）。
 
 **支持的 slot**（先只开这一个，多了没人用）：
 
@@ -55,19 +60,27 @@
 |---|---|---|
 | `saves.world.row` | 存档管理的每个世界行（「时光机」按钮旁边） | `{instance, version, gameDir, world, worldDir}` |
 
-**点击回调**：宿主向插件发通知
+`gameDir` 由 `list_saves` 返回的 `worldDir` 反推（`worldDir = <gameDir>/saves/<world>`），
+隔离版本与共享存档两种布局都成立。
+
+**点击回调**：宿主向插件发**定向**通知（`credentials.updated` 同一条 `event` 通道，
+`topic="ui.action"`，只发给拥有这个按钮的插件；不要求 launcher 权限、不等待插件返回）：
 
 ```jsonc
-{ "type": "ui.action", "action": "open", "slot": "saves.world.row",
-  "context": { "instance": "…", "version": "fabric-…", "gameDir": "…",
-               "world": "新的世界", "worldDir": "…\\saves\\新的世界" } }
+{ "topic": "ui.action",
+  "data": { "type": "ui.action", "action": "open", "slot": "saves.world.row",
+            "context": { "instance": "…", "version": "fabric-…", "gameDir": "…",
+                         "world": "新的世界", "worldDir": "…\\saves\\新的世界" } },
+  "plugins": ["插件 id"] }
 ```
 
-插件侧：`ctx.ui.onAction(({action, slot, context}) => …)`。
-宿主不等待返回；插件要弹自己的界面就再调 `ctx.ui.openPage({page:'main'})`。
+插件侧：`ctx.ui.onAction(({action, slot, context}) => …)`（Node 宿主里等价于
+`ctx.events.on('ui.action', …)`）。插件要弹自己的界面就再调 `ctx.ui.openPage({page:'main'})`。
 
-**界面行为**：世界行只渲染当前启用插件的 action，按 `order`（缺省 100）排序；
-按钮文案用 `label`，没有 label 用 action id；插件停用/崩溃后按钮消失（和别的贡献一样）。
+**界面行为**：世界行只渲染当前启用插件的 action，按 `order`（缺省 100，同值再按插件 id /
+动作 id）排序；按钮文案用 `label`，没有 label 用 action id；插件停用/崩溃（状态 `error`）后按钮消失。
+manifest 里的 action 同样要求插件有 `ui` 权限，否则不渲染。`icon` 会被接收，但 Linux 现有的
+Chip 按钮没有图标位，暂不绘制。
 
 ### 1.2 tasks.*（权限 `tasks`）
 

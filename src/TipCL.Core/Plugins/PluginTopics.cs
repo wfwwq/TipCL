@@ -4,7 +4,7 @@
 // 两边是「双保险」而不是「二选一」）：
 //   · theme.changed / plugins.changed 公开；
 //   · ai.* 要 ai.sessions；
-//   · credentials.updated / config.changed 只定向投递（订阅了也收不到广播）；
+//   · credentials.updated / config.changed / ui.action 只定向投递（订阅了也收不到广播）；
 //   · 其余（launcher 自己的 game.* / task.* / instances.* …）要 launcher。
 using System;
 using System.Collections.Generic;
@@ -19,7 +19,11 @@ public static class PluginTopics
 	public static readonly string[] Public = { "theme.changed", "plugins.changed" };
 
 	/// <summary>只做定向投递、不参与广播的主题（host.mjs 的 permittedTopic 里恒为 false）。</summary>
-	public static readonly string[] Targeted = { "credentials.updated", "config.changed" };
+	/// <remarks>
+	/// ui.action 在这里是因为动作槽点击只发给「拥有这个按钮的那一个插件」，而且声明门槛是
+	/// ui 权限而不是 launcher —— 放进广播表会让只有 ui 权限的插件订阅时被误拒。
+	/// </remarks>
+	public static readonly string[] Targeted = { "credentials.updated", "config.changed", "ui.action" };
 
 	/// <summary>主题所需权限；null 表示公开。未列出的主题按 launcher 处理（与宿主同一口径）。</summary>
 	public static string PermissionFor(string topic)

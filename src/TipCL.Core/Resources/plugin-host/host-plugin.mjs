@@ -402,9 +402,28 @@ export function createContext(plugin, scope) {
     /** @param {any} spec @param {(context: any) => void} handler */
     action(spec, handler) {
       if (handler) plugin.actions.set(spec.id, handler);
+      // 动作槽点击现在走 ui.action 定向通知（v2 §1.1）；把老写法 handler 也挂到这条线上，
+      // 否则带 slot 的 ui.register kind=action 会渲染出一个点了没人接的按钮。
+      const offAction = handler
+        ? ui.onAction((e) => { if (e.action === spec.id) handler(e.context); })
+        : null;
       const off = uiRegister('action', spec);
-      return () => { plugin.actions.delete(spec.id); off(); };
+      return () => { plugin.actions.delete(spec.id); offAction?.(); off(); };
     },
+    /**
+     * 运行时动作槽注册（v2 §1.1，等价于 manifest `contributes.actions`）。
+     * 只支持宿主已开的槽（目前 `saves.world.row`）；同一插件里 id 重复会被宿主拒成 conflict。
+     * @param {{ id: string, slot: string, label?: string, icon?: string, order?: number }} spec
+     */
+    actions: {
+      register: (spec) => plugin.request('ui.actions.register', { action: spec }),
+      unregister: (id) => plugin.request('ui.actions.unregister', { id }),
+    },
+    /**
+     * 动作槽按钮被点击：宿主定向发 `ui.action` 通知（不等待插件返回）。
+     * @param {(e: { type: 'ui.action', action: string, slot: string, context: any }) => void} fn
+     */
+    onAction(fn) { return events.on('ui.action', fn); },
     toast: (text, kind = 'info') => plugin.request('ui.toast', { text: String(text), kind }),
     confirm: (title, text, opts = {}) => plugin.request('ui.confirm', typeof title === 'object' ? title : { title, text, ...opts }),
     prompt: (title, text, opts = {}) => plugin.request('ui.prompt', typeof title === 'object' ? title : { title, text, ...opts }),

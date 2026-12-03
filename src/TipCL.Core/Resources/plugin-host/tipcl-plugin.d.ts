@@ -64,6 +64,8 @@ export interface DashCardSpec extends UiSpecBase { view: string; defaultW?: numb
 export interface BlockSpec extends UiSpecBase { view: string; group?: string }
 export interface OverlaySpec { id: string; view: string; width: number; height: number; anchor?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | string; margin?: number; clickThrough?: boolean; visible?: boolean }
 export interface ActionSpec { id: string; label: string; where: 'instance' | 'launch' | 'tray' | 'ai.input'; icon?: string }
+/** 动作槽（v2 §1.1）：目前只有 `saves.world.row`（存档管理的世界行）。 */
+export interface ActionSlotSpec { id: string; slot: 'saves.world.row' | string; label?: string; icon?: string; order?: number }
 
 // ─────────────────────────── host side ───────────────────────────
 
@@ -179,6 +181,13 @@ export interface PluginContext {
     overlay(spec: OverlaySpec): Dispose;
     settings(spec: { view: string }): Dispose;
     action(spec: ActionSpec, handler: (context: any) => void): Dispose;
+    /** 运行时动作槽注册（等价于 manifest `contributes.actions`）；id 重复 → conflict。 */
+    actions: {
+      register(spec: ActionSlotSpec): Promise<void>;
+      unregister(id: string): Promise<void>;
+    };
+    /** 动作槽按钮被点击（宿主定向发 `ui.action`，不等待插件返回）。 */
+    onAction(fn: (e: { type: 'ui.action'; action: string; slot: string; context: { instance: string; version: string; gameDir: string; world: string; worldDir: string } }) => void): Dispose;
     toast(text: string, kind?: 'info' | 'success' | 'warn' | 'error'): Promise<void>;
     confirm(title: string, text: string, opts?: { ok?: string; cancel?: string }): Promise<boolean>;
     prompt(title: string, text: string, opts?: { placeholder?: string; default?: string }): Promise<string | null>;

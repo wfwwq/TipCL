@@ -93,6 +93,29 @@ public static class PluginRuntime
     public static List<PyDict> UiContributions() => Host.UiContributions();
 
     /// <summary>
+    /// 某个动作槽当前要渲染的按钮（v2 §1.1）：已启用插件的 manifest contributes.actions +
+    /// ui.actions.register（以及老的 ui.register kind=action），按 order 升序。
+    /// </summary>
+    public static List<PyDict> ActionsForSlot(string slot) => Host.ActionsForSlot(slot);
+
+    /// <summary>测试用出口：不为空时动作通知只交给它（不碰插件宿主）。</summary>
+    internal static Action<string, string, string, PyDict>? ActionSink;
+
+    /// <summary>
+    /// 点了动作槽按钮：向插件发 ui.action 通知（宿主不等待返回）。
+    /// 插件端收不到时静默 —— 按钮本来就只在插件启用时渲染。
+    /// </summary>
+    public static void DispatchAction(string plugin, string actionId, string slot, PyDict context)
+    {
+        if (ActionSink is { } sink)
+        {
+            sink(plugin, actionId, slot, context);
+            return;
+        }
+        Host.DispatchAction(plugin, actionId, slot, context);
+    }
+
+    /// <summary>
     /// UI 贡献 kind 分发表（对齐 B4 PluginModels.UiDispatch 的五类口径）：
     /// page / aiView / overlay 走浏览器降级（返回 null 表示无原生承载）；dashCard / action
     /// 的网页承载还没做（第一阶段只到运行时内核）。返回非空 PyDict 时带 target 信息。
