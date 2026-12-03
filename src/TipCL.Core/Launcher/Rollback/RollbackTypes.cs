@@ -23,7 +23,7 @@ public static class Dimensions
         return "dimensions/" + dim;
     }
 
-    /// <summary>目录换回维度标识；认不出返回 null。</summary>
+    /// <summary>目录换回维度标识；认不出返回 null。经典布局（region/、DIM-1/）与 26.x 的 dimensions/&lt;ns&gt;/&lt;name&gt;/ 都认。</summary>
     public static string? FromDir(string dir)
     {
         string d = (dir ?? "").Replace('\\', '/').Trim('/');
@@ -34,18 +34,39 @@ public static class Dimensions
         {
             string tail = d.Substring("dimensions/".Length);
             if (tail.Length == 0) return null;
-            return tail.Contains('/') ? tail : "minecraft:" + tail;
+            if (tail == "minecraft/overworld") return Overworld;
+            if (tail == "minecraft/the_nether") return Nether;
+            if (tail == "minecraft/the_end") return End;
+            return tail.Replace('/', ':');
         }
         return null;
     }
 
-    /// <summary>维度在存档里的 region 目录（世界目录 + 相对路径）。</summary>
+    /// <summary>维度标识换成 26.x 的 dimensions/&lt;ns&gt;/&lt;name&gt; 相对目录。</summary>
+    public static string ModernDirOf(string dimension)
+    {
+        string dim = dimension ?? Overworld;
+        int i = dim.IndexOf(':');
+        string ns = i >= 0 ? dim.Substring(0, i) : "minecraft";
+        string name = i >= 0 ? dim.Substring(i + 1) : dim;
+        return "dimensions/" + ns + "/" + name;
+    }
+
+    /// <summary>
+    /// 维度在存档里的 region 目录。26.x 把主世界/下界/末地也挪到了 dimensions/&lt;ns&gt;/&lt;name&gt;/region/，
+    /// 这里先探测磁盘上真实存在的那个，再退回经典布局。
+    /// </summary>
     public static string RegionDir(string worldDir, string dimension)
     {
         string rel = DirOf(dimension);
-        return rel.Length == 0
+        string classic = rel.Length == 0 || rel.StartsWith("dimensions/", StringComparison.Ordinal)
             ? System.IO.Path.Combine(worldDir, "region")
             : System.IO.Path.Combine(worldDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar), "region");
+        string modern = System.IO.Path.Combine(worldDir,
+            ModernDirOf(dimension).Replace('/', System.IO.Path.DirectorySeparatorChar), "region");
+        if (System.IO.Directory.Exists(modern)) return modern;
+        if (System.IO.Directory.Exists(classic)) return classic;
+        return classic;
     }
 }
 

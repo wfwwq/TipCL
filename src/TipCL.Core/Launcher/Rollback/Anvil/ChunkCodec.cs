@@ -29,6 +29,12 @@ public sealed class DecodedChunk
     public int DataVersion;
     public string Status = "";
 
+    /// <summary>palette 的写法（各版本不同），Encode 按原样写回。</summary>
+    public PaletteStyle Style = PaletteStyle.Name;
+
+    /// <summary>兼容旧字段：字符串 palette。</summary>
+    public bool PaletteAsString => Style == PaletteStyle.String;
+
     /// <summary>palette 解出来的状态 id 属于哪张表；Decode 会设置。手工构造时请先赋值。</summary>
     public BlockStateTable Table = BlockStateTable.Shared;
 
@@ -78,6 +84,14 @@ public sealed class DecodedChunk
     /// <summary>读方块实体 NBT（无压缩大端）；x/y/z 是绝对坐标。</summary>
     public byte[]? GetBlockEntity(int x, int y, int z)
         => BlockEntities.TryGetValue(BlockEntityKey(x, y, z), out byte[]? be) ? (byte[])be.Clone() : null;
+}
+
+/// <summary>palette 条目的三种写法：1.18–1.21 的 {Name,Properties}、26.x 的 {"":"name"} / {id,properties}、以及纯字符串。</summary>
+public enum PaletteStyle
+{
+    Name = 0,
+    Id = 1,
+    String = 2,
 }
 
 public static class ChunkCodec
@@ -136,6 +150,8 @@ public static class ChunkCodec
 
                 ushort[] blocks = UnpackLongs(states.GetLongArray("data"), ids.Length);
                 chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks };
+                if (palette[0] is NbtString) chunk.Style = PaletteStyle.String;
+                else if (palette[0] is NbtCompound pc0 && !pc0.Has("Name") && (pc0.Has("id") || pc0.Has(""))) chunk.Style = PaletteStyle.Id;
             }
         }
 
@@ -177,7 +193,7 @@ public static class ChunkCodec
             existing.Add(y);
             if (!chunk.Sections.TryGetValue(y, out SectionData? data)) continue;
             NbtCompound states = sec.GetCompound("block_states") ?? new NbtCompound();
-            WriteStates(states, data, table);
+            WriteStates(states, data, table, chunk.Style);
             sec.Set("block_states", states);
         }
 
@@ -191,7 +207,7 @@ public static class ChunkCodec
             NbtCompound sec = new NbtCompound();
             sec.Set("Y", new NbtByte((sbyte)kv.Key));
             NbtCompound states = new NbtCompound();
-            WriteStates(states, kv.Value, table);
+            WriteStates(states, kv.Value, table, chunk.Style);
             sec.Set("block_states", states);
             sections.Add(sec);
         }
@@ -245,7 +261,7 @@ public static class ChunkCodec
         return blocks;
     }
 
-    private static void WriteStates(NbtCompound states, SectionData data, BlockStateTable table)
+    private static void WriteStates(NbtCompound states, SectionData data, BlockStateTable table, PaletteStyle style = PaletteStyle.Name)
     {
         if (data.PaletteIds == null || data.PaletteIds.Length == 0)
         {
@@ -276,14 +292,20 @@ public static class ChunkCodec
             indices[i] = (ushort)idx;
         }
 
-        NbtList palette = new NbtList(NbtTagType.Compound);
+        NbtList palette = new NbtList(style == PaletteStyle.String ? NbtTagType.String : NbtTagType.Compound);
         foreach (int id in paletteIds)
         {
             if (id < 0 || id >= table.Count)
             {
                 throw new InvalidDataException("方块状态 id " + id + " 不在 intern 表里");
             }
-            palette.Add(StateToNbt(table.Get(id)));
+            string canonical = table.Get(id);
+            palette.Add(style switch
+            {
+                PaletteStyle.String => (NbtTag)new NbtString(canonical),
+                PaletteStyle.Id => StateToIdNbt(canonical),
+                _ => StateToNbt(canonical),
+            });
         }
         states.Set("palette", palette);
 
@@ -299,10 +321,13 @@ public static class ChunkCodec
 
     private static string StateOf(NbtTag tag)
     {
-        if (tag is not NbtCompound c) throw new InvalidDataException("palette 项不是 Compound");
-        string name = c.GetString("Name", "minecraft:air");
+        if (tag is NbtString str) return str.Value;
+        if (tag is not NbtCompound c) throw new InvalidDataException("palette 项既不是 Compound 也不是 String");
+        string name = c.GetString("Name", "");
+        if (name.Length == 0 && c.Get("") is NbtString bare) name = bare.Value;
+        if (name.Length == 0) name = c.GetString("id", "minecraft:air");
         List<KeyValuePair<string, string>>? props = null;
-        if (c.GetCompound("Properties") is NbtCompound pc && pc.Count > 0)
+        if ((c.GetCompound("Properties") ?? c.GetCompound("properties")) is NbtCompound pc && pc.Count > 0)
         {
             props = new List<KeyValuePair<string, string>>(pc.Count);
             foreach (KeyValuePair<string, NbtTag> kv in pc)
@@ -327,6 +352,30 @@ public static class ChunkCodec
             case NbtDouble d: return d.Value.ToString("R", CultureInfo.InvariantCulture);
             default: throw new InvalidDataException("不支持的属性值类型 " + tag.Type);
         }
+    }
+
+    /// <summary>26.x 的写法：无属性用 {"":"name"}，有属性用 {"id":name,"properties":{...}}。</summary>
+    private static NbtCompound StateToIdNbt(string canonical)
+    {
+        int br = canonical.IndexOf('[');
+        string name = br < 0 ? canonical : canonical.Substring(0, br);
+        NbtCompound c = new NbtCompound();
+        if (br < 0)
+        {
+            c.Set("", new NbtString(name));
+            return c;
+        }
+        c.Set("id", new NbtString(name));
+        NbtCompound props = new NbtCompound();
+        string inner = canonical.Substring(br + 1).TrimEnd(']');
+        foreach (string pair in inner.Split(','))
+        {
+            int eq = pair.IndexOf('=');
+            if (eq <= 0) continue;
+            props.Set(pair.Substring(0, eq), new NbtString(pair.Substring(eq + 1)));
+        }
+        c.Set("properties", props);
+        return c;
     }
 
     private static NbtCompound StateToNbt(string canonical)

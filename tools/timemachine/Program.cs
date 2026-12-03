@@ -34,6 +34,10 @@ public static class Program
                 case "apply": return ApplyCmd(args);
                 case "undo": return UndoCmd(args);
                 case "dump": return Dump(args);
+                case "analyze": return AnalyzeCmd(args);
+                case "chunks": return ChunksCmd(args);
+                case "block": return BlockCmd(args);
+                case "rawchunk": return RawChunkCmd(args);
                 default:
                     Console.Error.WriteLine("未知命令: " + cmd);
                     PrintUsage();
@@ -229,6 +233,103 @@ gameDir = 实例目录（含 saves/），例如 E:\.minecraft\probe");
         Console.WriteLine($"结果: 写回 {result.BlocksWritten} 块");
         foreach (string e in result.Errors) Console.Error.WriteLine("  错误: " + e);
         return result.Ok ? 0 : 1;
+    }
+
+    private static int RawChunkCmd(string[] args)
+    {
+        string file = Need(args, 0, "<mca>");
+        int lx = int.Parse(Need(args, 1, "<lx>")), lz = int.Parse(Need(args, 2, "<lz>"));
+        using RegionFile region = RegionFile.Open(file);
+        Console.WriteLine($"hasChunk={region.HasChunk(lx,lz)} compression={region.CompressionType(lx,lz)}");
+        byte[]? raw = region.ReadChunkRaw(lx, lz);
+        if (raw == null) { Console.WriteLine("raw=null"); return 0; }
+        Console.WriteLine($"raw bytes={raw.Length}");
+        var table = new BlockStateTable();
+        var root = (TipCL.Core.Launcher.Rollback.Nbt.NbtCompound)TipCL.Core.Launcher.Rollback.Nbt.NbtIo.Read(raw);
+        Console.WriteLine("root keys: " + string.Join(",", root.Keys));
+        var sections = root.GetList("sections");
+        Console.WriteLine($"sections={sections?.Count}");
+        if (sections != null)
+        {
+            foreach (var t in sections.Items)
+            {
+                if (t is not TipCL.Core.Launcher.Rollback.Nbt.NbtCompound sec) continue;
+                var st = sec.GetCompound("block_states");
+                var pl = st?.GetList("palette");
+                var da = st?.GetLongArray("data");
+                int sy = sec.Get("Y") is TipCL.Core.Launcher.Rollback.Nbt.NbtByte yb ? yb.Value : sec.GetInt("Y", -99);
+                string pal0 = pl == null || pl.Count == 0 ? "" : string.Join("|", pl.Items.Select(x => x is TipCL.Core.Launcher.Rollback.Nbt.NbtString ns ? ns.Value : (x is TipCL.Core.Launcher.Rollback.Nbt.NbtCompound c2 ? "C:" + c2.GetString("Name", "?") : "?")));
+                Console.WriteLine($"  raw Y={sy} paletteN={pl?.Count} dataLongs={da?.Length} pal={pal0}");
+                if (sy == -4 && pl != null)
+                {
+                    foreach (var it in pl.Items.Take(7))
+                    {
+                        if (it is TipCL.Core.Launcher.Rollback.Nbt.NbtCompound cc)
+                            Console.WriteLine("    entry keys=" + string.Join(",", cc.Keys) + " => " + string.Join(" ", cc.Select(kv => kv.Key + "=" + (kv.Value is TipCL.Core.Launcher.Rollback.Nbt.NbtString ss ? ss.Value : kv.Value.Type.ToString()))));
+                        else Console.WriteLine("    entry type=" + it.Type);
+                    }
+                }
+            }
+        }
+        var chunk = ChunkCodec.Decode(root, table);
+        foreach (var kv in chunk.Sections.OrderBy(k => k.Key))
+        {
+            var sd = kv.Value;
+            int nonAir = 0;
+            for (int i = 0; i < 4096; i++) if (sd.Blocks[i] != 0) nonAir++;
+            Console.WriteLine($"  Y={sd.Y} palette={sd.PaletteIds.Length} nonAirIdx={nonAir} sample={string.Join("|", sd.PaletteIds.Take(3).Select(id => table.Get(id)))}");
+        }
+        Console.WriteLine($"PaletteAsString={chunk.PaletteAsString}");
+        return 0;
+    }
+
+    private static int BlockCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        int x = int.Parse(Need(args, 2, "<x>")), y = int.Parse(Need(args, 3, "<y>")), z = int.Parse(Need(args, 4, "<z>"));
+        SnapshotStore store = RollbackService.StoreFor(gameDir, world);
+        BlockStateTable table = RollbackService.TableFor(store);
+        using HeadWorld head = new HeadWorld(store.WorldPath, table);
+        int id = head.GetBlock(Dimensions.Overworld, x, y, z);
+        Console.WriteLine($"{x},{y},{z} = {table.Get(id)}");
+        return 0;
+    }
+
+    private static int ChunksCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string snapshotId = Need(args, 2, "<snapshotId>");
+        SnapshotStore store = RollbackService.StoreFor(gameDir, world);
+        BlockStateTable table = RollbackService.TableFor(store);
+        SnapshotManifest? manifest = store.LoadManifest(snapshotId);
+        if (manifest == null) { Console.Error.WriteLine("没有清单"); return 1; }
+        DiffResult diff = WorldDiff.Diff(manifest, store, store.WorldPath, table, Console.WriteLine);
+        Console.WriteLine($"总变化 {diff.Changes.Count}，区块 {diff.ChangedChunks}，比对 {diff.ComparedChunks}");
+        foreach (var g in diff.Changes.GroupBy(c => (c.Dimension, c.ChunkX, c.ChunkZ)).OrderByDescending(g => g.Count()).Take(12))
+        {
+            Console.WriteLine($"  {g.Key.Dimension} chunk {g.Key.ChunkX},{g.Key.ChunkZ}: {g.Count()} 块");
+        }
+        Console.WriteLine("样例:");
+        foreach (var c in diff.Changes.Take(8))
+            Console.WriteLine($"  {c.X},{c.Y},{c.Z}: {table.Get(c.Before)} -> {table.Get(c.After)} natural={c.Natural}");
+        return 0;
+    }
+
+    private static int AnalyzeCmd(string[] args)
+    {
+        string gameDir = Need(args, 0, "<gameDir>");
+        string world = Need(args, 1, "<world>");
+        string snapshotId = Need(args, 2, "<snapshotId>");
+        SessionRecord? s = RollbackService.Analyze(gameDir, world, snapshotId, 0, Console.WriteLine);
+        if (s == null)
+        {
+            Console.Error.WriteLine("找不到基线快照: " + snapshotId);
+            return 1;
+        }
+        PrintSession(s);
+        return 0;
     }
 
     private static int Dump(string[] args)
