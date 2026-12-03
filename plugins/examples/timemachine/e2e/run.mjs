@@ -353,7 +353,8 @@ try {
   const toolNames = toolRegs.map((c) => c.params?.tool?.name).sort();
   assert.deepEqual(toolNames, ['tm_list_sessions', 'tm_preview_rollback', 'tm_rollback_operations']);
   const noSideEffect = toolRegs.filter((c) => c.params?.tool?.sideEffect === undefined).length;
-  log(`tools.register 3 个；宿主转发时丢掉了 sideEffect 的数量：${noSideEffect}/3（已知宿主缺口，C# PluginTools 会按写操作处理）`);
+  assert.equal(noSideEffect, 0, '宿主又丢掉 sideEffect 了：C# 侧会按写操作处理，读工具也会要求确认');
+  log(`tools.register 3 个；sideEffect 丢失：0/3（read / read / write_local 都转发到了宿主）`);
   ok('三个 AI 工具注册');
 
   const subs = await waitForCall('events.subscribe', (p) => (p?.topics ?? []).includes('game.exited') && (p?.topics ?? []).includes('app.ready'));

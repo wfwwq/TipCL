@@ -84,28 +84,30 @@ public sealed class PluginUiBackend : IPluginUiBackend
     /// </summary>
     public void OpenPage(string plugin, string page)
     {
-        PyDict? hit = null;
+        bool found = false;
         foreach (PyDict contribution in PluginFacade.UiContributions())
         {
-            if (Py.S(contribution.Get("plugin")) == plugin
-                && Py.S(contribution.Get("kind")) == "page"
-                && Py.S(contribution.Get("id")) == page)
+            if (Py.S(contribution.Get("plugin")) != plugin
+                || Py.S(contribution.Get("kind")) != "page"
+                || Py.S(contribution.Get("id")) != page)
             {
-                hit = contribution;
-                break;
+                continue;
             }
+            found = true;
+            // manifest 的静态页只有 id、没有 URL（URL 要等宿主把本地服务端口起来才知道），
+            // 同名页往往还有一条运行时 ui.register 带 viewUrl 的贡献 —— 跳过打不开的那条，
+            // 否则「先命中 manifest 的那条」会让插件页永远打不开。
+            PyDict? dispatched = PluginFacade.Dispatch(contribution);
+            string url = dispatched == null ? "" : Py.S(dispatched.Get("openInBrowser"));
+            if (url.Length == 0) continue;
+            ShellOpen.Url(url);
+            return;
         }
-        if (hit == null)
+        if (!found)
         {
             throw new PluginRpcException("invalid_args", "这个插件没有页面：" + page);
         }
-        PyDict? dispatched = PluginFacade.Dispatch(hit);
-        string url = dispatched == null ? "" : Py.S(dispatched.Get("openInBrowser"));
-        if (url.Length == 0)
-        {
-            throw new PluginRpcException("unsupported", "Linux 版没有能承载插件页面的原生视图（页面分发没有给出可打开的目标）");
-        }
-        ShellOpen.Url(url);
+        throw new PluginRpcException("unsupported", "Linux 版没有能承载插件页面的原生视图（页面分发没有给出可打开的目标）");
     }
 
     private static string TitleOf(string plugin, PyDict payload)

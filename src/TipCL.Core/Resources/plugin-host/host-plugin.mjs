@@ -287,6 +287,10 @@ export function createContext(plugin, scope) {
         parameters: toJsonSchema(tool.parameters ?? tool.inputSchema ?? tool.input),
         ...(tool.timeoutMs ? { timeoutMs: tool.timeoutMs } : {}),
         ...(tool.label ? { label: typeof tool.label === 'function' ? undefined : tool.label } : {}),
+        // 这两个字段宿主会用来决定「要不要每次确认」：漏转发会让写工具退化成默认档，
+        // 读工具也被要求确认（见 PluginTools.SideEffect 的默认口径）。
+        ...(tool.sideEffect ? { sideEffect: tool.sideEffect } : {}),
+        ...(tool.affectedPaths ? { affectedPaths: tool.affectedPaths } : {}),
       };
       plugin.register('tools.register', { tool: spec }, `tools.register ${name}`);
       return track(() => {
