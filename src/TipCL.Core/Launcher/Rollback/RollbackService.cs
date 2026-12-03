@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TipCL.Core.Launcher.Rollback.Companion;
 
 namespace TipCL.Core.Launcher.Rollback;
 
@@ -45,7 +46,13 @@ public sealed class RollbackService
         public string WorldPath = "";
         public string SnapshotId = "";
         public long StartedAt;
+        public string WorldId = "";
+        public string SessionId = "";
+        public bool Companion;
     }
+
+    private static string NewSessionId()
+        => "s" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4);
 
     private static string PendingPath(string gameDir) => Path.Combine(TimeMachineRoot(gameDir), PendingName);
 
@@ -65,13 +72,24 @@ public sealed class RollbackService
         {
             try
             {
+                string worldDir = Path.Combine(gameDir, "saves", world);
+                // 先保证 world-id 存在（世界改名 / 复制都不丢时间线），再建按 id 的仓库。
+                string worldId = WorldId.Ensure(worldDir);
                 SnapshotStore store = StoreFor(gameDir, world);
                 Anvil.BlockStateTable table = TableFor(store);
                 _ = table;
                 SnapshotManifest? previous = store.Latest();
                 string id = "base-" + stamp;
                 store.TakeSnapshot(store.WorldPath, id, previous, progress);
-                pending.Add(new PendingWorld { World = world, WorldPath = store.WorldPath, SnapshotId = id, StartedAt = startedAt });
+                pending.Add(new PendingWorld
+                {
+                    World = world,
+                    WorldPath = store.WorldPath,
+                    SnapshotId = id,
+                    StartedAt = startedAt,
+                    WorldId = worldId,
+                    SessionId = NewSessionId(),
+                });
             }
             catch (Exception)
             {
@@ -84,7 +102,8 @@ public sealed class RollbackService
             List<object> arr = new List<object>();
             foreach (PendingWorld p in pending)
             {
-                arr.Add(PyDict.Of("world", p.World, "world_path", p.WorldPath, "snapshot", p.SnapshotId, "started", p.StartedAt));
+                arr.Add(PyDict.Of("world", p.World, "world_path", p.WorldPath, "snapshot", p.SnapshotId,
+                    "started", p.StartedAt, "world_id", p.WorldId, "session", p.SessionId, "companion", p.Companion));
             }
             Utils.WriteJson(PendingPath(gameDir), PyDict.Of("started", startedAt, "worlds", arr));
         }
@@ -95,8 +114,12 @@ public sealed class RollbackService
         return pending.Count;
     }
 
-    /// <summary>退出后：对每个有待处理基线的世界算 diff、聚类、落时间线。</summary>
-    public static List<SessionRecord> EndSession(Instance instance, string gameDir, Action<string>? log = null)
+    /// <summary>
+    /// 退出后：拍 Head 快照，按 SourceSelector 选来源（auto 时：有可用日志用日志，否则快照），
+    /// 日志来源再对账，最后落时间线。<paramref name="source"/> 是用户强制指定。
+    /// </summary>
+    public static List<SessionRecord> EndSession(Instance instance, string gameDir, Action<string>? log = null,
+        SourcePreference source = SourcePreference.Auto)
     {
         List<SessionRecord> result = new List<SessionRecord>();
         string pendingPath = PendingPath(gameDir);
@@ -114,9 +137,47 @@ public sealed class RollbackService
             string world = Py.Str(Py.Or(wd.Get("world"), ""));
             string snapshotId = Py.Str(Py.Or(wd.Get("snapshot"), ""));
             if (world.Length == 0 || snapshotId.Length == 0) continue;
+            long startedAt = (long)Py.Int(Py.Or(wd.Get("started"), 0L));
+            string worldDir = Path.Combine(gameDir, "saves", world);
+            string worldId = Py.Str(Py.Or(wd.Get("world_id"), ""));
+            string sessionId = Py.Str(Py.Or(wd.Get("session"), ""));
+            bool companion = Py.Truthy(wd.Get("companion"));
             try
             {
-                SessionRecord? s = Analyze(gameDir, world, snapshotId, (long)Py.Int(Py.Or(wd.Get("started"), 0L)), log, options);
+                if (worldId.Length == 0) worldId = WorldId.Ensure(worldDir);
+                SnapshotStore store = StoreFor(gameDir, world);
+
+                // 混合方案 §4：退出时也拍 Head，对账和事后切来源都靠它。
+                string headId = "";
+                try
+                {
+                    SnapshotManifest head = store.TakeSnapshot(store.WorldPath,
+                        "head-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), store.Latest());
+                    headId = head.Id;
+                }
+                catch (Exception ex)
+                {
+                    log?.Invoke("时光机: 拍 Head 快照失败: " + ex.Message);
+                }
+
+                if (!companion)
+                {
+                    // 启动挂接没记注入标记时，以「本次会话有日志」为准（模组在跑就是证据）。
+                    companion = JournalReader.HasJournal(JournalReader.JournalDir(worldDir), sessionId);
+                }
+                SessionStub stub = new SessionStub
+                {
+                    SessionId = sessionId,
+                    WorldId = worldId,
+                    WorldName = world,
+                    WorldPath = worldDir,
+                    StartMs = startedAt,
+                    BaseSnapshot = snapshotId,
+                    HeadSnapshot = headId,
+                    CompanionInjected = companion,
+                    CompanionReason = companion ? "" : "没有伴生模组日志",
+                };
+                SessionRecord? s = AnalyzeWithSource(gameDir, world, snapshotId, startedAt, log, options, source, stub);
                 if (s != null) result.Add(s);
             }
             catch (Exception ex)
@@ -127,52 +188,110 @@ public sealed class RollbackService
         return result;
     }
 
-    /// <summary>算一个世界的会话（diff → 噪声过滤 → 聚类 → 命名 → 落盘）。</summary>
+    /// <summary>算一个世界的会话（快照 diff → 噪声过滤 → 聚类 → 命名 → 落盘）。行为与旧版一致。</summary>
     public static SessionRecord? Analyze(string gameDir, string world, string snapshotId, long startedAt,
         Action<string>? log, RollbackOptions? options = null)
     {
         options ??= RollbackOptions.FromConfig();
         SnapshotStore store = StoreFor(gameDir, world);
-        Anvil.BlockStateTable table = TableFor(store);
         SnapshotManifest? manifest = store.LoadManifest(snapshotId);
         if (manifest == null) return null;
+        SessionRecord? session = SnapshotDiffSource.BuildSession(store, world, manifest, startedAt, log, options);
+        if (session == null) return null;
+        TimelineStore.SaveFull(store, session);
+        return session;
+    }
 
-        string endedId = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        DiffResult diff = WorldDiff.Diff(manifest, store, store.WorldPath, table, log);
-        int natural = NoiseFilter.MarkNatural(diff.Changes, table);
-
-        List<BlockChange> real = diff.Changes.Where(c => !c.Natural).ToList();
-        List<BlockChange> naturalChanges = diff.Changes.Where(c => c.Natural).ToList();
-
-        List<WorldOperation> ops = ChangeClusterer.Cluster(real, table, options);
-        foreach (WorldOperation op in ops)
+    /// <summary>
+    /// 按来源选择（§5）算一个会话：auto 时日志优先、不可用退回快照；
+    /// 日志来源会再做一次对账（§6），未记录的变化放进 Unrecorded。
+    /// </summary>
+    public static SessionRecord? AnalyzeWithSource(string gameDir, string world, string snapshotId, long startedAt,
+        Action<string>? log, RollbackOptions? options = null, SourcePreference preference = SourcePreference.Auto,
+        SessionStub? stub = null, string? headSnapshotId = null)
+    {
+        options ??= RollbackOptions.FromConfig();
+        string worldDir = Path.Combine(gameDir, "saves", world);
+        string worldId = WorldId.TryRead(worldDir) ?? "";
+        stub ??= new SessionStub
         {
-            op.Name = OperationNamer.Name(op, table);
-            if (string.IsNullOrEmpty(op.Id)) op.Id = "op-" + (ops.IndexOf(op) + 1);
+            WorldName = world,
+            WorldPath = worldDir,
+            WorldId = worldId,
+            StartMs = startedAt,
+            BaseSnapshot = snapshotId,
+            HeadSnapshot = headSnapshotId ?? "",
+        };
+        if (string.IsNullOrEmpty(stub.WorldId)) stub.WorldId = worldId;
+        if (string.IsNullOrEmpty(stub.WorldPath)) stub.WorldPath = worldDir;
+        if (string.IsNullOrEmpty(stub.WorldName)) stub.WorldName = world;
+        if (stub.StartMs <= 0) stub.StartMs = startedAt;
+
+        WorldRef worldRef = new WorldRef
+        {
+            GameDir = gameDir,
+            WorldName = world,
+            WorldPath = stub.WorldPath,
+            WorldId = stub.WorldId,
+        };
+        SnapshotStore store = StoreFor(gameDir, world);
+        Anvil.BlockStateTable table = TableFor(store);
+
+        SourceSelection selection = SourceSelector.Select(worldRef, stub, preference, table);
+        log?.Invoke("时光机: " + world + " 来源=" + selection.Source + " 状态=" + selection.Health + "（" + selection.Reason + "）");
+
+        SessionRecord? session = null;
+        if (selection.UseCompanion)
+            session = CompanionLogSource.BuildSession(worldRef, stub, table, null, null, default, log);
+        SourceKind chosen = SourceKind.SnapshotDiff;
+        SessionHealth health = SessionHealth.Unverified;
+        bool external = selection.External;
+        if (session != null)
+        {
+            chosen = SourceKind.CompanionLog;
+            health = selection.Health;
+        }
+        else
+        {
+            SnapshotManifest? manifest = store.LoadManifest(snapshotId);
+            if (manifest == null) return null;
+            session = SnapshotDiffSource.BuildSession(store, world, manifest, startedAt, log, options);
+            if (session == null) return null;
+            if (selection.UseCompanion)
+                log?.Invoke("时光机: 日志不可用，本次退回快照识别");
+            external = false;
         }
 
-        SessionRecord session = new SessionRecord
+        session.Source = chosen;
+        session.Health = health;
+        session.External = external;
+        if (string.IsNullOrEmpty(session.WorldId)) session.WorldId = stub.WorldId;
+
+        if (chosen == SourceKind.CompanionLog)
         {
-            Id = endedId,
-            WorldName = world,
-            WorldPath = store.WorldPath,
-            StartedAt = startedAt > 0 ? startedAt : manifest.CreatedAt,
-            EndedAt = (long)Py.Time(),
-            DataVersion = manifest.DataVersion,
-            GameVersion = manifest.GameVersion,
-            SnapshotId = snapshotId,
-            ChangeCount = diff.Changes.Count,
-            NaturalCount = natural,
-            NewChunkCount = diff.NewChunks,
-            Analyzed = true,
-            Operations = ops,
-            NaturalChanges = naturalChanges,
-        };
-        if (diff.HasLz4) session.Note = "存档里有 LZ4 压缩区块，本版本暂不支持回滚";
-        else if (diff.Warnings.Count > 0) session.Note = string.Join("; ", diff.Warnings.Take(3));
-        if (ops.Count == 0 && session.Note.Length == 0) session.Note = "这次没有检测到方块变化";
+            SnapshotManifest? baseManifest = store.LoadManifest(snapshotId);
+            if (baseManifest != null)
+            {
+                try
+                {
+                    ReconcileResult reconciled = Reconciler.Reconcile(session, store, baseManifest, store.WorldPath, table, options, log);
+                    session.Unrecorded = reconciled.Unrecorded;
+                    // 完整日志对账后是 Reconciled；不完整日志保持 Incomplete（对账只是补差）。
+                    if (session.Health == SessionHealth.Complete) session.Health = SessionHealth.Reconciled;
+                    if (reconciled.Diagnostics.Count > 0)
+                    {
+                        string note = "对账: " + reconciled.Diagnostics.Count + " 处日志与快照不一致";
+                        session.Note = session.Note.Length == 0 ? note : session.Note + "; " + note;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log?.Invoke("时光机: 对账失败（不影响日志切分）: " + ex.Message);
+                }
+            }
+        }
+
         TimelineStore.SaveFull(store, session);
-        log?.Invoke($"时光机: {world} 检测到 {ops.Count} 个操作（{real.Count} 块）+ {naturalChanges.Count} 处自然变化");
         return session;
     }
 
