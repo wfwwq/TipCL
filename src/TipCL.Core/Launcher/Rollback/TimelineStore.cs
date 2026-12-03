@@ -277,7 +277,8 @@ public static class TimelineStore
             SessionId = Py.Str(Py.Or(d.Get("session"), "")),
             Kind = (OperationKind)(int)Py.Int(Py.Or(d.Get("kind"), 0L)),
             Source = (SourceKind)(int)Py.Int(Py.Or(d.Get("source"), 0L)),
-            Confidence = (Confidence)(int)Py.Int(Py.Or(d.Get("confidence"), 1L)),
+            // 置信度 Low = 0:不能用 Py.Or 兜底(0 是假值,会被读回 Medium)。
+            Confidence = d.Get("confidence") is null ? Confidence.Medium : (Confidence)(int)Py.Int(d.Get("confidence")),
         };
         if (d.Get("start") is not null) op.StartMs = Py.Int(d.Get("start"));
         if (d.Get("end") is not null) op.EndMs = Py.Int(d.Get("end"));

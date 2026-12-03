@@ -3972,5 +3972,22 @@
  "启用后它会拿到这些权限：": "Once enabled it gets these permissions:",
  "这个插件会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。": "This plugin gets full access to your computer (files, network, running programs). Only enable sources you trust.",
  "依赖的插件没有起来：": "A required plugin did not start: ",
- "（没装）": " (not installed)"
+ "（没装）": " (not installed)",
+ "查时光机会话": "Time machine sessions",
+ "查可回滚操作": "List rollbackable changes",
+ "预览回滚": "Preview rollback",
+ "回滚方块操作": "Roll back block changes",
+ "撤销上次回滚": "Undo last rollback",
+ "预览算不出来：{msg}": "Could not compute the preview: {msg}",
+ "这一步现在不会执行：": "This step will not run:",
+ "写回 {n} 块；已是目标状态 {done} 块；冲突 {conflicts} 处": "Write back {n} blocks; {done} already at target; {conflicts} conflicts",
+ "受影响区块：{n}": "Affected chunks: {n}",
+ "冲突处理：连冲突一起覆盖（玩家后来的改动会被盖掉）": "Conflicts: overwrite them (changes the player made later will be lost)",
+ "冲突处理：跳过冲突，不覆盖玩家后来的改动": "Conflicts: skip them, keeping the player's later changes",
+ "回滚前先整档备份到：{dir}": "Full world backup first, into: {dir}",
+ "回滚会登记一次「回滚」会话，之后可以撤销": "The rollback itself is recorded and can be undone afterwards",
+ "游戏运行中会失败：请先退出游戏": "Fails while the game is running: ask the player to quit the game first",
+ "这批操作是自动识别/未记录的变化（置信度 Low），确认前请向用户说明": "These operations are auto-detected or unrecorded changes (confidence Low); tell the player before confirming",
+ "将撤销最近一次回滚（会话 {id}）：": "Will undo the latest rollback (session {id}):",
+ "将回滚 {n} 个操作（存档「{world}」）：": "Will roll back {n} operation(s) in world \"{world}\":"
 }

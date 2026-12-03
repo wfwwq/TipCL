@@ -285,6 +285,10 @@ public static class Preview
                 {
                     return perfSaves; // AI-perf-saves:tune_jvm / backup_save / restore_save_backup
                 }
+                if (TimeMachinePreview.ChangePreview(name, args, instance) is { } timeMachine)
+                {
+                    return timeMachine; // AI-timemachine:rollback_operations / undo_rollback
+                }
                 if (InstallTargets.Contains(name))
                 {
                     string head = Tr("安装目标: ");

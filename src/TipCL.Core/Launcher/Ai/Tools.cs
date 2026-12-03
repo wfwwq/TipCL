@@ -80,7 +80,16 @@ public static class Tools
         {"type":"function","function":{"name":"remember","description":"把一条长期有效的事实记到记忆里(用户偏好、常用实例、踩过的坑)","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要记住的内容"}},"required":["text"]}}},
         {"type":"function","function":{"name":"forget","description":"忘掉一条之前记住的内容(按关键词匹配)","parameters":{"type":"object","properties":{"text":{"type":"string","description":"要忘掉的关键词"}},"required":["text"]}}},
         {"type":"function","function":{"name":"read_artifact","description":"回读之前被存盘的超长工具结果。传结果摘要里给的文件名","parameters":{"type":"object","properties":{"artifact_id":{"type":"string","description":"如 20261112-133000-ab12cd34.txt"},"offset":{"type":"integer","description":"起始行(0 起)"},"limit":{"type":"integer","description":"读取行数,默认 200"}},"required":["artifact_id"]}}},
-        {"type":"function","function":{"name":"dispatch_subagent","description":"派发一个独立的子任务给只读子代理去跑(查状态、搜资料、读日志、扫冲突这类),子代理跑完把结论带回来。多步骤的调研活用它,别把主对话搞成一长串中间步骤","parameters":{"type":"object","properties":{"task":{"type":"string","description":"要它干什么,一句话说清"},"context":{"type":"string","description":"相关背景(实例名、版本、已知线索),可选"}},"required":["task"]}}}
+        {"type":"function","function":{"name":"dispatch_subagent","description":"派发一个独立的子任务给只读子代理去跑(查状态、搜资料、读日志、扫冲突这类),子代理跑完把结论带回来。多步骤的调研活用它,别把主对话搞成一长串中间步骤","parameters":{"type":"object","properties":{"task":{"type":"string","description":"要它干什么,一句话说清"},"context":{"type":"string","description":"相关背景(实例名、版本、已知线索),可选"}},"required":["task"]}}},
+        """,
+        // AI-timemachine:时光机(§14 / 混合方案 §10)。实现在 TimeMachineTools.cs,分发在 ToolRunner.TimeMachine.cs,
+        // 确认卡预览在 TimeMachinePreview.cs。写工具的游戏运行中拒绝是 needs_game_closed。
+        """
+        {"type":"function","function":{"name":"list_world_sessions","description":"时光机：列出某个实例或存档的时间线会话（每次玩游戏的记录）。返回会话 id、起止时间、来源（SnapshotDiff=快照自动识别 / CompanionLog=伴生模组精确记录）、健康状态、操作数。不知道有哪些世界或会话时先调它。","parameters":{"type":"object","properties":{"instance":{"type":"string","description":"实例名，空则用当前实例"},"world":{"type":"string","description":"存档（世界）名，空则列该实例所有存档"}}}}},
+        {"type":"function","function":{"name":"list_operations","description":"时光机：列出可回滚的操作（建造、农田、挖掘……）。返回 id（形如 会话id#操作id，回滚时原样传回）、名字、类别、块数、包围盒、来源、置信度、玩家、起止时间。置信度 Low 是自动识别或未记录的变化，建议先预览再回滚。","parameters":{"type":"object","properties":{"instance":{"type":"string","description":"实例名，空则用当前实例"},"world":{"type":"string","description":"存档（世界）名，空则在所有存档里找"},"session":{"type":"string","description":"list_world_sessions 返回的会话 id，空则列所有会话"}}}}},
+        {"type":"function","function":{"name":"preview_rollback","description":"时光机：只读预览（不写盘）——回滚这些操作会写回多少块、多少已经是目标状态、多少冲突、影响多少区块，并列出前 10 条冲突（维度、坐标、当前值、期望值）。真正回滚前必须先调它，把冲突怎么处理告诉用户。","parameters":{"type":"object","properties":{"instance":{"type":"string","description":"实例名，空则用当前实例"},"world":{"type":"string","description":"存档（世界）名，空则从操作 id 自动定位"},"operations":{"type":"array","items":{"type":"string"},"description":"list_operations 返回的操作 id 列表"}},"required":["operations"]}}},
+        {"type":"function","function":{"name":"rollback_operations","description":"时光机：回滚指定的操作（写存档，需要用户确认）。先预览，再把整个存档备份成 zip，然后按 mode 写回。游戏运行中会失败，请用户先退出游戏。返回写回块数与是否登记了撤销会话。","parameters":{"type":"object","properties":{"instance":{"type":"string","description":"实例名，空则用当前实例"},"world":{"type":"string","description":"存档（世界）名，空则从操作 id 自动定位"},"operations":{"type":"array","items":{"type":"string"},"description":"list_operations 返回的操作 id 列表"},"mode":{"type":"string","description":"冲突处理：skip=跳过冲突（默认）/ force=连冲突一起覆盖"}},"required":["operations"]}}},
+        {"type":"function","function":{"name":"undo_rollback","description":"时光机：撤销最近一次回滚——找到最近一次「回滚」会话并把它再回滚一次（写存档，需要用户确认，回滚前会整档备份）。游戏运行中会失败，请用户先退出游戏。","parameters":{"type":"object","properties":{"instance":{"type":"string","description":"实例名，空则用当前实例"},"world":{"type":"string","description":"存档（世界）名，空则在所有存档里找最近一次回滚"}}}}}
         ]
         """,
     };
@@ -200,6 +209,10 @@ public static class Tools
         if (PerfSavesPreview.Label(key, args) is { } perfSavesLabel)
         {
             return perfSavesLabel; // AI-perf-saves:这几个工具的标签走词表(I18nCore.Tr)
+        }
+        if (TimeMachinePreview.Label(key, args) is { } timeMachineLabel)
+        {
+            return timeMachineLabel; // AI-timemachine:时光机 5 个工具的标签走词表
         }
         // AI-acct-layout-mp:本包工具的标签与模板在 AcctLayoutMpTools
         if (AcctLayoutMpTools.Label(key, args) is { } extraLabel)
@@ -879,6 +892,8 @@ public static class Tools
             case "create_resourcepack":
             case "write_kubejs_script":
                 return ContentTools.AffectedPaths(name, args, instance);
+            // AI-timemachine:rollback_operations / undo_rollback 不进检查点 —— 时光机自己会整档备份 + 登记撤销会话,
+            // 再把整个存档塞进检查点只会撞 512MB 上限。返回默认的空清单。
             default:
                 return new List<string>();
         }
