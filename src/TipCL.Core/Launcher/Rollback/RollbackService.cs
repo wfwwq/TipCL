@@ -230,12 +230,8 @@ public sealed class RollbackService
             result.Errors.Add("存档不存在: " + world);
             return result;
         }
-        using FileStream? lockStream = TryAcquireWorldLock(worldDir);
-        if (lockStream == null)
-        {
-            result.Errors.Add("存档正被游戏占用（session.lock 锁不住），请先退出游戏");
-            return result;
-        }
+        // 顺序：先整档备份，再抢 session.lock，最后才动 region。
+        // 反过来会把 session.lock 自己锁住，备份的 zip 读不了它（实测：FileShare.None 下 Saves.BackupSave 直接失败）。
         try
         {
             Saves.BackupSave(instance, world, null, (Action<string, long, long>)((msg, d, t) => progress?.Invoke("备份: " + msg, d, t)));
@@ -243,6 +239,12 @@ public sealed class RollbackService
         catch (Exception ex)
         {
             result.Errors.Add("回滚前备份失败: " + ex.Message);
+            return result;
+        }
+        using FileStream? lockStream = TryAcquireWorldLock(worldDir);
+        if (lockStream == null)
+        {
+            result.Errors.Add("存档正被游戏占用（session.lock 锁不住），请先退出游戏");
             return result;
         }
 
@@ -318,6 +320,10 @@ public sealed class RollbackService
                     keep.Add(s.SnapshotId);
                     n++;
                 }
+                // 刚拍的基线还没有对应的时间线会话（等退出后才算 diff），必须显式保住，
+                // 否则首次拍快照就会被 GC 清空对象块。
+                SnapshotManifest? latest = store.Latest();
+                if (latest != null) keep.Add(latest.Id);
                 store.CollectGarbage(keep);
             }
             catch (Exception)

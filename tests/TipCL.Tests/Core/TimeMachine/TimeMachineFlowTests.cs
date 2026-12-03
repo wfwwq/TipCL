@@ -9,6 +9,7 @@ using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Launcher.Rollback.Anvil;
 using TipCL.Core.Launcher.Rollback.Nbt;
 using Xunit;
+using TipCL.Core;
 
 namespace TipCL.Tests.Core.TimeMachine;
 
@@ -102,6 +103,7 @@ public class TimeMachineFlowTests
             int farmland = table.Intern("minecraft:farmland[moisture=0]");
             int wheat = table.Intern("minecraft:wheat[age=0]");
             int dirt = table.Intern("minecraft:dirt");
+            int air = table.Intern("minecraft:air");
 
             // 地基：y=-64..-60 一层石头
             WriteChunk(worldDir, table, 0, 0, chunk =>
@@ -140,9 +142,11 @@ public class TimeMachineFlowTests
             Assert.True(session.ChangeCount > 0, "应该检测到方块变化");
             Assert.True(session.Operations.Count >= 1, "应该至少聚出一个操作");
 
-            // 房子那坨要被单独识别出来
-            WorldOperation? house = session.Operations.FirstOrDefault(o => o.BlockCount >= 30);
+            // 房子和农田要被拆成两个操作，房子是建筑类
+            Assert.True(session.Operations.Count >= 2, "房子与农田应该被拆成两个操作");
+            WorldOperation? house = session.Operations.FirstOrDefault(o => o.Category == BlockCategory.Building);
             Assert.NotNull(house);
+            Assert.True(session.Operations.Any(o => o.Category == BlockCategory.Farming), "农田应该单独成一类");
 
             // 三方比对：Head 等于 after，全部可写
             RollbackPlan plan = RollbackService.Preview(gameDir, worldName, new[] { house!.Id }, "skip");
@@ -153,9 +157,9 @@ public class TimeMachineFlowTests
             Assert.True(applied.Ok, string.Join(";", applied.Errors));
             Assert.True(applied.BlocksWritten > 0);
 
-            // 写回后：房子区域回到石头，农田保留
+            // 写回后：房子区域回到空气（房子盖在地面之上），农田保留
             int stateHouse = ReadBlock(worldDir, table, 4, -58, 4);
-            Assert.Equal(stone, stateHouse);
+            Assert.Equal(air, stateHouse);
             int stateFarm = ReadBlock(worldDir, table, 4, -59, 12);
             Assert.Equal(wheat, stateFarm);
             int stateFarmland = ReadBlock(worldDir, table, 4, -60, 12);

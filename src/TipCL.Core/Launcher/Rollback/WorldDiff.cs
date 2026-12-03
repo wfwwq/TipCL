@@ -70,7 +70,8 @@ public static class WorldDiff
                 }
 
                 string dirPart = rel.Contains('/') ? rel.Substring(0, rel.LastIndexOf('/')) : "";
-                if (dirPart.EndsWith("/region", StringComparison.Ordinal)) dirPart = dirPart.Substring(0, dirPart.Length - "/region".Length);
+                if (dirPart == "region") dirPart = "";
+                else if (dirPart.EndsWith("/region", StringComparison.Ordinal)) dirPart = dirPart.Substring(0, dirPart.Length - "/region".Length);
                 string? dim = Dimensions.FromDir(dirPart);
                 if (dim == null) return;
                 (int rx, int rz) = ParseRegionName(Path.GetFileName(rel));
