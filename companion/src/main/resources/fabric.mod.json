@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "tipcl-companion",
+  "version": "${version}",
+  "name": "TipCL Companion",
+  "description": "Records block and block-entity changes with their cause for TipCL's time machine.",
+  "authors": [
+    "TipCL"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "net.tipcl.companion.Companion"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "tipcl-companion.mixins.json"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21"
+  }
+}
