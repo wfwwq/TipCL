@@ -157,7 +157,10 @@ public sealed class WorldOperation
     public string? PlayerUuid;
     public string? PlayerName;
 
-    public int BlockCount => Changes.Count;
+    /// <summary>时间线索引里记录的块数。Changes 还没读进来时用它，读进来后以明细为准。</summary>
+    public int CountHint;
+
+    public int BlockCount => Changes.Count > 0 ? Changes.Count : CountHint;
 
     public void Recompute()
     {
