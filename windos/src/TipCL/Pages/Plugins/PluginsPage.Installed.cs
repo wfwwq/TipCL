@@ -166,7 +166,7 @@ public sealed partial class PluginsPage
 		MenuItem pluginSettings = new MenuItem
 		{
 			Header = I18n.L("插件设置"),
-			Icon = Ui.Glyph("\ue771", 13.0),
+			Icon = Ui.Glyph("\ue70f", 13.0),
 			ToolTip = I18n.L("插件提供的设置页面")
 		};
 		pluginSettings.Click += delegate
