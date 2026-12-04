@@ -98,7 +98,7 @@ public sealed class SaveManagerDialog
 			{
 				PageBase.Run(() => SavesDialog.ShowClassicAsync(g.Instance, g.VersionId));
 			}
-		}, "\ue91b");
+		});
 		Button refresh = Ui.Btn(I18n.L("刷新"), BtnKind.Chip, delegate
 		{
 			_cache.Clear();
@@ -433,7 +433,7 @@ public sealed class SaveManagerDialog
 		Button open = Ui.Btn(I18n.L("打开时间线"), BtnKind.Primary, delegate
 		{
 			PageBase.Run(() => TimeMachineDialog.ShowAsync(g.Instance, g.VersionId, s.Folder));
-		}, "\ue81c");
+		});
 		open.IsEnabled = s.Format.Support != TimeMachineSupport.Snapshot || s.SnapshotCount > 0;
 		Button snap = Ui.Btn(I18n.L("立即快照"), BtnKind.Chip, delegate
 		{
@@ -472,7 +472,7 @@ public sealed class SaveManagerDialog
 		Add(Ui.Btn(I18n.L("重命名…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => RenameAsync(g, s), I18n.L("重命名失败"));
-		}, "\ue8ac"));
+		}));
 		Add(Ui.Btn(I18n.L("复制到…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18n.L("复制失败"));
@@ -489,11 +489,11 @@ public sealed class SaveManagerDialog
 				});
 				AppServices.Toast(I18n.L("已开始备份"), s.DisplayName);
 			}, I18n.L("备份失败"));
-		}, "\ue8f7"));
+		}));
 		Add(Ui.Btn(I18n.L("从备份恢复…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => RestoreAsync(g, s), I18n.L("还原失败"));
-		}, "\ue777"));
+		}));
 		Add(Ui.Btn(I18n.L("导出 zip…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(async delegate
@@ -514,7 +514,7 @@ public sealed class SaveManagerDialog
 					AppServices.Toast(I18n.L("已导出"), dest, ToastKind.Success);
 				}
 			}, I18n.L("导出失败"));
-		}, "\ue898"));
+		}));
 		Add(Ui.Btn(I18n.L("装数据包…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18n.L("安装失败"));
@@ -859,13 +859,19 @@ public sealed class SaveManagerDialog
 		{
 			try
 			{
-				BitmapImage bmp = new BitmapImage();
-				bmp.BeginInit();
-				bmp.CacheOption = BitmapCacheOption.OnLoad;
-				bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-				bmp.UriSource = new Uri(path, UriKind.Absolute);
-				bmp.EndInit();
-				bmp.Freeze();
+				// 统一走 WebpFallback（Win7 没有 WebP 解码器时转 PNG 重试）；先读成字节，不占着 icon.png
+				byte[] data = File.ReadAllBytes(path);
+				BitmapSource bmp = (BitmapSource)WebpFallback.Decode(data, delegate(byte[] bytes)
+				{
+					BitmapImage image = new BitmapImage();
+					image.BeginInit();
+					image.CacheOption = BitmapCacheOption.OnLoad;
+					image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+					image.StreamSource = new MemoryStream(bytes);
+					image.EndInit();
+					image.Freeze();
+					return image;
+				});
 				Border b = new Border
 				{
 					Width = size,
