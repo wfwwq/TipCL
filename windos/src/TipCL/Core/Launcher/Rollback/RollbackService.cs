@@ -73,6 +73,8 @@ public sealed class RollbackService
             try
             {
                 string worldDir = Path.Combine(gameDir, "saves", world);
+                // 存档管理里关掉了这个世界的时光机（tipcl/timemachine.json enabled=false）：不拍基线
+                if (!SaveManager.IsTimeMachineEnabledFor(worldDir)) continue;
                 // 先保证 world-id 存在（世界改名 / 复制都不丢时间线），再建按 id 的仓库。
                 string worldId = WorldId.Ensure(worldDir);
                 SnapshotStore store = StoreFor(gameDir, world);
