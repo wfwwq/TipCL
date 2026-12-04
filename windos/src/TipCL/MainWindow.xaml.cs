@@ -215,8 +215,13 @@ public partial class MainWindow : Window
 		// 跨阈值时 LayoutVariantHost 会发 VariantChanged,我们据此刷新当前页的区块宿主。
 		base.SizeChanged += OnWindowSizeChanged;
 		LayoutVariantHost.VariantChanged += OnLayoutVariantChanged;
+		InitAiDock();
 		AiBtn.Click += delegate
 		{
+			if (AiClickSuppressed())
+			{
+				return; // 刚拖完,不当点击
+			}
 			Navigate("ai");
 		};
 		AccBtn.Click += delegate
@@ -382,6 +387,7 @@ public partial class MainWindow : Window
 			await LoadNavFromBridgeAsync();
 			LoadPluginsAfterConnect();
 			await Wallpaper.ReloadAsync();
+			await LoadAiDockAsync();
 			await ReconcileTasksAsync();
 			await ReloadCurrentAsync();
 			await StartFromShortcutAsync();

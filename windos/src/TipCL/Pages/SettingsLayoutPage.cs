@@ -379,10 +379,17 @@ public sealed partial class SettingsPage
 		{
 			ShellTabs.SetTitlebar(null, null, null, on);
 		}));
+		// 需求 7(D-26):AI 钮可在窗口里随意拖拽;这里给一个一键停靠回标题栏的入口
+		Button dockAi = Ui.Btn(I18n.L("AI 按钮停靠回标题栏"), BtnKind.Ghost, delegate
+		{
+			(AppServices.Window as MainWindow)?.DockAiButton(save: true);
+			PageBase.Toast(I18n.L("AI 按钮已停靠回标题栏"), "", ToastKind.Success);
+		});
+		options.Children.Add(dockAi);
 		return new FrameworkElement[2]
 		{
 			tabs,
-			LayoutRow(I18n.L("标题栏"), I18n.L("隐藏 AI 按钮后仍可按 Ctrl+K 打开"), options)
+			LayoutRow(I18n.L("标题栏"), I18n.L("AI 按钮可按住拖到窗口任意位置，拖回标题栏即停靠；隐藏后仍可按 Ctrl+K 打开"), options)
 		};
 	}
 

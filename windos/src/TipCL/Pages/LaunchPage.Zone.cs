@@ -203,7 +203,6 @@ public sealed partial class LaunchPage
 
 	private Border? _zDim;
 
-	private Border? _aiPill;
 
 	private readonly List<Tuple<Border, byte, byte, byte>> _zGlass = new List<Tuple<Border, byte, byte, byte>>();
 
@@ -315,24 +314,7 @@ public sealed partial class LaunchPage
 		};
 		_zFoot.Children.Add(_zOver);
 		_zFoot.Children.Add(_zEditBtn);
-		_aiPill = new Border
-		{
-			Height = 36.0,
-			CornerRadius = new CornerRadius(12.0),
-			Padding = new Thickness(12.0, 0.0, 8.0, 0.0),
-			BorderThickness = new Thickness(1.0),
-			HorizontalAlignment = HorizontalAlignment.Right,
-			VerticalAlignment = VerticalAlignment.Bottom,
-			Margin = new Thickness(0.0, 0.0, 24.0, 20.0),
-			Cursor = Cursors.Hand,
-			ToolTip = I18n.L("AI 助手") + " Ctrl+K",
-			Child = ZRow(8.0, ZIcon(IcoSpark, 14.0), ZText("AI", 13.0, bold: true), ZKbd("Ctrl K", 1.0))
-		};
-		ZGlass(_aiPill, 36, 56, 56);
-		_aiPill.MouseLeftButtonUp += delegate
-		{
-			PageBase.Win?.Navigate("ai");
-		};
+		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zDim = new Border { Background = ZDim, IsHitTestVisible = false, Opacity = 0.0, Visibility = Visibility.Collapsed };
 		_zBar = BuildZoneBar();
 		_zBar.HorizontalAlignment = HorizontalAlignment.Left;
@@ -358,8 +340,6 @@ public sealed partial class LaunchPage
 		Panel.SetZIndex(_zDim, 1);
 		// 主区域也是网格里的一项(hero),它在 ZoneLayout 里被搬进自己的卡片;这里只是它进可视树的第一站
 		Panel.SetZIndex(_hero, 2);
-		root.Children.Add(_aiPill);
-		Panel.SetZIndex(_aiPill, 3);
 		_zScroll.Content = _zHost;
 		root.Children.Add(_zScroll);
 		// 2 = 在编辑态压暗层(_zDim,1)之上、固定层(新闻条 / AI 条,3)之下:
@@ -620,6 +600,11 @@ public sealed partial class LaunchPage
 			else if (it.Type == LaunchZone.HeroType && !ReferenceEquals(card.Glass.Child, _hero))
 			{
 				ZoneAttachHero(card);
+			}
+			if (it.Type == LaunchZone.HeroType)
+			{
+				// 主区域内容不裁剪:按分到的宽度收窄按钮行,别伸到右侧组件底下(需求 1)
+				HeroFit(LaunchZone.SpanW(r.W));
 			}
 			if (it.Id == skip)
 			{
@@ -1424,8 +1409,8 @@ public sealed partial class LaunchPage
 			ZFade(_zDim, edit ? 1.0 : 0.0, 250, collapseAtZero: true);
 		}
 		// 主区域不再是固定层:它跟组件一起进编辑态(压暗 / 禁点 / 锁标记都去掉了,由卡片自己的 ZoneEditVisual 管)。
-		// 新闻条与底部 AI 条仍然是固定层(用户没要求动它们),编辑态淡出。
-		foreach (FrameworkElement? f in new FrameworkElement?[2] { _newsCard, _aiPill })
+		// 新闻条仍然是固定层,编辑态淡出(底部 AI 条已删除,D-26)。
+		foreach (FrameworkElement? f in new FrameworkElement?[1] { _newsCard })
 		{
 			if (f != null)
 			{
