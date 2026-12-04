@@ -153,7 +153,10 @@ public static class SaveManager
         return list;
     }
 
-    /// <summary>saves 下的世界文件夹（有 level.dat，或至少有 region / db 目录；隐藏目录不算）。</summary>
+    /// <summary>
+    /// saves 下的世界文件夹：与 Saves.ListSaves 同口径，所有非隐藏子目录都算（没有 level.dat 的在详情里显示为读不出来，
+    /// 仍可备份 / 导出 / 删除）。LooksLikeWorld 只用于导入校验。
+    /// </summary>
     public static List<string> ListWorldFolders(string savesDir)
     {
         List<string> list = new List<string>();
@@ -162,7 +165,7 @@ public static class SaveManager
         {
             string name = System.IO.Path.GetFileName(dir);
             if (name.Length == 0 || name.StartsWith(".", StringComparison.Ordinal)) continue;
-            if (LooksLikeWorld(dir)) list.Add(name);
+            list.Add(name);
         }
         list.Sort(StringComparer.OrdinalIgnoreCase);
         return list;

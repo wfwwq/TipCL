@@ -62,8 +62,23 @@ public sealed class SaveManagerDialog
         var dlg = new SaveManagerDialog(instance, version, world);
         Dlg.PanelHandle handle = Dlg.OpenPanel(I18nCore.Tr("存档管理"), dlg.Build(), 1080, owner);
         dlg._owner = handle.Window;
-        await Run(() => dlg.ReloadAsync(true), I18nCore.Tr("读取失败"));
-        await handle.Closed;
+        // 插件启停 / 动作注册变化时重画（世界行动作槽跟着增减），与原 SavesDialog 一致
+        bool alive = true;
+        Action<string> onPluginsChanged = changedId => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (alive) _ = Run(() => dlg.ReloadAsync(false), I18nCore.Tr("读取失败"));
+        });
+        PluginFacade.Changed += onPluginsChanged;
+        try
+        {
+            await Run(() => dlg.ReloadAsync(true), I18nCore.Tr("读取失败"));
+            await handle.Closed;
+        }
+        finally
+        {
+            alive = false;
+            PluginFacade.Changed -= onPluginsChanged;
+        }
     }
 
     private static string CheckKey(SaveGroup g, string folder) => g.Key + "\n" + folder;
@@ -380,9 +395,11 @@ public sealed class SaveManagerDialog
             ToastHost.Show(I18nCore.Tr("已导出"), dest, ToastKind.Success);
         }, I18nCore.Tr("导出失败")));
         Add(Chip(I18nCore.Tr("装数据包…"), () => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18nCore.Tr("安装失败")));
-        // 插件动作槽（与原存档对话框同一个槽位 saves.world-row）
+        // 插件动作槽（与原存档对话框同一个槽位 saves.world-row）：单独一条横向按钮条，按 order 排列，整体参与换行
+        var pluginStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 8, 8) };
         foreach (PyDict action in PluginFacade.ActionsForSlot(PluginActions.SavesWorldRow))
-            Add(SavesDialog.PluginActionButton(g.Instance, g.VersionId, s.Folder, s.Path, action));
+            pluginStrip.Children.Add(SavesDialog.PluginActionButton(g.Instance, g.VersionId, s.Folder, s.Path, action));
+        if (pluginStrip.Children.Count > 0) wrap.Children.Add(pluginStrip);
         var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger);
         del.Click += (_, _) => _ = Run(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("删除失败"));
         Add(del);
@@ -490,7 +507,7 @@ public sealed class SaveManagerDialog
             }
             catch (Exception ex)
             {
-                failed.Add(folder + "：" + ex.Message);
+                failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
             }
         }
         Report(I18nCore.Tr("已复制 {n} 个存档").Replace("{n}", done.Count.ToString(CultureInfo.InvariantCulture)), failed);
@@ -518,7 +535,7 @@ public sealed class SaveManagerDialog
             }
             catch (Exception ex)
             {
-                failed.Add(folder + "：" + ex.Message);
+                failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
             }
         }
         if (notRecycled.Count > 0 && await Dlg.Confirm(I18nCore.Tr("回收站不可用"),
@@ -534,7 +551,7 @@ public sealed class SaveManagerDialog
                 }
                 catch (Exception ex)
                 {
-                    failed.Add(folder + "：" + ex.Message);
+                    failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
                 }
             }
         }
@@ -597,7 +614,7 @@ public sealed class SaveManagerDialog
             }
             catch (Exception ex)
             {
-                failed.Add(folder + "：" + ex.Message);
+                failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
             }
         }
         Report(I18nCore.Tr("已导出 {n} 个存档").Replace("{n}", ok.ToString(CultureInfo.InvariantCulture)), failed);
@@ -612,7 +629,7 @@ public sealed class SaveManagerDialog
             ToastHost.Show(title, "", ToastKind.Success);
             return;
         }
-        ToastHost.Show(title, I18nCore.Tr("{n} 个失败：").Replace("{n}", failed.Count.ToString(CultureInfo.InvariantCulture)) + string.Join("；", failed.Take(3)), ToastKind.Error);
+        ToastHost.Show(title, I18nCore.Tr("{n} 个失败：").Replace("{n}", failed.Count.ToString(CultureInfo.InvariantCulture)) + string.Join(I18nCore.Tr("；"), failed.Take(3)), ToastKind.Error);
     }
 
     private static string FormatTime(long unixMs)
@@ -668,7 +685,7 @@ public sealed class SaveManagerDialog
         catch (Exception ex)
         {
             if (errTitle != null) ToastHost.Show(errTitle, ex.Message, ToastKind.Warning);
-            else AppLog.Warn("存档管理失败: " + ex.Message);
+            else AppLog.Warn("存档管理失败: " + ex.Message); // i18n:ignore(日志)
         }
     }
 }

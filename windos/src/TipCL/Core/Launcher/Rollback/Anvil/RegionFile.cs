@@ -378,7 +378,7 @@ public sealed class RegionFile : IDisposable
                 return Lz4Block.Decompress(payload);
             case 127:
                 // 24w04a 起允许服务端用自定义压缩（载荷前带命名空间算法名）；原版不会写，模组服才会
-                throw new NotSupportedException("区块使用自定义压缩算法（类型 127），时光机暂不支持；请改回 zlib/lz4 或用整档快照");
+                throw new NotSupportedException(I18nCore.Tr("区块使用自定义压缩算法（类型 127），时光机暂不支持；请改回 zlib/lz4 或用整档快照"));
             default:
                 throw new InvalidDataException("未知压缩类型 " + compression);
         }

@@ -4019,5 +4019,9 @@
  "这个文件夹不是 Minecraft 世界（没有 level.dat）": "This folder is not a Minecraft world (no level.dat)",
  "文件不存在": "File not found",
  "压缩包里没有 level.dat，不是 Minecraft 世界": "The archive has no level.dat; it is not a Minecraft world",
- "压缩包里有越界路径，已拒绝导入": "The archive contains paths outside the world folder; import refused"
+ "压缩包里有越界路径，已拒绝导入": "The archive contains paths outside the world folder; import refused",
+ "{name}：{error}": "{name}: {error}",
+ "{loader} 实例暂无伴生模组，时光机改用快照比对识别操作（精度为整次游玩）": "There is no companion mod for {loader} instances yet, so the time machine compares snapshots instead (one operation per play session)",
+ "实例不是 Fabric / Quilt 加载器，时光机改用快照比对识别操作": "The instance does not use the Fabric or Quilt loader, so the time machine compares snapshots instead",
+ "区块使用自定义压缩算法（类型 127），时光机暂不支持；请改回 zlib/lz4 或用整档快照": "The chunk uses a custom compression algorithm (type 127), which the time machine does not support yet. Switch back to zlib/lz4 or use whole-world snapshots"
 }

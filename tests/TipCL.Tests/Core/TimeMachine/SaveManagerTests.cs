@@ -97,7 +97,7 @@ public class SaveManagerTests
     }
 
     [Fact]
-    public void 详情_坏level点dat不抛异常_列表只认像世界的目录()
+    public void 详情_坏level点dat不抛异常_列表与ListSaves同口径()
     {
         string game = TempDir("bad");
         try
@@ -109,7 +109,7 @@ public class SaveManagerTests
             Directory.CreateDirectory(Path.Combine(game, "saves", ".hidden", "region"));
             MakeWorld(game, "ok");
 
-            Assert.Equal(new[] { "broken", "ok" }, SaveManager.ListWorldFolders(Path.Combine(game, "saves")).ToArray());
+            Assert.Equal(new[] { "broken", "not-a-world", "ok" }, SaveManager.ListWorldFolders(Path.Combine(game, "saves")).ToArray());
             WorldSummary s = SaveManager.Describe(game, "broken");
             Assert.False(s.LevelDatOk);
             Assert.Equal("broken", s.DisplayName);

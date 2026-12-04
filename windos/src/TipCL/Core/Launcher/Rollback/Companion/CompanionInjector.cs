@@ -143,14 +143,14 @@ public static class CompanionInjector
         string kind = LoaderKind(versionJson);
         if (kind == "forge" || kind == "neoforge")
         {
-            CompanionProbe unsupported = CompanionProbe.No((kind == "forge" ? "Forge" : "NeoForge")
-                + " 实例暂无伴生模组，时光机改用快照比对识别操作（精度为整次游玩）");
+            CompanionProbe unsupported = CompanionProbe.No(I18nCore.Tr("{loader} 实例暂无伴生模组，时光机改用快照比对识别操作（精度为整次游玩）")
+                .Replace("{loader}", kind == "forge" ? "Forge" : "NeoForge"));
             unsupported.Loader = kind;
             return unsupported;
         }
         if (kind != "fabric" && kind != "quilt")
         {
-            CompanionProbe vanilla = CompanionProbe.No("实例不是 Fabric / Quilt 加载器，时光机改用快照比对识别操作");
+            CompanionProbe vanilla = CompanionProbe.No(I18nCore.Tr("实例不是 Fabric / Quilt 加载器，时光机改用快照比对识别操作"));
             vanilla.Loader = kind;
             return vanilla;
         }
