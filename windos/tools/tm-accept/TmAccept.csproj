@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 时光机真机验收入口：net48 控制台，直接引用 WPF 版 TipCL（net48）里的
+       TipCL.Core.Launcher.Rollback 引擎，不复制任何引擎代码，也不进 TipCL.sln / 交付包，
+       因此对 compact 体积红线零影响。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>annotations</Nullable>
+    <AssemblyName>TmAccept</AssemblyName>
+    <RootNamespace>TipCL.TmAccept</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" />
+  </ItemGroup>
+
+</Project>
