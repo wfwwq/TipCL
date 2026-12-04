@@ -120,6 +120,7 @@ public sealed partial class PluginsPage : PageBase
             HorizontalAlignment = HorizontalAlignment.Left,
         }, 0);
         head.Add(U.H(6,
+            new PluginSlotHost(PluginSlots.PluginsToolbar), // PLUGIN-UI-EXT：plugins.toolbar
             U.Btn(I18nCore.Tr("从文件安装"), BtnKind.Normal, async delegate
             {
                 string? path = await Dlg.PickFile(I18nCore.Tr("选择插件包"), "*.zip");

@@ -306,7 +306,7 @@ public sealed partial class LaunchPage : PageBase
             else
                 Toast(I18nCore.Tr("联机"), I18nCore.Tr("联机页在主窗口的导航里"), ToastKind.Info);
         });
-        var launchRow = UiClass.H(10, _launchShell, _stopShell, _configPill, net);
+        var launchRow = UiClass.H(10, _launchShell, _stopShell, _configPill, net, new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LaunchActions, () => TipCL.Core.PyDict.Of("instance", CurInst(), "version", CurVer()))); // PLUGIN-UI-EXT：launch.actions
 
         // 进度/状态行：空闲时收起（无 DependencyPropertyDescriptor，改显式调用 UpdateStatusRow）
         var statusRow = UiClass.H(10, _prog, _status);

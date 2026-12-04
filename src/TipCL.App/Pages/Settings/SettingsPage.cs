@@ -404,6 +404,7 @@ public sealed partial class SettingsPage : PageBase
             NavBtn(0, I18nCore.Tr("通用")), NavBtn(1, I18nCore.Tr("账号")), NavBtn(2, "Java"), NavBtn(3, I18nCore.Tr("下载与网络")),
             NavBtn(4, I18nCore.Tr("服务器")), NavBtn(5, I18nCore.Tr("游戏时长")), NavBtn(6, I18nCore.Tr("反馈与关于")), NavBtn(LayoutView, I18nCore.Tr("布局")),
             PluginSettingsNavBtn(), // PLUGIN-UI-EXT:第 9 项「插件设置」,无插件分区时隐藏
+            new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.SettingsToolbar, () => TipCL.Core.PyDict.Of("section", _navSelected)) { Margin = new Thickness(8, 6, 0, 0) }, // PLUGIN-UI-EXT:settings.toolbar
             _saveState.M(12, 10, 0, 0));
         nav.Margin = new Thickness(12, 16, 0, 12);
 

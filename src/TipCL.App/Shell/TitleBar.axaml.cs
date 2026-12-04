@@ -43,6 +43,7 @@ public partial class TitleBar : UserControl
         AccName.Text = I18nCore.Tr("未登录");
         AccInitial.Text = AccName.Text.Substring(0, 1);
         AiBtn.Click += (_, _) => AiClicked?.Invoke(this, EventArgs.Empty);
+        if (AiBtn.Parent is Panel aiHost) aiHost.Children.Insert(aiHost.Children.IndexOf(AiBtn), new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.TitleBar, null, iconOnly: true)); // PLUGIN-UI-EXT：titlebar（AI 钮左边）
         AccBtn.Click += (_, _) => AccountClicked?.Invoke(this, EventArgs.Empty);
         ThemeBtn.Click += (_, _) => ThemeToggleClicked?.Invoke(this, EventArgs.Empty);
         ToolTip.SetTip(ThemeBtn, I18nCore.Tr("切换深色 / 浅色"));
