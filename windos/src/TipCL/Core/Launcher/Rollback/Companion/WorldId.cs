@@ -1,0 +1,210 @@
+// 世界的稳定 id：<世界>/tipcl/world-id。
+// 时间线按 world-id 存，世界改名不丢；世界被整份复制到另一处时，给复制品换新 id，
+// 以免两份世界的日志/时间线在同一个 id 上分叉。冲突说明写在 tipcl/world-id.conflict。
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+namespace TipCL.Core.Launcher.Rollback.Companion;
+
+public sealed class WorldIdConflict
+{
+    public string WorldDir = "";
+    public string OldId = "";
+    public string NewId = "";
+    public string KeptPath = "";
+    public string ConflictFile = "";
+}
+
+public static class WorldId
+{
+    public const string RelativePath = "tipcl/world-id";
+    public const string ConflictName = "world-id.conflict";
+
+    public static string FilePath(string worldDir) => Path.Combine(worldDir ?? "", "tipcl", "world-id");
+    public static string ConflictPath(string worldDir) => Path.Combine(worldDir ?? "", "tipcl", ConflictName);
+
+    /// <summary>全局登记表：world-id → 最近一次见到的世界路径。用来跨实例发现复制品。</summary>
+    public static string RegistryPath => Path.Combine(Utils.ResolveRoot(), "timemachine", "world-ids.json");
+
+    public static bool IsValid(string? id)
+        => !string.IsNullOrWhiteSpace(id) && Guid.TryParse(id.Trim(), out _);
+
+    /// <summary>读 world-id；没有 / 损坏返回 null（不创建文件）。</summary>
+    public static string? TryRead(string worldDir)
+    {
+        try
+        {
+            string path = FilePath(worldDir);
+            if (!File.Exists(path)) return null;
+            string text = File.ReadAllText(path).Trim();
+            return IsValid(text) ? text.ToLowerInvariant() : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>读；没有就生成并写盘。世界目录不存在时只返回新 id，不写。</summary>
+    public static string Ensure(string worldDir) => Ensure(worldDir, RegistryPath);
+
+    /// <summary>同上，但用指定的登记表文件（测试用，避免并行用例共享全局状态）。</summary>
+    public static string Ensure(string worldDir, string registryPath)
+    {
+        string? existing = TryRead(worldDir);
+        if (existing != null)
+        {
+            // 先查复制品（登记表里同一个 id 是否属于另一个仍然存在的路径），再登记。
+            WorldIdConflict? conflict = ResolveConflict(worldDir, registryPath);
+            return conflict?.NewId ?? existing;
+        }
+        string id = Guid.NewGuid().ToString("D");
+        if (string.IsNullOrWhiteSpace(worldDir) || !Directory.Exists(worldDir)) return id;
+        if (!Write(worldDir, id)) return id;
+        Register(id, worldDir, registryPath);
+        return id;
+    }
+
+    /// <summary>写 world-id（覆盖）。返回是否写成功。</summary>
+    public static bool Write(string worldDir, string id)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(worldDir, "tipcl"));
+            string path = FilePath(worldDir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, id.ToLowerInvariant() + "\n");
+            Files.MoveOverwrite(tmp, path);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 检查并解决「同一个 world-id 出现在两个路径」：保留先登记且仍存在的路径，
+    /// 给当前世界换新 id 并写 <c>world-id.conflict</c>。
+    /// </summary>
+    public static WorldIdConflict? ResolveConflict(string worldDir) => ResolveConflict(worldDir, RegistryPath);
+
+    public static WorldIdConflict? ResolveConflict(string worldDir, string registryPath)
+    {
+        string? id = TryRead(worldDir);
+        if (id == null) return null;
+        PyDict? registry = LoadRegistry(registryPath);
+        if (registry == null) return null;
+        string normalized = NormalizePath(worldDir);
+        foreach (string key in registry.Keys)
+        {
+            if (!string.Equals(key, id, StringComparison.OrdinalIgnoreCase)) continue;
+            if (registry[key] is not PyDict entry) continue;
+            string keptPath = Py.Str(Py.Or(entry.Get("path"), ""));
+            if (keptPath.Length == 0 || PathsEqual(keptPath, normalized)) continue;
+            if (!Directory.Exists(keptPath)) continue;
+
+            string newId = Guid.NewGuid().ToString("D");
+            Write(worldDir, newId);
+            string conflictPath = ConflictPath(worldDir);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(conflictPath)!);
+                File.WriteAllText(conflictPath,
+                    "world-id 冲突\r\n"
+                    + "原 id: " + id + "\r\n"
+                    + "保留路径: " + keptPath + "\r\n"
+                    + "本路径: " + normalized + "\r\n"
+                    + "新 id: " + newId + "\r\n"
+                    + "时间: " + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture) + "\r\n"
+                    + "原因: 检测到同一 world-id 出现在两个路径（世界被整份复制过）。\r\n"
+                    + "本世界已改用新 id，旧路径的日志与时间线不受影响。\r\n");
+            }
+            catch (Exception)
+            {
+            }
+            Register(newId, worldDir, registryPath);
+            return new WorldIdConflict
+            {
+                WorldDir = normalized,
+                OldId = id,
+                NewId = newId,
+                KeptPath = keptPath,
+                ConflictFile = conflictPath,
+            };
+        }
+        Register(id, worldDir, registryPath);
+        return null;
+    }
+
+    /// <summary>给一批世界登记 / 解决冲突；返回实际改过 id 的复制品。</summary>
+    public static List<WorldIdConflict> ResolveConflicts(IEnumerable<string> worldDirs)
+    {
+        List<WorldIdConflict> conflicts = new List<WorldIdConflict>();
+        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string dir in worldDirs ?? Enumerable.Empty<string>())
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            if (!seen.Add(NormalizePath(dir))) continue;
+            try
+            {
+                WorldIdConflict? conflict = ResolveConflict(dir);
+                if (conflict != null) conflicts.Add(conflict);
+            }
+            catch (Exception)
+            {
+            }
+        }
+        return conflicts;
+    }
+
+    // —— 登记表 ——
+
+    private static PyDict? LoadRegistry(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return new PyDict();
+            return Utils.ReadJson(path) is PyDict d && d.Get("ids") is PyDict ids ? ids : new PyDict();
+        }
+        catch (Exception)
+        {
+            return new PyDict();
+        }
+    }
+
+    private static void Register(string id, string worldDir, string registryPath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(worldDir) || !Directory.Exists(worldDir)) return;
+            PyDict registry = LoadRegistry(registryPath) ?? new PyDict();
+            registry[id.ToLowerInvariant()] = PyDict.Of(
+                "path", NormalizePath(worldDir),
+                "name", Path.GetFileName(worldDir ?? ""),
+                "seen", (long)Py.Time());
+            PyDict root = PyDict.Of("ids", registry);
+            Directory.CreateDirectory(Path.GetDirectoryName(registryPath)!);
+            string tmp = registryPath + ".tmp";
+            Utils.WriteJson(tmp, root);
+            Files.MoveOverwrite(tmp, registryPath);
+        }
+        catch (Exception)
+        {
+            // 登记失败不影响游戏启动与世界 id 本身。
+        }
+    }
+
+    private static string NormalizePath(string path)
+    {
+        try { return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch (Exception) { return path ?? ""; }
+    }
+
+    private static bool PathsEqual(string a, string b)
+        => string.Equals(NormalizePath(a), NormalizePath(b),
+            Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+}
