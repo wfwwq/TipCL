@@ -194,11 +194,11 @@ export class PluginHost {
       return plugin.invokeHook(String(p.hook), p.data);
     });
 
-    rpc.on('action.invoke', (p) => {
-      const plugin = this.plugins.get(String(p?.plugin));
-      const fn = plugin?.actions.get(String(p?.id));
-      if (fn) plugin.run(() => Promise.resolve().then(() => fn(p.context ?? {})).catch((e) => emitLog(plugin.id, 'error', `action ${p.id}: ${e?.stack ?? e}`)));
-    });
+    rpc.on('action.invoke', (p) => { this.plugins.get(String(p?.plugin))?.onActionInvoke(p); });
+
+    // PLUGIN-UI-EXT：插件设置的值变化 / 设置按钮点击（PluginManager.UiExt.cs 发出）
+    rpc.on('plugin.settingsChanged', (p) => { this.plugins.get(String(p?.id))?.onSettingsChanged(p); });
+    rpc.on('plugin.settingsButton', (p) => { this.plugins.get(String(p?.id))?.onSettingsButton(p); });
 
     rpc.on('ui.event', (p) => {
       const plugin = this.plugins.get(String(p?.plugin));

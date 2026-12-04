@@ -12,7 +12,7 @@ import { AsyncQueue, HostError, pageTokenFor, toBase64, toJsonSchema, topicMatch
 
 /** Service names the host itself provides to every plugin (cannot be overridden by `ctx.provide`). */
 export const BUILTIN_SERVICES = ['llm', 'credentials', 'sessions', 'attachments', 'tools', 'connection', 'presets',
-  'launcher', 'events', 'hooks', 'config', 'ui', 'logger', 'paths'];
+  'launcher', 'events', 'hooks', 'config', 'ui', 'settings', 'logger', 'paths'];
 
 // ── Scope: a stack of disposers, disposed in reverse order ───────────────
 
@@ -98,6 +98,14 @@ export class LoadedPlugin {
     /** @type {{pattern: string, fn: Function}[]} */ this.eventHandlers = [];
     /** @type {Set<Function>} */ this.configListeners = new Set();
     /** @type {Set<Function>} */ this.uiListeners = new Set();
+    /** PLUGIN-UI-EXT: ui.onAction listeners ({type:'ui.action', action, slot, context}) */
+    /** @type {Set<Function>} */ this.actionListeners = new Set();
+    /** PLUGIN-UI-EXT: ctx.settings.onChange listeners ({changes, values, source}) */
+    /** @type {Set<Function>} */ this.settingsListeners = new Set();
+    /** PLUGIN-UI-EXT: settings button field key → onClick handlers */
+    /** @type {Map<string, Set<Function>>} */ this.settingsButtons = new Map();
+    /** PLUGIN-UI-EXT: last known settings values (refreshed from settings.register / settings.set / plugin.settingsChanged) */
+    this.settingsValues = {};
     /** pending protocol registrations made during apply (awaited before plugin.load replies) */
     /** @type {Promise<any>[]} */ this.pending = [];
     this.loadErrors = [];
@@ -247,6 +255,35 @@ export class LoadedPlugin {
     for (const fn of [...this.configListeners]) this.run(() => { try { fn(key, value, { ...this.config }); } catch (err) { emitLog(this.id, 'error', `config listener: ${err?.stack ?? err}`); } });
     this.dispatchEvent('config.changed', { key, value });
     this.host.web.publish(this.id, 'config.changed', { key, value });
+  }
+
+  // ── PLUGIN-UI-EXT: notifications from TipCL ──
+
+  /** plugin.settingsChanged → ctx.settings.onChange + events 'settings.changed' */
+  onSettingsChanged(p) {
+    if (p?.values && typeof p.values === 'object') this.settingsValues = p.values;
+    const e = { changes: p?.changes ?? {}, values: { ...this.settingsValues }, source: p?.source ?? 'ui' };
+    for (const fn of [...this.settingsListeners]) this.run(() => { try { const r = fn(e); r?.catch?.((err) => emitLog(this.id, 'error', `settings listener: ${err?.stack ?? err}`)); } catch (err) { emitLog(this.id, 'error', `settings listener: ${err?.stack ?? err}`); } });
+    this.dispatchEvent('settings.changed', e);
+    this.host.web.publish(this.id, 'settings.changed', e);
+  }
+
+  /** plugin.settingsButton → button field onClick / ctx.settings.onButton */
+  onSettingsButton(p) {
+    const key = String(p?.key ?? '');
+    if (p?.values && typeof p.values === 'object') this.settingsValues = p.values;
+    const e = { key, section: p?.section ?? '', values: { ...this.settingsValues } };
+    for (const fn of [...(this.settingsButtons.get(key) ?? [])]) this.run(() => Promise.resolve().then(() => fn(e)).catch((err) => emitLog(this.id, 'error', `settings button ${key}: ${err?.stack ?? err}`)));
+  }
+
+  /** action.invoke → onClick handler (plugin.actions) + ui.onAction listeners; exceptions stay inside the plugin. */
+  onActionInvoke(p) {
+    const id = String(p?.id ?? '');
+    const context = p?.context ?? {};
+    const fn = this.actions.get(id);
+    if (fn) this.run(() => Promise.resolve().then(() => fn(context)).catch((e) => emitLog(this.id, 'error', `action ${id}: ${e?.stack ?? e}`)));
+    const e = { type: 'ui.action', action: id, slot: String(context?.slot ?? p?.slot ?? ''), context };
+    for (const l of [...this.actionListeners]) this.run(() => Promise.resolve().then(() => l(e)).catch((err) => emitLog(this.id, 'error', `ui.onAction: ${err?.stack ?? err}`)));
   }
 }
 
@@ -402,6 +439,36 @@ export function createContext(plugin, scope) {
       const off = uiRegister('action', spec);
       return () => { plugin.actions.delete(spec.id); off(); };
     },
+    /**
+     * PLUGIN-UI-EXT 按钮挂载点（与 src/ 的 v2 §1.1 同名同参，slot 表见 docs/plugins/插件界面扩展API.md）。
+     * register 可带 `onClick`（函数不会发给宿主）；返回撤销函数，插件停用时自动撤销。
+     */
+    actions: {
+      /** @param {{ id: string, slot: string, label?: string, icon?: string, tooltip?: string, order?: number, onClick?: (context: any) => any }} spec */
+      register(spec) {
+        const { onClick, ...wire } = spec ?? {};
+        if (typeof onClick === 'function') plugin.actions.set(String(wire.id), onClick);
+        const p = plugin.request('ui.actions.register', { action: wire });
+        p.catch(() => { if (typeof onClick === 'function') plugin.actions.delete(String(wire.id)); });
+        const off = track(() => {
+          if (typeof onClick === 'function' && plugin.actions.get(String(wire.id)) === onClick) plugin.actions.delete(String(wire.id));
+          return plugin.request('ui.actions.unregister', { id: wire.id }).catch(() => {});
+        }, `ui.actions ${wire.id}`);
+        const ret = Object.assign(p.then(() => off), { dispose: off });
+        ret.catch(() => {}); // 不 await 时不算未处理的 rejection；await 的人照样拿到错误
+        return ret;
+      },
+      /** 只能改 label / icon / tooltip / order / enabled / visible / badge */
+      update: (id, patch) => plugin.request('ui.actions.update', { id, patch: patch ?? {} }),
+      unregister: (id) => { plugin.actions.delete(String(id)); return plugin.request('ui.actions.unregister', { id }); },
+    },
+    /** `ui.actions.register` 的简写：`ui.button({ id, slot, label }, onClick)`。 */
+    button(spec, onClick) { return ui.actions.register({ ...spec, ...(onClick ? { onClick } : {}) }); },
+    /**
+     * 任意按钮被点击（不论是否带 onClick）。
+     * @param {(e: { type: 'ui.action', action: string, slot: string, context: any }) => void} fn
+     */
+    onAction(fn) { plugin.actionListeners.add(fn); return track(() => plugin.actionListeners.delete(fn)); },
     toast: (text, kind = 'info') => plugin.request('ui.toast', { text: String(text), kind }),
     confirm: (title, text, opts = {}) => plugin.request('ui.confirm', typeof title === 'object' ? title : { title, text, ...opts }),
     prompt: (title, text, opts = {}) => plugin.request('ui.prompt', typeof title === 'object' ? title : { title, text, ...opts }),
@@ -414,6 +481,8 @@ export function createContext(plugin, scope) {
     viewUrl: (view, kind = 'page', id = view) => viewUrl(kind, id, view),
   };
 
+  const settings = createSettingsService(plugin, track);
+
   const llm = createLlmService(plugin);
   const credentials = {
     /** @returns {Promise<{value: string} | undefined>} */
@@ -424,7 +493,7 @@ export function createContext(plugin, scope) {
   };
   const sessions = createSessionsService(plugin, track);
 
-  const builtins = { llm, credentials, sessions, attachments, tools, connection, presets, launcher, events, hooks, config, ui, logger, paths };
+  const builtins = { llm, credentials, sessions, attachments, tools, connection, presets, launcher, events, hooks, config, ui, settings, logger, paths };
 
   const ctx = {
     id: plugin.id,
@@ -433,7 +502,7 @@ export function createContext(plugin, scope) {
     version: plugin.version,
     paths,
     logger,
-    tools, presets, connection, attachments, launcher, events, hooks, config, ui,
+    tools, presets, connection, attachments, launcher, events, hooks, config, ui, settings,
     /** Ask TipCL to unload and load this plugin again (DESIGN §4 `plugin.reload`); resolves once the request is accepted. */
     reload: () => plugin.request('plugin.reload', {}),
     /** @param {() => (void | (() => any))} setup @param {string} [label] */
@@ -580,6 +649,89 @@ function normalizeMessage(m) {
     content = parts.every((p) => p?.type === 'text') ? parts.map((p) => p.text).join('') : parts;
   }
   return { role: m?.role ?? 'user', content: content ?? '' };
+}
+
+/**
+ * PLUGIN-UI-EXT 插件设置（ctx.settings）：宿主原生渲染、宿主持久化。
+ * - `section(spec)`：注入启动器设置页「插件设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
+ * - `page(spec)`：插件卡片「⋯ → 插件设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
+ * - 字段 `{key, type, label?, description?, default?, ...}`，type 见 PluginSettingsSchema.Types；button 字段可带 `onClick`。
+ * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+ */
+function createSettingsService(plugin, track) {
+  const addButton = (key, fn) => {
+    let set = plugin.settingsButtons.get(key);
+    if (!set) plugin.settingsButtons.set(key, (set = new Set()));
+    set.add(fn);
+    return () => { set.delete(fn); if (!set.size && plugin.settingsButtons.get(key) === set) plugin.settingsButtons.delete(key); };
+  };
+  const strip = (fields, offs) => (Array.isArray(fields) ? fields : []).map((f) => {
+    if (!f || typeof f !== 'object') return f;
+    const { onClick, ...rest } = f;
+    if (typeof onClick === 'function' && rest.key) offs.push(addButton(String(rest.key), onClick));
+    return rest;
+  });
+  const register = (kind, spec) => {
+    const src = spec ?? {};
+    /** @type {(() => void)[]} */ const offs = [];
+    const wire = { ...src };
+    if (kind === 'settingsPage') {
+      if (Array.isArray(src.sections)) wire.sections = src.sections.map((g) => ({ ...g, fields: strip(g?.fields, offs) }));
+      if (src.fields) wire.fields = strip(src.fields, offs);
+    } else {
+      wire.fields = strip(src.fields, offs);
+    }
+    const id = kind === 'settingsPage' ? 'main' : String(src.id ?? '');
+    const p = plugin.request('settings.register', { kind, spec: wire }).then((v) => {
+      if (v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    });
+    plugin.pending.push(p.catch((err) => {
+      offs.forEach((f) => f());
+      const msg = `settings ${kind} ${id}: ${err?.code ?? ''} ${err?.message ?? err}`;
+      plugin.loadErrors.push(msg);
+      emitLog(plugin.id, 'warn', msg);
+    }));
+    const off = track(() => {
+      offs.forEach((f) => f());
+      return plugin.request('settings.unregister', { kind, id }).catch(() => {});
+    }, `settings ${kind} ${id}`);
+    const ret = Object.assign(p.then(() => off), { dispose: off });
+    ret.catch(() => {});
+    return ret;
+  };
+  return {
+    section: (spec) => register('settingsSection', spec),
+    page: (spec) => register('settingsPage', spec),
+    /** 读值：不给 key 返回全部（含默认值）。password 字段给插件自己的是明文。 */
+    async get(key) {
+      const v = await plugin.request('settings.get', key == null ? {} : { key: String(key) });
+      if (key == null && v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    },
+    /** 最近一次已知的全部值（同步、不走 RPC）。 */
+    values: () => ({ ...plugin.settingsValues }),
+    /** `set(key, value)` 或 `set({k: v, ...})`；值为 null 恢复默认。返回保存后的全部值。 */
+    async set(key, value) {
+      const prm = (key && typeof key === 'object') ? { values: key } : { key: String(key), value };
+      const v = await plugin.request('settings.set', prm);
+      if (v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    },
+    /**
+     * 值变化（设置界面保存或插件自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
+     * fn({ key?, value?, changes, values, source: 'ui' | 'plugin' })
+     */
+    onChange(a, b) {
+      const key = typeof a === 'string' ? a : null;
+      const fn = typeof a === 'function' ? a : b;
+      const wrapped = key == null ? fn : (e) => { if (Object.prototype.hasOwnProperty.call(e.changes ?? {}, key)) fn({ ...e, key, value: e.changes[key] }); };
+      plugin.settingsListeners.add(wrapped);
+      return track(() => plugin.settingsListeners.delete(wrapped), `settings.onChange ${key ?? '*'}`);
+    },
+    /** button 字段被点击：`onButton(key, ({key, section, values}) => ...)`。 */
+    onButton(key, fn) { return track(addButton(String(key), fn), `settings.onButton ${key}`); },
+  };
 }
 
 /** Sessions service: synchronous mirror reads + async chat control (needs `ai.sessions`). */

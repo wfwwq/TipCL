@@ -277,6 +277,60 @@ public sealed class PluginAiViewSpec
 	public List<string> Presets { get; set; } = new List<string>();
 }
 
+/// <summary>
+/// PLUGIN-UI-EXT 按钮挂载点：挂在启动器某个位置（<see cref="Slot"/>，可用值见 docs/plugins/插件界面扩展API.md）的按钮。
+/// </summary>
+public sealed class PluginActionSpec
+{
+	/// <summary>按钮 id（本插件内唯一）。</summary>
+	public string Id { get; set; }
+
+	/// <summary>挂载点：titlebar、launch.actions、library.toolbar、library.card、instance.toolbar、download.toolbar、plugins.toolbar、settings.toolbar、saves.toolbar、saves.world.row、ai.input、menu.library.card、menu.plugins.card、menu.world、tray、layout。</summary>
+	public string Slot { get; set; }
+
+	public string Label { get; set; }
+
+	/// <summary>Fluent 字形（如 "\ue7fc"）或相对插件目录的图片路径。</summary>
+	public string Icon { get; set; }
+
+	public string Tooltip { get; set; }
+
+	public long Order { get; set; } = 100L;
+
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>角标文字（空 = 不显示）。</summary>
+	public string Badge { get; set; }
+}
+
+/// <summary>
+/// PLUGIN-UI-EXT 插件设置：宿主原生渲染、宿主持久化。spec 用 PyDict / IDictionary&lt;string, object&gt;，形状同 Node 的 ctx.settings。
+/// </summary>
+public interface IPluginSettings
+{
+	/// <summary>启动器设置页「插件设置」里的一个分组：{id, title, description?, icon?, order?, fields:[...]}。</summary>
+	IDisposable RegisterSection(object spec);
+
+	/// <summary>插件卡片「⋯ → 插件设置」打开的独立设置窗口：{title?, description?, width?, sections:[{title?, fields}] | fields}。</summary>
+	IDisposable RegisterPage(object spec);
+
+	/// <summary>全部当前值（含默认值；password 是明文，只给插件自己）。</summary>
+	TipCL.Core.PyDict Get();
+
+	object Get(string key);
+
+	/// <summary>保存一个值（null = 恢复默认），返回保存后的全部值。</summary>
+	TipCL.Core.PyDict Set(string key, object value);
+
+	TipCL.Core.PyDict Set(IDictionary<string, object> values);
+
+	/// <summary>值变化：handler 收到 {changes, values, source: ui|plugin}。</summary>
+	IDisposable OnChange(Action<TipCL.Core.PyDict> handler);
+
+	/// <summary>button 字段被点击：handler 收到 {key, section, values}。</summary>
+	IDisposable OnButton(string key, Action<TipCL.Core.PyDict> handler);
+}
+
 public interface IPluginUi
 {
 	IDisposable RegisterPage(PluginPageSpec spec, Func<FrameworkElement> factory);
@@ -300,6 +354,12 @@ public interface IPluginUi
 	void OpenPage(string page);
 
 	void OpenExternal(string url);
+
+	/// <summary>PLUGIN-UI-EXT：在某个挂载点加一个按钮；onClick 收到界面上下文（含 slot，如实例名）。异常只记日志，不影响启动器。</summary>
+	IDisposable RegisterAction(PluginActionSpec spec, Action<TipCL.Core.PyDict> onClick);
+
+	/// <summary>改按钮的 label / icon / tooltip / order / enabled / visible / badge（id、slot 不能改）。</summary>
+	void UpdateAction(string id, IDictionary<string, object> patch);
 }
 
 /// <summary>插件上下文。</summary>
@@ -339,6 +399,9 @@ public interface IPluginContext
 	IPluginConfig Config { get; }
 
 	IPluginUi Ui { get; }
+
+	/// <summary>PLUGIN-UI-EXT：插件设置（设置页分组 + 独立设置窗口）。</summary>
+	IPluginSettings Settings { get; }
 
 	/// <summary>提供跨插件服务（只在 .NET 插件之间共享）。</summary>
 	void Provide(string name, object service);
