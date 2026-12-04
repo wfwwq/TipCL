@@ -313,6 +313,7 @@ public sealed partial class LaunchPage
 			ZoneBeginEdit();
 		};
 		_zFoot.Children.Add(_zOver);
+		_zFoot.Children.Add(BuildDynWallButton());
 		_zFoot.Children.Add(_zEditBtn);
 		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zDim = new Border { Background = ZDim, IsHitTestVisible = false, Opacity = 0.0, Visibility = Visibility.Collapsed };

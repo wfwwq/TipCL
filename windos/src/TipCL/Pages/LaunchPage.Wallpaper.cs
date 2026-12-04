@@ -114,7 +114,10 @@ public sealed partial class LaunchPage
 		Grid.SetColumn(close, 1);
 		head.Children.Add(close);
 		_zWpList.Margin = new Thickness(12.0, 0.0, 12.0, 12.0);
-		ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _zWpList };
+		StackPanel lists = new StackPanel();
+		lists.Children.Add(BuildDynSection());
+		lists.Children.Add(_zWpList);
+		ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = lists };
 		Border import = ZBarBtn(I18n.L("导入壁纸"), IcoPlus, 1, ZoneImportWallpapers);
 		import.HorizontalAlignment = HorizontalAlignment.Stretch;
 		import.Height = 36.0;
@@ -141,7 +144,8 @@ public sealed partial class LaunchPage
 		try
 		{
 			string folder = ((await AppServices.Client.TryCallAsync("get_setting", new { key = "ui_background_folder", @default = "" }, "")) ?? "").Trim();
-			if (folder.Length > 0)
+			// 用着动态壁纸时静态壁纸那栏不标「当前」
+			if (folder.Length > 0 || Wallpaper.DynamicPack != null)
 			{
 				return "";
 			}
@@ -165,6 +169,7 @@ public sealed partial class LaunchPage
 			return;
 		}
 		_zWpList.Children.Clear();
+		ZDynRender();
 		List<string> files = new List<string>();
 		string dir = WallpaperLibraryDir();
 		try
@@ -404,7 +409,8 @@ public sealed partial class LaunchPage
 			data = new Dictionary<string, object>
 			{
 				["ui_background"] = path,
-				["ui_background_folder"] = ""
+				["ui_background_folder"] = "",
+				[DynamicWallpaper.KeyPack] = ""
 			}
 		});
 		await Wallpaper.ReloadAsync();
