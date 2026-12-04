@@ -183,15 +183,21 @@ public sealed class LibraryPage : PageBase
 		{
 			Run(OpenDetailAsync, I18n.L("打开失败"));
 		}, "\ue946");
-		Grid head = Ui.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto");
+		// 全局「存档管理」入口（不加顶部页签）：定位到当前实例
+		Button saves = Ui.Btn(I18n.L("存档管理"), BtnKind.Chip, delegate
+		{
+			Run(() => SaveManagerDialog.ShowAsync(_folder, ""), I18n.L("打开失败"));
+		}, "\ue8f1");
+		Grid head = Ui.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto,Auto");
 		TextBlock subHead = Ui.Txt(I18n.L("双击版本直接启动；行尾可收藏/删除/设置"), 12.5, bold: false, "B.InkMuted");
 		subHead.TextWrapping = TextWrapping.Wrap;
 		head.Add(h2.VCenter(), 0, 0);
 		head.Add(_count.VCenter().M(10.0, 0.0, 10.0, 0.0), 0, 1);
 		head.Add(_search.VCenter(), 0, 3);
-		head.Add(detail.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
-		head.Add(refresh.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 5);
-		head.Add(subHead, 1, 0, 1, 6);
+		head.Add(saves.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
+		head.Add(detail.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 5);
+		head.Add(refresh.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 6);
+		head.Add(subHead, 1, 0, 1, 7);
 		_empty.Show(shown: false);
 		SPanel right = Ui.V(12.0, head, _groupsHost, _empty);
 		right.VerticalAlignment = VerticalAlignment.Top;

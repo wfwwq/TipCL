@@ -12,7 +12,16 @@ namespace TipCL.Pages;
 
 public static class SavesDialog
 {
-	public static async Task ShowAsync(string instance, string version)
+	/// <summary>
+	/// 存档入口（实例库 / 实例详情 / 版本管理 / 实例页）：统一打开全局「存档管理」并定位到这个实例 / 版本。
+	/// 原来的单版本对话框保留为 <see cref="ShowClassicAsync" />（截图 / 崩溃报告 / 日志），从存档管理工具栏进入。
+	/// </summary>
+	public static Task ShowAsync(string instance, string version)
+	{
+		return SaveManagerDialog.ShowAsync(instance, version);
+	}
+
+	public static async Task ShowClassicAsync(string instance, string version)
 	{
 		BridgeClient api = AppServices.Client;
 		SPanel list = Ui.V(8.0);
@@ -205,7 +214,7 @@ public static class SavesDialog
 		return (num < rows.Count) ? rows[num].Value : "";
 	}
 
-	private static async Task InstallDatapackAsync(string instance, string version, string save)
+	internal static async Task InstallDatapackAsync(string instance, string version, string save)
 	{
 		BridgeClient api = AppServices.Client;
 		List<string> list = (await api.TryCallAsync("get_installed_datapacks", new { instance }, new List<string>())) ?? new List<string>();
