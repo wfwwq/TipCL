@@ -183,3 +183,15 @@
 - 数据：警告 1169→0；build 0 错误；test 157/158（唯一失败=基线 PhoneLinkTests.FullFlow，D-4 在案，Core 业务不在本轮范围）；smoke 10/10 页、17 点击、10 弹窗、0 异常。
 - 体积提示：当前树非 premium 构建 6,224,384 B，**超 D-19 红线 5,757,264**——其中约 370KB 为镜像功能提交（108d556 等，本轮之前已超）、约 110KB 为本轮词表补齐；dist 重切与体积回收（locales gzip 等）留待维护者排期，不在 UI 修复范围。
 - 可回滚：是（partial 提取可 git 还原；警告修复逐项独立）。
+
+### D-25 · 时光机移植到 WPF：同一套引擎，界面与启动挂接待补
+- 时间：2026-12-04（`wpf/tm-core` @198ca71，文档分支 `wpf/tm-docs`）
+- 处境：跨平台版时光机引擎（`src/TipCL.Core/Launcher/Rollback/`，路线 A 快照 diff + 聚类、路线 B 伴生日志、混合来源、实体/玩家数据/光照修补）已在主线完成并在真实 26.3 / 1.21 存档上验收；WPF 版（net48、C# + UIKit、非 XAML）需要同一能力。WPF 还有自己的体积红线（D-19，compact ≤ 5,757,264 B）。
+- 选项：a) 在 WPF 重写一套引擎；b) 整体移植同一套引擎（命名空间不变），界面后续接入；c) 只保留整档备份。
+- 决定：选 b。理由：一套逻辑、一套快照/时间线格式，避免两套实现分叉；跨平台版已有真机验收，WPF 侧只应是薄界面层。a 的维护成本翻倍且必然行为漂移；c 解决不了「只撤销房子、保留农田」的核心诉求。
+- 移植范围与差异：`windos/src/TipCL/Core/Launcher/Rollback/` 34 个 .cs（33 个与跨平台版同名 + `Net48Compat.cs`），命名空间保持 `TipCL.Core.Launcher.Rollback`。net48 差异集中在垫片：RFC1950 zlib 自实现（`DeflateStream` + 大端 Adler-32，替换 .NET 6+ 的 `ZLibStream`）、`BitOperations` / `HashCode` / 位转换 / `Stream.Write(span)` / `File.Move(overwrite)` 等价实现。另有两处非垫片差异：用户可见文案改走 `I18nCore.Tr`（zh_CN/en 各 +63 键，.gz 重打，`039bda8`），5 个测试用 helper 从 internal 改 public（仓库无 `InternalsVisibleTo`）。
+- 验证数据：`dotnet build windos/TipCL.sln -c Release -t:Rebuild -p:UseSharedCompilation=false -p:DebugType=none -p:DebugSymbols=false -m:1` → 0 错误、2 个既有 xUnit1031 警告（`BridgeMutationAndLaunchGuardTests.cs:34-35`，与时光机无关）；`TipCL.exe` = 6,085,632 B；时光机定向测试 152/152，全量 1243 通过 / 0 失败 / 8 跳过 / 1251。
+- 体积红线的影响：移植后实测 6,085,632 B，**超 D-19 红线 328,368 B**。两个 .gz 共 +2,689 B（zh_CN +1,070、en +1,619），主体是引擎 IL。按 D-19 口径本期只如实记录、不擅自改红线；界面未接之前也不做裁剪回收（裁掉未接的引擎路径会制造第二套逻辑，正是本条要避免的）。回收或红线复议留到界面落地后由用户裁定。
+- 后续：① WPF 页面/入口（存档管理世界行）+ 时间线/俯视预览/冲突弹窗/撤销；② `LaunchPage` 前后挂 `BeginSession` / `EndSession`；③ AI/MCP 五个工具；④ 伴生模组注入与 `runtime/companion` 分发；⑤ 真实存档 e2e；⑥ 体积回收或红线复议。
+- 可回滚：是（整目录 + 测试 + 词表，git 可整段还原；不涉及存档数据格式变更，跨平台版仍读写同一套快照/时间线）。
+- 偏离提示：WPF 版当前只有引擎，**没有用户入口**；`windos/docs/timemachine.md` §1 已逐条标注，不把未实现的界面写成可用功能。
