@@ -3431,5 +3431,22 @@
  "日志格式 v{version} 高于本版支持的 v{supported}": "Journal format v{version} is newer than the supported v{supported}",
  "没有伴生模组日志": "No companion mod journal",
  "这次回滚自身，可撤销": "This rollback itself; it can be undone",
- "对账: {n} 处日志与快照不一致": "Reconcile: {n} place(s) differ between journal and snapshot"
+ "对账: {n} 处日志与快照不一致": "Reconcile: {n} place(s) differ between journal and snapshot",
+ "查时光机会话": "List Time Machine sessions",
+ "查可回滚操作": "List rollbackable actions",
+ "预览回滚": "Preview rollback",
+ "回滚方块操作": "Roll back block actions",
+ "撤销上次回滚": "Undo last rollback",
+ "预览算不出来：{msg}": "Preview failed: {msg}",
+ "这一步现在不会执行：": "This step will not run now:",
+ "写回 {n} 块；已是目标状态 {done} 块；冲突 {conflicts} 处": "Write back {n} block(s); already at target: {done}; conflicts: {conflicts}",
+ "受影响区块：{n}": "Affected chunks: {n}",
+ "冲突处理：连冲突一起覆盖（玩家后来的改动会被盖掉）": "Conflicts: overwrite them too (the player's later changes will be lost)",
+ "冲突处理：跳过冲突，不覆盖玩家后来的改动": "Conflicts: skip them, keep the player's later changes",
+ "回滚前先整档备份到：{dir}": "A full backup of the world is made first, in: {dir}",
+ "回滚会登记一次「回滚」会话，之后可以撤销": "The rollback is recorded as a \"rollback\" session, so it can be undone later",
+ "游戏运行中会失败：请先退出游戏": "This fails while the game is running: quit the game first",
+ "这批操作是自动识别/未记录的变化（置信度 Low），确认前请向用户说明": "These actions are auto-detected or unrecorded changes (confidence Low); tell the user before confirming",
+ "将撤销最近一次回滚（会话 {id}）：": "The most recent rollback (session {id}) will be undone:",
+ "将回滚 {n} 个操作（存档「{world}」）：": "Roll back {n} action(s) in world \"{world}\":"
 }

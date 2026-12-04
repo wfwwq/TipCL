@@ -782,7 +782,8 @@ public partial class BackendApi
 				pyDict5 = null;
 			}
 			ToolMetaInfo toolMetaInfo = ToolMeta.Get(name);
-			PyDict pyDict6 = PyDict.Of("name", name, "args", args ?? new PyDict(), "label", label, "reason", reason ?? "", "rule_content", Py.Or(Permission.RuleContentFromInput(args ?? new PyDict()), ""), "preview", pyDict5 ?? new PyDict(), "allow_always", toolMetaInfo != null && toolMetaInfo.side_effect != "delete", "chat_id", runCid);
+			// AI-timemachine:时光机的两个写工具永不「本对话都允许」——每次回滚都要先看清预览再点
+			PyDict pyDict6 = PyDict.Of("name", name, "args", args ?? new PyDict(), "label", label, "reason", reason ?? "", "rule_content", Py.Or(Permission.RuleContentFromInput(args ?? new PyDict()), ""), "preview", pyDict5 ?? new PyDict(), "allow_always", toolMetaInfo != null && toolMetaInfo.side_effect != "delete" && !TimeMachineTools.NeverAlwaysAllow(name), "chat_id", runCid);
 			PyDict pyDict7 = PyDict.Of("kind", "confirm");
 			foreach (KeyValuePair<string, object> item4 in pyDict6)
 			{
