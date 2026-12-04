@@ -149,10 +149,29 @@ public sealed partial class PluginsPage
 				PageBase.Run(() => StartPluginTaskAsync("plugins_install", new { id = p.Id }, p.Id, more), I18n.L("更新失败"));
 			});
 		}
-		AddItem(menu, I18n.L("设置"), "\ue713", delegate
+		// PLUGIN-UI-EXT：原「设置」打开的是 manifest config 自动表单 / 插件自己的 WebView 设置页，改名「配置」，
+		// 免得和下面宿主原生渲染的「插件设置」（ctx.settings.page 注册了才出现）混淆。
+		AddItem(menu, I18n.L("配置"), "\ue713", delegate
 		{
 			ShowSettings(p, forceAuto: false);
 		});
+		MenuItem pluginSettings = new MenuItem
+		{
+			Header = I18n.L("插件设置"),
+			Icon = new TextBlock { Text = "\ue771", FontFamily = Ui.GlyphFont }
+		};
+		pluginSettings.Click += delegate
+		{
+			PluginSettingsForm.ShowWindow(p.Id, p.DisplayName);
+		};
+		menu.Items.Add(pluginSettings);
+		menu.Opened += delegate
+		{
+			// 插件运行中且用 API 注册了独立设置界面才显示；状态可能在卡片建好之后才变，所以每次打开现查
+			PluginInfo cur = PluginUi.Plugin(p. Id) ?? p;
+			pluginSettings.Visibility = PluginSettingsForm. HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
+			PluginSlotHost.AppendMenu(menu, PluginSlotHost.MenuPluginsCard, () => new Dictionary<string, object?> { ["plugin"] = p.Id });
+		};
 		if (p.Enabled)
 		{
 			AddItem(menu, I18n.L("重新加载"), "\ue72c", delegate

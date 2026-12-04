@@ -777,7 +777,24 @@ public sealed partial class SettingsPage : PageBase
 		_views[6] = about;
 		// L5:「布局」是第 8 个视图(自带 18px 左留白,见 SettingsLayoutPage.cs 的 BuildLayoutView)
 		_views[LayoutView] = BuildLayoutView();
-		SPanel nav = Ui.V(2.0, NavBtn(0, I18n.L("通用")), NavBtn(1, I18n.L("账号")), NavBtn(2, "Java"), NavBtn(3, I18n.L("下载与网络")), NavBtn(4, I18n.L("服务器")), NavBtn(5, I18n.L("游戏时长")), NavBtn(6, I18n.L("反馈与关于")), NavBtn(LayoutView, I18n.L("布局")), _saveState.M(12.0, 10.0, 0.0, 0.0));
+		// PLUGIN-UI-EXT：「插件设置」导航（有运行中插件用 ctx.settings.section 注册了分组才出现）+ 设置页挂载点 settings.toolbar
+		var pluginNav = NavBtn(PluginSettingsView, I18n.L("插件设置"));
+		void SyncPluginNav()
+		{
+			bool has = TipCL.Pages.Plugins.PluginSettingsForm.HasSections();
+			pluginNav.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+			if (!has && pluginNav.IsChecked == true)
+			{
+				Select(0);
+			}
+		}
+		SyncPluginNav();
+		TipCL.Pages.Plugins.PluginUi.Changed += delegate
+		{
+			base.Dispatcher.BeginInvoke((Action)SyncPluginNav);
+		};
+		TipCL.Pages.Plugins.PluginSlotHost settingsSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SettingsToolbar, () => new Dictionary<string, object?> { ["section"] = CurrentViewName() });
+		SPanel nav = Ui.V(2.0, NavBtn(0, I18n.L("通用")), NavBtn(1, I18n.L("账号")), NavBtn(2, "Java"), NavBtn(3, I18n.L("下载与网络")), NavBtn(4, I18n.L("服务器")), NavBtn(5, I18n.L("游戏时长")), NavBtn(6, I18n.L("反馈与关于")), NavBtn(LayoutView, I18n.L("布局")), pluginNav, settingsSlot.M(12.0, 10.0, 0.0, 0.0), _saveState.M(12.0, 10.0, 0.0, 0.0));
 		nav.Margin = new Thickness(12.0, 16.0, 0.0, 12.0);
 		// L4 分栏(设计 §4.E 第 2 处):左导航 168px(现状值)+ 18px 分隔条 + 视图;
 		// 分隔条占住视图本来就有的 18px 左留白(_view 左移 18px 回到原位),所以首屏逐像素不变。
@@ -797,9 +814,22 @@ public sealed partial class SettingsPage : PageBase
 	}
 
 	// 左导航:0 通用 / 1 账号 / 2 Java / 3 下载与网络 / 4 服务器 / 5 游戏时长 / 6 反馈与关于 / 7 布局(L5)。子页面是本页自持的实例(不与 MainWindow 共享,避免同一控件两个父级)
-	private readonly System.Windows.Controls.Primitives.ToggleButton[] _nav = new System.Windows.Controls.Primitives.ToggleButton[8];
+	// PLUGIN-UI-EXT：第 9 个视图「插件设置」（导航项按需显示）
+	private const int PluginSettingsView = 8;
 
-	private readonly UIElement?[] _views = new UIElement?[8];
+	private readonly System.Windows.Controls. Primitives.ToggleButton[] _nav = new System.Windows.Controls.Primitives.ToggleButton[9];
+
+	private readonly UIElement?[] _views = new UIElement?[9];
+
+	private static readonly string[] ViewNames = { "general", "account", "java", "network", "servers", "playtime", "about", "layout", "plugins" };
+
+	private int _current;
+
+	/// <summary>settings.toolbar 按钮的 context.section。</summary>
+	private string CurrentViewName()
+	{
+		return (_current >= 0 && _current < ViewNames.Length) ? ViewNames[_current] : "";
+	}
 
 	private readonly ContentControl _view = new ContentControl
 	{
@@ -833,9 +863,18 @@ public sealed partial class SettingsPage : PageBase
 
 	private void Select(int i)
 	{
-		for (int k = 0; k < 8; k++)
+		_current = i;
+		for (int k = 0; k < _nav.Length; k++)
 		{
-			_nav[k].IsChecked = k == i;
+			if (_nav[k] != null)
+			{
+				_nav[k].IsChecked = k == i;
+			}
+		}
+		// PLUGIN-UI-EXT：插件设置每次切进来都重新拉（插件可能刚注册 / 改了 schema）
+		if (i == PluginSettingsView)
+		{
+			_views[PluginSettingsView] = TipCL.Pages.Plugins.PluginSettingsForm.BuildSettingsView();
 		}
 		PageBase? sub = i switch
 		{

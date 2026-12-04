@@ -443,7 +443,8 @@ public sealed partial class LaunchPage : PageBase
 		{
 			PageBase.Win?.Navigate("multiplayer");
 		});
-		SPanel launchRow = Ui.H(10.0, _launchShell, _stopShell, _configPill, net);
+		// PLUGIN-UI-EXT：启动按钮旁挂载点（launch.actions）
+		SPanel launchRow = Ui.H(10.0, _launchShell, _stopShell, _configPill, net, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LaunchActions, () => new Dictionary<string, object?> { ["instance"] = _inst.SelectedItem?.ToString() ?? "", ["version"] = _ver.SelectedItem?.ToString() ?? "" }).VCenter());
 		// 进度行：空闲（无进度且状态为「就绪」）时与顶部状态重复，收起
 		SPanel statusRow = Ui.H(10.0, _prog.VCenter(), _status.VCenter());
 		statusRow.Margin = new Thickness(0.0, 14.0, 0.0, 0.0);

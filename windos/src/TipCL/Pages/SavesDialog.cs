@@ -40,7 +40,8 @@ public static class SavesDialog
 		grid.Add(Ui.Txt(I18n.L("截图 / 日志"), 12.5, bold: true).VCenter(), 0);
 		grid.Add(kind.M(10.0, 0.0, 10.0).VCenter(), 0, 1);
 		grid.Add(mediaCount.VCenter(), 0, 2);
-		SPanel body = Ui.V(12.0, smoothScroll, Ui.Sep(), smoothScroll2, Ui.Sep(), grid, smoothScroll3);
+		// PLUGIN-UI-EXT：存档管理工具栏挂载点（saves.toolbar）
+		SPanel body = Ui.V(12.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SavesToolbar, () => new Dictionary<string, object?> { ["instance"] = instance, ["version"] = version ?? "" }), smoothScroll, Ui.Sep(), smoothScroll2, Ui.Sep(), grid, smoothScroll3);
 		Dlg.Panel(I18n.L("存档管理 · {0}", instance) + (string.IsNullOrEmpty(version) ? "" : (" / " + version)), body, 780.0);
 		await Reload();
 		await ReloadMedia();
@@ -57,7 +58,8 @@ public static class SavesDialog
 			{
 				string name = item.Name;
 				SPanel el = Ui.V(2.0, Ui.Txt(name, 13.0, bold: true).Trim(), Ui.Small(string.Join(" · ", new string[3] { item.Size, item.LastPlayed, item.Mode }.Where((string x) => !string.IsNullOrWhiteSpace(x)))));
-				SPanel el2 = Ui.H(6.0, Ui.Btn(I18n.L("备份"), BtnKind.Chip, delegate
+				// PLUGIN-UI-EXT：世界行挂载点（saves.world.row）
+				SPanel el2 = Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SavesWorldRow, () => new Dictionary<string, object?> { ["instance"] = instance, ["version"] = version ?? "", ["world"] = name }), Ui.Btn(I18n.L("备份"), BtnKind.Chip, delegate
 				{
 					PageBase.Run(async delegate
 					{

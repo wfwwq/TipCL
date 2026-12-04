@@ -68,7 +68,8 @@ public sealed class InstanceDetailPage : PageBase
 		head.Margin = new Thickness(22.0, 16.0, 22.0, 12.0);
 		head.Add(backBtn.VCenter().M(0.0, 0.0, 8.0), 0);
 		head.Add(Ui.V(2.0, title, meta.Length == 0 ? null : Ui.Txt(meta, 12.0, bold: false, "B.InkMuted").Trim()).VCenter(), 0, 1);
-		head.Add(launch.VCenter(), 0, 2);
+		// PLUGIN-UI-EXT：实例详情工具栏挂载点（instance.toolbar，与版本管理页的老 where=instance 同一处），在「启动」左边
+		head.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.InstanceToolbar, () => new Dictionary<string, object?> { ["instance"] = _inst, ["version"] = _verBox.SelectedItem?.ToString() ?? "" }), launch).VCenter(), 0, 2);
 
 		_sharedNote = Ui.Txt(I18n.L("该版本为共享（大锅饭）模式，模组/存档使用实例共享目录；开启独立隔离请见版本管理页"), 12.5, bold: false, "B.InkMuted");
 		_sharedNote.TextWrapping = TextWrapping.Wrap;
