@@ -297,7 +297,23 @@ public sealed partial class PluginsPage
         desc.Margin = new Thickness(0, 10, 0, 12);
         var moreBtn = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
         var menu = new ContextMenu();
-        AddItem(menu, I18nCore.Tr("设置"), SettingsGlyph, delegate { ShowSettings(p); });
+        // PLUGIN-UI-EXT（与 Windows 版同一拍板，2026-12-05）：原「设置」打开的是 manifest config 自动表单 / 插件自己的设置视图，
+        // 改名「配置」，与宿主原生渲染的「插件设置」（ctx.settings.page 注册了才出现）区分；两项 ToolTip 写清区别，
+        // 哪项不可用就整项隐藏，不出现灰掉的空项。每次打开菜单现查（插件可能刚启停 / 刚注册）。
+        var configItem = new MenuItem { Header = U.H(6, U.Txt(SettingsGlyph, 13), U.Txt(I18nCore.Tr("配置"))) };
+        configItem.Tip(I18nCore.Tr("插件声明的配置项"));
+        configItem.Click += delegate { ShowSettings(p); };
+        menu.Items.Add(configItem);
+        var pluginSettingsItem = new MenuItem { Header = U.H(6, U.Txt("✦", 13), U.Txt(I18nCore.Tr("插件设置"))) };
+        pluginSettingsItem.Tip(I18nCore.Tr("插件提供的设置页面"));
+        pluginSettingsItem.Click += delegate { _ = PluginSettingsForm.ShowWindowAsync(p.Id, p.DisplayName); };
+        menu.Items.Add(pluginSettingsItem);
+        menu.Opening += delegate
+        {
+            configItem.IsVisible = PluginRuntime.HasConfig(p.Id);
+            pluginSettingsItem.IsVisible = PluginSettingsForm.HasPage(p.Id);
+            PluginSlotHost.AppendMenu(menu, PluginSlots.MenuPluginsCard, () => PyDict.Of("plugin", p.Id));
+        };
         AddItem(menu, I18nCore.Tr("权限"), "⚿", delegate { ShowPermissions(p); });
         if (p.Source == "market")
         {
