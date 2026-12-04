@@ -42,7 +42,7 @@ public sealed partial class SettingsPage
         catch (System.Exception ex)
         {
             // 插件 schema 再怪也不能把设置页打崩
-            return UiClass.Muted(I18nCore.Tr("插件设置加载失败") + "：" + ex.Message).Wrap();
+            return UiClass.Muted(I18nCore.Tr("插件设置加载失败") + ": " + ex.Message).Wrap();
         }
     }
 

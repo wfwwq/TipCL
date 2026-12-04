@@ -2,6 +2,7 @@
 // windos/src/TipCL/Core/Plugins/PluginManager.UiExt.cs 逐项对齐（同名同语义，存储换成本版的 PluginStateStore / SecretStore）：
 //   · 按钮：kind=action 的规整（老写法没写 slot/where 的落到 layout）；运行时 ui.actions.* 在 PluginActions；
 //   · 插件设置：kind=settingsSection / settingsPage 的登记、取值、保存、按钮点击、显示条件。
+// i18n:ignore-file —— 本文件的中文只有回给插件的 RPC 错误与插件日志（[host] …），不是界面文案。
 // 规整与校验全部走 PluginUiExt.cs（PluginSlots / PluginSettingsSchema / PluginSettingsMenu，两版同一份），这里只管存取和通知。
 // 设置值存 plugins.json 的 PluginRecord.Settings；password 字段例外，存插件自己的 SecretStore（名字 settings:<key>），
 // plugins.json 里不落明文。通知走定向事件 settings.changed / settings.button（host-plugin.mjs 转成 ctx.settings 的回调）。

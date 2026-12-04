@@ -1,4 +1,5 @@
 // 插件界面扩展（PLUGIN-UI-EXT，2026-12-04）：按钮挂载点（slot）+ 设置 schema。
+// i18n:ignore-file —— 本文件的中文都是回给插件开发者的 schema 错误（PluginSchemaException），与 PluginManifest 校验错误同口径，不进词表。
 //
 // 这一份是**纯逻辑**（不碰 WPF / Avalonia），windos/src/TipCL/Core/Plugins/PluginUiExt.cs 与
 // src/TipCL.Core/Plugins/PluginUiExt.cs 两边内容保持一致（改一边就同步另一边），两套单测各钉一遍。

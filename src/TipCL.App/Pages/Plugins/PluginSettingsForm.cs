@@ -87,7 +87,7 @@ public static class PluginSettingsForm
             catch (Exception ex)
             {
                 // 插件给的 schema 再怪也只坏一行，不拖垮整个设置页
-                AppLog.Warn("插件设置项渲染失败: " + ex);
+                AppLog.Warn("插件设置项渲染失败: " + ex); // i18n:ignore 日志
                 rows.Children.Add(Wrapped(U.Muted(I18nCore.Tr("这一项显示不了：{error}").Replace("{error}", ex.Message))));
             }
         }
@@ -370,7 +370,7 @@ public static class PluginSettingsForm
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件设置导航判断失败: " + ex.Message);
+            AppLog.Warn("插件设置导航判断失败: " + ex.Message); // i18n:ignore 日志
             return false;
         }
     }
@@ -436,7 +436,7 @@ public static class PluginSettingsForm
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件独立设置判断失败: " + ex.Message);
+            AppLog.Warn("插件独立设置判断失败: " + ex.Message); // i18n:ignore 日志
             return false;
         }
     }

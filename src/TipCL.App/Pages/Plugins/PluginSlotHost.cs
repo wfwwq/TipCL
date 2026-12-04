@@ -73,7 +73,7 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮读取失败: " + ex.Message);
+            AppLog.Warn("插件按钮读取失败: " + ex.Message); // i18n:ignore 日志
             return new List<PyDict>();
         }
     }
@@ -134,7 +134,7 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮上下文取值失败: " + ex.Message);
+            AppLog.Warn("插件按钮上下文取值失败: " + ex.Message); // i18n:ignore 日志
             ctx = new PyDict();
         }
         string s = PluginSlots.Normalize(slot);
@@ -149,7 +149,7 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮点击转发失败: " + ex.Message);
+            AppLog.Warn("插件按钮点击转发失败: " + ex.Message); // i18n:ignore 日志
         }
     }
 

@@ -91,7 +91,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// PLUGIN-UI-EXT：插件的 settings.register / settings.unregister / settings.get / settings.set：(id, method, params) → 返回值。
 	/// 设置 spec 与值都归 PluginHost 管（它持有 ui 贡献表），所以这里只转发；没接上时回 unsupported。
 	/// </summary>
-	public Func<string, string, PyDict, object> OnSettingsRequest = (string id, string method, PyDict prm) => throw new PluginRpcException("unsupported", "插件设置不可用");
+	public Func<string, string, PyDict, object> OnSettingsRequest = (string id, string method, PyDict prm) => throw new PluginRpcException("unsupported", "插件设置不可用"); // i18n:ignore 回给插件的 RPC 错误
 
 	/// <summary>PLUGIN-UI-EXT：插件自己的密钥存储（settings 的 password 字段存这里，名字 settings:&lt;key&gt;）。</summary>
 	public SecretStore SecretsFor(string plugin) => _api.StoreFor(plugin);
