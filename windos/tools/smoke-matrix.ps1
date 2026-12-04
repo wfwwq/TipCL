@@ -25,6 +25,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File windos\tools\smoke-matrix.ps1
 #   ... -Exe windos\src\TipCL\bin\Release\net48\TipCL.exe -Markdown progress\wpf-smoke-matrix.md
 #   ... -Clean       # 成功时删掉隔离目录(默认保留:report.json + 截图是唯一证据)
+#   ... -PageBudgetMs 30000   # 单页加载预算(不传=用应用内默认 9,000ms;慢网/慢盘上调,判定口径不变)
 #
 # 注意:WPF 版需要**有桌面会话**(托管 CI runner 没有交互桌面,那条只做 best-effort);
 # 本脚本是"本机/真机回归"用的,CI 上的等价覆盖是 ci.yml 的 verify-linux(ABI 不同,判据同源)。
@@ -37,6 +38,7 @@ param(
     [int]$MinShotBytes = 10240,
     [int]$TimeoutSec = 600,
     [string]$Lang = 'zh_CN',
+    [int]$PageBudgetMs = 0,
     [switch]$Clean
 )
 
@@ -87,7 +89,9 @@ Write-Host ''
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $Exe
-$psi.Arguments = '--smoke'
+$appArgs = @('--smoke')
+if ($PageBudgetMs -gt 0) { $appArgs += @('--smoke-page-budget', "$PageBudgetMs") }
+$psi.Arguments = $appArgs -join ' '
 $psi.WorkingDirectory = $homeDir
 $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true
