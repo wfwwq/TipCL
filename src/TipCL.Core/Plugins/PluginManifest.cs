@@ -89,7 +89,8 @@ public sealed class PluginManifest
 	// contributes.blocks 永远不产生 kind=block 的贡献,布局里的 plugin:<id>:<blockId> 块只能显示
 	// 「插件区块不可用」(PluginBlocks.Shell.Unavailable),UiDispatch.Placeholder 的区块分支不可达。
 	// WidgetRegistry.PluginKindBlock 与 PluginBlocks 都按 "block" 取贡献,补上即对齐。
-	private static readonly HashSet<string> UiKinds = new HashSet<string> { "page", "aiView", "dashCard", "block", "overlay", "settings", "action" };
+	// settingsSection / settingsPage：PLUGIN-UI-EXT 的声明式设置（contributes.settingsSections 列表、contributes.settingsPage 单个对象）
+	private static readonly HashSet<string> UiKinds = new HashSet<string> { "page", "aiView", "dashCard", "block", "overlay", "settings", "action", PluginSettingsMenu.SettingsSectionKind, PluginSettingsMenu.SettingsPageKind };
 
 	/// <summary>ui.register 允许的 kind（Node 宿主运行时的校验与此共用一张表）。</summary>
 	public static bool IsUiKind(string kind)

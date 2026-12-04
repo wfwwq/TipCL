@@ -29,6 +29,9 @@ public sealed class PluginRecord
 	/// <summary>插件配置值（非密钥部分；secret 配置项存凭据里）。</summary>
 	public PyDict Config = new PyDict();
 
+	/// <summary>ctx.settings 的值（宿主持久化，PLUGIN-UI-EXT）。和 manifest config 分开存：schema 是运行时注册的，不在 manifest 里。</summary>
+	public PyDict Settings = new PyDict();
+
 	public PyDict ToDict()
 	{
 		PyDict d = PyDict.Of("enabled", Enabled, "version", Version, "source", Source, "grantedPermissions", GrantedPermissions.Cast<object>().ToList(), "installedAt", InstalledAt);
@@ -43,6 +46,10 @@ public sealed class PluginRecord
 		if (Config != null && Config.Count > 0)
 		{
 			d["config"] = Config;
+		}
+		if (Settings != null && Settings.Count > 0)
+		{
+			d["settings"] = Settings;
 		}
 		return d;
 	}
@@ -60,7 +67,8 @@ public sealed class PluginRecord
 			GrantedPermissions = Py.ListOr(d.Get("grantedPermissions")).Select(Py.S).Where((string s) => s.Length > 0).Distinct().ToList(),
 			InstalledAt = Py.S(d.Get("installedAt")),
 			Market = Py.S(d.Get("market")),
-			Config = (d.Get("config") as PyDict)?.Copy() ?? new PyDict()
+			Config = (d.Get("config") as PyDict)?.Copy() ?? new PyDict(),
+			Settings = (d.Get("settings") as PyDict)?.Copy() ?? new PyDict()
 		};
 	}
 }

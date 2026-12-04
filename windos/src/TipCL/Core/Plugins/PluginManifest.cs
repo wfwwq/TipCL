@@ -74,7 +74,8 @@ public sealed class PluginManifest
 
 	private static readonly HashSet<string> ConfigTypes = new HashSet<string> { "string", "boolean", "integer", "number" };
 
-	private static readonly HashSet<string> UiKinds = new HashSet<string> { "page", "aiView", "dashCard", "block", "overlay", "settings", "action" };
+	// settingsSection / settingsPage：PLUGIN-UI-EXT 的声明式设置（contributes.settingsSections 列表、contributes.settingsPage 单个对象）
+	private static readonly HashSet<string> UiKinds = new HashSet<string> { "page", "aiView", "dashCard", "block", "overlay", "settings", "action", PluginSettingsMenu.SettingsSectionKind, PluginSettingsMenu.SettingsPageKind };
 
 	public PyDict Raw { get; private set; }
 
