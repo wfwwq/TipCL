@@ -859,6 +859,99 @@ public class SourceSelectionTests
         finally { Cleanup(root); }
     }
 
+    [Fact]
+    public void 注入_Quilt用loader点addMods_Forge与NeoForge明确提示走快照()
+    {
+        string root = NewTempRoot();
+        try
+        {
+            string home = Path.Combine(root, "home");
+            string companionDir = Path.Combine(home, "runtime", "companion");
+            Directory.CreateDirectory(companionDir);
+            File.WriteAllText(Path.Combine(companionDir, "tipcl-companion-1.21.1-0.1.0.jar"), "jar");
+            // 只有 Fabric 条目：Quilt 应当复用它
+            PyDict index = PyDict.Of("entries", new List<object>
+            {
+                PyDict.Of("mc", "1.21.1", "loader", "fabric", "version", "0.1.0", "url", "", "sha256", "", "minLoader", "0.15.0"),
+            });
+            File.WriteAllText(Path.Combine(companionDir, "companion-index.json"), PyJson.DumpsU(index));
+
+            string instanceDir = Path.Combine(root, "instance");
+            Directory.CreateDirectory(instanceDir);
+            Instance instance = new Instance("tm-quilt") { path = instanceDir };
+            string worldDir = Path.Combine(instanceDir, "saves", "w");
+            Directory.CreateDirectory(worldDir);
+            WorldRef world = new WorldRef { GameDir = instanceDir, WorldName = "w", WorldPath = worldDir };
+
+            // Quilt 版本 json 也带 Fabric 的 intermediary，必须先认成 Quilt
+            PyDict quilt = PyDict.Of(
+                "id", "quilt-loader-0.27.1-1.21.1",
+                "inheritsFrom", "1.21.1",
+                "mainClass", "org.quiltmc.loader.impl.launch.knot.KnotClient",
+                "libraries", new List<object>
+                {
+                    PyDict.Of("name", "net.fabricmc:intermediary:1.21.1"),
+                    PyDict.Of("name", "org.quiltmc:quilt-loader:0.27.1"),
+                });
+            Assert.Equal("quilt", CompanionInjector.LoaderKind(quilt));
+            CompanionProbe probe = CompanionInjector.Probe(instance, quilt, world, home);
+            Assert.True(probe.CanInject, probe.Reason);
+            Assert.Equal("quilt", probe.Loader);
+            Assert.Equal("0.27.1", probe.LoaderVersion);
+            Assert.Equal("1.21.1", probe.McVersion);
+            Assert.Equal(CompanionInjector.QuiltAddModsProperty, probe.AddModsProperty);
+
+            List<string> args = CompanionInjector.JvmArgs(probe.JarPath!, "s1", null, probe.AddModsProperty);
+            Assert.Contains("-Dloader.addMods=" + probe.JarPath, args);
+            Assert.DoesNotContain(args, a => a.StartsWith("-Dfabric.addMods=", StringComparison.Ordinal));
+
+            string separator = Path.PathSeparator.ToString();
+            List<string> existing = new List<string> { "-Xmx2G", "-Dloader.addMods=other.jar" };
+            CompanionInjector.MergeInto(existing, probe.JarPath!, "s2", null, probe.AddModsProperty);
+            Assert.Contains("-Dloader.addMods=other.jar" + separator + probe.JarPath, existing);
+            Assert.Contains("-Dtipcl.session=s2", existing);
+
+            // 只有版本 id 时也能取出 Quilt Loader 与 MC 版本
+            PyDict idOnly = PyDict.Of("id", "quilt-loader-0.26.4-beta.1-1.21.1");
+            Assert.Equal("0.26.4-beta.1", CompanionInjector.QuiltLoaderVersion(idOnly));
+            Assert.Equal("1.21.1", CompanionInjector.McVersionOf(idOnly));
+
+            PyDict oldQuilt = PyDict.Of(
+                "id", "quilt-loader-0.19.2-1.21.1",
+                "inheritsFrom", "1.21.1",
+                "mainClass", "org.quiltmc.loader.impl.launch.knot.KnotClient",
+                "libraries", new List<object> { PyDict.Of("name", "org.quiltmc:quilt-loader:0.19.2") });
+            CompanionProbe old = CompanionInjector.Probe(instance, oldQuilt, world, home);
+            Assert.False(old.CanInject);
+            Assert.Contains("Quilt Loader", old.Reason);
+
+            PyDict forge = PyDict.Of(
+                "id", "1.20.1-forge-47.3.0",
+                "inheritsFrom", "1.20.1",
+                "mainClass", "cpw.mods.bootstraplauncher.BootstrapLauncher",
+                "libraries", new List<object> { PyDict.Of("name", "net.minecraftforge:fmlloader:1.20.1-47.3.0") });
+            CompanionProbe f = CompanionInjector.Probe(instance, forge, world, home);
+            Assert.False(f.CanInject);
+            Assert.Equal("forge", f.Loader);
+            Assert.Contains("快照", f.Reason);
+
+            PyDict neo = PyDict.Of(
+                "id", "neoforge-21.1.77",
+                "inheritsFrom", "1.21.1",
+                "mainClass", "cpw.mods.bootstraplauncher.BootstrapLauncher",
+                "libraries", new List<object> { PyDict.Of("name", "net.neoforged.fancymodloader:loader:4.0.31") });
+            CompanionProbe n = CompanionInjector.Probe(instance, neo, world, home);
+            Assert.False(n.CanInject);
+            Assert.Equal("neoforge", n.Loader);
+            Assert.Contains("NeoForge", n.Reason);
+
+            PyDict vanilla = PyDict.Of("id", "1.21.1", "mainClass", "net.minecraft.client.main.Main");
+            Assert.Equal("vanilla", CompanionInjector.LoaderKind(vanilla));
+            Assert.False(CompanionInjector.Probe(instance, vanilla, world, home).CanInject);
+        }
+        finally { Cleanup(root); }
+    }
+
     // —— 测试工具 ——
 
     private static SessionRecord LogSession(string id, BlockStateTable table, params (string Before, string After, int X, int Y, int Z)[] cells)
