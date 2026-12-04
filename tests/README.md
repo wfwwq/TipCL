@@ -49,16 +49,24 @@ ASCII 路径的检出如果也被沙箱标记过，会以同样方式失败（�
 
 ### 处理
 
-- 仓库内置兜底：`tests/Directory.Build.targets` 在 `tests/` 路径含非 ASCII 字符时，构建后、跑测试前
-  删掉测试输出目录里的 `testhost.exe` / `testhost.x86.exe`。vstest 只有在输出目录找不到 `testhost.exe`
-  时才会回落到 `dotnet exec testhost.dll`；`dotnet.exe` 在 `Program Files` 下、没有 Low 标签，
-  读这些 Low 产物不受影响。只影响 `tests/` 下的工程，ASCII 路径（CI、普通开发目录）完全不变。
-- **不要**把 `bin`/`obj` 重定向到 `%TEMP%` 来绕：实测搬走后有 25 条用例失败，因为
-  `VersionLandingPointsTests`、`LayoutV3TokensTests` 等要“从 test 程序所在 bin 往上找仓库根”
-  （`TipCL.Linux.sln` / `docs/dev/GOAL.md`），产物搬走就找不到。
-- 手动兜底：删掉 `tests/TipCL.Tests/bin` 里的 `testhost.exe`（或整个 `bin`/`obj`）后重跑，
-  或把检出重新克隆到普通目录。排查时用 `COREHOST_TRACE=1` 看 host 的真实错误；`--diag`
-  只能看到 vstest 侧的日志。
+- 仓库内置兜底：`tests/Directory.Build.targets` 在 `tests/` 路径含非 ASCII 字符时，构建后删掉输出目录里的
+  `testhost.exe` / `testhost.x86.exe`，让 vstest 回落到 `dotnet exec testhost.dll`（`dotnet.exe` 在
+  `Program Files` 下、没有 Low 标签，读这些产物不受影响）。只对 `tests/` 下的工程生效。
+- **注意**：直接 `dotnet test` 仍然会失败。VSTest 目标内部会再跑一遍「把 Content 复制到输出目录」，
+  把 NuGet 包里的 apphost 又拷回来（日志里能看到 `microsoft.testplatform.testhost\…d	esthost.exe → bin\…`），
+  所以删除必须发生在**构建之后、单独一次 `--no-build` 运行之前**。可靠的两步：
+  ```powershell
+  dotnet build tests/TipCL.Tests/TipCL.Tests.csproj
+  dotnet test  tests/TipCL.Tests/TipCL.Tests.csproj --no-build
+  ```
+  或者直接用封装脚本（内部就是这两步）：`powershell -File tools/test.ps1 [-Filter <名字过滤>]`。
+  已在本机 `D:\项目\TipCL\TipCL`（带 Low DACL 的检出）上验证：脚本跑 8/8 通过，子代理的全量验证是 2156 通过 / 0 失败。
+- 不要用 `--artifacts-path` / 把 `bin`、`obj` 重定向到 `%TEMP%` 来绕：产物一搬走，`VersionLandingPointsTests`、
+  `LayoutV3TokensTests` 这些「从 test 程序所在 bin 往上找仓库根」的用例就找不到 `TipCL.Linux.sln` /
+  `docs/dev/GOAL.md`（实测 `--artifacts-path` 下 32 条里 10 条失败）。这条路只在临时跑少数用例时可用。
+- 手动兜底：删掉 `tests/TipCL.Tests/bin` 里的 `testhost.exe`（或整个 `bin`/`obj`）后 `--no-build` 重跑，
+  或把检出重新克隆到普通目录（干净中文路径克隆全量 2080/0 通过，说明中文路径本身不是问题）。
+  排查时用 `COREHOST_TRACE=1` 看 host 的真实错误；`--diag` 只能看到 vstest 侧的日志。
 
 ## 验证记录（2026-12-04）
 
@@ -68,6 +76,8 @@ ASCII 路径的检出如果也被沙箱标记过，会以同样方式失败（�
 | 保留 Low ACL 的复现副本 `C:\中文低权限\TipCL`（对照组） | `dotnet test … --no-build` | 复现 `Cannot use file stream for [C:\` / `Invalid runtimeconfig.json [C:\` |
 | 同一副本删掉 `testhost.exe` 后 | `dotnet test … --no-build` | 2156 通过 / 11 跳过 / 0 失败（2m55s） |
 | 同一副本 + `tests/Directory.Build.targets`（`--no-build`，测试前 testhost.exe 仍是 Low 标签） | `dotnet test … --no-build` | 2156 通过 / 11 跳过 / 0 失败（1m53s） |
+| 本机主检出 `D:\项目\TipCL\TipCL`（带 Low DACL）+ `tools/test.ps1` | `powershell -File tools/test.ps1 -Filter TimeMachineAiTests` | 8 通过 / 0 失败（脚本内部 build + `--no-build`） |
+| 同一检出用 `--artifacts-path %TEMP%` | `dotnet test … --artifacts-path …` | 32 条里 10 条失败（产物搬走，找不到仓库根）——不推荐 |
 | 干净中文路径副本 `C:\中文终验\TipCL`（51d5c47 + 修复） | `dotnet test tests/TipCL.Tests/TipCL.Tests.csproj` | 2080 通过 / 11 跳过 / 0 失败（1m53s） |
 | ASCII 路径 worktree | `dotnet test tests/TipCL.Tests/TipCL.Tests.csproj` | 2080 通过 / 11 跳过 / 0 失败（2m32s） |
 | 解决方案构建 | `dotnet build TipCL.Linux.sln` | 0 错误 |
