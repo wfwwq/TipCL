@@ -54,6 +54,12 @@ public static class ChunkPostWrite
     public static void Prepare(DecodedChunk chunk)
     {
         if (chunk == null) throw new ArgumentNullException(nameof(chunk));
+        if (chunk.Format != ChunkFormat.Modern)
+        {
+            // 1.17 及更早：光照/高度图的键和打包方式都不同，交给旧格式修补
+            LegacyChunkCodec.PostWrite(chunk);
+            return;
+        }
         ClearLight(chunk.Root);
         RecomputeHeightmaps(chunk);
     }

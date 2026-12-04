@@ -36,6 +36,9 @@ public sealed class DecodedChunk
     public int DataVersion;
     public string Status = "";
 
+    /// <summary>存储格式：1.18+ / 1.13–1.17 / 1.2–1.12 数字 ID（见 LegacyChunkCodec）。Encode 按它选写法。</summary>
+    public ChunkFormat Format = ChunkFormat.Modern;
+
     /// <summary>
     /// 新 section 的默认写法（各版本不同）。已有 section 各带自己的 <see cref="SectionData.Style"/>，
     /// 这里只用于 Decode 后新建（或手工构造）的 section：优先取区块里出现过的复合写法，
@@ -137,6 +140,8 @@ public static class ChunkCodec
     {
         if (root == null) throw new ArgumentNullException(nameof(root));
         if (table == null) throw new ArgumentNullException(nameof(table));
+        // 1.18 之前（根下套 Level）：1.13–1.17 palette 与 1.2–1.12 数字 ID 走旧格式编解码
+        if (LegacyChunkCodec.IsLegacy(root)) return LegacyChunkCodec.Decode(root, table);
 
         DecodedChunk chunk = new DecodedChunk { Root = root, Table = table };
         chunk.DataVersion = root.GetInt("DataVersion");
@@ -195,6 +200,7 @@ public static class ChunkCodec
     {
         if (chunk == null) throw new ArgumentNullException(nameof(chunk));
         if (table == null) throw new ArgumentNullException(nameof(table));
+        if (chunk.Format != ChunkFormat.Modern) return LegacyChunkCodec.Encode(chunk, table);
 
         NbtCompound root = chunk.Root;
         NbtList? sections = root.GetList("sections");

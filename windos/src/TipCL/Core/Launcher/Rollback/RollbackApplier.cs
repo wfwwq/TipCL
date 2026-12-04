@@ -319,7 +319,7 @@ public static class RollbackApplier
     /// <summary>把某个坐标的方块实体换成 BeBefore（null = 删掉）。</summary>
     private static void ApplyBlockEntity(NbtCompound root, BlockChange change)
     {
-        NbtList old = root.GetList("block_entities") ?? new NbtList(NbtTagType.Compound);
+        NbtList old = LegacyChunkCodec.BlockEntityList(root) ?? new NbtList(NbtTagType.Compound);
         NbtList next = new NbtList(NbtTagType.Compound);
         foreach (NbtTag t in old.Items)
         {
@@ -343,6 +343,6 @@ public static class RollbackApplier
                 next.Add(be);
             }
         }
-        root.Set("block_entities", next);
+        LegacyChunkCodec.SetBlockEntityList(root, next);
     }
 }
