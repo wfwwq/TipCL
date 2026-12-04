@@ -1,0 +1,674 @@
+// 全局「存档管理」（Avalonia，对齐 Windows 版 windos/src/TipCL/Pages/SaveManagerDialog.cs）。
+//
+// 入口：实例库「版本选择」头部的「存档管理」、版本管理里的「存档管理...」菜单、实例详情「存档」分段的「管理」。
+// 不新增顶部页签。左侧 实例 → 共享存档 / 存档隔离版本 → 世界（可勾选批量），右侧详情 + 时光机 + 操作。
+// 业务在 TipCL.Core.Launcher.SaveManager（两套 UI 共用）；还原走 SavesRestore（先自动备份再回滚，游戏运行中拒绝）。
+// 原 SavesDialog（截图 / 崩溃报告 / 日志 + 插件动作槽）保留为 ShowClassicAsync，从工具栏进入；
+// 插件的世界行动作槽（PluginActions.SavesWorldRow）在详情的操作区里同样显示。
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using TipCL.App.Common;
+using TipCL.App.Pages.Layout;
+using TipCL.App.Pages.Version.TimeMachine;
+using TipCL.App.Ui;
+using TipCL.Core;
+using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Rollback;
+using TipCL.Core.Plugins;
+using UiClass = TipCL.App.Ui.Ui;
+using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
+
+namespace TipCL.App.Pages.Version;
+
+public sealed class SaveManagerDialog
+{
+    private readonly InProcessApi _api = InProcessApi.Instance;
+    private readonly Dictionary<string, WorldSummary> _cache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _checked = new(StringComparer.Ordinal);
+    private readonly StackPanel _tree = UiClass.V(4);
+    private readonly StackPanel _detail = UiClass.V(12);
+    private readonly TextBox _search = UiClass.Input(I18nCore.Tr("搜索存档"), "", 220);
+    private readonly TextBlock _batchText = UiClass.Small("");
+    private readonly List<Button> _batchButtons = new();
+    private readonly string _focusInstance;
+    private readonly string _focusVersion;
+    private readonly string _focusWorld;
+    private List<SaveGroup> _groups = new();
+    private SaveGroup? _group;
+    private string _world = "";
+    private int _detailToken;
+    private Window? _owner;
+
+    private SaveManagerDialog(string? instance, string? version, string? world)
+    {
+        _focusInstance = instance ?? "";
+        _focusVersion = version ?? "";
+        _focusWorld = world ?? "";
+    }
+
+    /// <summary>打开全局存档管理；给了实例 / 版本 / 世界就定位过去。关闭后返回。</summary>
+    public static async Task ShowAsync(string? instance = null, string? version = null, string? world = null, Window? owner = null)
+    {
+        var dlg = new SaveManagerDialog(instance, version, world);
+        Dlg.PanelHandle handle = Dlg.OpenPanel(I18nCore.Tr("存档管理"), dlg.Build(), 1080, owner);
+        dlg._owner = handle.Window;
+        await Run(() => dlg.ReloadAsync(true), I18nCore.Tr("读取失败"));
+        await handle.Closed;
+    }
+
+    private static string CheckKey(SaveGroup g, string folder) => g.Key + "\n" + folder;
+
+    // ————— 布局 —————
+
+    private Control Build()
+    {
+        _search.TextChanged += (_, _) => RenderTree();
+        var import = U.Btn(I18nCore.Tr("导入存档"), BtnKind.Soft, (_, _) => _ = Run(ImportAsync, I18nCore.Tr("导入失败")), "Import");
+        var media = U.Btn(I18nCore.Tr("截图 / 日志"), BtnKind.Chip, (_, _) =>
+        {
+            SaveGroup? g = _group ?? _groups.FirstOrDefault();
+            if (g != null) _ = Run(() => SavesDialog.ShowClassicAsync(g.Instance, g.VersionId));
+        });
+        var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) =>
+        {
+            _cache.Clear();
+            _ = Run(() => ReloadAsync(false), I18nCore.Tr("读取失败"));
+        }, "Refresh");
+        // PLUGIN-SLOT: saves.toolbar
+        var toolbar = UiClass.G(null, "Auto,*,Auto,Auto,Auto");
+        toolbar.Add(_search.VCenter(), 0, 0);
+        toolbar.Add(import.VCenter().Mk(8, 0, 0, 0), 0, 2);
+        toolbar.Add(media.VCenter().Mk(8, 0, 0, 0), 0, 3);
+        toolbar.Add(refresh.VCenter().Mk(8, 0, 0, 0), 0, 4);
+
+        _batchButtons.Add(Chip(I18nCore.Tr("备份所选"), BatchBackupAsync, I18nCore.Tr("备份失败")));
+        _batchButtons.Add(Chip(I18nCore.Tr("导出所选"), BatchExportAsync, I18nCore.Tr("导出失败")));
+        _batchButtons.Add(Chip(I18nCore.Tr("复制所选到…"), () => CopyToAsync(CheckedItems()), I18nCore.Tr("复制失败")));
+        var batchDelete = UiClass.Btn(I18nCore.Tr("删除所选"), BtnKind.Danger);
+        batchDelete.Click += (_, _) => _ = Run(() => DeleteAsync(CheckedItems()), I18nCore.Tr("删除失败"));
+        _batchButtons.Add(batchDelete);
+        var clear = UiClass.Btn(I18nCore.Tr("取消勾选"), BtnKind.Ghost);
+        clear.Click += (_, _) =>
+        {
+            _checked.Clear();
+            RenderTree();
+        };
+        _batchButtons.Add(clear);
+        var batch = UiClass.H(6, new Control[] { _batchText.VCenter().Mk(0, 0, 6, 0) }.Concat(_batchButtons).ToArray());
+        UpdateBatch();
+
+        var left = UiClass.Card(Scroll(_tree), 10);
+        var right = UiClass.Card(Scroll(_detail), 16);
+        var body = UiClass.G(null, "300,14,*");
+        body.Add(left, 0, 0);
+        body.Add(right, 0, 2);
+        return UiClass.V(10, toolbar, batch, body);
+
+        static ScrollViewer Scroll(Control inner) => new()
+        {
+            Content = inner,
+            MaxHeight = 560,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+    }
+
+    // ————— 数据 —————
+
+    private async Task ReloadAsync(bool applyFocus)
+    {
+        _tree.Children.Clear();
+        _tree.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
+        _groups = await Task.Run(() => SaveManager.Groups());
+        SaveGroup? keep = _group;
+        _group = null;
+        if (applyFocus && _focusInstance.Length > 0)
+        {
+            _group = _groups.FirstOrDefault(g => g.Instance == _focusInstance && g.VersionId == _focusVersion)
+                ?? _groups.FirstOrDefault(g => g.Instance == _focusInstance);
+            _world = _group != null && _group.Worlds.Contains(_focusWorld) ? _focusWorld : (_group?.Worlds.FirstOrDefault() ?? "");
+        }
+        else if (keep != null)
+        {
+            _group = _groups.FirstOrDefault(g => g.Key == keep.Key);
+            if (_group != null && !_group.Worlds.Contains(_world)) _world = _group.Worlds.FirstOrDefault() ?? "";
+        }
+        if (_group == null)
+        {
+            _group = _groups.FirstOrDefault(g => g.Worlds.Count > 0) ?? _groups.FirstOrDefault();
+            _world = _group?.Worlds.FirstOrDefault() ?? "";
+        }
+        var alive = new HashSet<string>(_groups.SelectMany(g => g.Worlds.Select(w => CheckKey(g, w))), StringComparer.Ordinal);
+        _checked.RemoveWhere(k => !alive.Contains(k));
+        RenderTree();
+        await ShowDetailAsync();
+    }
+
+    private void RenderTree()
+    {
+        _tree.Children.Clear();
+        string q = (_search.Text ?? "").Trim();
+        if (_groups.Count == 0)
+        {
+            _tree.Children.Add(UiClass.Empty("World", I18nCore.Tr("还没有实例"), I18nCore.Tr("先在实例库里添加或新建一个实例")));
+            UpdateBatch();
+            return;
+        }
+        foreach (var inst in _groups.GroupBy(g => g.Instance))
+        {
+            int total = inst.Sum(g => g.Worlds.Count);
+            var head = UiClass.G(null, "*,Auto");
+            head.Add(UiClass.Txt(inst.Key, 13.5, bold: true).Trim().VCenter(), 0, 0);
+            head.Add(UiClass.Small(total.ToString(CultureInfo.InvariantCulture)).VCenter(), 0, 1);
+            _tree.Children.Add(head.Mk(4, 8, 4, 2));
+            foreach (SaveGroup g in inst)
+            {
+                var worlds = g.Worlds.Where(w => Matches(g, w, q)).ToList();
+                if (q.Length > 0 && worlds.Count == 0) continue;
+                _tree.Children.Add(UiClass.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).Mk(10, 4, 4, 2));
+                if (worlds.Count == 0) _tree.Children.Add(UiClass.Muted(I18nCore.Tr("还没有存档")).Mk(14, 0, 0, 4));
+                foreach (string w in worlds) _tree.Children.Add(WorldRow(g, w));
+            }
+        }
+        UpdateBatch();
+    }
+
+    private bool Matches(SaveGroup g, string folder, string q)
+    {
+        if (q.Length == 0) return true;
+        if (folder.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
+        return _cache.TryGetValue(CheckKey(g, folder), out WorldSummary? s) && s.LevelName.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Control WorldRow(SaveGroup g, string folder)
+    {
+        string key = CheckKey(g, folder);
+        var check = UiClass.Check("", _checked.Contains(key));
+        check.Click += (_, _) =>
+        {
+            if (check.IsChecked == true) _checked.Add(key);
+            else _checked.Remove(key);
+            UpdateBatch();
+        };
+        string title = _cache.TryGetValue(key, out WorldSummary? s) ? s.DisplayName : folder;
+        var grid = UiClass.G(null, "Auto,*");
+        grid.Add(check.VCenter(), 0, 0);
+        grid.Add(UiClass.V(0, UiClass.Txt(title, 12.5, bold: true).Trim(), title != folder ? UiClass.Small(folder).Trim() : null).VCenter().Mk(4, 0, 0, 0), 0, 1);
+        var row = UiClass.RowCard(grid, (_, _) =>
+        {
+            _group = g;
+            _world = folder;
+            RenderTree();
+            _ = Run(ShowDetailAsync, I18nCore.Tr("读取失败"));
+        }, 7);
+        if (_group != null && _group.Key == g.Key && _world == folder) row.Background = UiClass.Brush("B.LineSoft");
+        row.Name = "SaveWorldRow";
+        return row.Mk(6, 0, 0, 0);
+    }
+
+    private void UpdateBatch()
+    {
+        int n = _checked.Count;
+        _batchText.Text = n == 0 ? I18nCore.Tr("勾选左侧存档可批量操作") : I18nCore.Tr("已选 {n} 个存档").Replace("{n}", n.ToString(CultureInfo.InvariantCulture));
+        foreach (Button b in _batchButtons) b.IsEnabled = n > 0;
+    }
+
+    private List<(SaveGroup Group, string Folder)> CheckedItems()
+    {
+        var list = new List<(SaveGroup, string)>();
+        foreach (SaveGroup g in _groups)
+            foreach (string w in g.Worlds)
+                if (_checked.Contains(CheckKey(g, w))) list.Add((g, w));
+        return list;
+    }
+
+    // ————— 详情 —————
+
+    private async Task ShowDetailAsync()
+    {
+        int token = ++_detailToken;
+        _detail.Children.Clear();
+        SaveGroup? g = _group;
+        string folder = _world;
+        if (g == null || folder.Length == 0)
+        {
+            _detail.Children.Add(UiClass.Empty("World", I18nCore.Tr("这个版本还没有存档"), I18nCore.Tr("进游戏创建世界后会出现在这里，也可以用「导入存档」放进来")));
+            return;
+        }
+        _detail.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
+        WorldSummary s = await Task.Run(() => SaveManager.Describe(g.GameDir, folder));
+        if (token != _detailToken) return;
+        bool renamed = !_cache.TryGetValue(CheckKey(g, folder), out WorldSummary? old) || old.DisplayName != s.DisplayName;
+        _cache[CheckKey(g, folder)] = s;
+        if (renamed) RenderTree();
+        var size = UiClass.Small(I18nCore.Tr("计算中…"));
+        RenderDetail(g, s, size);
+        long bytes = await Task.Run(() => SaveManager.DirSize(s.Path));
+        s.Bytes = bytes;
+        if (token == _detailToken) size.Text = GlobalModsDialog.SizeText(bytes);
+    }
+
+    private void RenderDetail(SaveGroup g, WorldSummary s, TextBlock size)
+    {
+        _detail.Children.Clear();
+        var tags = UiClass.H(6);
+        if (s.VersionName.Length > 0) tags.Children.Add(UiClass.Tag(s.VersionName));
+        string mode = SaveManager.GameModeText(s);
+        if (mode.Length > 0) tags.Children.Add(UiClass.Tag(mode));
+        string diff = SaveManager.DifficultyText(s.Difficulty);
+        if (diff.Length > 0) tags.Children.Add(UiClass.Tag(diff));
+        if (s.Cheats) tags.Children.Add(UiClass.Tag(I18nCore.Tr("允许作弊")));
+        if (s.Locked) tags.Children.Add(UiClass.Tag(I18nCore.Tr("游戏正在使用"), "B.Danger"));
+        var head = UiClass.G(null, "Auto,*");
+        head.Add(Icon(s.IconPath, 72), 0, 0);
+        head.Add(UiClass.V(4,
+            UiClass.Txt(s.DisplayName, 18, bold: true).Trim(),
+            UiClass.Small(I18nCore.Tr("文件夹：{folder}").Replace("{folder}", s.Folder)).Trim(),
+            tags).VCenter().Mk(14, 0, 0, 0), 0, 1);
+        _detail.Children.Add(head);
+        if (!s.LevelDatOk) _detail.Children.Add(UiClass.Muted(I18nCore.Tr("level.dat 读不出来，世界可能已损坏；仍可备份、导出或从备份恢复")).Wrap());
+
+        var copySeed = UiClass.Btn(I18nCore.Tr("复制"), BtnKind.Ghost, (sender, _e) =>
+        {
+            var top = TopLevel.GetTopLevel(sender as Control);
+            if (top?.Clipboard != null && s.Seed.Length > 0)
+            {
+                _ = top.Clipboard.SetTextAsync(s.Seed);
+                ToastHost.Show(I18nCore.Tr("已复制"), s.Seed, ToastKind.Success);
+            }
+        });
+        copySeed.IsVisible = s.Seed.Length > 0;
+        _detail.Children.Add(UiClass.V(6,
+            UiClass.Field(I18nCore.Tr("种子"), UiClass.H(6, UiClass.Mono(s.Seed.Length > 0 ? s.Seed : I18nCore.Tr("未知")).VCenter(), copySeed), null, 96),
+            UiClass.Field(I18nCore.Tr("最后游玩"), UiClass.Small(FormatTime(s.LastPlayedMs)), null, 96),
+            UiClass.Field(I18nCore.Tr("大小"), size, null, 96),
+            UiClass.Field(I18nCore.Tr("所属"), UiClass.Small(g.Instance + " · " + g.Label).Trim(), null, 96),
+            UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96)));
+        _detail.Children.Add(UiClass.Sep());
+        _detail.Children.Add(TimeMachineCard(g, s));
+        _detail.Children.Add(UiClass.Sep());
+        _detail.Children.Add(UiClass.Txt(I18nCore.Tr("操作"), 13, bold: true));
+        _detail.Children.Add(Actions(g, s));
+    }
+
+    private Control TimeMachineCard(SaveGroup g, WorldSummary s)
+    {
+        var sw = UiClass.Switch(s.TimeMachineWorld);
+        sw.Name = "SaveTimeMachineSwitch";
+        sw.Click += (_, _) =>
+        {
+            bool on = sw.IsChecked == true;
+            _ = Run(async () =>
+            {
+                await Task.Run(() => SaveManager.SetTimeMachineEnabled(s.Path, on));
+                ToastHost.Show(on ? I18nCore.Tr("已开启这个世界的时光机") : I18nCore.Tr("已关闭这个世界的时光机"), s.DisplayName, ToastKind.Success);
+                await ShowDetailAsync();
+            }, I18nCore.Tr("保存失败"));
+        };
+        var title = UiClass.G(null, "*,Auto");
+        title.Add(UiClass.Txt(I18nCore.Tr("时光机"), 13, bold: true).VCenter(), 0, 0);
+        title.Add(UiClass.H(6, UiClass.Small(I18nCore.Tr("记录这个世界")).VCenter(), sw.VCenter()), 0, 1);
+
+        string support = s.Format.Support switch
+        {
+            TimeMachineSupport.Full => I18nCore.Tr("完整支持"),
+            TimeMachineSupport.Blocks => I18nCore.Tr("仅方块"),
+            _ => I18nCore.Tr("仅整档快照"),
+        };
+        var lines = UiClass.V(4);
+        if (!s.TimeMachineGlobal) lines.Children.Add(UiClass.Small(I18nCore.Tr("全局时光机已关闭（设置 → 时光机），这里的开关在全局开启后生效")).Wrap());
+        string snaps = s.SnapshotCount > 0
+            ? I18nCore.Tr("{n} 份快照 · 最近 {time}").Replace("{n}", s.SnapshotCount.ToString(CultureInfo.InvariantCulture)).Replace("{time}", FormatTime(s.LatestSnapshotAt * 1000))
+            : I18nCore.Tr("还没有快照；开着时光机启动一次游戏，或点「立即快照」");
+        lines.Children.Add(UiClass.H(6, UiClass.Tag(support), UiClass.Small(snaps).VCenter()));
+        if (s.Format.Note.Length > 0) lines.Children.Add(UiClass.Small(s.Format.Note).Wrap());
+
+        var open = UiClass.Btn(I18nCore.Tr("打开时间线"), BtnKind.Primary);
+        open.Name = "OpenTimeMachine";
+        open.IsEnabled = s.Format.Support != TimeMachineSupport.Snapshot || s.SnapshotCount > 0;
+        open.Click += (_, _) => _ = Run(() => TimeMachineDialog.ShowAsync(g.Instance, g.VersionId, s.Folder, _owner), I18nCore.Tr("时光机打开失败"));
+        var snap = UiClass.Btn(I18nCore.Tr("立即快照"), BtnKind.Chip);
+        snap.IsEnabled = !s.Locked;
+        snap.Click += (_, _) => _ = Run(async () =>
+        {
+            snap.IsEnabled = false;
+            try
+            {
+                string id = await Task.Run(() => SaveManager.SnapshotNow(g.GameDir, s.Folder));
+                ToastHost.Show(I18nCore.Tr("快照已保存"), id, ToastKind.Success);
+            }
+            finally
+            {
+                snap.IsEnabled = true;
+            }
+            await ShowDetailAsync();
+        }, I18nCore.Tr("快照失败"));
+        return UiClass.V(8, title, lines, UiClass.H(8, open, snap));
+    }
+
+    private Control Actions(SaveGroup g, WorldSummary s)
+    {
+        var wrap = new WrapPanel();
+        void Add(Button b)
+        {
+            b.Margin = new Thickness(0, 0, 8, 8);
+            wrap.Children.Add(b);
+        }
+        Add(Chip(I18nCore.Tr("打开文件夹"), async () => { await _api.CallAsync<string>("open_save", new { instance = g.Instance, name = s.Folder, version = g.VersionId }); }));
+        Add(Chip(I18nCore.Tr("重命名…"), () => RenameAsync(g, s), I18nCore.Tr("重命名失败")));
+        Add(Chip(I18nCore.Tr("复制到…"), () => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("复制失败")));
+        Add(Chip(I18nCore.Tr("备份"), async () =>
+        {
+            await _api.CallAsync<string>("backup_save", new { instance = g.Instance, name = s.Folder, version = g.VersionId });
+            ToastHost.Show(I18nCore.Tr("已开始备份"), s.DisplayName);
+        }, I18nCore.Tr("备份失败")));
+        Add(Chip(I18nCore.Tr("从备份恢复…"), () => RestoreAsync(g, s), I18nCore.Tr("还原失败")));
+        Add(Chip(I18nCore.Tr("导出 zip…"), async () =>
+        {
+            string? dest = await Dlg.SaveFile(I18nCore.Tr("导出存档"), s.Folder + ".zip");
+            if (dest == null) return;
+            await _api.CallAsync<string>("export_save", new { instance = g.Instance, name = s.Folder, dest, version = g.VersionId });
+            ToastHost.Show(I18nCore.Tr("已导出"), dest, ToastKind.Success);
+        }, I18nCore.Tr("导出失败")));
+        Add(Chip(I18nCore.Tr("装数据包…"), () => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18nCore.Tr("安装失败")));
+        // 插件动作槽（与原存档对话框同一个槽位 saves.world-row）
+        foreach (PyDict action in PluginFacade.ActionsForSlot(PluginActions.SavesWorldRow))
+            Add(SavesDialog.PluginActionButton(g.Instance, g.VersionId, s.Folder, s.Path, action));
+        var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger);
+        del.Click += (_, _) => _ = Run(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("删除失败"));
+        Add(del);
+        return wrap;
+    }
+
+    // ————— 单个操作 —————
+
+    private async Task RenameAsync(SaveGroup g, WorldSummary s)
+    {
+        var folder = UiClass.Input("", s.Folder);
+        var level = UiClass.Input("", s.LevelName);
+        var err = UiClass.Small("");
+        err.Foreground = UiClass.Brush("B.Danger");
+        var body = UiClass.V(10,
+            UiClass.Field(I18nCore.Tr("文件夹名"), folder, I18nCore.Tr("磁盘上的目录名"), 96),
+            UiClass.Field(I18nCore.Tr("世界名"), level, I18nCore.Tr("游戏里显示的名字（level.dat）"), 96),
+            UiClass.Small(I18nCore.Tr("时光机时间线按世界 id 记录，改名不会丢失")).Wrap(),
+            err);
+        while (await Dlg.Ask(I18nCore.Tr("重命名存档"), body, I18nCore.Tr("保存"), owner: _owner))
+        {
+            string newFolder = (folder.Text ?? "").Trim();
+            string newLevel = (level.Text ?? "").Trim();
+            string problem = SaveManager.ValidateFolderName(newFolder);
+            if (problem.Length > 0)
+            {
+                err.Text = problem;
+                continue;
+            }
+            string? levelArg = newLevel.Length > 0 && newLevel != s.LevelName ? newLevel : null;
+            string dst = await Task.Run(() => SaveManager.Rename(g.GameDir, s.Folder, newFolder, levelArg));
+            _cache.Remove(CheckKey(g, s.Folder));
+            _checked.Remove(CheckKey(g, s.Folder));
+            _world = Path.GetFileName(dst);
+            ToastHost.Show(I18nCore.Tr("已重命名"), _world, ToastKind.Success);
+            await ReloadAsync(false);
+            return;
+        }
+    }
+
+    private async Task RestoreAsync(SaveGroup g, WorldSummary s)
+    {
+        var rows = (await _api.TryCallAsync<List<object?>>("list_save_backups", null, new { instance = g.Instance, name = s.Folder, version = g.VersionId }) ?? new())
+            .OfType<PyDict>().ToList();
+        if (rows.Count == 0)
+        {
+            await Dlg.Alert(I18nCore.Tr("没有备份"), I18nCore.Tr("「{name}」还没有备份。先点「备份」做一份。").Replace("{name}", s.DisplayName), _owner);
+            return;
+        }
+        if (SavesRestore.GameRunning())
+        {
+            ToastHost.Show(I18nCore.Tr("还原失败"), SavesRestore.RunningHint, ToastKind.Warning);
+            return;
+        }
+        var labels = rows.Select(d => Py.S(d.Get("name")) + " · " + GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))) + " · " + FormatTime(Py.Int(d.Get("mtime")) * 1000)).ToList();
+        var pick = UiClass.Combo(labels, labels[0], 420);
+        var overwrite = UiClass.Check(I18nCore.Tr("覆盖现有存档（覆盖前会自动再备份一次）"), true);
+        if (!await Dlg.Ask(I18nCore.Tr("从备份恢复 · {name}").Replace("{name}", s.DisplayName),
+                UiClass.V(10, UiClass.Muted(I18nCore.Tr("选择要恢复的备份")), pick, overwrite, UiClass.Small(I18nCore.Tr("不覆盖时会恢复成一个新的存档文件夹")).Wrap()),
+                I18nCore.Tr("恢复"), owner: _owner))
+            return;
+        string backup = Py.S(rows[Math.Max(0, pick.SelectedIndex)].Get("name"));
+        if (overwrite.IsChecked == true)
+        {
+            PyDict restored = await SavesRestore.RestoreAsync(g.Instance, g.VersionId, backup);
+            ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, backup), ToastKind.Success);
+        }
+        else
+        {
+            await _api.CallAsync<object>("restore_save_backup", new { instance = g.Instance, backup_name = backup, version = g.VersionId, overwrite = false });
+            ToastHost.Show(I18nCore.Tr("已还原"), backup, ToastKind.Success);
+        }
+        _cache.Remove(CheckKey(g, s.Folder));
+        await ReloadAsync(false);
+    }
+
+    private async Task<SaveGroup?> PickTargetAsync(string title, string hint)
+    {
+        if (_groups.Count == 0)
+        {
+            await Dlg.Alert(title, I18nCore.Tr("没有其他可用的存档目录。给版本开启「存档隔离」后，它会有自己的存档目录。"), _owner);
+            return null;
+        }
+        var labels = _groups.Select(x => x.Instance + " · " + x.Label).ToList();
+        int idx = _group != null ? Math.Max(0, _groups.FindIndex(x => x.Key == _group.Key)) : 0;
+        var pick = UiClass.Combo(labels, labels[idx], 420);
+        if (!await Dlg.Ask(title, UiClass.V(8, UiClass.Muted(hint), pick), I18nCore.Tr("继续"), owner: _owner)) return null;
+        return _groups[Math.Max(0, pick.SelectedIndex)];
+    }
+
+    private async Task CopyToAsync(List<(SaveGroup Group, string Folder)> items)
+    {
+        if (items.Count == 0) return;
+        // 允许复制到同一个目录（= 克隆一份，自动加序号）
+        SaveGroup? target = await PickTargetAsync(I18nCore.Tr("复制存档到…"), I18nCore.Tr("复制到哪个版本的存档目录？重名时自动加序号；复制品的时光机时间线从零开始。"));
+        if (target == null) return;
+        var done = new List<string>();
+        var failed = new List<string>();
+        foreach ((SaveGroup g, string folder) in items)
+        {
+            try
+            {
+                string dst = await Task.Run(() => SaveManager.Copy(Path.Combine(g.SavesDir, folder), target.SavesDir));
+                done.Add(Path.GetFileName(dst));
+            }
+            catch (Exception ex)
+            {
+                failed.Add(folder + "：" + ex.Message);
+            }
+        }
+        Report(I18nCore.Tr("已复制 {n} 个存档").Replace("{n}", done.Count.ToString(CultureInfo.InvariantCulture)), failed);
+        _group = target;
+        _world = done.LastOrDefault() ?? _world;
+        await ReloadAsync(false);
+    }
+
+    private async Task DeleteAsync(List<(SaveGroup Group, string Folder)> items)
+    {
+        if (items.Count == 0) return;
+        string body = items.Count == 1
+            ? I18nCore.Tr("「{name}」会移到回收站，需要时可以从回收站找回。").Replace("{name}", items[0].Folder)
+            : I18nCore.Tr("选中的 {n} 个存档会移到回收站，需要时可以从回收站找回。").Replace("{n}", items.Count.ToString(CultureInfo.InvariantCulture));
+        if (!await Dlg.Confirm(I18nCore.Tr("删除存档"), body, I18nCore.Tr("移到回收站"), I18nCore.Tr("取消"), danger: true, owner: _owner)) return;
+        var notRecycled = new List<(SaveGroup, string)>();
+        var failed = new List<string>();
+        int ok = 0;
+        foreach ((SaveGroup g, string folder) in items)
+        {
+            try
+            {
+                if (await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder)))) ok++;
+                else notRecycled.Add((g, folder));
+            }
+            catch (Exception ex)
+            {
+                failed.Add(folder + "：" + ex.Message);
+            }
+        }
+        if (notRecycled.Count > 0 && await Dlg.Confirm(I18nCore.Tr("回收站不可用"),
+                I18nCore.Tr("有 {n} 个存档没能移到回收站。要永久删除吗？永久删除后无法恢复。").Replace("{n}", notRecycled.Count.ToString(CultureInfo.InvariantCulture)),
+                I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true, owner: _owner))
+        {
+            foreach ((SaveGroup g, string folder) in notRecycled)
+            {
+                try
+                {
+                    await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder), permanent: true));
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(folder + "：" + ex.Message);
+                }
+            }
+        }
+        foreach ((SaveGroup g, string folder) in items)
+        {
+            _checked.Remove(CheckKey(g, folder));
+            _cache.Remove(CheckKey(g, folder));
+        }
+        Report(I18nCore.Tr("已删除 {n} 个存档").Replace("{n}", ok.ToString(CultureInfo.InvariantCulture)), failed);
+        await ReloadAsync(false);
+    }
+
+    private async Task ImportAsync()
+    {
+        SaveGroup? target = _group;
+        if (target == null || _groups.Count > 1) target = await PickTargetAsync(I18nCore.Tr("导入存档"), I18nCore.Tr("导入到哪个版本的存档目录？"));
+        if (target == null) return;
+        int choice = await Dlg.Choose(I18nCore.Tr("导入存档"), UiClass.Muted(I18nCore.Tr("从压缩包还是从文件夹导入？压缩包里的世界可以在子目录中。")),
+            new[] { I18nCore.Tr("压缩包 (.zip)"), I18nCore.Tr("世界文件夹") }, 560, _owner);
+        string? source = choice switch
+        {
+            0 => await Dlg.PickFile(I18nCore.Tr("选择存档压缩包"), "*.zip"),
+            1 => await Dlg.PickFolder(I18nCore.Tr("选择世界文件夹")),
+            _ => null,
+        };
+        if (string.IsNullOrEmpty(source)) return;
+        string dst = await Task.Run(() => SaveManager.Import(source, target.SavesDir));
+        ToastHost.Show(I18nCore.Tr("已导入"), Path.GetFileName(dst), ToastKind.Success);
+        _group = target;
+        _world = Path.GetFileName(dst);
+        await ReloadAsync(false);
+    }
+
+    // ————— 批量 —————
+
+    private async Task BatchBackupAsync()
+    {
+        var items = CheckedItems();
+        foreach ((SaveGroup g, string folder) in items)
+            await _api.CallAsync<string>("backup_save", new { instance = g.Instance, name = folder, version = g.VersionId });
+        ToastHost.Show(I18nCore.Tr("已开始备份"), I18nCore.Tr("{n} 个存档").Replace("{n}", items.Count.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    private async Task BatchExportAsync()
+    {
+        var items = CheckedItems();
+        string? dir = await Dlg.PickFolder(I18nCore.Tr("导出到哪个文件夹"));
+        if (string.IsNullOrEmpty(dir)) return;
+        var failed = new List<string>();
+        int ok = 0;
+        foreach ((SaveGroup g, string folder) in items)
+        {
+            string stem = SaveManager.SanitizeFolder(g.IsShared ? folder : folder + " (" + g.VersionId + ")");
+            string dest = Path.Combine(dir, stem + ".zip");
+            for (int i = 2; File.Exists(dest); i++) dest = Path.Combine(dir, stem + " " + i.ToString(CultureInfo.InvariantCulture) + ".zip");
+            try
+            {
+                await _api.CallAsync<string>("export_save", new { instance = g.Instance, name = folder, dest, version = g.VersionId });
+                ok++;
+            }
+            catch (Exception ex)
+            {
+                failed.Add(folder + "：" + ex.Message);
+            }
+        }
+        Report(I18nCore.Tr("已导出 {n} 个存档").Replace("{n}", ok.ToString(CultureInfo.InvariantCulture)), failed);
+    }
+
+    // ————— 工具 —————
+
+    private static void Report(string title, List<string> failed)
+    {
+        if (failed.Count == 0)
+        {
+            ToastHost.Show(title, "", ToastKind.Success);
+            return;
+        }
+        ToastHost.Show(title, I18nCore.Tr("{n} 个失败：").Replace("{n}", failed.Count.ToString(CultureInfo.InvariantCulture)) + string.Join("；", failed.Take(3)), ToastKind.Error);
+    }
+
+    private static string FormatTime(long unixMs)
+    {
+        if (unixMs <= 0) return I18nCore.Tr("未知");
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return I18nCore.Tr("未知");
+        }
+    }
+
+    /// <summary>icon.png（64×64 像素画，最近邻放大）；没有就用地球图标占位。</summary>
+    private static Control Icon(string path, double size)
+    {
+        if (!string.IsNullOrEmpty(path))
+        {
+            try
+            {
+                Bitmap bmp;
+                using (FileStream fs = File.OpenRead(path)) bmp = new Bitmap(fs);
+                var img = new Image { Source = bmp, Width = size, Height = size, Stretch = Stretch.UniformToFill };
+                RenderOptions.SetBitmapInterpolationMode(img, BitmapInterpolationMode.None);
+                return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(12), ClipToBounds = true, Child = img };
+            }
+            catch (Exception)
+            {
+                // 坏图：退回占位
+            }
+        }
+        var pane = UiClass.Pane(UiClass.Icon("World", size * 0.42, "B.InkMuted").Center(), "B.Paper2", 12, 0);
+        pane.Width = size;
+        pane.Height = size;
+        return pane;
+    }
+
+    private static Button Chip(string text, Func<Task> act, string? err = null)
+    {
+        var b = UiClass.Btn(text, BtnKind.Chip);
+        b.Click += (_, _) => _ = Run(act, err);
+        return b;
+    }
+
+    private static async Task Run(Func<Task> work, string? errTitle = null)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception ex)
+        {
+            if (errTitle != null) ToastHost.Show(errTitle, ex.Message, ToastKind.Warning);
+            else AppLog.Warn("存档管理失败: " + ex.Message);
+        }
+    }
+}

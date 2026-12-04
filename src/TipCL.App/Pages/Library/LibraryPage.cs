@@ -136,21 +136,26 @@ public sealed class LibraryPage : PageBase
         h2.FontWeight = FontWeight.ExtraBold;
         var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) => Run(LoadAsync), "Refresh");
         var detail = U.Btn(I18nCore.Tr("实例详情"), BtnKind.Chip, (_, _) => Run(() => OpenDetailAsync(), I18nCore.Tr("打开失败")), "Info");
+        // 全局「存档管理」入口（不加顶部页签）：定位到当前实例，对齐 Windows 版
+        var saves = U.Btn(I18nCore.Tr("存档管理"), BtnKind.Chip, (_, _) => Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_folder, ""), I18nCore.Tr("打开失败")));
+        saves.Name = "OpenSaveManager";
         _search.TextChanged += (_, _) => RenderGroups();
-        var head = UiClass.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto");
+        var head = UiClass.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto,Auto");
         var subHead = UiClass.Txt(I18nCore.Tr("双击版本直接启动；行尾可收藏/删除/设置"), 12.5, fg: "B.InkMuted");
         subHead.TextWrapping = TextWrapping.Wrap;
         head.Add(h2, 0, 0).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
         _count.Margin = new Thickness(10, 0, 10, 0);
         head.Add(_count, 0, 1);
         head.Add(_search, 0, 3);
+        saves.Margin = new Thickness(8, 0, 0, 0);
         detail.Margin = new Thickness(8, 0, 0, 0);   // 照 Windows:动作簇之间留 8
         refresh.Margin = new Thickness(8, 0, 0, 0);
-        head.Add(detail, 0, 4);
-        head.Add(refresh, 0, 5);
+        head.Add(saves, 0, 4);
+        head.Add(detail, 0, 5);
+        head.Add(refresh, 0, 6);
         head.Add(subHead, 1, 0);
-        Grid.SetColumnSpan(subHead, 6);
-        Grid.SetColumnSpan(subHead, 6);
+        Grid.SetColumnSpan(subHead, 7);
+        saves.VerticalAlignment = VerticalAlignment.Center;
         _count.VerticalAlignment = VerticalAlignment.Center;
         _search.VerticalAlignment = VerticalAlignment.Center;
         detail.VerticalAlignment = VerticalAlignment.Center;
