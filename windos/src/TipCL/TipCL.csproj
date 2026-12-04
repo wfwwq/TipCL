@@ -78,12 +78,62 @@
     <WebView2NeverCopyLoaderDllToOutputDirectory>true</WebView2NeverCopyLoaderDllToOutputDirectory>
   </PropertyGroup>
 
-  <!-- WebView2Loader.dll（x64/x86/arm64）内嵌进 exe，启动 WebView 前按当前进程架构释放到 %TIPCL_HOME%/runtime/webview2/loader/<arch>/ -->
+  <!-- WebView2Loader.dll（x64/x86/arm64）内嵌进 exe，启动 WebView 前按当前进程架构释放到 %TIPCL_HOME%/runtime/webview2/loader/<arch>/
+       三个 loader 合计 427,808 B，是 exe 里仅剩的**原样存储**大块（PE 压缩率约 2 倍），所以改为构建期 gzip 后再内嵌：
+       x64 159,344→79,891、x86 120,944→66,052、arm64 147,520→67,499，合计省 214,366 B，三个架构全部保留。
+       压缩放在构建期而不是把 .gz 提交进仓库：源永远是 NuGet 包里与托管 Core.dll 配套的那一份，
+       包版本一升就自动跟着变，不存在「gz 与包版本漂移导致 loader/Core 不配套」的坑。
+       运行期由 WebViewHost.EnsureLoader 按 gzip 魔数透明解压（与 CoreResources 同一套 Unpack 逻辑），
+       释放到磁盘的字节与压缩前逐字节相同；LogicalName 保持不变，资源名与上层代码全不动。 -->
   <ItemGroup Condition="'$(PkgMicrosoft_Web_WebView2)' != ''">
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" LogicalName="TipCL.WebView2Loader.x64.dll" Visible="false" />
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x86/native/WebView2Loader.dll" LogicalName="TipCL.WebView2Loader.x86.dll" Visible="false" />
-    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-arm64/native/WebView2Loader.dll" LogicalName="TipCL.WebView2Loader.arm64.dll" Visible="false" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" Arch="x64" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x86/native/WebView2Loader.dll" Arch="x86" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-arm64/native/WebView2Loader.dll" Arch="arm64" />
   </ItemGroup>
+
+  <UsingTask TaskName="TipCLGzipFiles" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <DestinationFolder ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(DestinationFolder);
+        // SmallestSize(=zlib level 9)只在 .NET Core 3.0+ 的枚举里有；用 MSBuild.exe(.NET Framework) 构建时退回 Optimal
+        var level = CompressionLevel.Optimal;
+        foreach (var n in Enum.GetNames(typeof(CompressionLevel)))
+        {
+            if (n == "SmallestSize") { level = (CompressionLevel)Enum.Parse(typeof(CompressionLevel), n); }
+        }
+        foreach (var file in Files)
+        {
+            var source = file.ItemSpec;
+            var target = Path.Combine(DestinationFolder, "WebView2Loader." + file.GetMetadata("Arch") + ".dll.gz");
+            // 固定 mtime=0、不写文件名（GZipStream 的行为），同一输入必得同一字节
+            using (var input = File.OpenRead(source))
+            using (var output = File.Create(target))
+            using (var gzip = new GZipStream(output, level))
+            {
+                input.CopyTo(gzip);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- 必须在 CreateManifestResourceNames 之前把 .gz 塞进 @(EmbeddedResource)，否则清单资源名不会包含它们 -->
+  <Target Name="PackWebView2LoaderResources" BeforeTargets="SplitResourcesByCulture" Condition="'$(PkgMicrosoft_Web_WebView2)' != ''">
+    <TipCLGzipFiles Files="@(WebView2LoaderDll)" DestinationFolder="$(IntermediateOutputPath)webview2-loader" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)webview2-loader\WebView2Loader.x64.dll.gz" LogicalName="TipCL.WebView2Loader.x64.dll" WithCulture="false" Visible="false" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)webview2-loader\WebView2Loader.x86.dll.gz" LogicalName="TipCL.WebView2Loader.x86.dll" WithCulture="false" Visible="false" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)webview2-loader\WebView2Loader.arm64.dll.gz" LogicalName="TipCL.WebView2Loader.arm64.dll" WithCulture="false" Visible="false" />
+      <FileWrites Include="$(IntermediateOutputPath)webview2-loader\*.gz" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <!-- 内置图标字体：替代系统 Segoe MDL2 / Fluent Icons -->
