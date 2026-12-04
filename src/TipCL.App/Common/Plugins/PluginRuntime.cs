@@ -112,6 +112,61 @@ public static class PluginRuntime
     /// </summary>
     public static List<PyDict> ActionsForSlot(string slot) => Host.ActionsForSlot(slot);
 
+    // ───────────────────────── PLUGIN-UI-EXT ─────────────────────────
+
+    /// <summary>
+    /// 按钮挂载点该重画了：插件启停（Host.Changed）或运行时按钮增删改（PluginActions.Changed）。
+    /// 宿主线程触发，订阅方自己调度到 UI 线程。
+    /// </summary>
+    public static event Action<string> ActionsChanged
+    {
+        add { Host.Changed += value; CorePlugins.PluginActions.Changed += value; }
+        remove { Host.Changed -= value; CorePlugins.PluginActions.Changed -= value; }
+    }
+
+    /// <summary>插件设置值变化（plugin id）。</summary>
+    public static event Action<string> SettingsChanged
+    {
+        add { Host.SettingsChanged += value; }
+        remove { Host.SettingsChanged -= value; }
+    }
+
+    /// <summary>设置页「插件设置」：每项 {plugin, name, section, values(已脱敏)}。</summary>
+    public static List<PyDict> SettingsSectionRows() => Host.SettingsSectionRows();
+
+    /// <summary>独立设置窗口：{plugin, name, page, values(已脱敏)}；不该显示时为 null。</summary>
+    public static PyDict? SettingsPage(string plugin) => Host.SettingsPage(plugin);
+
+    /// <summary>设置界面保存（fromUi：只认已声明字段，disabled 不许改，password 占位 = 不修改）。返回保存后的值（明文，界面别直接显示）。</summary>
+    public static PyDict SaveSettings(string plugin, PyDict changes) => Host.SetSettings(plugin, changes, fromUi: true);
+
+    /// <summary>设置界面里 type=button 的字段被点击。</summary>
+    public static void InvokeSettingsButton(string plugin, string key, string section) => Host.InvokeSettingsButton(plugin, key, section);
+
+    /// <summary>设置页导航「插件设置」要不要出现。</summary>
+    public static bool HasSettingsSections() => Host.HasSettingsSections();
+
+    /// <summary>插件卡片「⋯ → 插件设置」要不要出现（运行中 + 注册了 settingsPage）。</summary>
+    public static bool HasStandaloneSettings(string plugin) => Host.HasStandaloneSettings(plugin);
+
+    /// <summary>
+    /// 插件卡片「⋯ → 配置」要不要出现：manifest 有 config / credentials，或注册了 kind=settings 视图
+    /// （与 Windows 版内核 hasSettings 同一口径）。
+    /// </summary>
+    public static bool HasConfig(string plugin)
+    {
+        CorePlugins.PluginManifest? m = Host.Info(plugin)?.Manifest;
+        if (m == null)
+        {
+            return false;
+        }
+        if (m.Config.Count > 0 || m.Credentials.Count > 0)
+        {
+            return true;
+        }
+        return Host.UiContributions().Any(c => Py.S(c.Get("plugin")) == plugin && Py.S(c.Get("kind")) == "settings");
+    }
+
     /// <summary>测试用出口：不为空时动作通知只交给它（不碰插件宿主）。</summary>
     internal static Action<string, string, string, PyDict>? ActionSink;
 

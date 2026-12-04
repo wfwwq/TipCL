@@ -28,7 +28,7 @@ public sealed class PluginInstanceInfo
 /// 进程内插件宿主:启停走 PluginStateStore 落盘;事件 Changed 通知界面刷新;
 /// UI 贡献 = manifest 静态声明 + 运行时 ui.register。Node 插件跑在 PluginRuntime 的宿主子进程里。
 /// </summary>
-public sealed class PluginHost : IDisposable
+public sealed partial class PluginHost : IDisposable
 {
 	/// <summary>插件状态变化(id,"" 表示全量刷新)。UI 线程无关,订阅方自行调度。</summary>
 	public event Action<string> Changed;
@@ -127,6 +127,7 @@ public sealed class PluginHost : IDisposable
 		rt.OnState = OnRuntimeState;
 		rt.OnUiRegister = OnRuntimeUiRegister;
 		rt.OnUiUnregister = OnRuntimeUiUnregister;
+		rt.OnSettingsRequest = OnSettingsRequest;
 		rt.OnEvent = delegate(string id, string topic, object data)
 		{
 			// 第一阶段没有事件总线消费方:落到日志里,后续接 launcher/AI 事件源时再分发
@@ -178,6 +179,8 @@ public sealed class PluginHost : IDisposable
 
 	private void OnRuntimeUiRegister(string id, string kind, PyDict spec)
 	{
+		// PLUGIN-UI-EXT：action / settingsSection / settingsPage 先按 schema 规整（与 WPF RegisterUi 同一口径），错误回给插件
+		spec = NormalizeUiSpec(kind, spec ?? new PyDict());
 		lock (_uiLock)
 		{
 			if (!_uiRuntime.TryGetValue(id, out List<(string kind, PyDict spec)> list))
@@ -809,10 +812,10 @@ public sealed class PluginHost : IDisposable
 		return _store.Get(m.Id)?.GrantedPermissions?.Contains(PluginPermissions.Ui) ?? false;
 	}
 
+	// PLUGIN-UI-EXT：slot / 老字段 where 归一后比较，visible:false 不渲染（PluginSlots.Matches，WPF 同一份）
 	private static bool MatchesSlot(PyDict spec, string slot)
 	{
-		return Py.Strip(Py.S(spec.Get("id"))).Length > 0
-			&& string.Equals(Py.Strip(Py.S(spec.Get("slot"))), slot, StringComparison.Ordinal);
+		return PluginSlots.Matches(spec, slot);
 	}
 
 	private static PyDict ActionRow(string plugin, PyDict spec)

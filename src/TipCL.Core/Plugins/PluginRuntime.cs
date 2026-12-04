@@ -87,6 +87,15 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>插件 ui.unregister：(id, kind, id)。</summary>
 	public Action<string, string, string> OnUiUnregister = (string id, string kind, string uiId) => { };
 
+	/// <summary>
+	/// PLUGIN-UI-EXT：插件的 settings.register / settings.unregister / settings.get / settings.set：(id, method, params) → 返回值。
+	/// 设置 spec 与值都归 PluginHost 管（它持有 ui 贡献表），所以这里只转发；没接上时回 unsupported。
+	/// </summary>
+	public Func<string, string, PyDict, object> OnSettingsRequest = (string id, string method, PyDict prm) => throw new PluginRpcException("unsupported", "插件设置不可用");
+
+	/// <summary>PLUGIN-UI-EXT：插件自己的密钥存储（settings 的 password 字段存这里，名字 settings:&lt;key&gt;）。</summary>
+	public SecretStore SecretsFor(string plugin) => _api.StoreFor(plugin);
+
 	/// <summary>宿主发来的 event 通知：(plugin id 或空, topic, data)。</summary>
 	public Action<string, string, object> OnEvent = (string id, string topic, object data) => { };
 
@@ -705,6 +714,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			OnUiUnregister(plugin, Py.S(prm.Get("kind")), Py.S(prm.Get("id")));
 			return null;
 		}
+		// PLUGIN-UI-EXT：插件设置（ctx.settings.*）。不需要额外权限：只读写插件自己的值
+		case "settings.register":
+		case "settings.unregister":
+		case "settings.get":
+		case "settings.set":
+			RequireManifest(plugin);
+			return OnSettingsRequest(plugin, method, prm);
 		case "events.subscribe":
 		case "events.unsubscribe":
 			return _api.Handle(plugin, method, prm);

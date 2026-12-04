@@ -24,7 +24,8 @@ public static class PluginTopics
 	/// ui.action 在这里是因为动作槽点击只发给「拥有这个按钮的那一个插件」，而且声明门槛是
 	/// ui 权限而不是 launcher —— 放进广播表会让只有 ui 权限的插件订阅时被误拒。
 	/// </remarks>
-	public static readonly string[] Targeted = { "credentials.updated", "config.changed", "ui.action" };
+	// PLUGIN-UI-EXT：settings.changed / settings.button 是宿主发给「拥有这份设置的那一个插件」的定向通知（ctx.settings.onChange / onButton）。
+	public static readonly string[] Targeted = { "credentials.updated", "config.changed", "ui.action", "settings.changed", "settings.button" };
 
 	/// <summary>主题所需权限；null 表示公开。未列出的主题按 launcher 处理（与宿主同一口径）。</summary>
 	public static string PermissionFor(string topic)

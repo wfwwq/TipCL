@@ -211,6 +211,8 @@ public sealed class PluginHostApi
 				return ActionsRegister(plugin, prm);
 			case "ui.actions.unregister":
 				return ActionsUnregister(plugin, prm);
+			case "ui.actions.update":
+				return ActionsUpdate(plugin, prm);
 			case "ui.overlayUpdate":
 			{
 				RequirePlugin(plugin, PluginPermissions.UiOverlay);
@@ -432,7 +434,8 @@ public sealed class PluginHostApi
 
 	// ───────────────────────────── credentials.* ─────────────────────────────
 
-	private SecretStore StoreFor(string plugin)
+	/// <remarks>PLUGIN-UI-EXT：插件设置的 password 字段也存这里（名字 settings:&lt;key&gt;），所以对 PluginRuntime 开放。</remarks>
+	internal SecretStore StoreFor(string plugin)
 	{
 		lock (_secrets)
 		{
@@ -756,7 +759,7 @@ public sealed class PluginHostApi
 		{
 			throw new PluginRpcException("invalid_args", "缺少 action.id");
 		}
-		string slot = Py.Strip(Py.S(spec.Get("slot")));
+		string slot = PluginSlots.Of(spec);
 		if (slot.Length == 0)
 		{
 			throw new PluginRpcException("invalid_args", "缺少 action.slot");
@@ -769,8 +772,43 @@ public sealed class PluginHostApi
 		{
 			throw new PluginRpcException("conflict", "动作 id 在本插件里已存在：" + id);
 		}
-		PluginActions.Register(PluginActions.FromSpec(m.Id, spec));
+		PyDict normalized;
+		try
+		{
+			// PLUGIN-UI-EXT：与 WPF 同一套规整（label 缺省回落 id、order/enabled/visible 缺省、slot+where 双写）
+			normalized = PluginSlots.NormalizeButton(spec);
+		}
+		catch (PluginSchemaException ex)
+		{
+			throw new PluginRpcException("invalid_args", ex.Message);
+		}
+		PluginActions.Register(PluginActions.FromSpec(m.Id, normalized));
 		_host.LogPlugin(m.Id, "info", "已注册动作：" + slot + "/" + id);
+		return null;
+	}
+
+	/// <summary>PLUGIN-UI-EXT ui.actions.update：{id, patch}。只改 label / icon / tooltip / order / enabled / visible / badge。</summary>
+	private object ActionsUpdate(string plugin, PyDict prm)
+	{
+		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Ui);
+		string id = Py.Strip(Py.S(prm.Get("id")));
+		if (id.Length == 0)
+		{
+			throw new PluginRpcException("invalid_args", "缺少 id");
+		}
+		bool ok;
+		try
+		{
+			ok = PluginActions.Update(m.Id, id, (prm.Get("patch") as PyDict) ?? new PyDict());
+		}
+		catch (PluginSchemaException ex)
+		{
+			throw new PluginRpcException("invalid_args", ex.Message);
+		}
+		if (!ok)
+		{
+			throw new PluginRpcException("not_found", ManifestHasAction(m, id) ? "manifest 声明的按钮不能在运行时修改：" + id : "没有这个按钮：" + id);
+		}
 		return null;
 	}
 
