@@ -31,6 +31,21 @@ public class PluginSlotHost : WrapPanel
 	public const string MenuPluginsCard = "menu.plugins.card";
 	public const string MenuWorld = "menu.world";
 	public const string Tray = "tray";
+	/// <summary>布局编辑器里用户自己拖进页面的插件按钮（块 id = plugin:&lt;plugin&gt;:button:&lt;id&gt;），点击时 context.slot = layout。</summary>
+	public const string Layout = "layout";
+
+	/// <summary>插件按钮能不能被用户拖进自定义布局：spec.layout 默认 true，插件可写 layout:false 关掉。</summary>
+	public static bool IsLayoutable(UiContribution c)
+	{
+		return J.Bool(c.Spec, "layout", def: true);
+	}
+
+	/// <summary>布局编辑器「添加」抽屉里可选的全部插件按钮（不分 slot，同一插件同一 id 只列一次）。</summary>
+	public static List<UiContribution> LayoutButtons()
+	{
+		HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+		return PluginUi.OfKind("action").Where((UiContribution c) => IsVisible(c) && IsLayoutable(c) && seen.Add(c.Plugin + "\n" + c.Id)).ToList();
+	}
 
 	private const string DefaultGlyph = "\uea86";
 

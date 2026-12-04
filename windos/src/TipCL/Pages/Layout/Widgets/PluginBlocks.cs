@@ -20,6 +20,34 @@ internal static class PluginBlocks
 
 	private static bool _hooked;
 
+	/// <summary>PLUGIN-UI-EXT:插件按钮组件的内层前缀,块 id = plugin:&lt;plugin&gt;:button:&lt;buttonId&gt;。</summary>
+	public const string ButtonPrefix = "button:";
+
+	/// <summary>插件按钮组件的块 id。</summary>
+	public static string ButtonBlockId(string plugin, string buttonId)
+	{
+		return LayoutEngine.PluginPrefix + plugin + ":" + ButtonPrefix + buttonId;
+	}
+
+	/// <summary>是不是插件按钮组件;是的话给出插件 id 与按钮 id。</summary>
+	public static bool TryParseButtonId(string? blockId, out string plugin, out string buttonId)
+	{
+		buttonId = "";
+		if (!LayoutEngine.TryParsePluginId(blockId, out plugin, out string inner) || !inner.StartsWith(ButtonPrefix, StringComparison.Ordinal) || inner.Length <= ButtonPrefix.Length)
+		{
+			return false;
+		}
+		buttonId = inner.Substring(ButtonPrefix.Length);
+		return true;
+	}
+
+	/// <summary>插件按钮组件的显示名(按钮文字;插件不在时退回按钮 id)。</summary>
+	public static string ButtonTitle(string plugin, string buttonId)
+	{
+		UiContribution? c = PluginUi.Find("action", plugin, buttonId);
+		return (c != null && c.Label.Length > 0) ? c.Label : buttonId;
+	}
+
 	/// <summary>造插件区块内容;id 不合法返回 null(交给上层显示通用占位)。</summary>
 	public static UIElement? Build(string blockId, string pageId)
 	{
@@ -28,6 +56,11 @@ internal static class PluginBlocks
 			return null;
 		}
 		Hook();
+		if (TryParseButtonId(blockId, out string _, out string buttonId))
+		{
+			// 按钮组件很轻(没有 WebView),不进常驻外壳缓存:每次现造,订阅随可视树走
+			return new ButtonShell(plugin, buttonId, pageId);
+		}
 		if (!_shells.TryGetValue(blockId, out Shell? shell))
 		{
 			shell = new Shell(plugin, id);
@@ -59,6 +92,63 @@ internal static class PluginBlocks
 				shell2.Reset();
 			}
 		};
+	}
+
+	// PLUGIN-UI-EXT:用户拖进布局的单个插件按钮。插件禁用 / 卸载 / 撤掉按钮时块保留、只显示「不可用」,
+	// 插件改了文字 / 图标 / enabled 时跟着刷新(PluginUi.Changed)。点击走 PluginSlotHost.Invoke,slot = layout。
+	private sealed class ButtonShell : ContentControl
+	{
+		private readonly string _plugin;
+
+		private readonly string _button;
+
+		private readonly string _page;
+
+		private bool _subscribed;
+
+		public ButtonShell(string plugin, string button, string page)
+		{
+			_plugin = plugin;
+			_button = button;
+			_page = page;
+			base.Focusable = false;
+			base.HorizontalAlignment = HorizontalAlignment.Left;
+			base.VerticalAlignment = VerticalAlignment.Center;
+			base.Loaded += delegate
+			{
+				if (!_subscribed)
+				{
+					_subscribed = true;
+					PluginUi.Changed += OnChanged;
+				}
+				Sync();
+			};
+			base.Unloaded += delegate
+			{
+				if (_subscribed)
+				{
+					_subscribed = false;
+					PluginUi.Changed -= OnChanged;
+				}
+			};
+			Sync();
+		}
+
+		private void OnChanged()
+		{
+			base.Dispatcher.BeginInvoke((Action)Sync);
+		}
+
+		private void Sync()
+		{
+			UiContribution? c = PluginUi.Find("action", _plugin, _button);
+			if (c == null || !PluginSlotHost.IsVisible(c))
+			{
+				base.Content = Ui.V(4.0, Ui.Muted(I18n.L("插件按钮不可用")), Ui.Small(I18n.L("提供它的插件被禁用、卸载或撤掉了这个按钮;可以在编辑布局里移除。")).Wrap());
+				return;
+			}
+			base.Content = PluginSlotHost.CreateButton(c, PluginSlotHost.Layout, () => new Dictionary<string, object?> { ["page"] = _page });
+		}
 	}
 
 	private sealed class Shell : EditAwareShell
