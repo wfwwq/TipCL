@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    非 ASCII 仓库路径的测试兜底，只对 windos/tests/ 下的工程生效，ASCII 路径（CI、常规开发）完全不变。
+    与仓库根 tests/Directory.Build.targets 同一根因、同一做法：检出目录被沙箱进程整棵标成 Low 完整性，
+    bin 里由 Microsoft.TestPlatform.TestHost 包复制进来的 testhost.exe 带着 Low 标签，
+    启动后读不了同目录下继承自沙箱 DACL 的 runtimeconfig/deps/testhost.dll，
+    报 `Cannot use file stream for [...]: Permission denied`（控制台会把路径截成 [D:\）。
+    删掉 apphost 后 vstest 回落 `dotnet exec testhost.dll`，dotnet.exe 在 Program Files 下不受影响。
+  -->
+  <PropertyGroup>
+    <_TipCLTestsDirHasNonAscii>$([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildThisFileDirectory)', '[^\x00-\x7F]'))</_TipCLTestsDirHasNonAscii>
+  </PropertyGroup>
+
+  <Target Name="TipCLRemoveTestHostAppHost"
+          AfterTargets="Build"
+          BeforeTargets="VSTest"
+          Condition="'$(_TipCLTestsDirHasNonAscii)' == 'true' and '$(OS)' == 'Windows_NT'">
+    <Delete Files="$(TargetDir)testhost.exe;$(TargetDir)testhost.x86.exe" />
+  </Target>
+
+</Project>
