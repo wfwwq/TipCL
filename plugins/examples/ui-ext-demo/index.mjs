@@ -23,12 +23,19 @@ export async function apply(ctx) {
     }
   }
 
+  // 一个按钮只挂一个位置：计数按钮在启动页和标题栏各注册一个，角标一起更新
+  const COUNTERS = [
+    { id: 'counter-launch', slot: 'launch.actions' },
+    { id: 'counter-title', slot: 'titlebar' },
+  ];
+
   async function refreshBadge() {
-    await ctx.ui.actions.update('counter', {
+    const patch = {
       icon: settings.icon || '★',
       badge: settings.showBadge && count > 0 ? String(count) : '',
       label: `点了 ${count} 次`,
-    });
+    };
+    for (const c of COUNTERS) await ctx.ui.actions.update(c.id, patch);
   }
 
   // ── 2 / 3：设置（先注册，按钮回调里要读值） ──
@@ -85,20 +92,22 @@ export async function apply(ctx) {
   });
 
   // ── 1：按钮挂载点 ──
-  ctx.ui.actions.register({
-    id: 'counter',
-    slot: 'launch.actions,titlebar',
-    label: '点我',
-    icon: settings.icon,
-    tooltip: '演示：点击计数，角标随之更新',
-    order: 50,
-    onClick: async (context) => {
-      count++;
-      debug(`counter @ ${context.slot} instance=${context.instance ?? ''}`);
-      await refreshBadge();
-      await say(context.slot);
-    },
-  });
+  for (const c of COUNTERS) {
+    ctx.ui.actions.register({
+      id: c.id,
+      slot: c.slot,
+      label: '点我',
+      icon: settings.icon,
+      tooltip: '演示：点击计数，角标随之更新',
+      order: 50,
+      onClick: async (context) => {
+        count++;
+        debug(`${c.id} @ ${context.slot} instance=${context.instance ?? ''}`);
+        await refreshBadge();
+        await say(context.slot);
+      },
+    });
+  }
 
   // 每个挂载点各放一个，方便肉眼核对位置；context 里带该位置的上下文
   const spots = ['library.toolbar', 'instance.toolbar', 'plugins.toolbar', 'settings.toolbar', 'saves.toolbar', 'saves.world.row', 'menu.library.card', 'menu.plugins.card'];

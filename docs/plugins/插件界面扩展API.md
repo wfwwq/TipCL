@@ -45,7 +45,7 @@
 规则：
 
 - **未知 slot 会被拒**（`invalid_args`）；某个版本暂时没有这个位置时照样能注册，只是不显示。
-- 一个按钮可以同时挂多个位置：`slot: "launch.actions,library.toolbar"`。
+- 一个按钮只挂一个位置；要在多处出现就用不同 `id` 各注册一个（见示例插件的 `counter-launch` / `counter-title`）。
 - 所有非菜单类按钮都会出现在布局编辑器「添加 → 插件按钮」里，可以被拖进自定义布局（块 id `plugin:<插件>:button:<按钮>`）。
 - 插件停用 / 卸载时按钮自动消失；插件重新启用后按钮恢复。
 
@@ -70,7 +70,7 @@
 // 注册（id 在本插件内唯一，重复 → conflict）；返回值既可 await 也可直接 .dispose()
 const reg = ctx.ui.actions.register({
   id: 'count',
-  slot: 'launch.actions,titlebar',
+  slot: 'launch.actions',
   label: '点我',
   icon: '★',
   tooltip: '点击计数',
@@ -96,7 +96,7 @@ reg.dispose();            // 或 await ctx.ui.actions.unregister('count')
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | string | 必填，本插件内唯一 |
-| `slot` | string | 必填，见 1.2；逗号分隔可挂多个位置 |
+| `slot` | string | 必填，见 1.2；一个按钮一个位置，未知位置会被拒 |
 | `label` | string | 文字；`titlebar` 只显示图标，文字进 ToolTip |
 | `icon` | string | 单个字形字符，或插件目录内的图片相对路径 |
 | `tooltip` | string | 悬停说明 |
