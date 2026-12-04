@@ -151,14 +151,23 @@ public sealed partial class PluginsPage
 		}
 		// PLUGIN-UI-EXT：原「设置」打开的是 manifest config 自动表单 / 插件自己的 WebView 设置页，改名「配置」，
 		// 免得和下面宿主原生渲染的「插件设置」（ctx.settings.page 注册了才出现）混淆。
-		AddItem(menu, I18n.L("配置"), "\ue713", delegate
+		// lead 拍板（2026-12-05）：两项 ToolTip 写清区别；哪项不可用就整项隐藏，不出现灰掉的空项。
+		MenuItem config = new MenuItem
+		{
+			Header = I18n.L("配置"),
+			Icon = Ui.Glyph("\ue713", 13.0),
+			ToolTip = I18n.L("插件声明的配置项")
+		};
+		config.Click += delegate
 		{
 			ShowSettings(p, forceAuto: false);
-		});
+		};
+		menu.Items.Add(config);
 		MenuItem pluginSettings = new MenuItem
 		{
 			Header = I18n.L("插件设置"),
-			Icon = new TextBlock { Text = "\ue771", FontFamily = Ui.GlyphFont }
+			Icon = Ui.Glyph("\ue771", 13.0),
+			ToolTip = I18n.L("插件提供的设置页面")
 		};
 		pluginSettings.Click += delegate
 		{
@@ -167,9 +176,12 @@ public sealed partial class PluginsPage
 		menu.Items.Add(pluginSettings);
 		menu.Opened += delegate
 		{
-			// 插件运行中且用 API 注册了独立设置界面才显示；状态可能在卡片建好之后才变，所以每次打开现查
-			PluginInfo cur = PluginUi.Plugin(p. Id) ?? p;
-			pluginSettings.Visibility = PluginSettingsForm. HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
+			// 状态可能在卡片建好之后才变（启停 / 插件刚注册），所以每次打开现查：
+			//   「配置」= manifest 有 config / credentials 或插件注册了 kind=settings 视图（内核 hasSettings）；
+			//   「插件设置」= 插件运行中且用 ctx.settings.page 注册了独立设置界面。
+			PluginInfo cur = PluginUi.Plugin(p.Id) ?? p;
+			config.Visibility = cur.HasSettings ? Visibility.Visible : Visibility.Collapsed;
+			pluginSettings.Visibility = PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
 			PluginSlotHost.AppendMenu(menu, PluginSlotHost.MenuPluginsCard, () => new Dictionary<string, object?> { ["plugin"] = p.Id });
 		};
 		if (p.Enabled)
