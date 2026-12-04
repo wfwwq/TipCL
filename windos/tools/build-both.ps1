@@ -48,13 +48,13 @@ foreach ($f in $flavors) {
 
     # -Dist 修复（WP-S5）: premium 后构建会覆盖 bin，必须在此处（每个 flavor 构建完立即）
     # 复制并算哈希，不能等全部构建完再统一复制（否则 compact 副本错拿 premium）
-    $dist = $null
+    $published = $null
     if ($Dist) {
-        $dist = Publish-TipCLToDist -Exe $r.Exe -Name ("TipCL-{0}.exe" -f $f)
-        Write-Host ("dist: {0}  {1} B  SHA256 {2}" -f $dist.Path, $dist.Bytes, $dist.Sha256) -ForegroundColor Green
+        $published = Publish-TipCLToDist -Exe $r.Exe -Name ("TipCL-{0}.exe" -f $f)
+        Write-Host ("dist: {0}  {1} B  SHA256 {2}" -f $published.Path, $published.Bytes, $published.Sha256) -ForegroundColor Green
     }
 
-    $results += [pscustomobject]@{ Name = $f; Exe = $r.Exe; Bytes = $r.Bytes; Dist = $dist }
+    $results += [pscustomobject]@{ Name = $f; Exe = $r.Exe; Bytes = $r.Bytes; Dist = $published }
 }
 
 Write-Host "`n===== 汇总 =====" -ForegroundColor Cyan
