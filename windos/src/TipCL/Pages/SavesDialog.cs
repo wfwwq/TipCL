@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using TipCL.Models;
+using TipCL.Pages.Version.TimeMachine;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -74,6 +75,9 @@ public static class SavesDialog
 							AppServices.Toast(I18n.L("已导出"), dest, ToastKind.Success);
 						}
 					}, I18n.L("导出失败"));
+				}), Ui.Btn(I18n.L("时光机"), BtnKind.Chip, delegate
+				{
+					PageBase.Run(() => TimeMachineDialog.ShowAsync(instance, version, name));
 				}), Ui.Btn(I18n.L("打开"), BtnKind.Chip, delegate
 				{
 					PageBase.Run(() => api.CallAsync("open_save", new { instance, name, version }));
