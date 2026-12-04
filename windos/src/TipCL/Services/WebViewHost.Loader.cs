@@ -2,12 +2,14 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
+using TipCL.Core;
 
 namespace TipCL.Services;
 
 // WebView2Loader.dll 是原生库，Costura 打不进托管程序集里。
-// 做法：csproj 把 NuGet 包里三个架构的 WebView2Loader.dll 作为内嵌资源（TipCL.WebView2Loader.<arch>.dll），
-// 第一次用 WebView 前按当前进程架构释放到 %TIPCL_HOME%/runtime/webview2/loader/<arch>/，
+// 做法：csproj 把 NuGet 包里三个架构的 WebView2Loader.dll 在**构建期 gzip**后作为内嵌资源
+// （TipCL.WebView2Loader.<arch>.dll，压掉 214,366 B，三个架构全保留），
+// 第一次用 WebView 前按当前进程架构解压释放到 %TIPCL_HOME%/runtime/webview2/loader/<arch>/，
 // 再调用 CoreWebView2Environment.SetLoaderDllFolderPath 指过去。这样单 exe 分发也能用 WebView2。
 public static partial class WebViewHost
 {
@@ -60,7 +62,7 @@ public static partial class WebViewHost
 			using (MemoryStream ms = new MemoryStream())
 			{
 				res.CopyTo(ms);
-				bytes = ms.ToArray();
+				bytes = CoreResources.Ungzip(ms.ToArray());
 			}
 			bool same = false;
 			try
