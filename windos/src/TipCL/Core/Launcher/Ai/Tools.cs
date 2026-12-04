@@ -427,12 +427,22 @@ public static class Tools
 	};
 
 	/// <summary>
+	/// 写盘、不进检查点,但**自己保证可撤销**的工具(AI-timemachine):时光机回滚前会整档备份并登记撤销会话,
+	/// 把整个存档塞进对话检查点只会撞 512 MB 上限。与 <see cref="_NO_SNAPSHOT"/> 的区别:
+	/// 不拼「这一步无法回退」那一行 —— 时光机回滚本来就能撤销,写上去会自相矛盾。
+	/// </summary>
+	private static readonly HashSet<string> _SELF_UNDO_WRITES = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"rollback_operations", "undo_rollback"
+	};
+
+	/// <summary>
 	/// 这个工具的检查点覆盖:「snapshot」有快照 /「exempt」写盘但按上表不做快照 /「none」不是写工具。
 	/// 用例按它锁住「每个写工具都必须在两张表之一里」,新增写工具忘了登记就会红。
 	/// </summary>
 	public static string SnapshotCoverage(string name)
 	{
-		if (_NO_SNAPSHOT.ContainsKey(name ?? ""))
+		if (_NO_SNAPSHOT.ContainsKey(name ?? "") || _SELF_UNDO_WRITES.Contains(name ?? ""))
 		{
 			return "exempt";
 		}
@@ -939,6 +949,11 @@ public static class Tools
 		if (name == "ask_user")
 		{
 			return Py.Str(Py.Or(args.Get("prompt"), args.Get("title"), I18nCore.Tr("请选择")));
+		}
+		string timeMachineLabel = TimeMachinePreview.Label(name, args);
+		if (timeMachineLabel != null)
+		{
+			return timeMachineLabel;
 		}
 		string value3;
 		if (!_FMT.TryGetValue(name, out string value2))

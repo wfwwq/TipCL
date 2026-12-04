@@ -118,6 +118,11 @@ public static class Preview
 		List<string> list = new List<string>();
 		switch (name)
 		{
+		// AI-timemachine:时光机写工具的确认卡预览(写回块数 / 备份目录 / 冲突怎么处理 / 游戏运行中会失败)
+		case "rollback_operations":
+		case "undo_rollback":
+			return TimeMachinePreview.ChangePreview(name, args, Tools._inst_name(backend, args));
+
 		// AI5-D4:fs_write 的逐行 diff(路径守卫与执行时同一套:ExtraTools.FsResolve)
 		case "fs_write":
 			return FsWritePreview(backend, args);
@@ -357,7 +362,9 @@ public static class Preview
 		"install_mod", "install_modpack", "install_shader", "install_resourcepack", "install_datapack",
 		"install_world", "install_game", "download_java", "launch_game",
 		// AI5-D4 补齐的四个
-		"fs_write", "tune_jvm", "restore_save_backup", LayoutTools.ApplyName
+		"fs_write", "tune_jvm", "restore_save_backup", LayoutTools.ApplyName,
+		// AI-timemachine:时光机的两个写工具(预览在 TimeMachinePreview.ChangePreview)
+		"rollback_operations", "undo_rollback"
 	};
 
 	/// <summary>

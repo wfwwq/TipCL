@@ -13,10 +13,12 @@ namespace TipCL.Core.Launcher.Ai;
 /// </summary>
 public static class ExtraTools
 {
-	public static readonly string[] Names = new string[18]
+	public static readonly string[] Names = new string[23]
 	{
 		"get_system_info", "diagnose_lag", "tune_jvm", "list_saves", "backup_save", "list_save_backups", "restore_save_backup", "multiplayer", "list_accounts", "add_offline_account",
-		"switch_account", "set_skin", "open_folder", "fs_list", "fs_read", "fs_write", "layout_get", "layout_apply"
+		"switch_account", "set_skin", "open_folder", "fs_list", "fs_read", "fs_write", "layout_get", "layout_apply",
+		// AI-timemachine:时光机 5 个工具(实现在 TimeMachineTools,标签与确认卡预览在 TimeMachinePreview)
+		"list_world_sessions", "list_operations", "preview_rollback", "rollback_operations", "undo_rollback"
 	};
 
 	public static readonly Dictionary<string, string> Labels = new Dictionary<string, string>
@@ -38,10 +40,16 @@ public static class ExtraTools
 		{ "fs_read", "读文件" },
 		{ "fs_write", "写文件" },
 		{ "layout_get", "查看界面布局" },
-		{ "layout_apply", "调整界面布局" }
+		{ "layout_apply", "调整界面布局" },
+		// AI-timemachine
+		{ "list_world_sessions", "查时光机会话" },
+		{ "list_operations", "查可回滚操作" },
+		{ "preview_rollback", "预览回滚" },
+		{ "rollback_operations", "回滚方块操作" },
+		{ "undo_rollback", "撤销上次回滚" }
 	};
 
-	public static readonly ToolMetaInfo[] Meta = new ToolMetaInfo[18]
+	public static readonly ToolMetaInfo[] Meta = new ToolMetaInfo[23]
 	{
 		new ToolMetaInfo("get_system_info", ro: true, "read", "low", lr: false),
 		new ToolMetaInfo("diagnose_lag", ro: true, "read", "low", lr: false),
@@ -61,10 +69,17 @@ public static class ExtraTools
 		new ToolMetaInfo("fs_write", ro: false, "write_local", "high", lr: false),
 		// 布局工具(L6):读=低风险;写=write_local,必须走确认通道(ro:false)
 		new ToolMetaInfo("layout_get", ro: true, "read", "low", lr: false),
-		new ToolMetaInfo("layout_apply", ro: false, "write_local", "medium", lr: false)
+		new ToolMetaInfo("layout_apply", ro: false, "write_local", "medium", lr: false),
+		// AI-timemachine:三个只读;两个写工具改存档的 region(整档备份 + 撤销会话),
+		// 按高风险的 write_local 记,并且永不「本对话都允许」(见 TimeMachineTools.NeverAlwaysAllow)
+		new ToolMetaInfo("list_world_sessions", ro: true, "read", "low", lr: false),
+		new ToolMetaInfo("list_operations", ro: true, "read", "low", lr: false),
+		new ToolMetaInfo("preview_rollback", ro: true, "read", "low", lr: false),
+		new ToolMetaInfo("rollback_operations", ro: false, "write_local", "high", lr: false),
+		new ToolMetaInfo("undo_rollback", ro: false, "write_local", "high", lr: false)
 	};
 
-	public static readonly (string[] keys, string[] extra)[] Keywords = new(string[], string[])[8]
+	public static readonly (string[] keys, string[] extra)[] Keywords = new(string[], string[])[9]
 	{
 		// 2026-11-28 补的「卡」:原来只有「卡顿 / 很卡」,用户说「好卡」「有点卡」「一卡一卡」「太卡了」时首轮不下发
 		// get_system_info / diagnose_lag / tune_jvm(模型拿不到诊断工具,只能瞎猜)。与 Linux 侧同一个字。
@@ -77,7 +92,9 @@ public static class ExtraTools
 		(new string[3] { "文件夹", "目录", "folder" }, new string[1] { "open_folder" }),
 		(new string[8] { "手机", "平板", "同步", "安卓", "配对", "传到", "phone", "sync" }, new string[1] { "list_saves" }),
 		(new string[8] { "latest.log", "日志文件", "读文件", "写文件", "列目录", "文件内容", "这个文件", "debug.log" }, new string[3] { "fs_list", "fs_read", "fs_write" }),
-		(new string[9] { "布局", "排版", "自定义布局", "页面顺序", "区块顺序", "界面太乱", "换布局", "layout", "ui_layout" }, new string[2] { "layout_get", "layout_apply" })
+		(new string[9] { "布局", "排版", "自定义布局", "页面顺序", "区块顺序", "界面太乱", "换布局", "layout", "ui_layout" }, new string[2] { "layout_get", "layout_apply" }),
+		// AI-timemachine:时光机(按操作回滚方块改动;「把昨天盖的房子撤了」这类说法)
+		(new string[8] { "时光机", "回档", "撤销回滚", "回滚方块", "倒回去", "撤掉", "撤了", "timemachine" }, new string[5] { "list_world_sessions", "list_operations", "preview_rollback", "rollback_operations", "undo_rollback" })
 	};
 
 	private const string SchemasJson = "[" +
@@ -98,6 +115,11 @@ public static class ExtraTools
 		"{\"type\": \"function\", \"function\": {\"name\": \"fs_list\", \"description\": \"列出目录内容：文件名、类型、大小、修改时间，最多 200 条，可用 glob 过滤（如 *.log）。path 填绝对路径，或相对实例根的路径。只能访问启动器数据目录和实例目录（含版本隔离的 versions\\\\版本\\\\），Windows / Program Files 等系统目录会被拒绝。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\"}, \"glob\": {\"type\": \"string\", \"description\": \"可选，按文件名过滤，如 *.log\"}, \"instance\": {\"type\": \"string\"}}, \"required\": [\"path\"]}}}, " +
 		"{\"type\": \"function\", \"function\": {\"name\": \"fs_read\", \"description\": \"读文本文件，典型用途是读 latest.log 排查启动失败。默认返回最后 200 行；offset_line 从第几行开始读（0 起），max_lines 控制行数。上限 512 KB；二进制文件（jar / png / exe / zip 等）会拒绝，先用 fs_list 看看。路径限制同 fs_list。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\"}, \"offset_line\": {\"type\": \"integer\", \"description\": \"起始行（0 起），不填读末尾\"}, \"max_lines\": {\"type\": \"integer\", \"description\": \"读取行数，默认 200\"}, \"instance\": {\"type\": \"string\"}}, \"required\": [\"path\"]}}}, " +
 		"{\"type\": \"function\", \"function\": {\"name\": \"fs_write\", \"description\": \"写文本文件：默认覆盖，append=true 追加到末尾。只能写在启动器数据目录或实例目录（含 versions\\\\版本\\\\）里，内容上限 256 KB，会自动建父目录。适合写配置、说明文件；不要碰启动器自己的核心文件和存档。启动器的账号/配置文件(config.json、accounts.json、device_id)、AI 助手自己的状态文件(ai_chats.json、ai_permissions.json、ai_memory.md、mcp_server.json)、cache 目录,以及 .bat / .exe / .ps1 之类的脚本或二进制文件一律拒绝。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"path\": {\"type\": \"string\"}, \"content\": {\"type\": \"string\", \"description\": \"完整文件内容\"}, \"append\": {\"type\": \"boolean\", \"description\": \"true 追加，默认 false 覆盖\"}, \"instance\": {\"type\": \"string\"}}, \"required\": [\"path\", \"content\"]}}}" +
+		",{\"type\": \"function\", \"function\": {\"name\": \"list_world_sessions\", \"description\": \"时光机：列出某个实例或存档的时间线会话（每次玩游戏的记录）。返回会话 id、起止时间、来源（SnapshotDiff=快照自动识别 / CompanionLog=伴生模组精确记录）、健康状态、操作数。不知道有哪些世界或会话时先调它。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"instance\": {\"type\": \"string\", \"description\": \"实例名，空则用当前实例\"}, \"world\": {\"type\": \"string\", \"description\": \"存档（世界）名，空则列该实例所有存档\"}}}}}, " +
+		"{\"type\": \"function\", \"function\": {\"name\": \"list_operations\", \"description\": \"时光机：列出可回滚的操作（建造、农田、挖掘……）。返回 id（形如 会话id#操作id，回滚时原样传回）、名字、类别、块数、包围盒、来源、置信度、玩家、起止时间。置信度 Low 是自动识别或未记录的变化，建议先预览再回滚。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"instance\": {\"type\": \"string\", \"description\": \"实例名，空则用当前实例\"}, \"world\": {\"type\": \"string\", \"description\": \"存档（世界）名，空则在所有存档里找\"}, \"session\": {\"type\": \"string\", \"description\": \"list_world_sessions 返回的会话 id，空则列所有会话\"}}}}}, " +
+		"{\"type\": \"function\", \"function\": {\"name\": \"preview_rollback\", \"description\": \"时光机：只读预览（不写盘）——回滚这些操作会写回多少块、多少已经是目标状态、多少冲突、影响多少区块，并列出前 10 条冲突（维度、坐标、当前值、期望值）。真正回滚前必须先调它，把冲突怎么处理告诉用户。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"instance\": {\"type\": \"string\", \"description\": \"实例名，空则用当前实例\"}, \"world\": {\"type\": \"string\", \"description\": \"存档（世界）名，空则从操作 id 自动定位\"}, \"operations\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}, \"description\": \"list_operations 返回的操作 id 列表\"}}, \"required\": [\"operations\"]}}}, " +
+		"{\"type\": \"function\", \"function\": {\"name\": \"rollback_operations\", \"description\": \"时光机：回滚指定的操作（写存档，需要用户确认）。先预览，再把整个存档备份成 zip，然后按 mode 写回。游戏运行中会失败，请用户先退出游戏。返回写回块数与是否登记了撤销会话。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"instance\": {\"type\": \"string\", \"description\": \"实例名，空则用当前实例\"}, \"world\": {\"type\": \"string\", \"description\": \"存档（世界）名，空则从操作 id 自动定位\"}, \"operations\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}, \"description\": \"list_operations 返回的操作 id 列表\"}, \"mode\": {\"type\": \"string\", \"description\": \"冲突处理：skip=跳过冲突（默认）/ force=连冲突一起覆盖\"}}, \"required\": [\"operations\"]}}}, " +
+		"{\"type\": \"function\", \"function\": {\"name\": \"undo_rollback\", \"description\": \"时光机：撤销最近一次回滚——找到最近一次「回滚」会话并把它再回滚一次（写存档，需要用户确认，回滚前会整档备份）。游戏运行中会失败，请用户先退出游戏。\", \"parameters\": {\"type\": \"object\", \"properties\": {\"instance\": {\"type\": \"string\", \"description\": \"实例名，空则用当前实例\"}, \"world\": {\"type\": \"string\", \"description\": \"存档（世界）名，空则在所有存档里找最近一次回滚\"}}}}}" +
 		"]";
 
 	/// <summary>M5:手机同步的服务端(安卓)还没做,入口先藏起来;做完改回 false。</summary>
@@ -194,6 +216,13 @@ public static class ExtraTools
 		case "layout_apply":
 			// AI 布局工具(L6):读 / 写布局,写之前自动备份成命名方案
 			return LayoutTools.Run(name, args);
+		case "list_world_sessions":
+		case "list_operations":
+		case "preview_rollback":
+		case "rollback_operations":
+		case "undo_rollback":
+			// AI-timemachine:时光机 5 个工具(游戏运行中拒绝写工具的那一层在 TimeMachineTools.Run)
+			return TimeMachineTools.Run(name, args, Tools._inst_name(backend, args));
 		default:
 			return null;
 		}
