@@ -1,6 +1,6 @@
 // 时光机二进制层回归：NBT 编解码 / .mca 区域文件 / 区块 NBT ⇄ 方块状态。
-// 真实 level.dat 只在机器上存在时读（E:\.minecraft\probe\saves\tmtest\level.dat），
-// 不存在就自动略过，用例不依赖游戏安装。
+// 真实 level.dat 只在 TIPCL_TM_REAL_SAVE 指向 saves/<world> 时读，没有就略过：
+// 用例不依赖游戏安装，也不绑定任何本机私人存档。
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -89,7 +89,9 @@ public sealed class NbtAnvilTests : IDisposable
         Assert.Equal(NbtIo.Write(root), NbtIo.Write(NbtIo.ReadGzip(NbtIo.WriteGzip(root))));
         Assert.Equal(NbtIo.Write(root), NbtIo.Write(NbtIo.ReadZlib(NbtIo.WriteZlib(root))));
 
-        const string level = @"E:\.minecraft\probe\saves\tmtest\level.dat";
+        string? realSave = Environment.GetEnvironmentVariable("TIPCL_TM_REAL_SAVE");
+        if (string.IsNullOrWhiteSpace(realSave)) return;
+        string level = Path.Combine(realSave, "level.dat");
         if (!File.Exists(level)) return;
 
         byte[] raw = Gunzip(File.ReadAllBytes(level));

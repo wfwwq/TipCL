@@ -148,8 +148,8 @@ public class ChunkPostWriteTests
         string? worldDir = FindRealWorld();
         if (worldDir == null)
         {
-            _output.WriteLine("跳过：没有找到真实 26.3 存档（默认 " + DefaultRealSave +
-                              "，可用环境变量 TIPCL_TM_REAL_SAVE 指向 saves/<world>）");
+            _output.WriteLine("跳过：没有找到真实 26.3 存档"
+                              + "（可用环境变量 TIPCL_TM_REAL_SAVE 指向 saves/<world>）");
             return;
         }
 
@@ -336,16 +336,12 @@ public class ChunkPostWriteTests
         return data;
     }
 
-    // ————— 真实存档 —————
-
-    private const string DefaultRealSave = @"C:\Users\Administrator\.capy\work\tm-inst2\saves\tm2";
+    // ————— 真实存档：只认环境变量，不绑定本机私人存档 —————
 
     private static string? FindRealWorld()
     {
         string? env = Environment.GetEnvironmentVariable("TIPCL_TM_REAL_SAVE");
-        if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(env)) return env;
-        if (Directory.Exists(DefaultRealSave)) return DefaultRealSave;
-        return null;
+        return !string.IsNullOrWhiteSpace(env) && Directory.Exists(env) ? env : null;
     }
 
     /// <summary>找第一个「full 且带 Heightmaps」的区块；只读，不写回存档。</summary>
