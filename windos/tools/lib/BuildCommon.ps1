@@ -78,6 +78,8 @@ function Invoke-TipCLBuild {
     if (-not (Test-Path -LiteralPath $TipCLExePath)) {
         throw ("构建成功但找不到 exe: {0}" -f $TipCLExePath)
     }
+    $cfg = $TipCLExePath + '.config'
+    Set-TipCLIntegrityMedium -Path @($TipCLExePath, $cfg)
     $bytes = (Get-Item -LiteralPath $TipCLExePath).Length
     Write-Host ("{0} exe: {1} B" -f $Flavor, $bytes)
 
@@ -86,6 +88,21 @@ function Invoke-TipCLBuild {
         Exe      = $TipCLExePath
         Bytes    = [long]$bytes
         Attempts = $attempt
+    }
+}
+
+
+function Set-TipCLIntegrityMedium {
+    # 沙箱/Low 完整性检出里构建出来的文件会带 Low 强制标签，.NET Framework 的 shim 在
+    # Low 进程里起不来 CLR（退出码 0x80131700），表现为「This application could not be started」。
+    # 建完/复制完把标签提到 Medium；icacls 失败不致命，只提示。
+    param([Parameter(Mandatory = $true)][string[]]$Path)
+    foreach ($p in $Path) {
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $out = & icacls $p /setintegritylevel M 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ("[warn] 无法把完整性标签提到 Medium: {0}" -f $p) -ForegroundColor Yellow
+        }
     }
 }
 
@@ -118,6 +135,8 @@ function Publish-TipCLToDist {
     New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
     $dest = Join-Path $DistDir $Name
     Copy-Item -LiteralPath $Exe -Destination $dest -Force
+
+    Set-TipCLIntegrityMedium -Path @($dest)
 
     $srcHash = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash
     $dstHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
