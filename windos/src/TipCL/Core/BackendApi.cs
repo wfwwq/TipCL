@@ -3293,6 +3293,19 @@ public partial class BackendApi
 		object[] array = LaunchFlow.ResolveResolution(pyDict3, width, height);
 		McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(inst, text, pyDict2, text6, memory_mb, array[0], array[1], extra_game_args2, pyDict3["jvm_args"], text5, pyDict2.Get("authlib_api"));
 		text5 = launchCommand.game_dir;
+		// 游戏默认中文：这个游戏目录还没选过语言时写 options.txt 的 lang（不覆盖用户的选择）
+		try
+		{
+			string langSet = GameLang.EnsureDefault(text5, version_json, I18nCore.CurrentLanguage());
+			if (langSet != null)
+			{
+				action(I18nCore.Tr("游戏语言已默认设为简体中文") + " (" + langSet + ")");
+			}
+		}
+		catch (Exception exLang)
+		{
+			action("[语言] 设置默认语言失败，已跳过：" + exLang.Message);
+		}
 		// 插件 launch.before 钩子：可以改 Java、JVM/游戏参数和环境变量（DESIGN §4 钩子）
 		PyDict pluginEnv = null;
 		try
@@ -3314,6 +3327,24 @@ public partial class BackendApi
 			action(line);
 			TipCL.Core.Plugins.PluginManager.GameLog(pluginInst, line);
 		};
+		// 时光机：游戏打开世界前先拍基线快照（之后只复制变化过的 region）。拍不出来不能挡住启动。
+		int tmWorlds = 0;
+		try
+		{
+			tmWorlds = TipCL.Core.Launcher.Rollback.RollbackService.BeginSession(inst, text5, delegate(string m, long d, long t)
+			{
+				ctx.Progress(d, t, I18nCore.Tr("时光机快照") + ": " + m);
+			});
+			if (tmWorlds > 0)
+			{
+				action(I18nCore.Tr("时光机: 已为") + " " + tmWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
+			}
+		}
+		catch (Exception exTm)
+		{
+			action("[时光机] " + I18nCore.Tr("基线快照失败,已跳过: ") + exTm.Message);
+		}
+		ctx.Progress(3L, 4L, I18nCore.Tr("游戏启动中"));
 		GameProcess gameProcess = new GameProcess(launchCommand.cmd, text5, gameLine, pluginEnv, Py.Str(pyDict3["priority"]), Py.Str(Py.Or(pyDict3.Get("window_title"), "")), start_readers: false);
 		lock (_game_lock)
 		{
@@ -3369,6 +3400,11 @@ public partial class BackendApi
 				}
 			}
 			Emit("game_exited", PyDict.Of("code", obj5, "instance", inst.name, "version", text, "pid", gamePid));
+			// 时光机：退出后算 diff、聚类成「操作」并落时间线；放后台，别让「游戏已退出」等它。
+			if (tmWorlds > 0)
+			{
+				TimeMachineAfterExit(inst, text5, action);
+			}
 		}
 		if (ctx.Cancelled)
 		{
@@ -3385,6 +3421,50 @@ public partial class BackendApi
 			throw new GameCrashError(pyDict7);
 		}
 		return I18nCore.Tr("游戏已退出");
+	}
+
+	/// <summary>
+	/// 时光机退出挂接：EndSession → （开关打开时）AI 识别与命名 → 推 timemachine_sessions 事件。
+	/// 全程后台、全程吞异常：时间线落不了盘只记日志，绝不影响启动流程。
+	/// </summary>
+	private void TimeMachineAfterExit(Instance inst, string gameDir, Action<string> action)
+	{
+		System.Threading.Tasks.Task.Run(delegate
+		{
+			try
+			{
+				List<TipCL.Core.Launcher.Rollback.SessionRecord> sessions = TipCL.Core.Launcher.Rollback.RollbackService.EndSession(inst, gameDir, action);
+				bool ai = TipCL.Core.Launcher.Rollback.RollbackOptions.FromConfig().AiNaming;
+				foreach (TipCL.Core.Launcher.Rollback.SessionRecord s in sessions)
+				{
+					if (s.Operations.Count == 0)
+					{
+						continue;
+					}
+					if (ai)
+					{
+						try
+						{
+							int named = TipCL.Core.Launcher.Rollback.AiOperationNamer.ApplyAndSave(gameDir, s, _settings_full() as PyDict, action);
+							if (named > 0)
+							{
+								action(I18nCore.Tr("时光机: AI 已为") + " " + named + " " + I18nCore.Tr("个操作命名"));
+							}
+						}
+						catch (Exception exAi)
+						{
+							action("[时光机] AI 命名失败，保留本地名称：" + exAi.Message);
+						}
+					}
+					action(I18nCore.Tr("时光机:") + " " + s.WorldName + " " + s.Operations.Count + " " + I18nCore.Tr("个操作") + " (" + s.ChangeCount + " " + I18nCore.Tr("块") + ")");
+					Emit("timemachine_sessions", PyDict.Of("world", s.WorldName, "session", s.Id, "ops", (long)s.Operations.Count));
+				}
+			}
+			catch (Exception ex)
+			{
+				action("[时光机] " + ex.Message);
+			}
+		});
 	}
 
 	public object export_crash_report([Def("")] object task_id = null, [Def("")] object dest = null)

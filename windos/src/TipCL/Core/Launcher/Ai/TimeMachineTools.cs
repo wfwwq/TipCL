@@ -478,7 +478,7 @@ public static class TimeMachineTools
 
 	private static PyDict OperationRow(string world, SessionRecord session, WorldOperation op)
 	{
-		PyDict row = PyDict.Of("id", session.Id + "#" + op.Id, "op_id", op.Id, "session", session.Id, "world", world, "name", op.Name, "kind", op.Kind.ToString(), "category", op.Category.ToString(), "blocks", (long)op.BlockCount, "entities", (long)op.EntityCount, "files", (long)op.FileCount, "default_selected", op.DefaultSelected, "placed", (long)op.Placed, "removed", (long)op.Removed, "bbox", new List<object>
+		PyDict row = PyDict.Of("id", session.Id + "#" + op.Id, "op_id", op.Id, "session", session.Id, "world", world, "name", op.DisplayName, "kind", op.Kind.ToString(), "category", op.Category.ToString(), "blocks", (long)op.BlockCount, "entities", (long)op.EntityCount, "files", (long)op.FileCount, "default_selected", op.DefaultSelected, "placed", (long)op.Placed, "removed", (long)op.Removed, "bbox", new List<object>
 		{
 			(long)op.MinX,
 			(long)op.MinY,

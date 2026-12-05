@@ -426,7 +426,7 @@ public sealed class RollbackOptions
     public int ClusterGap = 2;
     public int SplitMinBlocks = 30;
     public double SplitMinRatio = 0.15;
-    public bool AiNaming = true;
+    public bool AiNaming = false;
 
     /// <summary>少于这个块数的小分量并入邻近操作（§9.3）。</summary>
     public int MergeMinBlocks = 8;
@@ -455,7 +455,8 @@ public sealed class RollbackOptions
             o.SplitMinBlocks = (int)Py.Int(Py.Or(cfg.Get("timemachine.split_min_blocks"), (long)o.SplitMinBlocks));
             double ratio = Py.Float(Py.Or(cfg.Get("timemachine.split_min_ratio"), o.SplitMinRatio));
             o.SplitMinRatio = ratio;
-            o.AiNaming = Py.Truthy(Py.Or(cfg.Get("timemachine.ai_naming"), true));
+            object? ai = cfg.Get("timemachine.ai_naming");
+            o.AiNaming = ai != null && Py.Truthy(ai);
             o.EntityMaxPerOp = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_per_op"), (long)o.EntityMaxPerOp));
             o.EntityMaxOps = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_ops"), (long)o.EntityMaxOps));
         }

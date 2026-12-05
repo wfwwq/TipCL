@@ -621,8 +621,12 @@ public sealed partial class LaunchPage : PageBase
 		_onImage = onImage;
 		Visibility v = (onImage ? Visibility.Visible : Visibility.Collapsed);
 		_bgImage.Visibility = v;
-		_bgShade.Visibility = v;
-		if (onImage)
+		// 壁纸下可读性（需求 1.2 审计）：用户设了壁纸时主区文字原来走深色（B.Ink）直接压在壁纸上，
+		// 浅色/花哨壁纸下看不清。现在有壁纸也按「在图上」处理：白字 + 标题阴影 + 左侧/底部渐变遮罩。
+		// 只影响文字和遮罩；截图背景 / 沉浸标题栏仍只看 onImage。
+		bool lightText = onImage || Wallpaper.Active;
+		_bgShade.Visibility = (lightText ? Visibility.Visible : Visibility.Collapsed);
+		if (lightText)
 		{
 			_hero?.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, W100);
 			_kickerText.Foreground = W80;

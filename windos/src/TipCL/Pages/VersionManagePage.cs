@@ -1032,10 +1032,6 @@ public sealed class VersionManagePage : PageBase
 		{
 			await ModsDialog.ShowAsync(instance);
 		});
-		Item(I18n.L("存档管理…"), async delegate
-		{
-			await SavesDialog.ShowAsync(instance, "");
-		});
 		Item(I18n.L("导出为整合包"), async delegate
 		{
 			string text2 = Dlg.SaveFile(I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack"), instance + ".mrpack", I18n.L("导出整合包"));

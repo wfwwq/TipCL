@@ -178,6 +178,18 @@ public static class Config
 		// 插件市场：索引地址（默认空，由项目方自建）、是否允许安装未审核插件
 		pyDict["plugin_market_indexes"] = new List<object>();
 		pyDict["plugin_allow_unverified"] = false;
+		// 时光机：键名与 Linux 版 src/TipCL.Core/Launcher/Config.cs 保持一致
+		pyDict["timemachine.enabled"] = true;
+		pyDict["timemachine.keep_sessions"] = 20L;
+		pyDict["timemachine.keep_days"] = 30L;
+		pyDict["timemachine.cluster_gap"] = 2L;
+		pyDict["timemachine.split_min_blocks"] = 30L;
+		pyDict["timemachine.split_min_ratio"] = 0.15;
+		pyDict["timemachine.ai_naming"] = false;
+		pyDict["timemachine.source"] = "auto";
+		pyDict["timemachine.world_limit"] = 0L;
+		// 启动游戏时：options.txt 里还没有 lang 时自动设为简体中文（不覆盖用户已选的语言）
+		pyDict["game_default_lang_auto"] = true;
 		return pyDict;
 	}
 

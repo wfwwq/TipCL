@@ -691,7 +691,6 @@ public sealed class VersionManagePage : PageBase
             }),
             new MenuItemFx("选择 Java...", () => PickJavaAsync(instance)),
             new MenuItemFx(I18nCore.Tr("管理模组"), () => ModsDialog.ShowAsync(instance)),
-            new MenuItemFx("存档管理...", () => SavesDialog.ShowAsync(instance, "")),
             new MenuItemFx(I18nCore.Tr("导出为整合包"), async () =>
             {
                 string? dest = await Dlg.SaveFile(I18nCore.Tr("导出整合包"), instance + ".mrpack");

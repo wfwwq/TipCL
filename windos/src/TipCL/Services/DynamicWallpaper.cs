@@ -300,6 +300,85 @@ public static class DynamicWallpaper
 		return SaveAsync(new Dictionary<string, object> { [KeySlot] = time });
 	}
 
+	// ————— 需求 4：按时间切换的壁纸可以改切换时间 —————
+	// 内置包释放到磁盘后只在文件缺失时才重新释放（EnsureBuiltin），所以直接改 <包目录>/pack.json 是安全的，不会被覆盖。
+
+	/// <summary>
+	/// 改某个包每个时段的开始时间（key = 时段名 time，value = 一天中的第几分钟）和渐变时长，写回 pack.json 并刷新壁纸。
+	/// 按原始清单改（不经 Load，避免把图片暂缺的时段从清单里丢掉）。
+	/// </summary>
+	public static async Task SaveTimesAsync(string id, IDictionary<string, int> starts, int transitionMinutes)
+	{
+		DynamicWallpaperPack? found = Find(id);
+		if (found == null)
+		{
+			throw new InvalidOperationException(I18n.L("找不到动态壁纸包"));
+		}
+		string manifest = Path.Combine(found.Dir, DynamicWallpaperPack.ManifestName);
+		DynamicWallpaperPack? p = DynamicWallpaperPack.Parse(File.ReadAllText(manifest, Encoding.UTF8), out string err);
+		if (p == null)
+		{
+			throw new InvalidOperationException(err);
+		}
+		foreach (DynamicWallpaperSlot s in p.Slots)
+		{
+			if (starts.TryGetValue(s.Time, out int start) && start >= 0 && start < 1440)
+			{
+				s.Start = start;
+			}
+		}
+		if (p.Slots.Select((DynamicWallpaperSlot s) => s.Start).Distinct().Count() != p.Slots.Count)
+		{
+			throw new InvalidOperationException(I18n.L("两个时段不能设成同一时间"));
+		}
+		// Compute 要求按 Start 升序
+		p.Slots = p.Slots.OrderBy((DynamicWallpaperSlot s) => s.Start).ToList();
+		p.TransitionMinutes = Math.Max(0, Math.Min(240, transitionMinutes));
+		if (p.Id.Length == 0)
+		{
+			p.Id = found.Id;
+		}
+		string tmp = manifest + ".part";
+		File.WriteAllText(tmp, p.ToJson(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+		File.Copy(tmp, manifest, overwrite: true);
+		File.Delete(tmp);
+		await Wallpaper.ReloadAsync();
+	}
+
+	/// <summary>某个包的默认时段时间：内置包读程序里自带的清单；用户包按时段名的通用默认值（认不出的保持现状）。</summary>
+	public static Dictionary<string, int> DefaultTimes(DynamicWallpaperPack pack, out int transitionMinutes)
+	{
+		Dictionary<string, int> map = new Dictionary<string, int>(StringComparer.Ordinal);
+		transitionMinutes = 45;
+		if (IsBuiltin(pack.Id))
+		{
+			try
+			{
+				using Stream src = Application.GetResourceStream(new Uri(ResBase + pack.Id + ".json")).Stream;
+				using StreamReader reader = new StreamReader(src, Encoding.UTF8);
+				DynamicWallpaperPack? orig = DynamicWallpaperPack.Parse(reader.ReadToEnd(), out _);
+				if (orig != null)
+				{
+					transitionMinutes = orig.TransitionMinutes;
+					foreach (DynamicWallpaperSlot s in orig.Slots)
+					{
+						map[s.Time] = s.Start;
+					}
+					return map;
+				}
+			}
+			catch (Exception)
+			{
+			}
+		}
+		foreach (DynamicWallpaperSlot s in pack.Slots)
+		{
+			int d = DynamicWallpaperPack.DefaultStart(s.Time);
+			map[s.Time] = (d >= 0) ? d : s.Start;
+		}
+		return map;
+	}
+
 	public static Task FollowTimeAsync()
 	{
 		return SaveAsync(new Dictionary<string, object> { [KeySlot] = DynamicWallpaperPack.AutoSlot });

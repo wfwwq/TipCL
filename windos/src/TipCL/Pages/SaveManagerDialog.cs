@@ -13,6 +13,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TipCL.Core;
@@ -56,11 +57,23 @@ public sealed class SaveManagerDialog
 
 	private int _detailToken;
 
-	private SaveManagerDialog(string? instance, string? version, string? world)
+	/// <summary>从版本行进来时只显示这一组（实例 + 版本 / 共享存档）；点「查看全部」清掉。</summary>
+	private bool _lockToFocus;
+
+	private string _lockKey = "";
+
+	private readonly SPanel _lockBar = Ui.H(8.0);
+
+	private readonly SPanel _tmModeRail = Ui.H(0.0);
+
+	private readonly TextBlock _tmNote = Ui.Small("");
+
+	private SaveManagerDialog(string? instance, string? version, string? world, bool lockToFocus = false)
 	{
 		_focusInstance = instance ?? "";
 		_focusVersion = version ?? "";
 		_focusWorld = world ?? "";
+		_lockToFocus = lockToFocus && _focusInstance.Length > 0;
 	}
 
 	/// <summary>打开全局存档管理；给了实例 / 版本 / 世界就定位过去。</summary>
@@ -68,6 +81,15 @@ public sealed class SaveManagerDialog
 	{
 		SaveManagerDialog dlg = new SaveManagerDialog(instance, version, world);
 		Dlg.Panel(I18n.L("存档管理"), dlg.Build(), DialogWidth(), null, dismissable: true);
+		await dlg.ReloadAsync(true);
+	}
+
+	/// <summary>按版本打开（实例库版本行的存档按钮）：只显示这个版本的存档；没开隔离时就是实例共享存档。</summary>
+	public static async Task ShowForVersionAsync(string instance, string version, bool isolated)
+	{
+		// 没开隔离的版本用的是实例共享 saves（分组 VersionId 为空串）
+		SaveManagerDialog dlg = new SaveManagerDialog(instance, isolated ? version : "", null, lockToFocus: true);
+		Dlg.Panel(I18n.L("存档管理") + " · " + version, dlg.Build(), DialogWidth(), null, dismissable: true);
 		await dlg.ReloadAsync(true);
 	}
 
@@ -133,7 +155,12 @@ public sealed class SaveManagerDialog
 			RenderTree();
 		});
 		_batchButtons.Add(clear);
-		SPanel batch = Ui.H(6.0, new UIElement[] { _batchText.VCenter().M(0.0, 0.0, 6.0, 0.0) }.Concat(_batchButtons).ToArray());
+		WrapPanel batch = new WrapPanel();
+		batch.Children.Add(_batchText.VCenter().M(0.0, 0.0, 6.0, 4.0));
+		foreach (Button b in _batchButtons)
+		{
+			batch.Children.Add(b.M(0.0, 0.0, 6.0, 4.0));
+		}
 		UpdateBatch();
 
 		SmoothScroll treeScroll = Ui.Scroll(_tree);
@@ -145,7 +172,143 @@ public sealed class SaveManagerDialog
 		Grid body = Ui.G(null, "300,14,*");
 		body.Add(left, 0);
 		body.Add(right, 0, 2);
-		return Ui.V(10.0, toolbar, batch, body);
+		_lockBar.Visibility = Visibility.Collapsed;
+		return Ui.V(10.0, toolbar, BuildTimeMachineBar(), _lockBar, batch, body);
+	}
+
+	// ————— 时光机设置条：开关 / 记录模式 / AI 识别与命名 —————
+
+	private static readonly SourcePreference[] TmModes = new SourcePreference[3]
+	{
+		SourcePreference.Auto,
+		SourcePreference.Snapshot,
+		SourcePreference.Companion
+	};
+
+	private UIElement BuildTimeMachineBar()
+	{
+		RollbackOptions opts = RollbackOptions.FromConfig();
+		CheckBox on = Ui.Switch(opts.Enabled);
+		on.ToolTip = I18n.L("开启后，每次启动游戏前给世界拍基线快照，退出后生成可按操作回滚的时间线");
+		on.Click += delegate
+		{
+			SaveTimeMachineKey("timemachine.enabled", on.IsChecked == true);
+			UpdateTmBar(on.IsChecked == true);
+			_cache.Clear();
+			PageBase.Run(ShowDetailAsync, I18n.L("读取失败"));
+		};
+		SourcePreference current = TimeMachineSource.Read();
+		foreach (SourcePreference mode in TmModes)
+		{
+			ToggleButton b = new ToggleButton
+			{
+				Style = Ui.S("Seg.Item"),
+				Content = Ui.Txt(TimeMachineSource.Label(mode), 12.5),
+				IsChecked = mode == current,
+				ToolTip = TmModeTip(mode)
+			};
+			if (mode == SourcePreference.Companion)
+			{
+				// WPF 版启动时不注入伴生模组，「精确记录」拿不到日志：先置灰（ToolTip 说明原因）
+				b.IsEnabled = false;
+				ToolTipService.SetShowOnDisabled(b, true);
+			}
+			SourcePreference m = mode;
+			b.Click += delegate
+			{
+				try
+				{
+					TimeMachineSource.Write(m);
+				}
+				catch (Exception ex)
+				{
+					AppServices.Toast(I18n.L("保存失败"), ex.Message, ToastKind.Error);
+				}
+				foreach (ToggleButton x in _tmModeRail.Children.OfType<ToggleButton>())
+				{
+					x.IsChecked = x == b;
+				}
+			};
+			_tmModeRail.Children.Add(b);
+		}
+		Border rail = new Border
+		{
+			Style = Ui.S("Seg.Rail"),
+			Child = _tmModeRail,
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		CheckBox ai = Ui.Switch(opts.AiNaming);
+		ai.ToolTip = I18n.L("退出游戏后，把每个操作的方块统计（不含坐标和存档文件）发给你在「设置 → AI 助手」里配置的接口，识别结构类型并起名；不会覆盖本地名称，关掉立即恢复");
+		ai.Click += delegate
+		{
+			SaveTimeMachineKey("timemachine.ai_naming", ai.IsChecked == true);
+			PageBase.Run(ShowDetailAsync, I18n.L("读取失败"));
+		};
+		WrapPanel row = new WrapPanel
+		{
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		row.Children.Add(Ui.H(8.0, Ui.Glyph("", 15.0, "B.Accent").VCenter(), Ui.Txt(I18n.L("时光机"), 13.5, bold: true).VCenter(), on).M(0.0, 2.0, 22.0, 2.0));
+		row.Children.Add(Ui.H(8.0, Ui.Txt(I18n.L("记录模式"), 12.5).VCenter(), rail).M(0.0, 2.0, 22.0, 2.0));
+		row.Children.Add(Ui.H(8.0, Ui.Txt(I18n.L("AI 识别与命名"), 12.5).VCenter(), ai).M(0.0, 2.0, 0.0, 2.0));
+		_tmNote.TextWrapping = TextWrapping.Wrap;
+		UpdateTmBar(opts.Enabled);
+		return Ui.Card(Ui.V(4.0, row, _tmNote), 10.0);
+	}
+
+	private void UpdateTmBar(bool enabled)
+	{
+		_tmModeRail.IsEnabled = enabled;
+		_tmModeRail.Opacity = enabled ? 1.0 : 0.5;
+		_tmNote.Text = enabled
+			? I18n.L("已开启：启动游戏前自动拍快照，退出后在世界详情的「时光机」里按操作回滚。")
+			: I18n.L("已关闭：新的游玩不会被记录，已有的时间线仍可查看和回滚。");
+	}
+
+	private static string TmModeTip(SourcePreference mode)
+	{
+		return mode switch
+		{
+			SourcePreference.Snapshot => I18n.L("自动识别：退出后对比快照，自动把改动聚类成「操作」"),
+			SourcePreference.Companion => I18n.L("精确记录：需要 Fabric 伴生模组逐条记录改动；Windows 版暂未支持"),
+			_ => I18n.L("自动：有伴生模组日志时用精确记录，否则用自动识别（推荐）"),
+		};
+	}
+
+	private static void SaveTimeMachineKey(string key, bool value)
+	{
+		try
+		{
+			Config.CONFIG.Set(key, value);
+			Config.CONFIG.Save();
+		}
+		catch (Exception ex)
+		{
+			AppServices.Toast(I18n.L("保存失败"), ex.Message, ToastKind.Error);
+		}
+	}
+
+	private void RenderLockBar()
+	{
+		_lockBar.Children.Clear();
+		if (_lockKey.Length == 0)
+		{
+			_lockBar.Visibility = Visibility.Collapsed;
+			return;
+		}
+		SaveGroup? g = _groups.FirstOrDefault((SaveGroup x) => x.Key == _lockKey);
+		string label = (g == null) ? _focusVersion : (g.Instance + " · " + g.Label);
+		Button all = Ui.Btn(I18n.L("查看全部存档"), BtnKind.Ghost, delegate
+		{
+			_lockKey = "";
+			_lockToFocus = false;
+			RenderLockBar();
+			RenderTree();
+		});
+		_lockBar.Children.Add(Ui.Glyph("", 12.0, "B.InkMuted").VCenter());
+		_lockBar.Children.Add(Ui.Small(I18n.L("仅显示：{0}", label)).VCenter());
+		_lockBar.Children.Add(all.VCenter());
+		_lockBar.Visibility = Visibility.Visible;
 	}
 
 	// ————— 数据 —————
@@ -178,6 +341,11 @@ public sealed class SaveManagerDialog
 			_world = _group?.Worlds.FirstOrDefault() ?? "";
 		}
 		// 已经不存在的勾选去掉
+		if (_lockToFocus && applyFocus && _group != null && _group.Instance == _focusInstance)
+		{
+			_lockKey = _group.Key;
+		}
+		RenderLockBar();
 		HashSet<string> alive = new HashSet<string>(_groups.SelectMany((SaveGroup g) => g.Worlds.Select((string w) => CheckKey(g, w))), StringComparer.Ordinal);
 		_checked.RemoveWhere((string k) => !alive.Contains(k));
 		RenderTree();
@@ -196,6 +364,10 @@ public sealed class SaveManagerDialog
 		}
 		foreach (IGrouping<string, SaveGroup> inst in _groups.GroupBy((SaveGroup g) => g.Instance))
 		{
+			if (_lockKey.Length > 0 && !inst.Any((SaveGroup g) => g.Key == _lockKey))
+			{
+				continue;
+			}
 			int total = inst.Sum((SaveGroup g) => g.Worlds.Count);
 			Grid head = Ui.G(null, "Auto,*,Auto");
 			head.Add(Ui.Glyph("\ue8b7", 13.0, "B.InkMuted").VCenter().M(0.0, 0.0, 6.0, 0.0), 0);
@@ -204,6 +376,10 @@ public sealed class SaveManagerDialog
 			_tree.Children.Add(head.M(4.0, 8.0, 4.0, 2.0));
 			foreach (SaveGroup g in inst)
 			{
+				if (_lockKey.Length > 0 && g.Key != _lockKey)
+				{
+					continue;
+				}
 				List<string> worlds = g.Worlds.Where((string w) => Matches(g, w, q)).ToList();
 				if (q.Length > 0 && worlds.Count == 0)
 				{
@@ -420,7 +596,7 @@ public sealed class SaveManagerDialog
 		SPanel lines = Ui.V(4.0);
 		if (!s.TimeMachineGlobal)
 		{
-			lines.Children.Add(Ui.Small(I18n.L("全局时光机已关闭（设置 → 时光机），这里的开关在全局开启后生效")).Wrap());
+			lines.Children.Add(Ui.Small(I18n.L("时光机总开关已关闭（存档管理顶部「时光机」），这里的开关在总开关开启后生效")).Wrap());
 		}
 		lines.Children.Add(Ui.H(6.0, Ui.Tag(support), Ui.Small((s.SnapshotCount > 0)
 			? I18n.L("{0} 份快照 · 最近 {1}", s.SnapshotCount, FormatTime(s.LatestSnapshotAt * 1000))

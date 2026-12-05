@@ -47,12 +47,18 @@ public sealed class ZoneItem
 
 	public int? H { get; set; }
 
+	/// <summary>
+	/// 写下这组坐标时网格一共几列(全屏自适配):列数变了时,贴右边的组件跟着贴右,
+	/// 「宽 · 默认」的主区域跟着变宽,不再全挤在一边。旧存档没有这个字段 = 不做换算。
+	/// </summary>
+	public int? Cols { get; set; }
+
 	/// <summary>带了完整的显式格子坐标(拖到哪停在哪)。</summary>
 	public bool HasPos => X.HasValue && Y.HasValue && W.HasValue && H.HasValue;
 
 	public ZoneItem Clone()
 	{
-		return new ZoneItem { Id = Id, Type = Type, Size = Size, Ref = Ref, Text = Text, Hidden = Hidden, X = X, Y = Y, W = W, H = H };
+		return new ZoneItem { Id = Id, Type = Type, Size = Size, Ref = Ref, Text = Text, Hidden = Hidden, X = X, Y = Y, W = W, H = H, Cols = Cols };
 	}
 }
 
@@ -237,6 +243,52 @@ public static class LaunchZone
 		}
 		int cols = (int)Math.Floor((pageWidth - MarginLeft - MarginRight + Gap) / (Col + Gap));
 		return Math.Max(1, Math.Min(32, cols));
+	}
+
+	// ————— 全屏自适配(需求 1.6:全屏时自定义组件看着奇怪) —————
+	// 原规则「宽了就多列,不缩格子」在 2560 宽全屏下有 30 多列,4×2 的组件只占右上角一小块,
+	// 主区域和组件之间大片空白。现在:窗口比基准大时先整体等比放大网格(格子、间距、卡片内容一起,
+	// 在 LaunchPage 里对网格宿主做 LayoutTransform),最多 MaxScale 倍;放大后还有余量才加列。
+	// 默认窗口(≤ 基准)Scale = 1,与原来逐像素一致;ColsFor / RowsFor 本身不变(测试按 Scale = 1 写)。
+
+	/// <summary>可用宽度达到这个值(像素,不含左右留白)才开始放大。</summary>
+	public const double ScaleBaseWidth = 1320.0;
+
+	/// <summary>可用高度达到这个值(像素,不含上下留白)才开始放大。</summary>
+	public const double ScaleBaseHeight = 760.0;
+
+	public const double MaxScale = 1.5;
+
+	/// <summary>按页面尺寸算网格放大倍数:宽高都比基准大才放大,取两者较小的比例,夹在 1 ~ MaxScale。</summary>
+	public static double ScaleFor(double pageWidth, double pageHeight)
+	{
+		if (double.IsNaN(pageWidth) || double.IsNaN(pageHeight) || pageWidth <= 0.0 || pageHeight <= 0.0)
+		{
+			return 1.0;
+		}
+		double sw = (pageWidth - MarginLeft - MarginRight) / ScaleBaseWidth;
+		double sh = (pageHeight - MarginTop - MarginBottom) / ScaleBaseHeight;
+		double s = Math.Min(sw, sh);
+		if (s <= 1.0)
+		{
+			return 1.0;
+		}
+		// 取到 0.05 一档,窗口拖动时不会每个像素都重排
+		return Math.Min(MaxScale, Math.Floor(s * 20.0) / 20.0);
+	}
+
+	/// <summary>放大 <paramref name="scale"/> 倍后能放几列(等价于在 1/scale 宽的页面上按原规则算)。</summary>
+	public static int ColsFor(double pageWidth, double scale)
+	{
+		if (scale <= 1.0) return ColsFor(pageWidth);
+		return ColsFor(MarginLeft + MarginRight + (pageWidth - MarginLeft - MarginRight) / scale);
+	}
+
+	/// <summary>放大 <paramref name="scale"/> 倍后能看到几行。</summary>
+	public static int RowsFor(double pageHeight, double scale)
+	{
+		if (scale <= 1.0) return RowsFor(pageHeight);
+		return RowsFor(MarginTop + MarginBottom + (pageHeight - MarginTop - MarginBottom) / scale);
 	}
 
 	/// <summary>页面高度能看到几行(超过就滚动;不再夹到 4 行)。</summary>
@@ -561,9 +613,25 @@ public static class LaunchZone
 	public static ZoneRect DisplayRect(ZoneItem it, int cols, int rows)
 	{
 		int c = Math.Max(1, cols);
-		int w = Math.Max(1, Math.Min(it.W ?? 1, c));
+		int sx = it.X ?? 0;
+		int sw = it.W ?? 1;
+		// 全屏自适配:按写下坐标时的总列数换算。贴右边的项保持贴右;
+		// 从最左边起、右边正好留出 HeroReserveCols 列的主区域(默认那档)跟着变宽。
+		if (it.Cols.HasValue && it.Cols.Value != c && it.X.HasValue && it.W.HasValue)
+		{
+			int baked = it.Cols.Value;
+			if (it.Type == HeroType && sx == 0 && sw == baked - HeroReserveCols && c - HeroReserveCols >= 1)
+			{
+				sw = c - HeroReserveCols;
+			}
+			else if (sx + sw == baked)
+			{
+				sx = c - sw;
+			}
+		}
+		int w = Math.Max(1, Math.Min(sw, c));
 		int h = Math.Max(1, Math.Min(it.H ?? 1, Math.Max(1, rows)));
-		int x = Math.Max(0, Math.Min(it.X ?? 0, c - w));
+		int x = Math.Max(0, Math.Min(sx, c - w));
 		int y = Math.Max(0, it.Y ?? 0);
 		string eff = (it.Type == HeroType) ? HeroSize(it.Size) : EffFromDims(w, h);
 		return new ZoneRect { X = x, Y = y, W = w, H = h, Eff = eff };
@@ -589,13 +657,14 @@ public static class LaunchZone
 			{
 				continue;
 			}
-			SetRect(it, r.X, r.Y, r.W, r.H);
+			SetRect(it, r.X, r.Y, r.W, r.H, cols);
 		}
 		return list;
 	}
 
-	private static void SetRect(ZoneItem it, int x, int y, int w, int h)
+	private static void SetRect(ZoneItem it, int x, int y, int w, int h, int cols)
 	{
+		it.Cols = Math.Max(1, cols);
 		it.X = x;
 		it.Y = y;
 		it.W = w;
@@ -629,7 +698,7 @@ public static class LaunchZone
 		int nh = Math.Max(MinH(me), Math.Min(h, MaxFitRows));
 		int nx = Math.Max(0, Math.Min(x, c - nw));
 		int ny = Math.Max(0, Math.Min(y, MaxFitRows - nh));
-		SetRect(me, nx, ny, nw, nh);
+		SetRect(me, nx, ny, nw, nh, cols);
 		List<ZoneRect> placed = new List<ZoneRect> { new ZoneRect { X = nx, Y = ny, W = nw, H = nh } };
 		List<ZoneItem> others = list.Where((ZoneItem i) => i.Id != id && !i.Hidden && shown.Out.ContainsKey(i.Id)).OrderBy((ZoneItem i) => shown.Out[i.Id].Y).ThenBy((ZoneItem i) => shown.Out[i.Id].X).ToList();
 		foreach (ZoneItem o in others)
@@ -654,7 +723,7 @@ public static class LaunchZone
 			}
 			if (oy != r.Y)
 			{
-				SetRect(o, r.X, oy, r.W, r.H); // 只改被推开的项;没被碰到的项存档坐标原样不动
+				SetRect(o, r.X, oy, r.W, r.H, cols); // 只改被推开的项;没被碰到的项存档坐标原样不动
 			}
 			placed.Add(new ZoneRect { X = r.X, Y = oy, W = r.W, H = r.H });
 		}
@@ -927,6 +996,10 @@ public static class LaunchZone
 					w.WriteNumber("y", it.Y!.Value);
 					w.WriteNumber("w", it.W!.Value);
 					w.WriteNumber("h", it.H!.Value);
+					if (it.Cols.HasValue)
+					{
+						w.WriteNumber("cols", it.Cols.Value); // 可选字段:写坐标时的总列数(全屏自适配)
+					}
 				}
 				w.WriteEndObject();
 			}
@@ -993,6 +1066,11 @@ public static class LaunchZone
 					item.Y = py;
 					item.W = pw;
 					item.H = ph;
+					int? pc = Int(e, "cols");
+					if (pc.HasValue && pc.Value >= 1 && pc.Value <= 64)
+					{
+						item.Cols = pc;
+					}
 					if (type != HeroType)
 					{
 						item.Size = EffFromDims(pw.Value, ph.Value);

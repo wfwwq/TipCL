@@ -35,7 +35,8 @@ public sealed partial class LaunchPage
 		_zDynBtnText.MaxWidth = 260.0;
 		_zDynBtnText.TextTrimming = TextTrimming.CharacterEllipsis;
 		_zDynBtnText.VerticalAlignment = VerticalAlignment.Center;
-		_zDynBtnText.Foreground = W80;
+		// 壁纸下可读性（需求 1.2 审计）：原来写死 W80（80% 白），在 B.Paper 浅色玻璃上等于白字压白底，
+		// 图 1.6 右下那个「空白输入框」就是它。改为继承按钮的 TextElement.Foreground（ZToneGlass 按底色切白 / B.Ink）。
 		Border b = new Border
 		{
 			Height = 28.0,
@@ -44,7 +45,7 @@ public sealed partial class LaunchPage
 			BorderThickness = new Thickness(1.0),
 			Margin = new Thickness(0.0, 0.0, 8.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center,
-			Opacity = 0.8,
+			Opacity = 0.92,
 			Cursor = Cursors.Hand,
 			Visibility = Visibility.Collapsed,
 			ToolTip = I18n.L("点一下切到下一时段；右键可恢复跟随本机时间"),
@@ -57,7 +58,7 @@ public sealed partial class LaunchPage
 		};
 		b.MouseLeave += delegate
 		{
-			b.Opacity = 0.8;
+			b.Opacity = 0.92;
 		};
 		b.MouseLeftButtonUp += delegate(object _, MouseButtonEventArgs e)
 		{
@@ -99,6 +100,14 @@ public sealed partial class LaunchPage
 				cm.Items.Add(mi);
 			}
 			cm.Items.Add(new Separator());
+			// 需求 4：按时间切换的壁纸可以改切换时间
+			MenuItem times = new MenuItem { Header = I18n.L("调整时段时间…") };
+			string packId = p.Id;
+			times.Click += delegate
+			{
+				PageBase.Run(() => DynWallTimeDialog.ShowAsync(packId), I18n.L("保存失败"));
+			};
+			cm.Items.Add(times);
 			MenuItem off = new MenuItem { Header = I18n.L("关闭动态壁纸") };
 			off.Click += delegate
 			{

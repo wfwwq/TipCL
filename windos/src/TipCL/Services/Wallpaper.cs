@@ -164,6 +164,10 @@ public static class Wallpaper
 	// WP-S12：壁纸开关/轮换后的窗口级联动（DWM backdrop、边框色、RootBorder 兜底）
 	public static Action? ChromeInvalidated;
 
+	/// <summary>壁纸开关 / 换图后触发（与 ChromeInvalidated 同时机）。ChromeInvalidated 由 MainWindow 独占赋值，
+	/// 页面里需要「有壁纸时加底板」的地方订阅这个事件（见 WallSafe）。</summary>
+	public static event Action? ActiveChanged;
+
 	public static void Attach(Grid host, Border root, Border chromeBar, Border side, Rectangle wash)
 	{
 		_host = host;
@@ -248,6 +252,7 @@ public static class Wallpaper
 				_dynTimer.Start();
 				Backdrop.Refresh(AppServices.Window);
 				ChromeInvalidated?.Invoke();
+				ActiveChanged?.Invoke();
 				return;
 			}
 			StopDynamic();
@@ -268,6 +273,7 @@ public static class Wallpaper
 			// WP-S12：壁纸状态可能翻转，DWM backdrop/边框随刷新（SetSource→ApplyChrome 也有一份）
 			Backdrop.Refresh(AppServices.Window);
 			ChromeInvalidated?.Invoke();
+			ActiveChanged?.Invoke();
 		}
 	}
 
@@ -587,6 +593,7 @@ public static class Wallpaper
 		{
 			Backdrop.Refresh(AppServices.Window);
 			ChromeInvalidated?.Invoke();
+			ActiveChanged?.Invoke();
 		}
 		catch
 		{

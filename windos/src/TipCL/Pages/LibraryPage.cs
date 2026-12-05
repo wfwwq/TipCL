@@ -186,26 +186,32 @@ public sealed class LibraryPage : PageBase
 			Run(OpenDetailAsync, I18n.L("打开失败"));
 		}, "\ue946");
 		// 全局「存档管理」入口（不加顶部页签）：定位到当前实例
-		Button saves = Ui.Btn(I18n.L("存档管理"), BtnKind.Chip, delegate
+		Button saves = Ui.Btn(I18n.L("全部存档"), BtnKind.Chip, delegate
 		{
 			Run(() => SaveManagerDialog.ShowAsync(_folder, ""), I18n.L("打开失败"));
 		}, "\ue8f1");
-		Grid head = Ui.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto,Auto");
-		TextBlock subHead = Ui.Txt(I18n.L("双击版本直接启动；行尾可收藏/删除/设置"), 12.5, bold: false, "B.InkMuted");
+		Grid head = Ui.G("Auto,Auto", "Auto,Auto,*");
+		TextBlock subHead = Ui.Txt(I18n.L("双击版本直接启动；行尾可管理存档/收藏/删除/设置"), 12.5, bold: false, "B.InkMuted");
 		subHead.TextWrapping = TextWrapping.Wrap;
 		head.Add(h2.VCenter(), 0, 0);
 		head.Add(_count.VCenter().M(10.0, 0.0, 10.0, 0.0), 0, 1);
 		// PLUGIN-UI-EXT：实例库工具栏挂载点（library.toolbar），占空着的 * 列、靠右
 		TipCL.Pages.Plugins.PluginSlotHost libSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryToolbar, () => new Dictionary<string, object?> { ["instance"] = _folder });
-		libSlot.HorizontalAlignment = HorizontalAlignment.Right;
-		head.Add(libSlot.M(8.0, 0.0, 0.0, 0.0), 0, 2);
-		head.Add(_search.VCenter(), 0, 3);
-		head.Add(saves.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
-		head.Add(detail.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 5);
-		head.Add(refresh.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 6);
-		head.Add(subHead, 1, 0, 1, 7);
+		// 窗口自适配：动作簇放进靠右可换行的 WrapPanel（原来一行 Grid 在默认窗口下会把「刷新」裁掉一半）。
+		// 头部宽度 < 760：按钮只留图标；< 560：搜索框缩窄；再放不下自动换到第二行。
+		WrapPanel headActions = UiResponsive.Bar(head, 760.0, libSlot, _search, saves, detail, refresh);
+		head.SizeChanged += delegate(object _, SizeChangedEventArgs e)
+		{
+			if (e.WidthChanged)
+			{
+				_search.Width = (e.NewSize.Width < 560.0) ? 120.0 : 170.0;
+			}
+		};
+		head.Add(headActions, 0, 2);
+		head.Add(subHead, 1, 0, 1, 3);
 		_empty.Show(shown: false);
-		SPanel right = Ui.V(12.0, head, _groupsHost, _empty);
+		// 壁纸下可读性（需求 1.2 审计第 5 项）：右栏头部的标题 / 计数 / 副说明直接压在壁纸上，有壁纸时套玻璃底板
+		SPanel right = Ui.V(12.0, WallSafe.Plate(head, 8.0, 12.0), _groupsHost, _empty);
 		right.VerticalAlignment = VerticalAlignment.Top;
 		_leftCard = left;
 		_rightCol = right;
@@ -874,10 +880,16 @@ public sealed class LibraryPage : PageBase
 				await LoadAsync();
 			});
 		}, 13.0);
+		// 按版本管理存档（需求 1.1）：开了存档隔离的版本只看自己的存档，没开就是实例共享存档
+		Button saveBtn = Ui.IconBtn("\ue8f1", v.Isolated ? I18n.L("管理这个版本的存档") : I18n.L("管理存档（与本实例其他未隔离版本共享）"), delegate
+		{
+			Run(() => SaveManagerDialog.ShowForVersionAsync(inst, id, v.Isolated), I18n.L("打开失败"));
+		}, 13.0);
 		StackPanel tail = new StackPanel
 		{
 			Orientation = Orientation.Horizontal
 		};
+		tail.Children.Add(saveBtn);
 		tail.Children.Add(star);
 		tail.Children.Add(del);
 		tail.Children.Add(gear);
@@ -1071,10 +1083,6 @@ public sealed class LibraryPage : PageBase
 		Item(I18n.L("管理模组"), async delegate
 		{
 			await ModsDialog.ShowAsync(instance);
-		});
-		Item(I18n.L("存档管理…"), async delegate
-		{
-			await SavesDialog.ShowAsync(instance, "");
 		});
 		menu.Items.Add(new Separator());
 		Item(I18n.L("重命名…"), async delegate

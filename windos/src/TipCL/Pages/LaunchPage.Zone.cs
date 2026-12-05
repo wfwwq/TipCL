@@ -130,6 +130,9 @@ public sealed partial class LaunchPage
 
 	private int _zCols = LaunchZone.WideCols;
 
+	/// <summary>网格整体放大倍数(LaunchZone.ScaleFor;默认窗口 1)。</summary>
+	private double _zScale = 1.0;
+
 	/// <summary>页面高度里能看到的行数(排版要的行更多时高度照涨,由 _zScroll 出滚动条)。</summary>
 	private int _zRowsFit = LaunchZone.MaxRows;
 
@@ -518,11 +521,19 @@ public sealed partial class LaunchPage
 		{
 			return;
 		}
-		int cols = LaunchZone.ColsFor(width);
-		int rowsFit = LaunchZone.RowsFor(height);
-		bool changed = cols != _zCols || rowsFit != _zRowsFit;
+		// 全屏自适配:先整体放大网格(格子 + 卡片内容),放大后还有余量才加列。拖动 / 改尺寸用的是
+		// e.GetPosition(_zCanvas),坐标已经在缩放前的格子空间里,不用另算。
+		double scale = LaunchZone.ScaleFor(width, height);
+		int cols = LaunchZone.ColsFor(width, scale);
+		int rowsFit = LaunchZone.RowsFor(height, scale);
+		bool changed = cols != _zCols || rowsFit != _zRowsFit || Math.Abs(scale - _zScale) > 0.001;
 		_zCols = cols;
 		_zRowsFit = rowsFit;
+		if (Math.Abs(scale - _zScale) > 0.001)
+		{
+			_zScale = scale;
+			_zHost.LayoutTransform = (scale > 1.0) ? new ScaleTransform(scale, scale) : Transform.Identity;
+		}
 		_zHost.Width = LaunchZone.SpanW(cols);
 		if (_newsCard != null)
 		{
@@ -2168,6 +2179,9 @@ public sealed partial class LaunchPage
 		hz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 		hz.Children.Add(left);
 		FrameworkElement b = ZBars(118.0);
+		// 4×2:柱状图和左边文字一起垂直居中(原来贴底,上方空一大块)
+		b.VerticalAlignment = VerticalAlignment.Center;
+		hz.VerticalAlignment = VerticalAlignment.Center;
 		Grid.SetColumn(b, 2);
 		hz.Children.Add(b);
 		return hz;

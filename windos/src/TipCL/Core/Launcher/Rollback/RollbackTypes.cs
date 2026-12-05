@@ -213,6 +213,15 @@ public sealed class WorldOperation
     public string Id = "";
     public string Name = "";
 
+    /// <summary>AI 识别与命名（timemachine.ai_naming 打开时由 AiOperationNamer 填）：不覆盖本地名 Name。</summary>
+    public string? AiName;
+
+    /// <summary>AI 判断的结构类型：房屋 / 农田 / 矿道 / 红石机器 / 道路 / 装饰……</summary>
+    public string? AiKind;
+
+    /// <summary>界面显示用：AI 命名开关打开且有 AI 名时用 AI 名，否则本地名。关掉开关立刻回到本地名。</summary>
+    public string DisplayName => (!string.IsNullOrWhiteSpace(AiName) && RollbackOptions.FromConfig().AiNaming) ? AiName! : Name;
+
     /// <summary>占比最高的类别，用于命名与上色。</summary>
     public BlockCategory Category = BlockCategory.Other;
 
@@ -426,7 +435,7 @@ public sealed class RollbackOptions
     public int ClusterGap = 2;
     public int SplitMinBlocks = 30;
     public double SplitMinRatio = 0.15;
-    public bool AiNaming = true;
+    public bool AiNaming = false;
 
     /// <summary>少于这个块数的小分量并入邻近操作（§9.3）。</summary>
     public int MergeMinBlocks = 8;
@@ -455,7 +464,8 @@ public sealed class RollbackOptions
             o.SplitMinBlocks = (int)Py.Int(Py.Or(cfg.Get("timemachine.split_min_blocks"), (long)o.SplitMinBlocks));
             double ratio = Py.Float(Py.Or(cfg.Get("timemachine.split_min_ratio"), o.SplitMinRatio));
             o.SplitMinRatio = ratio;
-            o.AiNaming = Py.Truthy(Py.Or(cfg.Get("timemachine.ai_naming"), true));
+            object? ai = cfg.Get("timemachine.ai_naming");
+            o.AiNaming = ai != null && Py.Truthy(ai);
             o.EntityMaxPerOp = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_per_op"), (long)o.EntityMaxPerOp));
             o.EntityMaxOps = (int)Py.Int(Py.Or(cfg.Get("timemachine.entity_max_ops"), (long)o.EntityMaxOps));
         }

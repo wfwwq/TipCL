@@ -65,7 +65,6 @@ public sealed class InstanceDetailPage : PageBase
 			}
 		}, "\ue768");
 		Grid head = Ui.G(null, "Auto,*,Auto");
-		head.Margin = new Thickness(22.0, 16.0, 22.0, 12.0);
 		head.Add(backBtn.VCenter().M(0.0, 0.0, 8.0), 0);
 		head.Add(Ui.V(2.0, title, meta.Length == 0 ? null : Ui.Txt(meta, 12.0, bold: false, "B.InkMuted").Trim()).VCenter(), 0, 1);
 		// PLUGIN-UI-EXT：实例详情工具栏挂载点（instance.toolbar，与版本管理页的老 where=instance 同一处），在「启动」左边
@@ -109,7 +108,6 @@ public sealed class InstanceDetailPage : PageBase
 			Run(() => (_seg == 0) ? ModsDialog.ShowAsync(_inst) : SavesDialog.ShowAsync(_inst, ""));
 		});
 		Grid bar = Ui.G(null, "Auto,*,Auto,Auto");
-		bar.Margin = new Thickness(22.0, 0.0, 22.0, 12.0);
 		bar.Add(new Border
 		{
 			Style = Ui.S("Seg.Rail"),
@@ -128,8 +126,9 @@ public sealed class InstanceDetailPage : PageBase
 		_listView = Ui.Scroll(card);
 
 		Grid shell = Ui.G("Auto,Auto,*");
-		shell.Add(head, 0);
-		shell.Add(bar, 1);
+		// 壁纸下可读性（需求 1.2 审计）：页头标题 / 元信息 / 分段条旁的说明文字都在卡片外，有壁纸时套玻璃底板
+		shell.Add(WallSafe.Plate(head, 8.0, 12.0, new Thickness(22.0, 16.0, 22.0, 12.0)), 0);
+		shell.Add(WallSafe.Plate(bar, 6.0, 12.0, new Thickness(22.0, 0.0, 22.0, 12.0)), 1);
 		shell.Add(_host, 2);
 		base.Content = shell;
 		ShowSeg(0);

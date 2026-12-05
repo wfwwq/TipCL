@@ -147,7 +147,7 @@ public static class Config
 		pyDict["timemachine.cluster_gap"] = 2L;
 		pyDict["timemachine.split_min_blocks"] = 30L;
 		pyDict["timemachine.split_min_ratio"] = 0.15;
-		pyDict["timemachine.ai_naming"] = true;
+		pyDict["timemachine.ai_naming"] = false;
 		pyDict["timemachine.source"] = "auto";
 		pyDict["timemachine.world_limit"] = 0L;
 		pyDict["update_url"] = "https://raw.githubusercontent.com/wfwwq/TipCL/main/update-linux.json";

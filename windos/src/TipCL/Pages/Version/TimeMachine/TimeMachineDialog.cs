@@ -563,8 +563,13 @@ public sealed class TimeMachineDialog
 				ToggleOp(session, op, on: false, check);
 			};
 		}
-		TextBlock name = Ui.Txt((op.Name.Length > 0) ? op.Name : I18n.L("未命名操作"), 12.5, bold: !low);
+		string shownName = op.DisplayName;
+		TextBlock name = Ui.Txt((shownName.Length > 0) ? shownName : I18n.L("未命名操作"), 12.5, bold: !low);
 		name.Trim();
+		if (shownName != op.Name && op.Name.Length > 0)
+		{
+			name.ToolTip = shownName + "\n" + I18n.L("AI 命名") + (string.IsNullOrEmpty(op.AiKind) ? "" : (" · " + op.AiKind)) + "\n" + I18n.L("本地名称") + ": " + op.Name;
+		}
 		List<string> list = new List<string> { ItemCountLabel(op) };
 		if (op.Category == BlockCategory.PlayerData)
 		{

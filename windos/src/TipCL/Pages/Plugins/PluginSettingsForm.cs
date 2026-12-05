@@ -353,8 +353,8 @@ public static class PluginSettingsForm
 		TextBlock title = Ui.Txt(I18n.L("插件设置"), 21.0, bold: true);
 		title.FontWeight = FontWeights.ExtraBold;
 		SPanel body = Ui.V(10.0, Ui.Skeleton(18.0, 240.0), Ui.Skeleton(16.0));
-		host.Children.Add(title);
-		host.Children.Add(Ui.Small(I18n.L("由已启用的插件添加；改动会立即保存并通知插件")).Wrap());
+		// 壁纸下可读性：标题与说明在卡片外，有壁纸时套玻璃底板
+		host.Children.Add(TipCL.Services.WallSafe.Plate(Ui.V(4.0, title, Ui.Small(I18n.L("由已启用的插件添加；改动会立即保存并通知插件")).Wrap()), 8.0, 12.0));
 		host.Children.Add(body);
 		PageBase.Run(async delegate
 		{

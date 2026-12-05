@@ -407,7 +407,9 @@ public static class TimelineStore
             "start", op.StartMs.HasValue ? op.StartMs.Value : (long?)null,
             "end", op.EndMs.HasValue ? op.EndMs.Value : (long?)null,
             "player_uuid", op.PlayerUuid,
-            "player", op.PlayerName);
+            "player", op.PlayerName,
+            "ai_name", op.AiName,
+            "ai_kind", op.AiKind);
     }
 
     private static WorldOperation OperationFromJson(PyDict d)
@@ -436,6 +438,8 @@ public static class TimelineStore
         if (d.Get("end") is not null) op.EndMs = Py.Int(d.Get("end"));
         if (d.Get("player_uuid") is string pu) op.PlayerUuid = pu;
         if (d.Get("player") is string pn) op.PlayerName = pn;
+        if (d.Get("ai_name") is string an && an.Length > 0) op.AiName = an;
+        if (d.Get("ai_kind") is string ak && ak.Length > 0) op.AiKind = ak;
         if (d.Get("bbox") is IEnumerable<object> bbox)
         {
             long[] v = bbox.Select(Py.Int).ToArray();

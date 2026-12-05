@@ -770,7 +770,15 @@ public sealed partial class SettingsPage : PageBase
 				await DynamicWallpaper.EnableAsync(newId);
 				_bgInfo.Text = Wallpaper.DynamicLabel();
 			}, I18n.L("导入失败"));
-		}), Ui.Btn(I18n.L("关闭"), BtnKind.Ghost, delegate
+		}), Ui.Btn(I18n.L("调整时段时间"), BtnKind.Chip, delegate
+		{
+			// 需求 4：按时间切换的壁纸可以改切换时间
+			PageBase.Run(async delegate
+			{
+				await DynWallTimeDialog.ShowCurrentAsync();
+				_bgInfo.Text = Wallpaper.DynamicLabel();
+			}, I18n.L("保存失败"));
+		}, "\ue823"), Ui.Btn(I18n.L("关闭"), BtnKind.Ghost, delegate
 		{
 			PageBase.Run(DynamicWallpaper.DisableAsync, I18n.L("切换失败"));
 		}));
@@ -792,7 +800,21 @@ public sealed partial class SettingsPage : PageBase
 			PageBase.Run(ExportThemeAsync, I18n.L("导出失败"));
 		}, "\uede1")))), _themeInfo));
 		Border border4 = Ui.Card(Rows(Ui.Field(I18n.L("下载并发线程数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), Ui.Field(I18n.L("单文件分片数"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), Ui.Field(I18n.L("文件下载源"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), Ui.Field(I18n.L("社区资源源"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), Ui.Field(I18n.L("跟随系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), Ui.Field(I18n.L("下载限速 (KB/s)"), _limit.Left(), I18n.L("0 表示不限制")), Ui.Field("CurseForge Key", SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
-		Border border5 = Ui.Card(Rows(Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
+		// 需求 3：启动的游戏默认中文（GameLang，键 game_default_lang_auto，默认开）
+		CheckBox gameLangSw = Ui.Switch(TipCL.Core.Launcher.GameLang.Enabled);
+		gameLangSw.Click += delegate
+		{
+			SaveLocalBool(TipCL.Core.Launcher.GameLang.ConfigKey, gameLangSw.IsChecked == true);
+		};
+		Grid gameLangRow = Ui.Field(I18n.L("游戏默认中文"), gameLangSw, I18n.L("启动时游戏还没选过语言就自动设为简体中文，不用再进游戏设置；已选过的语言不会被改"));
+		// 需求 9：时光机 AI 识别与命名的镜像开关（与存档管理顶部那颗读写同一个键 timemachine.ai_naming）
+		CheckBox tmAiSw = Ui.Switch(TipCL.Core.Launcher.Rollback.RollbackOptions.FromConfig().AiNaming);
+		tmAiSw.Click += delegate
+		{
+			SaveLocalBool("timemachine.ai_naming", tmAiSw.IsChecked == true);
+		};
+		Grid tmAiRow = Ui.Field(I18n.L("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
+		Border border5 = Ui.Card(Rows(gameLangRow, Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
 		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", Ui.Field(I18n.L("应用数据"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
 		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
 		Grid aiKeyRow = Ui.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
@@ -806,7 +828,7 @@ public sealed partial class SettingsPage : PageBase
 		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
 		Grid aiLineRow = Ui.Field(I18n.L("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
@@ -861,13 +883,16 @@ public sealed partial class SettingsPage : PageBase
 		};
 		TipCL.Pages.Plugins.PluginSlotHost settingsSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SettingsToolbar, () => new Dictionary<string, object?> { ["section"] = CurrentViewName() });
 		SPanel nav = Ui.V(2.0, NavBtn(0, I18n.L("通用")), NavBtn(1, I18n.L("账号")), NavBtn(2, "Java"), NavBtn(3, I18n.L("下载与网络")), NavBtn(4, I18n.L("服务器")), NavBtn(5, I18n.L("游戏时长")), NavBtn(6, I18n.L("反馈与关于")), NavBtn(LayoutView, I18n.L("布局")), pluginNav, settingsSlot.M(12.0, 10.0, 0.0, 0.0), _saveState.M(12.0, 10.0, 0.0, 0.0));
-		nav.Margin = new Thickness(12.0, 16.0, 0.0, 12.0);
+		// 壁纸下可读性（需求 1.2，图 1.2 就是这里）：未选中项透明底 + B.InkSoft 字直接压在壁纸上。
+		// 有壁纸时整列导航套玻璃底板；没壁纸时底板透明、外边距不变，首屏逐像素不变。
+		nav.VerticalAlignment = VerticalAlignment.Top;
+		Border navPlate = WallSafe.Plate(nav, 6.0, 12.0, new Thickness(12.0, 16.0, 0.0, 12.0));
 		// L4 分栏(设计 §4.E 第 2 处):左导航 168px(现状值)+ 18px 分隔条 + 视图;
 		// 分隔条占住视图本来就有的 18px 左留白(_view 左移 18px 回到原位),所以首屏逐像素不变。
 		// 比例存 v2 splits["settings"]["nav"];双击分隔条复位。L5 新增的「布局」视图同样需要自带 18px 左留白。
 		PageLayoutHost root = new PageLayoutHost("settings", "nav", new GridLength(168.0), new GridLength(1.0, GridUnitType.Star));
 		_view.Margin = new Thickness(-18.0, 0.0, 0.0, 0.0);
-		root.SetLeft(nav);
+		root.SetLeft(navPlate);
 		root.SetRight(_view);
 		base.Content = root;
 		Select(0);
@@ -993,23 +1018,41 @@ public sealed partial class SettingsPage : PageBase
 		_sub?.OnEvent(ev);
 	}
 
-	private static TextBlock PTitle(string t)
+	private static FrameworkElement PTitle(string t)
 	{
-		return new TextBlock
+		TextBlock tb = new TextBlock
 		{
 			Text = t,
 			Style = Ui.S("T.PageTitle"),
-			Margin = new Thickness(0.0, 0.0, 0.0, 2.0)
+			HorizontalAlignment = HorizontalAlignment.Left
 		};
+		return WallSafe.Plate(tb, 6.0, 8.0, new Thickness(0.0, 0.0, 0.0, 2.0));
 	}
 
-	private static TextBlock Gt(string t)
+	/// <summary>直接写本进程 config.json 的布尔键（时光机 / 游戏语言这类不走 save_settings 白名单的键）。</summary>
+	private static void SaveLocalBool(string key, bool value)
 	{
-		return new TextBlock
+		try
+		{
+			TipCL.Core.Launcher.Config.CONFIG.Set(key, value);
+			TipCL.Core.Launcher.Config.CONFIG.Save();
+		}
+		catch (Exception ex)
+		{
+			AppServices.Toast(I18n.L("保存失败"), ex.Message, ToastKind.Error);
+		}
+	}
+
+	private static FrameworkElement Gt(string t)
+	{
+		// 组标题写在卡片外面：有壁纸时套玻璃底板（需求 1.2 审计第 2 项）
+		TextBlock tb = new TextBlock
 		{
 			Text = t,
-			Style = Ui.S("T.GroupTitle")
+			Style = Ui.S("T.GroupTitle"),
+			HorizontalAlignment = HorizontalAlignment.Left
 		};
+		return WallSafe.Plate(tb, 4.0, 6.0);
 	}
 
 	// settings2 贴图：设置行 = 48px 高、上下行之间一条通到卡片两端的分隔线
