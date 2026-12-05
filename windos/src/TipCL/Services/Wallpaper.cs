@@ -110,6 +110,39 @@ public static class Wallpaper
 
 	private static MediaElement? _video;
 
+	// ————— 动态壁纸(需求 3/4):下一时段的图按时间逐渐盖上来(_blend),换图时旧图淡出(_fade) —————
+	private static readonly Image _blend = new Image
+	{
+		Stretch = Stretch.UniformToFill,
+		IsHitTestVisible = false,
+		Visibility = Visibility.Collapsed
+	};
+
+	private static readonly Image _fade = new Image
+	{
+		Stretch = Stretch.UniformToFill,
+		IsHitTestVisible = false,
+		Visibility = Visibility.Collapsed
+	};
+
+	private static readonly DispatcherTimer _dynTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30.0) };
+
+	private static string _blendPath = "";
+
+	private static string _dynLock = TipCL.Core.Launcher.DynamicWallpaperPack.AutoSlot;
+
+	/// <summary>正在用的动态壁纸包(null = 没用动态壁纸)。</summary>
+	public static TipCL.Core.Launcher.DynamicWallpaperPack? DynamicPack { get; private set; }
+
+	/// <summary>当前显示的时段下标。</summary>
+	public static int DynamicIndex { get; private set; } = -1;
+
+	/// <summary>是否手动锁定了时段(false = 跟随本机时间)。</summary>
+	public static bool DynamicLocked { get; private set; }
+
+	/// <summary>动态壁纸状态变化(启用 / 关闭 / 换时段),启动页的切换钮据此刷新文字。</summary>
+	public static event Action? DynamicChanged;
+
 	private static readonly Rectangle _dim = new Rectangle();
 
 	private static readonly DispatcherTimer _rotate = new DispatcherTimer();
@@ -144,7 +177,15 @@ public static class Wallpaper
 		_still.IsHitTestVisible = false;
 		RenderOptions.SetBitmapScalingMode(_still, BitmapScalingMode.HighQuality);
 		host.Children.Add(_still);
+		RenderOptions.SetBitmapScalingMode(_blend, BitmapScalingMode.HighQuality);
+		RenderOptions.SetBitmapScalingMode(_fade, BitmapScalingMode.HighQuality);
+		host.Children.Add(_blend);
+		host.Children.Add(_fade);
 		host.Children.Add(_dim);
+		_dynTimer.Tick += delegate
+		{
+			ApplyDynamic();
+		};
 		App.ThemeVisualsChanged -= OnThemeChanged;
 		App.ThemeVisualsChanged += OnThemeChanged;
 		_rotate.Tick += delegate
@@ -194,6 +235,22 @@ public static class Wallpaper
 				key = "ui_background_dim",
 				@default = 0
 			}, 0);
+			// 动态壁纸优先于文件夹轮播与单张壁纸(选单张 / 文件夹时各入口会把它清空)
+			(string dynId, string dynSlot) = await DynamicWallpaper.ReadAsync();
+			TipCL.Core.Launcher.DynamicWallpaperPack? pack = (dynId.Length > 0) ? (await Task.Run(() => DynamicWallpaper.Find(dynId))) : null;
+			if (pack != null)
+			{
+				_rotate.Stop();
+				DynamicPack = pack;
+				_dynLock = dynSlot;
+				SetEffects(blur, dim);
+				ApplyDynamic();
+				_dynTimer.Start();
+				Backdrop.Refresh(AppServices.Window);
+				ChromeInvalidated?.Invoke();
+				return;
+			}
+			StopDynamic();
 			string source;
 			if (folder.Length > 0 && _playlist.SetFolder(folder, shuffle))
 			{
@@ -212,6 +269,77 @@ public static class Wallpaper
 			Backdrop.Refresh(AppServices.Window);
 			ChromeInvalidated?.Invoke();
 		}
+	}
+
+	/// <summary>按本机时间(或手动锁定的时段)摆好底图与渐变层。每 30 秒调一次。</summary>
+	private static void ApplyDynamic()
+	{
+		TipCL.Core.Launcher.DynamicWallpaperPack? p = DynamicPack;
+		if (p == null || p.Slots.Count == 0)
+		{
+			return;
+		}
+		int locked = p.IndexOfSlot(_dynLock);
+		TipCL.Core.Launcher.DynamicWallpaperState st = (locked >= 0) ? new TipCL.Core.Launcher.DynamicWallpaperState(locked, locked, 0.0) : p.StateAt(DateTime.Now);
+		bool changed = st.Current != DynamicIndex || DynamicLocked != (locked >= 0);
+		DynamicIndex = st.Current;
+		DynamicLocked = locked >= 0;
+		SetSource(p.Slots[st.Current].Path);
+		SetBlend((st.Blend > 0.002 && st.Next != st.Current) ? p.Slots[st.Next].Path : "", st.Blend);
+		if (changed)
+		{
+			DynamicChanged?.Invoke();
+		}
+	}
+
+	private static void StopDynamic()
+	{
+		_dynTimer.Stop();
+		bool was = DynamicPack != null;
+		DynamicPack = null;
+		DynamicIndex = -1;
+		DynamicLocked = false;
+		SetBlend("", 0.0);
+		if (was)
+		{
+			DynamicChanged?.Invoke();
+		}
+	}
+
+	/// <summary>渐变层:下一时段的图以 opacity 盖在底图上(path 为空 = 收起)。同一张图只解码一次。</summary>
+	private static void SetBlend(string path, double opacity)
+	{
+		if (path.Length == 0 || opacity <= 0.0)
+		{
+			_blend.Visibility = Visibility.Collapsed;
+			_blend.Source = null;
+			_blendPath = "";
+			return;
+		}
+		if (path != _blendPath)
+		{
+			BitmapSource? bmp = File.Exists(path) ? LoadImage(path) : null;
+			if (bmp == null)
+			{
+				SetBlend("", 0.0);
+				return;
+			}
+			_blend.Source = bmp;
+			_blendPath = path;
+		}
+		_blend.Opacity = Math.Min(1.0, opacity);
+		_blend.Visibility = Visibility.Visible;
+	}
+
+	/// <summary>当前动态壁纸的一句话说明,如「樱花溪桥 · 黄昏（跟随时间）」;没用动态壁纸返回空串。</summary>
+	public static string DynamicLabel()
+	{
+		TipCL.Core.Launcher.DynamicWallpaperPack? p = DynamicPack;
+		if (p == null || DynamicIndex < 0 || DynamicIndex >= p.Slots.Count)
+		{
+			return "";
+		}
+		return p.DisplayName(DynamicWallpaper.English) + " · " + DynamicWallpaper.SlotLabel(p.Slots[DynamicIndex].Time) + (DynamicLocked ? I18n.L("（手动）") : I18n.L("（跟随时间）"));
 	}
 
 	private static void Advance()
@@ -233,6 +361,25 @@ public static class Wallpaper
 		_source = path;
 		Error = "";
 		StopVideo();
+		// 换图交叉淡入:旧图挪到 _fade 上淡出(动态壁纸换时段、轮播换图都受益)
+		ImageSource? old = (_still.Visibility == Visibility.Visible) ? _still.Source : null;
+		if (old != null && Motion.Enabled)
+		{
+			_fade.BeginAnimation(UIElement.OpacityProperty, null);
+			_fade.Source = old;
+			_fade.Opacity = 1.0;
+			_fade.Visibility = Visibility.Visible;
+			System.Windows.Media.Animation.DoubleAnimation fadeOut = new System.Windows.Media.Animation.DoubleAnimation(1.0, 0.0, new Duration(TimeSpan.FromMilliseconds(1200.0)));
+			fadeOut.Completed += delegate
+			{
+				if (ReferenceEquals(_fade.Source, old))
+				{
+					_fade.Visibility = Visibility.Collapsed;
+					_fade.Source = null;
+				}
+			};
+			_fade.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+		}
 		_still.Source = null;
 		_still.Visibility = Visibility.Collapsed;
 		if (path.Length == 0)
@@ -278,6 +425,8 @@ public static class Wallpaper
 			RenderingBias = RenderingBias.Performance
 		} : null);
 		_still.Effect = effect;
+		_blend.Effect = (_blur > 0) ? new BlurEffect { Radius = _blur, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance } : null;
+		_fade.Effect = (_blur > 0) ? new BlurEffect { Radius = _blur, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance } : null;
 		if (_video != null)
 		{
 			_video.Effect = effect;
@@ -453,6 +602,7 @@ public static class Wallpaper
 	public static void Shutdown()
 	{
 		_rotate.Stop();
+		_dynTimer.Stop();
 		StopVideo();
 	}
 }

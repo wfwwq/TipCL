@@ -1,0 +1,34 @@
+{
+    "format":  "tipcl-dynamic-wallpaper",
+    "version":  1,
+    "id":  "sakura",
+    "name":  "樱花溪桥",
+    "name_en":  "Sakura Bridge",
+    "transition_minutes":  45,
+    "slots":  [
+                  {
+                      "time":  "morning",
+                      "start":  "05:00",
+                      "image":  "sakura-morning.jpg",
+                      "source":  "preset-sakura-morning.jpg"
+                  },
+                  {
+                      "time":  "noon",
+                      "start":  "10:00",
+                      "image":  "sakura-noon.jpg",
+                      "source":  "preset-sakura.jpg"
+                  },
+                  {
+                      "time":  "dusk",
+                      "start":  "17:00",
+                      "image":  "sakura-dusk.jpg",
+                      "source":  "preset-sakura-dusk.jpg"
+                  },
+                  {
+                      "time":  "night",
+                      "start":  "19:30",
+                      "image":  "sakura-night.jpg",
+                      "source":  "preset-sakura-night.jpg"
+                  }
+              ]
+}

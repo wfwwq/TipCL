@@ -155,6 +155,9 @@
     <EmbeddedResource Include="Resources\plugin-host\tipcl-plugin.d.ts.gz" LogicalName="TipCL.Core.plugin-host.tipcl-plugin.d.ts" WithCulture="false" />
     <!-- 内置默认背景（设置 → 壁纸 → 预设背景；点击释放到数据目录 wallpapers/ 再走 ui_background 管线） -->
     <Resource Include="Resources\wallpapers\*.jpg" />
+    <!-- 动态壁纸(需求 3/4,D-27):4 场景 × 晨/午/暮/夜,第一次用到时释放到数据目录 wallpapers/dynamic/<id>/ -->
+    <Resource Include="Resources\wallpapers\dynamic\*.jpg" />
+    <Resource Include="Resources\wallpapers\dynamic\*.json" />
     <!-- 启动页默认背景（无截图时的回退，两版通用；PremiumAssets 组里的同名项已移除避免重复嵌入） -->
     <Resource Include="PremiumAssets\hero.jpg" />
   </ItemGroup>

@@ -708,7 +708,73 @@ public sealed partial class SettingsPage : PageBase
 			};
 			bgThumbs.Children.Add(thumb);
 		}
-		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), Rows(Ui.Field(I18n.L("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), Ui.Field(I18n.L("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), Ui.Field(I18n.L("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), Ui.Field(I18n.L("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), Ui.Field(I18n.L("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), Ui.Field(I18n.L("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), Ui.Field(I18n.L("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
+		// 动态壁纸(需求 3/4,D-27):内置 4 套随本机时间渐变;缩略图直接读程序资源(点了才释放到数据目录)
+		SPanel dynThumbs = Ui.H(8.0);
+		foreach (string dynId in DynamicWallpaper.BuiltinIds)
+		{
+			string id = dynId;
+			Border thumb = new Border
+			{
+				CornerRadius = new CornerRadius(6.0),
+				Margin = new Thickness(0.0, 0.0, 2.0, 0.0),
+				Cursor = Cursors.Hand,
+				ToolTip = I18n.L("随本机时间在 清晨 / 白天 / 黄昏 / 夜晚 之间渐变"),
+				Child = new Image
+				{
+					Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/TipCL;component/Resources/wallpapers/dynamic/" + id + "-dusk.jpg")) { DecodePixelWidth = 128 },
+					Width = 64.0,
+					Height = 40.0,
+					Stretch = Stretch.UniformToFill
+				}
+			};
+			thumb.MouseLeftButtonUp += delegate
+			{
+				PageBase.Run(async delegate
+				{
+					await DynamicWallpaper.EnableAsync(id);
+					_bgInfo.Text = Wallpaper.DynamicLabel();
+				}, I18n.L("壁纸没能应用"));
+			};
+			dynThumbs.Children.Add(thumb);
+		}
+		SPanel dynCtl = Ui.H(8.0, Ui.Btn(I18n.L("下一时段"), BtnKind.Chip, delegate
+		{
+			PageBase.Run(async delegate
+			{
+				await DynamicWallpaper.NextSlotAsync();
+				_bgInfo.Text = Wallpaper.DynamicLabel();
+			}, I18n.L("切换失败"));
+		}), Ui.Btn(I18n.L("跟随时间"), BtnKind.Chip, delegate
+		{
+			PageBase.Run(async delegate
+			{
+				await DynamicWallpaper.FollowTimeAsync();
+				_bgInfo.Text = Wallpaper.DynamicLabel();
+			}, I18n.L("切换失败"));
+		}), Ui.Btn(I18n.L("导入文件夹…"), BtnKind.Chip, delegate
+		{
+			string? folder = Dlg.PickFolder(I18n.L("选择放着各时段图片的文件夹"));
+			if (string.IsNullOrEmpty(folder))
+			{
+				return;
+			}
+			PageBase.Run(async delegate
+			{
+				string err = "";
+				string? newId = await Task.Run(() => DynamicWallpaper.ImportFolder(folder!, out err));
+				if (newId == null)
+				{
+					_bgInfo.Text = I18n.L("没能导入：") + err;
+					return;
+				}
+				await DynamicWallpaper.EnableAsync(newId);
+				_bgInfo.Text = Wallpaper.DynamicLabel();
+			}, I18n.L("导入失败"));
+		}), Ui.Btn(I18n.L("关闭"), BtnKind.Ghost, delegate
+		{
+			PageBase.Run(DynamicWallpaper.DisableAsync, I18n.L("切换失败"));
+		}));
+		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), Rows(Ui.Field(I18n.L("动态壁纸"), Ui.V(6.0, dynThumbs, dynCtl), I18n.L("按本机时间自动渐变；「下一时段」可手动切换，「跟随时间」恢复自动。自制：文件夹里放几张图，文件名带 晨/午/暮/夜 或 morning/noon/dusk/night")), Ui.Field(I18n.L("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), Ui.Field(I18n.L("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), Ui.Field(I18n.L("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), Ui.Field(I18n.L("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), Ui.Field(I18n.L("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), Ui.Field(I18n.L("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), Ui.Field(I18n.L("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
 		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(Ui.Field(I18n.L("已保存"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
 		{
 			PageBase.Run(SaveThemeAsync, I18n.L("保存失败"));
@@ -1874,7 +1940,9 @@ public sealed partial class SettingsPage : PageBase
 				["ui_background_shuffle"] = _bgShuffle.IsChecked == true,
 				["ui_background_interval"] = (int)_bgInterval.Value,
 				["ui_background_blur"] = (int)_bgBlur.Value,
-				["ui_background_dim"] = (int)_bgDim.Value
+				["ui_background_dim"] = (int)_bgDim.Value,
+				// 手动选了单张 / 文件夹 / 关闭壁纸 → 退出动态壁纸
+				[DynamicWallpaper.KeyPack] = ""
 			}
 		});
 		await Wallpaper.ReloadAsync();

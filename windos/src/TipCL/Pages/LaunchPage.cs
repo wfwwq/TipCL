@@ -192,6 +192,13 @@ public sealed partial class LaunchPage : PageBase
 	private readonly Border _goSep = new Border { Width = 1.0, Height = 20.0, Opacity = 0.45, Margin = new Thickness(2.0, 0.0, 2.0, 0.0) };
 	private readonly TextBlock _goVer = Ui.Txt("").VCenter();
 
+	// 主区域自适应(HeroFit):按钮行 / 联机钮 / 最近一次排版给主区域的宽度
+	private WrapPanel? _launchRow;
+
+	private Border? _netPill;
+
+	private double _heroFitW = double.NaN;
+
 	// 随背景切换配色的半透明块（配置钮 / 联机钮 / 新闻卡）
 	private readonly List<Border> _glass = new List<Border>();
 
@@ -443,8 +450,18 @@ public sealed partial class LaunchPage : PageBase
 		{
 			PageBase.Win?.Navigate("multiplayer");
 		});
-		// PLUGIN-UI-EXT：启动按钮旁挂载点（launch.actions）
-		SPanel launchRow = Ui.H(10.0, _launchShell, _stopShell, _configPill, net, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LaunchActions, () => new Dictionary<string, object?> { ["instance"] = _inst.SelectedItem?.ToString() ?? "", ["version"] = _ver.SelectedItem?.ToString() ?? "" }).VCenter());
+		_netPill = net;
+		// PLUGIN-UI-EXT：启动按钮旁挂载点（launch.actions）；没有插件按钮时自身 Collapsed，HeroFit 不计宽
+		TipCL.Pages.Plugins.PluginSlotHost launchSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LaunchActions, () => new Dictionary<string, object?> { ["instance"] = _inst.SelectedItem?.ToString() ?? "", ["version"] = _ver.SelectedItem?.ToString() ?? "" }).VCenter();
+		// 按钮行改 WrapPanel:主区域卡片比按钮行窄时先由 HeroFit 逐级收窄(联机只留图标 → 版本名省略 → 隐藏版本名),
+		// 还放不下就折到第二行,不再溢出到右侧组件卡片底下(需求 1:启动界面重叠)
+		WrapPanel launchRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0.0, 0.0, 0.0, -10.0) };
+		foreach (FrameworkElement el in new FrameworkElement[5] { _launchShell, _stopShell, _configPill, net, launchSlot })
+		{
+			el.Margin = new Thickness(0.0, 0.0, 10.0, 10.0);
+			launchRow.Children.Add(el);
+		}
+		_launchRow = launchRow;
 		// 进度行：空闲（无进度且状态为「就绪」）时与顶部状态重复，收起
 		SPanel statusRow = Ui.H(10.0, _prog.VCenter(), _status.VCenter());
 		statusRow.Margin = new Thickness(0.0, 14.0, 0.0, 0.0);
@@ -1236,6 +1253,83 @@ public sealed partial class LaunchPage : PageBase
 		if (_modCount > 0)
 		{
 			_chipRow.Children.Add(Chip(I18n.L("{0} 个模组", _modCount)));
+		}
+		// 版本名长度变了,按上次排版宽度重新收窄一次
+		HeroFit(_heroFitW);
+	}
+
+	/// <summary>
+	/// 需求 1(启动界面重叠):主区域在组件网格里只分到 (总列数 - 预留列) 的宽度,而它的内容不裁剪,
+	/// 长版本名(fabric-loader-0.20.1-1.20.1)+ 配置 + 联机 会伸到右侧组件卡片底下。
+	/// 这里按给定宽度逐级收窄:联机只留图标 → 版本名省略号 → 隐藏版本名;仍放不下由 WrapPanel 折行。
+	/// </summary>
+	private void HeroFit(double width)
+	{
+		if (double.IsNaN(width) || width <= 0.0 || _launchRow == null)
+		{
+			return;
+		}
+		_heroFitW = width;
+		_heroTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+		_heroTitle.MaxWidth = Math.Max(60.0, width - 40.0);
+		_kickerText.TextTrimming = TextTrimming.CharacterEllipsis;
+		_kickerText.MaxWidth = Math.Max(60.0, width - 20.0);
+		_goVer.TextTrimming = TextTrimming.CharacterEllipsis;
+		_goVer.MaxWidth = double.PositiveInfinity;
+		SetNetCompact(on: false);
+		if (HeroRowNeed() <= width)
+		{
+			return;
+		}
+		SetNetCompact(on: true);
+		double need = HeroRowNeed();
+		if (need <= width || _goVer.Visibility != Visibility.Visible)
+		{
+			return;
+		}
+		_goVer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+		double room = _goVer.DesiredSize.Width - (need - width);
+		if (room >= 48.0)
+		{
+			_goVer.MaxWidth = room;
+			_goVer.ToolTip = _goVer.Text;
+			return;
+		}
+		// 版本名留不出 48px 就整段收起(SyncHero 每次会按有无版本重新设可见性,再回到这里)
+		_goVer.Visibility = _goSep.Visibility = Visibility.Collapsed;
+	}
+
+	/// <summary>按钮行不折行时需要的宽度(各按钮自身期望宽 + 间距)。</summary>
+	private double HeroRowNeed()
+	{
+		if (_launchRow == null)
+		{
+			return 0.0;
+		}
+		double sum = 0.0;
+		int n = 0;
+		foreach (UIElement el in _launchRow.Children)
+		{
+			if (el.Visibility == Visibility.Collapsed)
+			{
+				continue;
+			}
+			el.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+			sum += el.DesiredSize.Width; // 含右边距 10
+			n++;
+		}
+		return (n > 0) ? (sum - 10.0) : 0.0;
+	}
+
+	/// <summary>联机钮紧凑态:只留 48×48 图标,文字进 ToolTip。</summary>
+	private void SetNetCompact(bool on)
+	{
+		if (_netPill?.Child is Panel p && p.Children.Count > 1)
+		{
+			p.Children[1].Visibility = (on ? Visibility.Collapsed : Visibility.Visible);
+			p.HorizontalAlignment = (on ? HorizontalAlignment.Center : HorizontalAlignment.Stretch);
+			_netPill.Padding = (on ? new Thickness(0.0) : new Thickness(16.0, 0.0, 16.0, 0.0));
+			_netPill.ToolTip = (on ? I18n.L("联机") : null);
 		}
 	}
 

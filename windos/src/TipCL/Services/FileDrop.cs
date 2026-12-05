@@ -261,7 +261,8 @@ public static class FileDrop
 			data = new
 			{
 				ui_background = path,
-				ui_background_folder = ""
+				ui_background_folder = "",
+				ui_background_dynamic = ""
 			}
 		});
 		await Wallpaper.ReloadAsync();
