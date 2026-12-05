@@ -251,7 +251,11 @@ public sealed class InstanceDetailPage : PageBase
             {
                 var open = UiClass.Btn(I18nCore.Tr("打开"), BtnKind.Chip, (_, _) =>
                     LibraryPage.OpenInFileManager(s.Path, I18nCore.Tr("打开失败")));
-                rows.Add(Row(s.Name, s.SizeText, open));
+                // 进全局「存档管理」并定位到这个世界（共享存档目录）
+                string world = s.Name;
+                var manage = UiClass.Btn(I18nCore.Tr("管理"), BtnKind.Chip, (_, _) =>
+                    Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_inst, "", world), I18nCore.Tr("打开失败")));
+                rows.Add(Row(s.Name, s.SizeText, UiClass.H(6, manage, open)));
             }
         }
         else if (seg == 2 || seg == 3)

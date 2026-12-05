@@ -203,7 +203,8 @@ public static class WorldDiff
     public static Dictionary<long, byte[]> ExtractBlockEntities(NbtCompound root)
     {
         Dictionary<long, byte[]> map = new Dictionary<long, byte[]>();
-        NbtList? list = root.GetList("block_entities");
+        // 1.18+ 在根级 block_entities，1.17 及更早在 Level. TileEntities
+        NbtList? list = LegacyChunkCodec.BlockEntityList(root);
         if (list == null) return map;
         foreach (NbtTag t in list.Items)
         {

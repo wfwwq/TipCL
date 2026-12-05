@@ -36,7 +36,13 @@ public static class SavesDialog
     /// <summary>下拉下标 → list_media 的 kind(越界时回落截图)。</summary>
     internal static string MediaKindAt(int index) => MediaKinds[index >= 0 && index < MediaKinds.Length ? index : 0];
 
-    public static async Task ShowAsync(string instance, string version)
+    /// <summary>
+    /// 存档入口（版本管理菜单等）：统一打开全局「存档管理」并定位到这个实例 / 版本。
+    /// 原来的单版本对话框保留为 <see cref="ShowClassicAsync"/>（截图 / 崩溃报告 / 日志），从存档管理工具栏进入。
+    /// </summary>
+    public static Task ShowAsync(string instance, string version) => SaveManagerDialog.ShowAsync(instance, version);
+
+    public static async Task ShowClassicAsync(string instance, string version)
     {
         var api = InProcessApi.Instance;
         var list = UiClass.V(8);
@@ -271,7 +277,7 @@ public static class SavesDialog
     /// context 的 gameDir 从 list_saves 给的 worldDir 反推（worldDir = &lt;gameDir&gt;/saves/&lt;world&gt;），
     /// 这样隔离版本 / 共享存档两种布局都不用在这里再算一遍。
     /// </summary>
-    private static Button PluginActionButton(string instance, string version, string world, string worldDir, PyDict action)
+    internal static Button PluginActionButton(string instance, string version, string world, string worldDir, PyDict action)
     {
         PyDict spec = action.Get("spec") as PyDict ?? new PyDict();
         string id = Py.S(action.Get("id"));
@@ -296,7 +302,7 @@ public static class SavesDialog
     }
 
     /// <summary>把数据包装进某个存档的 datapacks(照 Windows InstallDatapackAsync)。</summary>
-    private static async Task InstallDatapackAsync(string instance, string version, string save)
+    internal static async Task InstallDatapackAsync(string instance, string version, string save)
     {
         var api = InProcessApi.Instance;
         var files = await api.TryCallAsync<List<string>>("get_installed_datapacks", null, new { instance }) ?? new();

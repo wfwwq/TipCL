@@ -446,7 +446,9 @@ public sealed class RollbackOptions
         try
         {
             PyDict cfg = Config.CONFIG.data;
-            if (Py.Truthy(cfg.Get("timemachine.enabled"))) o.Enabled = Py.Truthy(cfg.Get("timemachine.enabled"));
+            // 键存在就按它来（以前写的是 if (Truthy) …，配置成 false 永远关不掉）
+            object? enabled = cfg.Get("timemachine.enabled");
+            if (enabled != null) o.Enabled = Py.Truthy(enabled);
             o.KeepSessions = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_sessions"), (long)o.KeepSessions));
             o.KeepDays = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_days"), (long)o.KeepDays));
             o.ClusterGap = (int)Py.Int(Py.Or(cfg.Get("timemachine.cluster_gap"), (long)o.ClusterGap));
