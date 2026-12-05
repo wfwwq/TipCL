@@ -75,6 +75,22 @@ public class TestIsolationTests
 	}
 
 	[Fact]
+	public void FreshConfigGameDirStaysInsideIsolatedRoot()
+	{
+		// 守卫:新建配置(没有 config.json)时不能去扫各盘根的 .minecraft —— 否则 instances_dir
+		// 会指到用户真实的游戏目录(曾经是 E:\.minecraft,被塞进几百个测试实例与存档)。
+		Assert.Equal("1", Environment.GetEnvironmentVariable("TIPCL_NO_GAMEDIR_SCAN"));
+
+		using TestHome home = new TestHome();
+		Assert.False(File.Exists(Path.Combine(home.Dir, "config.json")), "新的 TestHome 里不该已有 config.json");
+
+		LauncherConfig cfg = new LauncherConfig();
+
+		Assert.True(IsAtOrUnder(cfg.instances_dir, home.Dir),
+			"新建配置的 instances_dir 跑出了隔离目录(多半是扫到了真实 .minecraft):" + cfg.instances_dir);
+	}
+
+	[Fact]
 	public void JsonWritesLandInIsolatedRootNotInRealUserDir()
 	{
 		using TestHome home = new TestHome();

@@ -31,6 +31,9 @@ internal static class TestIsolation
 		// (例如 PhoneLink.StatePath 走 ResolveRoot(),其余多数走 ROOT)。
 		Environment.SetEnvironmentVariable("TIPCL_HOME", dir);
 		Utils.SetRoot(dir);
+		// 新建配置时 GameDirDetector 会扫各固定盘根的 .minecraft,把 instances_dir 指到用户真实的
+		// 游戏目录(例如 E:\.minecraft),测试实例与存档就写进去了、还会被上一轮残留干扰。测试里一律关掉。
+		Environment.SetEnvironmentVariable("TIPCL_NO_GAMEDIR_SCAN", "1");
 		AppDomain.CurrentDomain.ProcessExit += delegate
 		{
 			try { Directory.Delete(dir, recursive: true); }

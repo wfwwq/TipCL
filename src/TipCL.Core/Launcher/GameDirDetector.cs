@@ -12,8 +12,16 @@ namespace TipCL.Core.Launcher;
 /// </summary>
 internal static class GameDirDetector
 {
+	/// <summary>设为 "1" 时不扫描（测试程序集的模块初始化器会设它）：否则测试新建配置时会把
+	/// instances_dir 指到真实的 X:\.minecraft，测试实例与存档就写进用户的游戏目录里了。</summary>
+	internal const string DisableEnvVar = "TIPCL_NO_GAMEDIR_SCAN";
+
 	public static string FindExisting()
 	{
+		if (Environment.GetEnvironmentVariable(DisableEnvVar) == "1")
+		{
+			return null;
+		}
 		string own = OwnGameDir();
 		string weak = null;
 		foreach (string item in Candidates())
