@@ -418,7 +418,7 @@ public class AiPreflightTests
             var runner = new ToolRunner(new NfFakeApi()) { PermissionMode = "default" }; // 没接 Confirm:只读照样能跑
             var call = new ToolCall("f1", "preflight_check", PyDict.Of("instance", t.Name, "memory_mb", 4096L));
             string text = await runner.RunAsync(call);
-            Assert.Equal(ToolCallStatus.COMPLETED, call.status);
+            Assert.True(call.status == ToolCallStatus.COMPLETED, "status=" + call.status + " text=" + text);
             Assert.Contains("\"version\": \"1.20.1\"", text);
             Assert.DoesNotContain("java_auto_download", text);
             Assert.DoesNotContain("memory_exceeds", text);

@@ -1,4 +1,4 @@
-# 时光机真机验收的入口：构建并运行 windos/tools/tm-accept（net48 控制台，引用 WPF 版 TipCL）。
+﻿# 时光机真机验收的入口：构建并运行 windos/tools/tm-accept（net48 控制台，引用 WPF 版 TipCL）。
 # 原存档默认是 C:\Users\Administrator\.capy\work\tm-lz4\saves\tm3（只读），副本写到 -Instance 下。
 param(
     [string]$Command = "run",
