@@ -232,6 +232,13 @@ export function createTipcl(cfg) {
       /** @param {(key: string, value: any) => void} fn */
       onChange: (fn) => hub.on('config.changed', (d) => fn(d?.key, d?.value)),
     },
+    /** PLUGIN-UI-EXT：插件设置（ctx.settings 声明的那份值；password 字段对插件自己的页面也是明文）。 */
+    settings: {
+      get: (key) => call('settings.get', key == null ? {} : { key: String(key) }),
+      set: (key, value) => call('settings.set', (key && typeof key === 'object') ? { values: key } : { key: String(key), value }),
+      /** @param {(e: {changes: Record<string, any>, values: Record<string, any>, source: 'ui' | 'plugin'}) => void} fn */
+      onChange: (fn) => hub.on('settings.changed', fn),
+    },
     nav: {
       /** Plugin page id (this plugin's) or built-in page id (`launch`, `ai`, ...) */
       open: (page) => call('ui.openPage', { page }),

@@ -39,7 +39,8 @@ function permittedTopic(plugin, topic) {
   if (topic === 'theme.changed' || topic === 'plugins.changed' || topic === 'app.ready') return true;
   if (topic === 'tasks.cancel') return plugin.can('tasks');
   if (topic.startsWith('ai.')) return plugin.can('ai.sessions');
-  if (topic === 'credentials.updated' || topic === 'config.changed' || topic === 'ui.action') return false; // always targeted
+  if (topic === 'credentials.updated' || topic === 'config.changed' || topic === 'ui.action'
+    || topic === 'settings.changed' || topic === 'settings.button') return false; // always targeted (PLUGIN-UI-EXT: settings.*)
   return plugin.can('launcher');
 }
 

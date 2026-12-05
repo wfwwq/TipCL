@@ -76,7 +76,7 @@ public sealed partial class PluginsPage : PageBase
 			Child = Ui.H(0.0, _tInstalled, _tMarket),
 			HorizontalAlignment = HorizontalAlignment.Left
 		}, 0);
-		head.Add(Ui.H(6.0, Ui.Btn(I18n.L("从文件安装"), BtnKind.Normal, delegate
+		head.Add(Ui.H(6.0, new PluginSlotHost(PluginSlotHost.PluginsToolbar, () => new Dictionary<string, object?> { ["tab"] = _tab.ToString().ToLowerInvariant() }), Ui.Btn(I18n.L("从文件安装"), BtnKind.Normal, delegate
 		{
 			string path = Dlg.PickFile(I18n.L("插件包") + " (*.zip)|*.zip", I18n.L("选择插件包"));
 			if (path != null)

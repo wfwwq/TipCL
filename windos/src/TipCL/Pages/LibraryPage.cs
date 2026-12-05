@@ -162,7 +162,9 @@ public sealed class LibraryPage : PageBase
 		_folderPath.SetResourceReference(TextBlock.ForegroundProperty, (object)"B.InkMuted");
 		TextBlock h = Ui.Txt(I18n.L("文件夹列表"), 18.0, bold: true);
 		h.FontWeight = FontWeights.ExtraBold;
-		Border left = Ui.Card(Ui.V(10.0, h, _folderPath, _folders, Ui.Sep(), Ui.Txt(I18n.L("添加或导入"), 13.0, bold: true), add, pack, create, migrate), 14.0);
+		Border left = Ui.Card(Ui.V(10.0, h, _folderPath, _folders, Ui.Sep(), Ui.Txt(I18n.L("添加或导入"), 13.0, bold: true), add, pack, create, migrate,
+			// PLUGIN-UI-EXT：当前实例卡片挂载点（library.card），context.instance = 当前选中的实例
+			new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryCard, () => new Dictionary<string, object?> { ["instance"] = _folder })), 14.0);
 		// 左栏随窗口比例伸缩，窄窗不挤右栏（2026-11-07 用户反馈：420 固定宽在窄窗占比过大）
 		// 宽度交给网格列(默认布局里 folders 占 4/12):不再写死 MinWidth/MaxWidth。
 		// 原来 300/380 的夹逼在窄窗或 150% 缩放下会让左栏被裁,文件夹行看起来"没闭合"。
@@ -188,6 +190,10 @@ public sealed class LibraryPage : PageBase
 		subHead.TextWrapping = TextWrapping.Wrap;
 		head.Add(h2.VCenter(), 0, 0);
 		head.Add(_count.VCenter().M(10.0, 0.0, 10.0, 0.0), 0, 1);
+		// PLUGIN-UI-EXT：实例库工具栏挂载点（library.toolbar），占空着的 * 列、靠右
+		TipCL.Pages.Plugins.PluginSlotHost libSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryToolbar, () => new Dictionary<string, object?> { ["instance"] = _folder });
+		libSlot.HorizontalAlignment = HorizontalAlignment.Right;
+		head.Add(libSlot.M(8.0, 0.0, 0.0, 0.0), 0, 2);
 		head.Add(_search.VCenter(), 0, 3);
 		head.Add(detail.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
 		head.Add(refresh.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 5);
@@ -1090,6 +1096,8 @@ public sealed class LibraryPage : PageBase
 				Toast(I18n.L("已删除"), instance, ToastKind.Success);
 			}
 		});
+		// PLUGIN-UI-EXT：插件挂在实例右键菜单（menu.library.card）上的项
+		TipCL.Pages.Plugins.PluginSlotHost.AppendMenu(menu, TipCL.Pages.Plugins.PluginSlotHost.MenuLibraryCard, () => new Dictionary<string, object?> { ["instance"] = instance });
 		menu.PlacementTarget = anchor;
 		menu.IsOpen = true;
 		void Item(string head, Func<Task> act)

@@ -87,7 +87,8 @@ public sealed class DownloadPage : PageBase
 		Grid top = Ui.G(null, "*,Auto");
 		top.Margin = new Thickness(22.0, 16.0, 22.0, 12.0);
 		top.Add(segRail, 0);
-		top.Add(task.VCenter(), 0, 1);
+		// PLUGIN-UI-EXT：下载页工具栏挂载点（download.toolbar），在「任务」按钮左边
+		top.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.DownloadToolbar), task).VCenter(), 0, 1);
 		_shell.Add(top, 0);
 		_shell.Add(_host, 1);
 		// R35 真机修复(win-fix2):编辑「下载」页时,编辑条要在**内容区顶部**(效果图 layout3.html .bodyA > .ebar),

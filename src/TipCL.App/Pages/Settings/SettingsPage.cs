@@ -219,7 +219,8 @@ public sealed partial class SettingsPage : PageBase
 
     private readonly List<(Border Pill, TextBlock Text)> _nav = new();
     // R32-LINMORE:7 → 8 —— 第 8 个内层视图「布局」对标 Windows SettingsPage.LayoutView(SettingsLayoutPage.cs)
-    private readonly Control?[] _views = new Control?[8];
+    // PLUGIN-UI-EXT:8 → 9 —— 第 9 个内层视图「插件设置」(SettingsPage.PluginSettings.cs,对齐 Windows PluginSettingsView=8)
+    private readonly Control?[] _views = new Control?[9];
     private readonly ContentControl _view = new() { Focusable = false };
     private PageBase? _sub;
 
@@ -402,6 +403,8 @@ public sealed partial class SettingsPage : PageBase
         var nav = UiClass.V(2,
             NavBtn(0, I18nCore.Tr("通用")), NavBtn(1, I18nCore.Tr("账号")), NavBtn(2, "Java"), NavBtn(3, I18nCore.Tr("下载与网络")),
             NavBtn(4, I18nCore.Tr("服务器")), NavBtn(5, I18nCore.Tr("游戏时长")), NavBtn(6, I18nCore.Tr("反馈与关于")), NavBtn(LayoutView, I18nCore.Tr("布局")),
+            PluginSettingsNavBtn(), // PLUGIN-UI-EXT:第 9 项「插件设置」,无插件分区时隐藏
+            new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.SettingsToolbar, () => TipCL.Core.PyDict.Of("section", _navSelected)) { Margin = new Thickness(8, 6, 0, 0) }, // PLUGIN-UI-EXT:settings.toolbar
             _saveState.M(12, 10, 0, 0));
         nav.Margin = new Thickness(12, 16, 0, 12);
 
@@ -433,6 +436,7 @@ public sealed partial class SettingsPage : PageBase
         WireAutoSave();
         Select(0);
         AttachedToVisualTree += (_, _) => Run(LoadAsync, "设置加载失败");
+        AttachedToVisualTree += (_, _) => RefreshPluginSettingsNav(); // PLUGIN-UI-EXT
         DetachedFromVisualTree += (_, _) => FlushSave();
     }
 
@@ -510,6 +514,11 @@ public sealed partial class SettingsPage : PageBase
         if (i == LayoutView)
         {
             _views[LayoutView] = BuildLayoutView();
+        }
+        // PLUGIN-UI-EXT:「插件设置」每次进来按当前运行中插件的注册重建
+        if (i == PluginSettingsView)
+        {
+            _views[PluginSettingsView] = BuildPluginSettingsView();
         }
         _view.Content = _views[i];
     }

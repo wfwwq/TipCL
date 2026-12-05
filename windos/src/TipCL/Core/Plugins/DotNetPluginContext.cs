@@ -68,7 +68,7 @@ internal static class DotNetPluginLoader
 
 /// <summary>.NET 插件拿到的上下文。大部分能力直接转到 <see cref="PluginHostApi.Invoke"/>（同一套权限检查）。</summary>
 
-internal sealed class DotNetPluginContext : IPluginContext, IPluginLogger, IPluginLlm, IPluginCredentials, IPluginSessions, IPluginConfig, IPluginUi
+internal sealed partial class DotNetPluginContext : IPluginContext, IPluginLogger, IPluginLlm, IPluginCredentials, IPluginSessions, IPluginConfig, IPluginUi, IPluginSettings
 {
 	private readonly PluginManager _mgr;
 
@@ -218,6 +218,7 @@ internal sealed class DotNetPluginContext : IPluginContext, IPluginLogger, IPlug
 				}
 			}
 		}
+		DispatchUiExt(topic, data);
 		if (topic == "config.changed" && data is PyDict d)
 		{
 			List<Action<string, object>> ch;

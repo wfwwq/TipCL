@@ -160,6 +160,11 @@ public partial class MainWindow : Window
 		base.Title = I18n.L("TipCL 启动器");
 		ThemeBtn.ToolTip = I18n.L("切换深色 / 浅色");
 		AiBtn.ToolTip = I18n.L("AI 助手") + " Ctrl+K";
+		// PLUGIN-UI-EXT：标题栏挂载点（titlebar），只显示图标，放在 AI 按钮左边
+		if (AiBtn.Parent is Panel tbPanel)
+		{
+			tbPanel.Children.Insert(tbPanel.Children.IndexOf(AiBtn), new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.TitleBar, null, iconOnly: true));
+		}
 		// 可访问性：纯图标按钮给屏幕阅读器一个名字；标题栏按钮可 Tab 到达（XAML 里 IsTabStop=True）
 		System.Windows.Automation.AutomationProperties.SetName(AiBtn, I18n.L("AI 助手"));
 		System.Windows.Automation.AutomationProperties.SetName(MinBtn, I18n.L("最小化"));

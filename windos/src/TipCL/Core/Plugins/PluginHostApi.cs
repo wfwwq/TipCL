@@ -229,7 +229,7 @@ public sealed class PluginHostApi
 		case "ui.register":
 		{
 			string kind = Py.S(prm.Get("kind"));
-			if (!new[] { "page", "aiView", "dashCard", "block", "overlay", "settings", "action" }.Contains(kind))
+			if (!new[] { "page", "aiView", "dashCard", "block", "overlay", "settings", "action", PluginSettingsMenu.SettingsSectionKind, PluginSettingsMenu.SettingsPageKind }.Contains(kind))
 			{
 				throw new PluginRpcException("invalid_params", "未知 UI 类型：" + kind);
 			}
@@ -241,6 +241,84 @@ public sealed class PluginHostApi
 			Need(plugin, PluginPermissions.Ui);
 			_mgr.UnregisterUi(plugin, Py.S(prm.Get("kind")), Py.S(prm.Get("id")));
 			return null;
+		// ── PLUGIN-UI-EXT：按钮挂载点（与 src/ 的 v2 §1.1 ui.actions.* 同名同参） ──
+		case "ui.actions.register":
+		{
+			Need(plugin, PluginPermissions.Ui);
+			PyDict spec = (prm.Get("action") as PyDict) ?? throw new PluginRpcException("invalid_params", "缺少 action");
+			string aid = Py.S(spec.Get("id")).Trim();
+			if (aid.Length == 0)
+			{
+				throw new PluginRpcException("invalid_params", "缺少 action.id");
+			}
+			if (PluginSlots.Of(spec).Length == 0)
+			{
+				throw new PluginRpcException("invalid_params", "缺少 action.slot");
+			}
+			if (_mgr.FindUi(plugin, "action", aid) != null)
+			{
+				throw new PluginRpcException("conflict", "按钮 id 在本插件里已存在：" + aid);
+			}
+			_mgr.RegisterUi(plugin, "action", spec);
+			return null;
+		}
+		case "ui.actions.update":
+			Need(plugin, PluginPermissions.Ui);
+			_mgr.UpdateAction(plugin, Py.S(prm.Get("id")).Trim(), (prm.Get("patch") as PyDict) ?? new PyDict());
+			return null;
+		case "ui.actions.unregister":
+		{
+			Need(plugin, PluginPermissions.Ui);
+			string aid = Py.S(prm.Get("id")).Trim();
+			if (aid.Length == 0)
+			{
+				throw new PluginRpcException("invalid_params", "缺少 id");
+			}
+			_mgr.UnregisterUi(plugin, "action", aid);
+			return null;
+		}
+		// ── PLUGIN-UI-EXT：插件设置（ctx.settings.*）。不需要额外权限：只读写插件自己的值 ──
+		case "settings.register":
+		{
+			string skind = Py.S(prm.Get("kind"));
+			if (!PluginManager.IsSettingsKind(skind))
+			{
+				throw new PluginRpcException("invalid_params", "kind 只能是 settingsSection / settingsPage");
+			}
+			_mgr.RegisterUi(plugin, skind, (prm.Get("spec") as PyDict) ?? new PyDict());
+			return _mgr.SettingsValues(plugin);
+		}
+		case "settings.unregister":
+		{
+			string skind = Py.S(prm.Get("kind"));
+			if (!PluginManager.IsSettingsKind(skind))
+			{
+				throw new PluginRpcException("invalid_params", "kind 只能是 settingsSection / settingsPage");
+			}
+			string sid = (skind == PluginSettingsMenu.SettingsPageKind) ? PluginSettingsSchema.PageId : Py.S(prm.Get("id")).Trim();
+			_mgr.UnregisterUi(plugin, skind, sid);
+			return null;
+		}
+		case "settings.get":
+		{
+			PyDict all = _mgr.SettingsValues(plugin);
+			string gkey = Py.S(prm.Get("key"));
+			return (gkey.Length == 0) ? all : all.Get(gkey);
+		}
+		case "settings.set":
+		{
+			PyDict changes = prm.Get("values") as PyDict;
+			if (changes == null)
+			{
+				string skey = Py.S(prm.Get("key")).Trim();
+				if (skey.Length == 0)
+				{
+					throw new PluginRpcException("invalid_params", "缺少 key 或 values");
+				}
+				changes = PyDict.Of(skey, prm.Get("value"));
+			}
+			return _mgr.SetSettings(plugin, changes, fromUi: false);
+		}
 		case "ui.toast":
 			Need(plugin, PluginPermissions.Ui);
 			_mgr.UiRequest(plugin, "toast", PyDict.Of("text", Py.S(prm.Get("text")), "toastKind", Py.S(Py.Or(prm.Get("kind"), "info"))), wait: false);

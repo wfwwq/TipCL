@@ -64,8 +64,80 @@ export interface DashCardSpec extends UiSpecBase { view: string; defaultW?: numb
 export interface BlockSpec extends UiSpecBase { view: string; group?: string }
 export interface OverlaySpec { id: string; view: string; width: number; height: number; anchor?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | string; margin?: number; clickThrough?: boolean; visible?: boolean }
 export interface ActionSpec { id: string; label: string; where: 'instance' | 'launch' | 'tray' | 'ai.input'; icon?: string }
-/** 动作槽（v2 §1.1）：目前只有 `saves.world.row`（存档管理的世界行）。 */
-export interface ActionSlotSpec { id: string; slot: 'saves.world.row' | string; label?: string; icon?: string; order?: number }
+/** 动作槽（v2 §1.1）。PLUGIN-UI-EXT 起与 {@link ButtonSpec} 相同，保留这个名字只为兼容。 */
+export type ActionSlotSpec = ButtonSpec;
+
+// ─────────────────────────── PLUGIN-UI-EXT（docs/plugins/插件界面扩展API.md，两版同一份） ───────────────────────────
+
+/** 按钮挂载点。宿主未知的 slot 会被拒（invalid_args）。本版没有的界面位置照样能注册，只是不显示。 */
+export type ButtonSlot =
+  | 'titlebar' | 'launch.actions' | 'library.toolbar' | 'library.card' | 'instance.toolbar'
+  | 'download.toolbar' | 'plugins.toolbar' | 'settings.toolbar' | 'saves.toolbar' | 'saves.world.row'
+  | 'ai.input' | 'menu.library.card' | 'menu.plugins.card' | 'menu.world' | 'tray'
+  /** 不出现在固定位置，只能被用户拖进自定义布局 */
+  | 'layout';
+
+export interface ButtonSpec {
+  /** 本插件内唯一 */
+  id: string;
+  slot: ButtonSlot | (string & {});
+  label?: string;
+  /** 单个字形字符或插件目录内的图片路径 */
+  icon?: string;
+  tooltip?: string;
+  /** 默认 100，越小越靠前 */
+  order?: number;
+  enabled?: boolean;
+  visible?: boolean;
+  badge?: string;
+  /** 点击回调（不发给宿主）；context 含 slot 与该位置的上下文（如 instance） */
+  onClick?: (context: { slot: string; [k: string]: any }) => any;
+}
+export type ButtonPatch = Partial<Pick<ButtonSpec, 'label' | 'icon' | 'tooltip' | 'order' | 'enabled' | 'visible' | 'badge'>>;
+
+/** 可 await 的撤销函数：`const off = ctx.ui.actions.register(...)`；`off.dispose()` 或 `(await off)()`。 */
+export type Registration = Promise<Dispose> & { dispose: Dispose };
+
+export type SettingsFieldType = 'switch' | 'text' | 'password' | 'textarea' | 'number' | 'slider' | 'select' | 'button' | 'label';
+export interface SettingsField {
+  /** label 之外的类型必填 */
+  key?: string;
+  type: SettingsFieldType | 'boolean' | 'string' | 'integer' | 'dropdown' | 'enum' | (string & {});
+  label?: string;
+  description?: string;
+  default?: any;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  integer?: boolean;
+  maxLength?: number;
+  /** select：['a','b'] 或 [{value, label}] */
+  options?: (string | number | { value: any; label?: string })[];
+  /** button 字段的按钮文字 */
+  buttonText?: string;
+  disabled?: boolean;
+  /** button 字段的点击回调（不发给宿主） */
+  onClick?: (e: { key: string; section: string; values: Record<string, any> }) => any;
+}
+export interface SettingsSectionSpec { id: string; title?: string; description?: string; icon?: string; order?: number; fields: SettingsField[] }
+export interface SettingsPageSpec { title?: string; description?: string; width?: number; height?: number; sections?: { title?: string; description?: string; fields: SettingsField[] }[]; fields?: SettingsField[] }
+export interface SettingsChange { key?: string; value?: any; changes: Record<string, any>; values: Record<string, any>; source: 'ui' | 'plugin' }
+export interface SettingsService {
+  /** 启动器设置页「插件设置」里的一个分组 */
+  section(spec: SettingsSectionSpec): Registration;
+  /** 插件卡片「⋯ → 插件设置」打开的独立设置窗口（每个插件一个） */
+  page(spec: SettingsPageSpec): Registration;
+  get(): Promise<Record<string, any>>;
+  get<T = any>(key: string): Promise<T>;
+  /** 最近一次已知的全部值（同步） */
+  values(): Record<string, any>;
+  set(key: string, value: any): Promise<Record<string, any>>;
+  set(values: Record<string, any>): Promise<Record<string, any>>;
+  onChange(fn: (e: SettingsChange) => void): Dispose;
+  onChange(key: string, fn: (e: SettingsChange) => void): Dispose;
+  onButton(key: string, fn: (e: { key: string; section: string; values: Record<string, any> }) => any): Dispose;
+}
 
 // ─────────────────────────── host side ───────────────────────────
 
@@ -211,13 +283,17 @@ export interface PluginContext {
     overlay(spec: OverlaySpec): Dispose;
     settings(spec: { view: string }): Dispose;
     action(spec: ActionSpec, handler: (context: any) => void): Dispose;
-    /** 运行时动作槽注册（等价于 manifest `contributes.actions`）；id 重复 → conflict。 */
+    /** 运行时按钮挂载点注册（等价于 manifest `contributes.actions`）；id 重复 → conflict。 */
     actions: {
-      register(spec: ActionSlotSpec): Promise<void>;
+      register(spec: ButtonSpec): Registration;
+      /** 只能改 label / icon / tooltip / order / enabled / visible / badge */
+      update(id: string, patch: ButtonPatch): Promise<void>;
       unregister(id: string): Promise<void>;
     };
-    /** 动作槽按钮被点击（宿主定向发 `ui.action`，不等待插件返回）。 */
-    onAction(fn: (e: { type: 'ui.action'; action: string; slot: string; context: { instance: string; version: string; gameDir: string; world: string; worldDir: string } }) => void): Dispose;
+    /** = actions.register({...spec, onClick}) */
+    button(spec: Omit<ButtonSpec, 'onClick'>, onClick?: ButtonSpec['onClick']): Registration;
+    /** 按钮被点击（宿主定向发 `ui.action`，不等待插件返回）。context 随 slot 不同，世界行上含 instance / version / gameDir / world / worldDir。 */
+    onAction(fn: (e: { type: 'ui.action'; action: string; slot: string; context: { slot?: string; instance?: string; version?: string; gameDir?: string; world?: string; worldDir?: string; [k: string]: any } }) => void): Dispose;
     toast(text: string, kind?: 'info' | 'success' | 'warn' | 'error'): Promise<void>;
     confirm(title: string, text: string, opts?: { ok?: string; cancel?: string }): Promise<boolean>;
     prompt(title: string, text: string, opts?: { placeholder?: string; default?: string }): Promise<string | null>;
@@ -227,6 +303,8 @@ export interface PluginContext {
     onEvent(fn: (e: { kind: string; id: string; event: string; data: any }) => void): Dispose;
     viewUrl(view: string, kind?: string, id?: string): string;
   };
+  /** PLUGIN-UI-EXT 插件设置（宿主原生渲染、宿主持久化） */
+  settings: SettingsService;
   /** DSH compat: unknown properties resolve like ctx.get(name) */
   [service: string]: any;
 }
@@ -261,6 +339,7 @@ export interface Tipcl {
   llm: { providers(): Promise<{ id: string; name: string }[]>; models(provider: string): Promise<{ id: string; name?: string }[]> };
   credentials: { status(): Promise<Record<string, { configured: boolean }>>; set(name: string, value: string | null): Promise<void>; onChange(fn: (d: { name: string; configured: boolean }) => void): Dispose };
   config: { get(): Promise<Record<string, any>>; set(key: string, value: any): Promise<void>; onChange(fn: (key: string, value: any) => void): Dispose };
+  settings: { get(key?: string): Promise<any>; set(key: string | Record<string, any>, value?: any): Promise<Record<string, any>>; onChange(fn: (e: SettingsChange) => void): Dispose };
   nav: { open(page: string): Promise<void> };
   ui: { toast(text: string, kind?: string): Promise<void>; confirm(title: string, text: string, opts?: any): Promise<boolean>; prompt(title: string, text: string, opts?: any): Promise<string | null>; openExternal(url: string): Promise<void> };
   overlay: { update(patch: { visible?: boolean; width?: number; height?: number; anchor?: string; clickThrough?: boolean }): Promise<void> };

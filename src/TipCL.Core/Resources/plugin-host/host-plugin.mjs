@@ -12,7 +12,7 @@ import { AsyncQueue, HostError, pageTokenFor, toBase64, toJsonSchema, topicMatch
 
 /** Service names the host itself provides to every plugin (cannot be overridden by `ctx.provide`). */
 export const BUILTIN_SERVICES = ['llm', 'credentials', 'sessions', 'attachments', 'tools', 'connection', 'presets',
-  'launcher', 'events', 'hooks', 'config', 'ui', 'logger', 'paths'];
+  'launcher', 'events', 'hooks', 'config', 'ui', 'settings', 'logger', 'paths'];
 
 // ── Scope: a stack of disposers, disposed in reverse order ───────────────
 
@@ -415,14 +415,35 @@ export function createContext(plugin, scope) {
       return () => { plugin.actions.delete(spec.id); offAction?.(); off(); };
     },
     /**
-     * 运行时动作槽注册（v2 §1.1，等价于 manifest `contributes.actions`）。
-     * 只支持宿主已开的槽（目前 `saves.world.row`）；同一插件里 id 重复会被宿主拒成 conflict。
-     * @param {{ id: string, slot: string, label?: string, icon?: string, order?: number }} spec
+     * 运行时动作槽 / 按钮挂载点注册（v2 §1.1 + PLUGIN-UI-EXT，与 Windows 版同名同参；slot 表见 docs/plugins/插件界面扩展API.md）。
+     * 同一插件里 id 重复会被宿主拒成 conflict。register 可带 `onClick`（函数不会发给宿主）；
+     * 返回「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+     * @param {{ id: string, slot: string, label?: string, icon?: string, tooltip?: string, order?: number, enabled?: boolean, visible?: boolean, badge?: string, onClick?: (context: any) => any }} spec
      */
     actions: {
-      register: (spec) => plugin.request('ui.actions.register', { action: spec }),
+      register(spec) {
+        const { onClick, ...wire } = spec ?? {};
+        const id = String(wire.id ?? '');
+        // 点击走定向 ui.action 事件；onClick 只是按 id 过滤的 ui.onAction
+        const offClick = typeof onClick === 'function'
+          ? ui.onAction((e) => { if (e?.action === id) return onClick(e.context ?? {}); })
+          : null;
+        const p = plugin.request('ui.actions.register', { action: wire });
+        p.catch(() => { offClick?.(); });
+        const off = track(() => {
+          offClick?.();
+          return plugin.request('ui.actions.unregister', { id }).catch(() => {});
+        }, `ui.actions ${id}`);
+        const ret = Object.assign(p.then(() => off), { dispose: off });
+        ret.catch(() => {}); // 不 await 时不算未处理的 rejection；await 的人照样拿到错误
+        return ret;
+      },
+      /** 只能改 label / icon / tooltip / order / enabled / visible / badge */
+      update: (id, patch) => plugin.request('ui.actions.update', { id, patch: patch ?? {} }),
       unregister: (id) => plugin.request('ui.actions.unregister', { id }),
     },
+    /** `ui.actions.register` 的简写：`ui.button({ id, slot, label }, onClick)`。 */
+    button(spec, onClick) { return ui.actions.register({ ...spec, ...(onClick ? { onClick } : {}) }); },
     /**
      * 动作槽按钮被点击：宿主定向发 `ui.action` 通知（不等待插件返回）。
      * @param {(e: { type: 'ui.action', action: string, slot: string, context: any }) => void} fn
@@ -475,7 +496,9 @@ export function createContext(plugin, scope) {
     state: (opts = {}) => plugin.request('worlds.state', opts),
   };
 
-  const builtins = { llm, credentials, sessions, tasks, worlds, attachments, tools, connection, presets, launcher, events, hooks, config, ui, logger, paths };
+  const settings = createSettingsService(plugin, track, events);
+
+  const builtins = { llm, credentials, sessions, tasks, worlds, attachments, tools, connection, presets, launcher, events, hooks, config, ui, settings, logger, paths };
 
   const ctx = {
     id: plugin.id,
@@ -484,7 +507,7 @@ export function createContext(plugin, scope) {
     version: plugin.version,
     paths,
     logger,
-    tools, presets, connection, attachments, launcher, events, hooks, config, ui, tasks, worlds,
+    tools, presets, connection, attachments, launcher, events, hooks, config, ui, settings, tasks, worlds,
     /** Ask TipCL to unload and load this plugin again (DESIGN §4 `plugin.reload`); resolves once the request is accepted. */
     reload: () => plugin.request('plugin.reload', {}),
     /** @param {() => (void | (() => any))} setup @param {string} [label] */
@@ -634,6 +657,118 @@ function normalizeMessage(m) {
 }
 
 /** Sessions service: synchronous mirror reads + async chat control (needs `ai.sessions`). */
+/**
+ * PLUGIN-UI-EXT 插件设置（ctx.settings）：宿主原生渲染、宿主持久化。插件侧 API 与 Windows 版逐项一致：
+ * - `section(spec)`：注入启动器设置页「插件设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
+ * - `page(spec)`：插件卡片「⋯ → 插件设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
+ * - 字段 `{key, type, label?, description?, default?, ...}`，type 见 PluginSettingsSchema.Types；button 字段可带 `onClick`。
+ * 本版的通知走定向事件 settings.changed / settings.button（PluginTopics.Targeted），不是 Windows 版的 plugin.settings* 通知。
+ * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+ */
+function createSettingsService(plugin, track, events) {
+  plugin.settingsValues = plugin.settingsValues ?? {};
+  /** @type {Map<string, Set<Function>>} */
+  const buttons = new Map();
+  /** @type {Set<Function>} */
+  const listeners = new Set();
+  let wired = false;
+  // 第一次需要时才订阅（订阅会触发 events.subscribe RPC）；插件停用时随 scope 一起撤销
+  const wire = () => {
+    if (wired) return;
+    wired = true;
+    events.on('settings.changed', (p) => {
+      if (p?.values && typeof p.values === 'object') plugin.settingsValues = p.values;
+      const e = { changes: p?.changes ?? {}, values: { ...plugin.settingsValues }, source: p?.source ?? 'ui' };
+      for (const fn of [...listeners]) {
+        try { const r = fn(e); r?.catch?.((err) => emitLog(plugin.id, 'error', `settings listener: ${err?.stack ?? err}`)); } catch (err) { emitLog(plugin.id, 'error', `settings listener: ${err?.stack ?? err}`); }
+      }
+    });
+    events.on('settings.button', (p) => {
+      const key = String(p?.key ?? '');
+      if (p?.values && typeof p.values === 'object') plugin.settingsValues = p.values;
+      const e = { key, section: p?.section ?? '', values: { ...plugin.settingsValues } };
+      for (const fn of [...(buttons.get(key) ?? [])]) {
+        Promise.resolve().then(() => fn(e)).catch((err) => emitLog(plugin.id, 'error', `settings button ${key}: ${err?.stack ?? err}`));
+      }
+    });
+  };
+  const addButton = (key, fn) => {
+    wire();
+    let set = buttons.get(key);
+    if (!set) buttons.set(key, (set = new Set()));
+    set.add(fn);
+    return () => { set.delete(fn); if (!set.size && buttons.get(key) === set) buttons.delete(key); };
+  };
+  const strip = (fields, offs) => (Array.isArray(fields) ? fields : []).map((f) => {
+    if (!f || typeof f !== 'object') return f;
+    const { onClick, ...rest } = f;
+    if (typeof onClick === 'function' && rest.key) offs.push(addButton(String(rest.key), onClick));
+    return rest;
+  });
+  const register = (kind, spec) => {
+    const src = spec ?? {};
+    /** @type {(() => void)[]} */ const offs = [];
+    const wireSpec = { ...src };
+    if (kind === 'settingsPage') {
+      if (Array.isArray(src.sections)) wireSpec.sections = src.sections.map((g) => ({ ...g, fields: strip(g?.fields, offs) }));
+      if (src.fields) wireSpec.fields = strip(src.fields, offs);
+    } else {
+      wireSpec.fields = strip(src.fields, offs);
+    }
+    const id = kind === 'settingsPage' ? 'main' : String(src.id ?? '');
+    const p = plugin.request('settings.register', { kind, spec: wireSpec }).then((v) => {
+      if (v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    });
+    plugin.pending.push(p.catch((err) => {
+      offs.forEach((f) => f());
+      const msg = `settings ${kind} ${id}: ${err?.code ?? ''} ${err?.message ?? err}`;
+      plugin.loadErrors.push(msg);
+      emitLog(plugin.id, 'warn', msg);
+    }));
+    const off = track(() => {
+      offs.forEach((f) => f());
+      return plugin.request('settings.unregister', { kind, id }).catch(() => {});
+    }, `settings ${kind} ${id}`);
+    const ret = Object.assign(p.then(() => off), { dispose: off });
+    ret.catch(() => {});
+    return ret;
+  };
+  return {
+    section: (spec) => register('settingsSection', spec),
+    page: (spec) => register('settingsPage', spec),
+    /** 读值：不给 key 返回全部（含默认值）。password 字段给插件自己的是明文。 */
+    async get(key) {
+      const v = await plugin.request('settings.get', key == null ? {} : { key: String(key) });
+      if (key == null && v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    },
+    /** 最近一次已知的全部值（同步、不走 RPC）。 */
+    values: () => ({ ...plugin.settingsValues }),
+    /** `set(key, value)` 或 `set({k: v, ...})`；值为 null 恢复默认。返回保存后的全部值。 */
+    async set(key, value) {
+      const prm = (key && typeof key === 'object') ? { values: key } : { key: String(key), value };
+      const v = await plugin.request('settings.set', prm);
+      if (v && typeof v === 'object') plugin.settingsValues = v;
+      return v;
+    },
+    /**
+     * 值变化（设置界面保存或插件自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
+     * fn({ key?, value?, changes, values, source: 'ui' | 'plugin' })
+     */
+    onChange(a, b) {
+      wire();
+      const key = typeof a === 'string' ? a : null;
+      const fn = typeof a === 'function' ? a : b;
+      const wrapped = key == null ? fn : (e) => { if (Object.prototype.hasOwnProperty.call(e.changes ?? {}, key)) return fn({ ...e, key, value: e.changes[key] }); };
+      listeners.add(wrapped);
+      return track(() => listeners.delete(wrapped), `settings.onChange ${key ?? '*'}`);
+    },
+    /** button 字段被点击：`onButton(key, ({key, section, values}) => ...)`。 */
+    onButton(key, fn) { return track(addButton(String(key), fn), `settings.onButton ${key}`); },
+  };
+}
+
 function createSessionsService(plugin, track) {
   const host = plugin.host;
   const mirror = host.mirror;

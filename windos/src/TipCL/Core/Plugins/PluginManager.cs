@@ -69,7 +69,7 @@ public sealed class UiContribution
 /// 插件系统中枢：发现、启停、加载顺序、Node 宿主、事件转发、UI 贡献、确认请求。
 /// 单例 <see cref="Instance"/>，由 <see cref="StartGlobal"/> 在内核启动后（后台）创建。
 /// </summary>
-public sealed class PluginManager
+public sealed partial class PluginManager
 {
 	public static PluginManager Instance { get; private set; }
 
@@ -1247,6 +1247,8 @@ public sealed class PluginManager
 
 	public void RegisterUi(string plugin, string kind, PyDict spec, bool fromManifest = false)
 	{
+		// PLUGIN-UI-EXT：action / settingsSection / settingsPage 先按 schema 规整（manifest 与运行时同一口径）
+		spec = NormalizeUiSpec(kind, spec ?? new PyDict());
 		string id = Py.S(spec.Get("id"));
 		if (kind == "settings")
 		{

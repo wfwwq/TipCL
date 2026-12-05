@@ -143,6 +143,9 @@ public sealed class LibraryPage : PageBase
         head.Add(h2, 0, 0).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
         _count.Margin = new Thickness(10, 0, 10, 0);
         head.Add(_count, 0, 1);
+        // PLUGIN-UI-EXT：library.toolbar 挂载点占原来空着的 * 列，靠右贴着搜索框
+        var libSlot = new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LibraryToolbar, () => TipCL.Core.PyDict.Of("instance", _folder ?? "")) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 0) };
+        head.Add(libSlot, 0, 2);
         head.Add(_search, 0, 3);
         detail.Margin = new Thickness(8, 0, 0, 0);   // 照 Windows:动作簇之间留 8
         refresh.Margin = new Thickness(8, 0, 0, 0);
@@ -727,6 +730,8 @@ public sealed class LibraryPage : PageBase
     private void FolderMenu(Control anchor, string instance)
     {
         var menu = new ContextMenu();
+        // PLUGIN-UI-EXT：menu.library.card 挂载点，每次打开现取
+        menu.Opening += delegate { TipCL.App.Pages.Plugins.PluginSlotHost.AppendMenu(menu, TipCL.Core.Plugins.PluginSlots.MenuLibraryCard, () => TipCL.Core.PyDict.Of("instance", instance)); };
         void Item(string head, Action act)
         {
             var mi = new MenuItem { Header = head };

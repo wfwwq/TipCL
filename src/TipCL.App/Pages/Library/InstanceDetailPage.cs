@@ -72,7 +72,8 @@ public sealed class InstanceDetailPage : PageBase
         var titleCol = UiClass.V(2, title, _meta);
         titleCol.VerticalAlignment = VerticalAlignment.Center;
         head.Add(titleCol, 0, 1);
-        head.Add(launch, 0, 2).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
+        // PLUGIN-UI-EXT：instance.toolbar 挂载点放在「启动」左边
+        head.Add(UiClass.H(6, new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.InstanceToolbar, () => TipCL.Core.PyDict.Of("instance", _inst, "version", _focusVer)), launch), 0, 2).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
 
         _note.TextWrapping = TextWrapping.Wrap;
         _note.MaxWidth = 420;

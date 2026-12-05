@@ -106,7 +106,7 @@ public sealed class DownloadPage : PageBase
         var top = UiClass.G(null, "*,Auto");
         top.Margin = new Thickness(22, 16, 22, 12);
         top.Add(segRail, 0);
-        top.Add(task, 0, 1);
+        top.Add(UiClass.H(6, new TipCL. App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.DownloadToolbar), task), 0, 1); // PLUGIN-UI-EXT：download.toolbar
         task.VerticalAlignment = VerticalAlignment.Center;
 
         // ── 筛选行 + 列表卡（原版分段；BlockHost 布局自定义属 B4，先按固定排布）──

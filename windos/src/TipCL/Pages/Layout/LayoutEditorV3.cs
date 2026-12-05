@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using TipCL.Pages.Plugins;
 using TipCL.Services;
 
 using TipCL.Core.Launcher.Layout;
@@ -58,6 +59,15 @@ public sealed partial class LayoutEditor
 		Orientation = Orientation.Vertical,
 		Spacing = 6.0
 	};
+
+	// PLUGIN-UI-EXT:「添加」抽屉里的「插件按钮」分组(没有插件提供按钮时整组藏起来)
+	private readonly SPanel _v3DrawerPlugins = new SPanel
+	{
+		Orientation = Orientation.Vertical,
+		Spacing = 6.0
+	};
+
+	private TextBlock? _v3DrawerPluginsLabel;
 
 	private bool _v3DrawerOpen;
 
@@ -577,6 +587,10 @@ public sealed partial class LayoutEditor
 			// 定义找不到:不暴露 id,给类型无关的通用名
 			return I18n.L("组件");
 		}
+		if (PluginBlocks.TryParseButtonId(spec.Id, out string btnPlugin, out string btnId))
+		{
+			return PluginBlocks.ButtonTitle(btnPlugin, btnId);
+		}
 		if (LayoutEngine.TryParsePluginId(spec.Id, out string plugin, out string _))
 		{
 			return (!string.IsNullOrEmpty(spec.Title) && spec.Title != spec.Id) ? spec.Title : plugin;
@@ -776,7 +790,8 @@ public sealed partial class LayoutEditor
 			Child = note
 		};
 		noteBox.SetResourceReference(Border.BackgroundProperty, "B.Paper2");
-		SPanel list = Ui.V(0.0, SectionLabel(I18n.L("已隐藏的内容")), _v3DrawerHidden, SectionLabel(I18n.L("组件")), _v3DrawerWidgets, noteBox);
+		_v3DrawerPluginsLabel = SectionLabel(I18n.L("插件按钮"));
+		SPanel list = Ui.V(0.0, SectionLabel(I18n.L("已隐藏的内容")), _v3DrawerHidden, SectionLabel(I18n.L("组件")), _v3DrawerWidgets, _v3DrawerPluginsLabel, _v3DrawerPlugins, noteBox);
 		list.Margin = new Thickness(16.0, 0.0, 16.0, 16.0);
 		SmoothScroll scroll = Ui.Scroll(list);
 		Grid body = Ui.G("Auto,*");
@@ -1007,6 +1022,39 @@ public sealed partial class LayoutEditor
 			}
 		}
 		// 「你建过的 X」不再单列一行(效果图组件区只有类型行;单例类型已由上面的「添加」复用,便签 / 分隔线本来就可以再建)
+		RefreshV3DrawerPlugins();
+	}
+
+	// PLUGIN-UI-EXT:运行中插件注册的按钮(ctx.ui.button,spec.layout 不为 false)都能作为组件加进本页;
+	// 同一个按钮一页一个,已在本页(且没隐藏)的显示「已添加」。块 id = plugin:<plugin>:button:<id>。
+	private void RefreshV3DrawerPlugins()
+	{
+		_v3DrawerPlugins.Children.Clear();
+		foreach (UiContribution c in PluginSlotHost.LayoutButtons())
+		{
+			string blockId = PluginBlocks.ButtonBlockId(c.Plugin, c.Id);
+			bool taken = _state.Order.Contains(blockId) && !_state.Hidden.Contains(blockId);
+			string title = c.Label.Length > 0 ? c.Label : c.Id;
+			Button add = Ui.Btn(taken ? I18n.L("已添加") : I18n.L("添加"), taken ? BtnKind.Ghost : BtnKind.Soft, delegate
+			{
+				if (_state.Hidden.Contains(blockId))
+				{
+					Restore(SpecOf(blockId));
+				}
+				else
+				{
+					AddImplicitBlock(blockId, title);
+				}
+			});
+			add.IsEnabled = !taken;
+			_v3DrawerPlugins.Children.Add(DrawerItem(LayoutIcons.Block, title, I18n.L("插件：{0}", PluginUi.PluginName(c.Plugin)), add, null));
+		}
+		Visibility v = (_v3DrawerPlugins.Children.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+		_v3DrawerPlugins.Visibility = v;
+		if (_v3DrawerPluginsLabel != null)
+		{
+			_v3DrawerPluginsLabel.Visibility = v;
+		}
 	}
 
 	private static string WidgetDescription(string type)

@@ -1259,11 +1259,23 @@ public sealed partial class LayoutEditor
 	/// </summary>
 	internal void AddCustomBlock(string widgetId)
 	{
-		if (!_edit || string.IsNullOrEmpty(widgetId))
+		if (string.IsNullOrEmpty(widgetId))
 		{
 			return;
 		}
-		string blockId = LayoutEngine.CustomPrefix + widgetId;
+		AddImplicitBlock(LayoutEngine.CustomPrefix + widgetId, WidgetRegistry.FindWidgetById(widgetId)?.Title ?? "");
+	}
+
+	/// <summary>
+	/// 把一个「布局文档自己的块」(custom: 自建块 / plugin: 插件块与插件按钮)追加到本页末尾;
+	/// 规则与 AddCustomBlock 原来完全一样(去重、落位到页尾、可撤销、即时落盘),只是块 id 由调用方给。
+	/// </summary>
+	internal void AddImplicitBlock(string blockId, string title)
+	{
+		if (!_edit || string.IsNullOrEmpty(blockId) || !LayoutEngine.IsImplicitRef(blockId))
+		{
+			return;
+		}
 		PageLayoutV2 page = _state.ToPage();
 		int count = _session.AppendImplicit(page, blockId, _refs);
 		if (count == 0)
@@ -1287,7 +1299,7 @@ public sealed partial class LayoutEditor
 		Persist();
 		Render();
 		RevealBlock(blockId);
-		AppServices.Window?.Toast(I18n.L("已添加到本页"), WidgetRegistry.FindWidgetById(widgetId)?.Title ?? "", ToastKind.Success);
+		AppServices.Window?.Toast(I18n.L("已添加到本页"), title, ToastKind.Success);
 	}
 
 	internal void HideBlock(BlockSpec spec)

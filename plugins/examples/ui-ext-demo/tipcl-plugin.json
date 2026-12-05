@@ -1,0 +1,25 @@
+{
+  "id": "ui-ext-demo",
+  "name": "界面扩展演示",
+  "version": "0.1.0",
+  "author": "TipCL",
+  "description": "演示 PLUGIN-UI-EXT 的三项能力：任意位置加按钮、往设置页注入插件设置、插件卡片 ⋯ 菜单里的独立设置界面。纯 Node，无依赖。",
+  "runtime": "node",
+  "main": "index.mjs",
+  "permissions": ["ui"],
+  "contributes": {
+    "actions": [
+      {
+        "id": "static-hello",
+        "slot": "download.toolbar",
+        "label": "静态按钮",
+        "icon": "👋",
+        "tooltip": "manifest 里声明的按钮（onAction 接收点击）",
+        "order": 200
+      }
+    ]
+  },
+  "engines": {
+    "tipcl": ">=0.1.0"
+  }
+}
