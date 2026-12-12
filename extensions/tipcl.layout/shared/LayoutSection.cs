@@ -3,6 +3,7 @@
 #if NETFRAMEWORK
 namespace TipCL.Pages.Layout;
 #else
+using Avalonia.VisualTree;
 namespace TipCL.App.Pages.Layout;
 #endif
 
@@ -16,6 +17,11 @@ public sealed partial class LayoutEditor : ISectionLayout
         if (_section == null && section == null) return;
         _section = section;
         if (_edit) return;
+#if !NETFRAMEWORK
+        // Unloaded can run while sibling cards still report an attachment to
+        // a root that is already gone. BlockHost.Loaded renders the cached page.
+        if (section == null && _root.FindAncestorOfType<Avalonia.Controls.TopLevel>() == null) return;
+#endif
         Render();
 #if NETFRAMEWORK
         _scroll.ScrollToTop();
