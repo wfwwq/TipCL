@@ -518,6 +518,7 @@ public static class Saves
 	/// <summary>把原世界的 tipcl/world-id 与 tipcl/timemachine.json 带到还原出来的世界里（覆盖备份里旧的）。</summary>
 	private static void CarryWorldIdentity(string fromWorld, string toWorld)
     {
+        SaveSafety.RejectLink(Path.Combine(fromWorld, "tipcl"));
         string meta = Path.Combine(toWorld, "tipcl");
         Directory.CreateDirectory(meta);
         foreach (string f in new[] { "world-id", "timemachine.json" })
@@ -568,11 +569,11 @@ public static class Saves
 					Directory.Move(prev, dest);
 					recovered++;
 					// Only discard an empty journal directory. Never erase an unpacked candidate.
-                        if (Directory.GetDirectories(temp).Length == 0
-                            && Directory.GetFiles(temp).All(f => Path.GetFileName(f) == "restore.json"))
-                        {
-                            try { File.Delete(Path.Combine(temp, "restore.json")); Directory.Delete(temp); } catch (Exception) { }
-                        }
+					if (Directory.GetDirectories(temp).Length == 0
+						&& Directory.GetFiles(temp).All(f => Path.GetFileName(f) == "restore.json"))
+					{
+						try { File.Delete(Path.Combine(temp, "restore.json")); Directory.Delete(temp); } catch (Exception) { }
+					}
 				}
 				catch (Exception)
 				{
@@ -613,7 +614,9 @@ public static class Saves
 			long started = 0L;
 			try
 			{
-				if (Utils.ReadJson(Path.Combine(temp, "restore.json")) is PyDict d)
+				string journal = Path.Combine(temp, "restore.json");
+				SaveSafety.RejectLink(journal);
+				if (File.Exists(journal) && new FileInfo(journal).Length <= 64 * 1024 && Utils.ReadJson(journal) is PyDict d)
 				{
 					target = Py.Str(Py.Or(d.Get("target"), ""));
 					started = Py.Int(Py.Or(d.Get("started"), 0L));

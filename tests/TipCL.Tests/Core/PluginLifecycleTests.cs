@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using System.Formats.Tar;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using TipCL.Core;
+using TipCL.Core.Plugins;
+using Xunit;
+
+namespace TipCL.Tests.Core;
+
+[Collection(GlobalStateCollection.Name)]
+public sealed class PluginLifecycleTests : IDisposable
+{
+    private readonly string _home = Directory.CreateTempSubdirectory("tipcl-managed-").FullName;
+    private readonly PluginHost _host;
+    private readonly PluginLifecycle _manager;
+
+    public PluginLifecycleTests()
+    {
+        _host = new PluginHost(new PluginDirs(_home));
+        _manager = _host.Management();
+        _manager.Entries = () => new List<PyDict>(); // No marketplace access.
+    }
+
+    public void Dispose()
+    {
+        _host.Dispose();
+        Directory.Delete(_home, true);
+    }
+
+    private string Source(string version, string id = "sample", string extra = "")
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_home, id + "-" + version)).FullName;
+        File.WriteAllText(Path.Combine(dir, PluginManifest.FileName),
+            "{\"id\":\"" + id + "\",\"name\":\"Test\",\"version\":\"" + version +
+            "\",\"runtime\":\"node\",\"main\":\"main.js\",\"permissions\":[\"ui\"]" + extra + "}");
+        File.WriteAllText(Path.Combine(dir, "main.js"), "// inert " + version);
+        return dir;
+    }
+
+    private void Install(string path)
+    {
+        using var plan = _manager.PrepareLocal(path);
+        Assert.Contains("SHA-256:", plan.Describe());
+        _manager.Execute(plan);
+        Assert.Throws<ValueError>(() => _manager.Execute(plan));
+    }
+
+    [Fact]
+    public void InstallationIsInertAndApprovalMustMatchReviewedVersionAndRights()
+    {
+        Install(Source("1.0.0"));
+        var record = _host.StateStore.Get("sample");
+        Assert.False(record.Enabled);
+        Assert.True(record.RequiresConsent);
+        Assert.Empty(record.GrantedPermissions);
+        Assert.Empty(_host.LoadEnabled());
+        Assert.False(_host.Runtime.HostRunning);
+        Assert.False(Py.Truthy(_host.Start("sample").Get("ok")));
+        Assert.Throws<ValueError>(() => _host.SetEnabled("sample", true));
+        Assert.Throws<ValueError>(() => _host.ApproveAndEnable("sample", new[] { "ui" }));
+        var path = Path.Combine(_host.Dirs.PluginDir("sample"), PluginManifest.FileName);
+        File.WriteAllText(path, File.ReadAllText(path).Replace("1.0.0", "2.0.0"));
+        Assert.Throws<ValueError>(() => _host.ApproveAndEnable("sample", new[] { "ui", "system" }));
+        Assert.False(_host.Runtime.HostRunning);
+    }
+
+    [Fact]
+    public void PinAndRollbackRespectUserDataAndNeverSnapshotSecrets()
+    {
+        Install(Source("1.0.0"));
+        var dir = Directory.CreateDirectory(_host.Dirs.DataDir("sample")).FullName;
+        string data = Path.Combine(dir, "user.dat"), secret = Path.Combine(dir, "secrets.json");
+        File.WriteAllText(data, "previous");
+        File.WriteAllText(secret, "opaque");
+        _manager.SetPinned("sample", true);
+        string next = Source("2.0.0");
+        Assert.Throws<ValueError>(() => _manager.PrepareLocal(next));
+        _manager.SetPinned("sample", false);
+        Install(next);
+        File.WriteAllText(data, "current");
+        File.WriteAllText(secret, "unchanged");
+        Assert.Empty(Directory.EnumerateFiles(_host.Dirs.PluginsRoot, "secrets.json", SearchOption.AllDirectories));
+        string key = Py.S(_manager.History("sample").Single(row => Py.S(row.Get("version")) == "1.0.0").Get("key"));
+        Assert.Throws<ValueError>(() => _manager.Rollback("sample", "../other", true));
+        _manager.Rollback("sample", key, false);
+        Assert.Equal("1.0.0", _host.Info("sample").Manifest.Version);
+        Assert.Equal("current", File.ReadAllText(data));
+        Assert.True(_host.StateStore.Get("sample").RequiresConsent);
+        _manager.Rollback("sample", key, true);
+        Assert.Equal("previous", File.ReadAllText(data));
+        Assert.Equal("unchanged", File.ReadAllText(secret));
+        Assert.False(_host.StateStore.Get("sample").Enabled);
+    }
+
+    [Fact]
+    public void CancelledInstallRestoresOldCodeAndSettings()
+    {
+        Install(Source("1.0.0"));
+        _host.StateStore.Update("sample", r => r.Config["setting"] = "preserved");
+        using var cancellation = new CancellationTokenSource();
+        using var plan = _manager.PrepareLocal(Source("2.0.0"));
+        var apply = _manager.Install;
+        _manager.Cancellation = cancellation.Token;
+        _manager.Install = i => { apply(i); cancellation.Cancel(); };
+        Assert.Throws<OperationCanceledException>(() => _manager.Execute(plan));
+        Assert.Equal("1.0.0", _host.Info("sample").Manifest.Version);
+        Assert.Equal("preserved", _host.StateStore.Get("sample").Config["setting"]);
+        Assert.Throws<OperationCanceledException>(() => _manager.ProvisionNode("sample"));
+    }
+
+    [Fact]
+    public void BadPlansNeverReachAnInstaller()
+    {
+        Assert.Throws<ValueError>(() => _manager.PrepareLocal(Source("1.0.0", ExtensionPacks.Layout)));
+        Assert.Throws<ValueError>(() => _manager.PrepareLocal(Source("1.0.0", "old", ",\"migrate\":\"migration.js\"")));
+        Assert.Throws<ValueError>(() => _manager.PrepareLocal(Source("1.0.0", "loop", ",\"dependencies\":{\"loop\":\"*\"}")));
+        using var plan = _manager.PrepareLocal(Source("1.0.0"));
+        File.AppendAllText(Path.Combine(plan.Items.Single().Package, "main.js"), "// changed");
+        Assert.Throws<ValueError>(() => _manager.Execute(plan));
+        Assert.Null(_host.StateStore.Get("sample"));
+    }
+
+    [Fact]
+    public void UnrelatedCorruptDirectoriesCannotBlockDisablingOrRemovingAnExtension()
+    {
+        Install(Source("1.0.0"));
+        _host.StateStore.Update("broken", r => r.Enabled = true);
+        var dir = Directory.CreateDirectory(_host.Dirs.PluginDir("broken")).FullName;
+        File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), "invalid");
+        _host.SetEnabled("sample", false);
+        _host.Uninstall("sample", false);
+        Assert.True(Directory.Exists(dir));
+    }
+
+    [Fact]
+    public void DependencyGuardsPreventRemovalOrCrossProcessAccess()
+    {
+        Install(Source("1.0.0"));
+        Install(Source("1.0.0", "dependent", ",\"dependencies\":{\"sample\":\">=1.0.0 <2.0.0\"}"));
+        Assert.Throws<ValueError>(() => _manager.SetHostMode("sample", "isolated"));
+        Assert.Throws<ValueError>(() => _manager.SetHostMode("dependent", "isolated"));
+        Assert.Throws<ValueError>(() => _manager.PrepareLocal(Source("2.0.0")));
+        _host.StateStore.Update("dependent", record => record.Enabled = true);
+        Assert.Throws<ValueError>(() => _host.Uninstall("sample", false));
+        Assert.Equal("dependent", Assert.Single(_manager.DisableDependents("sample")));
+        _host.Uninstall("sample", false);
+        Assert.Null(_host.StateStore.Get("sample"));
+    }
+
+    [Fact]
+    public void LockedDependencyArchiveRequiresExactSha512AndNoScripts()
+    {
+        string source = Source("1.0.0");
+        byte[] tarball;
+        using (var memory = new MemoryStream())
+        {
+            using (var gzip = new GZipStream(memory, CompressionMode.Compress, true))
+            using (var writer = new TarWriter(gzip))
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"name\":\"sample\"}"));
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "package/package.json") { DataStream = stream });
+            }
+            tarball = memory.ToArray();
+        }
+        string hash = Convert.ToBase64String(SHA512.HashData(tarball));
+        string lockfile = Path.Combine(source, "package-lock.json");
+        void Write(bool script) => File.WriteAllText(lockfile, PyJson.Dumps(PyDict.Of(
+            "lockfileVersion", 3, "packages", PyDict.Of("", new PyDict(), "node_modules/sample", PyDict.Of(
+            "integrity", "sha512-" + hash, "hasInstallScript", script,
+            "resolved", "https://registry.npmjs.org/sample/-/sample-1.0.0.tgz")))));
+        Write(true);
+        Assert.Throws<ValueError>(() => NodeRuntime.InstallLockedDependencies(source, "", null, default,
+            _ => throw new Exception("Should not fetch a scripted dependency.")));
+        Write(false);
+        Assert.Throws<ValueError>(() => NodeRuntime.InstallLockedDependencies(source, "", null, default, _ => new byte[] { 1 }));
+        NodeRuntime.InstallLockedDependencies(source, "", null, default, _ => tarball);
+        Assert.True(File.Exists(Path.Combine(source, "node_modules/sample/package.json")));
+    }
+}

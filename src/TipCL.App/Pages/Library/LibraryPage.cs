@@ -720,10 +720,9 @@ public sealed class LibraryPage : PageBase
 
     // ———————————————— 页内切换：实例详情 ————————————————
 
-    private async Task OpenDetailAsync(string? focusVer = null)
+    private Task OpenDetailAsync(string? focusVer = null)
     {
-        if (string.IsNullOrEmpty(_folder)) return;
-        await Task.CompletedTask;
+        if (string.IsNullOrEmpty(_folder)) return Task.CompletedTask;
         var found = _instances.FirstOrDefault(i => i.Name == _folder);
         var info = new InstanceDetailPage.InstInfo
         {
@@ -736,6 +735,7 @@ public sealed class LibraryPage : PageBase
             if (_shell != null) Content = _shell;
             Run(LoadAsync);
         }, focusVer);
+        return Task.CompletedTask;
     }
 
     // ———————————————— 实例操作 ————————————————

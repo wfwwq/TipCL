@@ -224,14 +224,16 @@ public sealed partial class PluginHost : IDisposable
 		List<PluginInstanceInfo> list = new List<PluginInstanceInfo>();
 		try
 		{
-			if (!Directory.Exists(_dirs.PluginsRoot))
-			{
-				return list;
-			}
-			foreach (string dir in Directory.EnumerateDirectories(_dirs.PluginsRoot))
+			var links = _store.All().Where(r => r.Source == "dev" && !string.IsNullOrEmpty(r.DevPath)).ToDictionary(r => r.Id);
+            foreach (var link in links.Values)
+            {
+                try { list.Add(InfoOf(link.Id, link.DevPath)); }
+                catch (Exception e) { list.Add(new PluginInstanceInfo { Id = link.Id, Dir = link.DevPath, State = "error", Error = Py.ExcStr(e) }); }
+            }
+            foreach (string dir in Directory.Exists(_dirs.PluginsRoot) ? Directory.EnumerateDirectories(_dirs.PluginsRoot) : Enumerable.Empty<string>())
 			{
 				string name = Path.GetFileName(dir);
-				if (name.StartsWith(".", StringComparison.Ordinal))
+				if (links.ContainsKey(name) || name.StartsWith(".", StringComparison.Ordinal))
 				{
 					continue;
 				}
@@ -256,15 +258,20 @@ public sealed partial class PluginHost : IDisposable
 	private PluginInstanceInfo InfoOf(string id, string dir)
 	{
 		PluginManifest m = PluginManifest.LoadDir(dir);
+        if (m.Id != id) throw new ValueError("Extension identity does not match its folder.");
 		PluginRecord r = _store.Get(id);
-		bool enabled = r?.Enabled != false;
+		bool enabled = r?.Enabled == true && !r.RequiresConsent;
+        if (r?.Managed == true && r.ManifestHash != PluginLifecycle.ManifestHash(m)) enabled = false;
 		bool dev = r?.Source == "dev";
 		string state;
 		string error = "";
 		if (!enabled)
-		{
-			state = "disabled";
-		}
+        {
+            // The crash circuit-breaker may disable startup while a useful cause is still known.
+            state = MemoryState(id, out _, out string failure) && !string.IsNullOrEmpty(failure)
+                ? "error" : "disabled";
+            if (state == "error") error = failure;
+        }
 		else if (!m.EngineOk(_tipclVersion, out string engErr))
 		{
 			state = "error";
@@ -295,7 +302,8 @@ public sealed partial class PluginHost : IDisposable
 
 	public PluginInstanceInfo Info(string id)
 	{
-		string dir = _dirs.PluginDir(id);
+		var record = _store.Get(id);
+        string dir = record?.Source == "dev" && !string.IsNullOrEmpty(record.DevPath) ? record.DevPath : _dirs.PluginDir(id);
 		if (!Directory.Exists(dir))
 		{
 			return null;
@@ -510,6 +518,11 @@ public sealed partial class PluginHost : IDisposable
 	/// </summary>
 	public PyDict SetEnabled(string id, bool enabled, IList<string> granted = null)
 	{
+        if (!enabled) Management().GuardRemoval(id);
+        var record = _store.Get(id);
+        if (enabled && record?.Source == "dev") AdvancedExtensions.RequireDevTools();
+        if (enabled && record?.RequiresConsent == true) throw new ValueError("Explicit approval required.");
+        if (record?.Managed == true) granted = null; // Only ApproveAndEnable may replace managed grants.
 		PluginInstanceInfo info = Info(id);
 		if (info == null)
 		{
@@ -575,7 +588,8 @@ public sealed partial class PluginHost : IDisposable
 
 	public PyDict Stop(string id)
 	{
-		if (_store.Get(id) == null && Info(id) == null)
+		Management().GuardRemoval(id);
+        if (_store.Get(id) == null && Info(id) == null)
 		{
 			throw new PyException("PluginError", "扩展不存在:" + id);
 		}
@@ -647,6 +661,7 @@ public sealed partial class PluginHost : IDisposable
 
 	public PyDict Uninstall(string id, bool deleteData)
 	{
+        Management().GuardRemoval(id);
 		try
 		{
 			Runtime.Stop(id);
@@ -655,6 +670,7 @@ public sealed partial class PluginHost : IDisposable
 		{
 		}
 		PluginRecord r = Installer.Uninstall(id, deleteData);
+        if (deleteData) Management().DeleteHistory(id);
 		lock (_stateLock)
 		{
 			_running.Remove(id);
@@ -710,7 +726,7 @@ public sealed partial class PluginHost : IDisposable
 		List<PyDict> list = new List<PyDict>();
 		foreach (PluginInstanceInfo info in Discover())
 		{
-			if (!info.Enabled || info.Manifest == null)
+			if (!info.Enabled || info.Manifest == null || !HasUiPermission(info.Manifest))
 			{
 				continue;
 			}
@@ -805,7 +821,11 @@ public sealed partial class PluginHost : IDisposable
 
 	private bool HasUiPermission(PluginManifest m)
 	{
-		if (m.Permissions.Contains(PluginPermissions.Ui))
+		var record = _store.Get(m.Id);
+        if (record?.Managed == true)
+            return record.Enabled && !record.RequiresConsent && m.Permissions.Contains(PluginPermissions.Ui)
+                && record.GrantedPermissions.Contains(PluginPermissions.Ui);
+        if (m.Permissions.Contains(PluginPermissions.Ui))
 		{
 			return true;
 		}

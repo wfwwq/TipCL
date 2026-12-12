@@ -127,6 +127,25 @@ public class SourceSelectionTests
     }
 
     [Fact]
+    public void JournalWithoutDroppedCount_CannotClaimExactCapture()
+    {
+        string root = NewTempRoot();
+        try
+        {
+            string worldDir = NewWorld(root);
+            JournalBuilder jb = new JournalBuilder("s-no-count");
+            jb.Block(1, 1764768601000, Overworld, 0, 64, 0, "minecraft:air", "minecraft:stone", "player.place", "Steve");
+            jb.End();
+            WriteJournal(worldDir, "s-no-count", jb.Text().Replace(",\"dropped\":0", ""));
+            var session = JournalReader.Read(JournalReader.JournalDir(worldDir), "s-no-count", new BlockStateTable());
+            Assert.True(session.HasEnd);
+            Assert.False(session.DroppedKnown);
+            Assert.Equal(SessionHealth.Incomplete, Select(worldDir, "s-no-count").Health);
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Fact]
     public void 来源选择_注入了模组_日志不完整_部分记录()
     {
         string root = NewTempRoot();

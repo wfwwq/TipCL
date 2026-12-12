@@ -171,7 +171,7 @@ public static class BedrockImportDialog
             {
                 var target = _java.SelectedItem as JavaTarget ?? throw new IOException(I18nCore.Tr("请选择支持的 Java 目标版本"));
                 if (_confirm.IsChecked != true) throw new IOException(I18nCore.Tr("请先确认转换差异"));
-                var result = await Task.Run(() => BedrockConversion.Convert(world, new Instance(target.Instance),
+                var result = await Task.Run(() => BedrockConversion.Convert(world, LauncherDataImport.ResolveTarget(target.Instance),
                     target.Version, _cts.Token, progress), _cts.Token);
                 _status.Text = I18nCore.Tr("已转换到：") + result.Path + "\n" +
                     string.Format(I18nCore.Tr("校验 {0} 个区块，收到 {1} 条警告。详情见 tipcl-conversion-report.json。"), result.Chunks, result.Warnings);

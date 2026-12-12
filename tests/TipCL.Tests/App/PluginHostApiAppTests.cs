@@ -316,6 +316,8 @@ public class PluginHostApiAppTests
     {
         string id = "app-page-" + Guid.NewGuid().ToString("N").Substring(0, 6);
         PluginDirs dirs = new PluginDirs();
+        var installed = new PluginStateStore(dirs.StateFile);
+        installed.Update(id, r => r.Enabled = true);
         string dir = dirs.PluginDir(id);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, PluginManifest.FileName),
@@ -334,6 +336,8 @@ public class PluginHostApiAppTests
         finally
         {
             ShellOpen.Hook = null;
+            installed.Load();
+            installed.Remove(id);
             try { Directory.Delete(dir, recursive: true); } catch (Exception) { }
         }
         return Task.CompletedTask;

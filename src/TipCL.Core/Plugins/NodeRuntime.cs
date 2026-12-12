@@ -7,6 +7,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Formats.Tar;
+using System.Net.Http;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -18,14 +21,14 @@ namespace TipCL.Core.Plugins;
 
 /// <summary>
 /// Node 运行时：找 node、按需下载便携版、释放内置宿主脚本。
-/// 只做第一阶段需要的事（定位 / 下载 / 解压 / 释放宿主）；<c>npm install</c> 留给后续。
+/// 安装和启动共用便携运行时，npm 依赖在暂存目录准备。
 /// </summary>
-public static class NodeRuntime
+public static partial class NodeRuntime
 {
 	public const int MinMajor = 22;
 
-	/// <summary>便携版下载源（按顺序尝试）。</summary>
-	public static readonly string[] Mirrors = new string[2] { "https://npmmirror.com/mirrors/node/", "https://nodejs.org/dist/" };
+	/// <summary>便携版只允许用户确认的 Node 官方来源。</summary>
+	private const string OfficialNode = "https://nodejs.org/dist/";
 
 	/// <summary>内置宿主脚本资源前缀（csproj：LogicalName = TipCL.Core.plugin-host.%(Filename)%(Extension)）。</summary>
 	public const string HostResourcePrefix = "TipCL.Core.plugin-host.";
@@ -99,14 +102,16 @@ public static class NodeRuntime
 				StandardOutputEncoding = new UTF8Encoding(false),
 				StandardErrorEncoding = new UTF8Encoding(false)
 			};
+			psi.Environment.Remove("NODE_OPTIONS");
+			psi.Environment.Remove("NODE_PATH");
 			psi.ArgumentList.Add("--version");
 			using Process p = Process.Start(psi);
 			if (p == null)
 			{
 				return null;
 			}
-			string output = p.StandardOutput.ReadToEnd();
-			p.StandardError.ReadToEnd();
+			var output = p.StandardOutput.ReadToEndAsync();
+			_ = p.StandardError.ReadToEndAsync();
 			if (!p.WaitForExit(timeoutMs))
 			{
 				try
@@ -122,7 +127,7 @@ public static class NodeRuntime
 			{
 				return null;
 			}
-			string v = output.Trim();
+			string v = output.GetAwaiter().GetResult().Trim();
 			return SemVer.IsValid(v) ? v.TrimStart('v', 'V') : null;
 		}
 		catch (Exception)
@@ -144,7 +149,7 @@ public static class NodeRuntime
 			try
 			{
 				string p = Path.Combine(dir.Trim().Trim('"'), exe);
-				if (File.Exists(p))
+				if (Path.IsPathFullyQualified(p) && File.Exists(p))
 				{
 					return p;
 				}
@@ -160,13 +165,15 @@ public static class NodeRuntime
 	/// 找可用的 Node（major ≥ <see cref="MinMajor"/>）：TIPCL_NODE → 系统 PATH → runtime/node。
 	/// 都没有返回 null（需要下载）。
 	/// </summary>
-	public static NodeInfo Locate(PluginDirs dirs)
+	public static NodeInfo Locate(PluginDirs dirs) => Locate(dirs, "");
+
+	private static NodeInfo Locate(PluginDirs dirs, string range)
 	{
 		string env = Environment.GetEnvironmentVariable("TIPCL_NODE");
-		if (!string.IsNullOrEmpty(env) && File.Exists(env))
+		if (!string.IsNullOrEmpty(env) && Path.IsPathFullyQualified(env) && File.Exists(env))
 		{
 			NodeInfo info = Checked(env, "env");
-			if (info != null)
+			if (info != null && Satisfies(info.Version, range))
 			{
 				return info;
 			}
@@ -175,7 +182,7 @@ public static class NodeRuntime
 		if (sys != null)
 		{
 			NodeInfo info2 = Checked(sys, "system");
-			if (info2 != null)
+			if (info2 != null && Satisfies(info2.Version, range))
 			{
 				return info2;
 			}
@@ -190,7 +197,7 @@ public static class NodeRuntime
 				continue;
 			}
 			NodeInfo info3 = Checked(portable, "portable");
-			if (info3 != null)
+			if (info3 != null && Satisfies(info3.Version, range))
 			{
 				return info3;
 			}
@@ -219,7 +226,8 @@ public static class NodeRuntime
 		foreach (string line in (shasums ?? "").Split('\n'))
 		{
 			string[] parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-			if (parts.Length == 2 && parts[1].StartsWith("node-v", StringComparison.Ordinal) && parts[1].EndsWith("-" + platform + ext, StringComparison.Ordinal) && parts[0].Length == 64)
+			if (parts.Length == 2 && parts[1].StartsWith("node-v", StringComparison.Ordinal) && parts[1].EndsWith("-" + platform + ext, StringComparison.Ordinal) && parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit) &&
+				System.Text.RegularExpressions.Regex.IsMatch(parts[1], @"\Anode-v[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9-]+\.(?:zip|tar\.gz)\z"))
 			{
 				return (parts[1], parts[0].ToLowerInvariant());
 			}
@@ -228,76 +236,77 @@ public static class NodeRuntime
 	}
 
 	/// <summary>
-	/// 下载便携版 Node <see cref="MinMajor"/> 到 runtime/node：镜像取 SHASUMS256 → 下载 tarball →
-	/// 校验 sha256 → 系统 tar 解压 → 挪到 runtime/node。只支持 nodejs.org 有预编译包的平台。
+	/// 下载便携版 Node <see cref="MinMajor"/> 到 runtime/node：用户确认后从官方站点取 SHASUMS256 → 下载 tarball →
+	/// 校验 sha256 → 受限解压 → 挪到 runtime/node。只支持 nodejs.org 有预编译包的平台。
 	/// </summary>
-	public static NodeInfo Download(PluginDirs dirs, DownloadManager dm, Action<string> log, string platform = null)
+	public static NodeInfo Download(PluginDirs dirs, DownloadManager dm, Action<string> log, string platform = null, int major = MinMajor, string requiredRange = "")
 	{
-		platform = platform ?? PlatformOf(RuntimeInformation.ProcessArchitecture);
-		Exception last = null;
-		foreach (string mirror in Mirrors)
+		lock (ProvisionLock)
+        using (AcquireProvisionLock(dirs, dm.Token))
+            return DownloadCore(dirs, dm, log, platform, major, requiredRange);
+	}
+
+	private static NodeInfo DownloadCore(PluginDirs dirs, DownloadManager dm, Action<string> log, string platform = null, int major = MinMajor, string requiredRange = "")
+	{
+		string current = PlatformOf(RuntimeInformation.ProcessArchitecture);
+		if ((platform != null && platform != current) || major is not (22 or 24 or 26))
+			throw new ValueError("Unsupported Node platform or channel");
+		platform = current;
+		var token = dm.Token;
+		string channel = OfficialNode + "latest-v" + major + ".x/";
+		using var client = DownloadClient();
+		byte[] index = Fetch(client, new Uri(channel + "SHASUMS256.txt"), 1024 * 1024, token);
+		var (file, sha) = PickFromShasums(Encoding.ASCII.GetString(index), platform,
+			platform.StartsWith("win-", StringComparison.Ordinal) ? ".zip" : ".tar.gz");
+		if (file == null) throw new RuntimeError("No valid Node checksum for " + platform);
+		string version = file.Split('-')[1].TrimStart('v');
+		if (!Satisfies(version, requiredRange) || SemVer.TryParse(version)?.Major != major)
+			throw new RuntimeError("Node " + version + " does not satisfy " + requiredRange);
+		log?.Invoke("Node " + version + " · " + platform + " · SHA-256 " + sha);
+
+		string temp = Path.Combine(dirs.RuntimeRoot, ".download-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(temp);
+		try
 		{
-			try
-			{
-				string baseUrl = mirror + "latest-v" + MinMajor + ".x/";
-				log?.Invoke("获取 Node 版本信息：" + baseUrl);
-				string shasums = Net.GetText(baseUrl + "SHASUMS256.txt", 6.0, 30.0);
-				var (file, sha) = PickFromShasums(shasums, platform);
-				if (file == null)
-				{
-					throw new RuntimeError("SHASUMS256.txt 里没有 " + platform + " 的 tar.gz");
-				}
-				string downloadDir = Path.Combine(dirs.RuntimeRoot, ".download");
-				Directory.CreateDirectory(downloadDir);
-				string tarPath = Path.Combine(downloadDir, file);
-				log?.Invoke("下载 " + file);
-				dm.Download(baseUrl + file, tarPath, null, null, force: false, null, null, sha, null, expand: false);
-				string actual = Utils.Sha256File(tarPath);
-				if (!string.Equals(actual, sha, StringComparison.OrdinalIgnoreCase))
-				{
-					try
-					{
-						File.Delete(tarPath);
-					}
-					catch (Exception)
-					{
-					}
-					throw new RuntimeError("Node 安装包校验失败（sha256 不符）");
-				}
-				log?.Invoke("解压 Node…");
-				string version = InstallArchive(dirs, tarPath, file);
-				try
-				{
-					File.Delete(tarPath);
-				}
-				catch (Exception)
-				{
-				}
-				string exe = PortableExe(dirs);
-				if (exe == null)
-				{
-					throw new RuntimeError("Node 安装包解压后找不到 bin/node");
-				}
-				string probed = ProbeVersion(exe);
-				if (probed != null)
-				{
-					version = probed;
-				}
-				log?.Invoke("Node " + version + " 已就绪");
-				return new NodeInfo
-				{
-					Path = exe,
-					Version = version,
-					Source = "portable"
-				};
-			}
-			catch (Exception ex) when (!(ex is TaskCancelled) && !(ex is OperationCanceledException))
-			{
-				last = ex;
-				log?.Invoke("从 " + mirror + " 下载失败：" + Py.ExcStr(ex));
-			}
+			string archive = Path.Combine(temp, file);
+			byte[] bytes = Fetch(client, new Uri(OfficialNode + "v" + version + "/" + file), 128 * 1024 * 1024, token);
+			if (!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), sha, StringComparison.OrdinalIgnoreCase))
+				throw new RuntimeError("Node SHA-256 mismatch");
+			token.ThrowIfCancellationRequested();
+			File.WriteAllBytes(archive, bytes);
+			InstallArchive(dirs, archive, file, log, requiredRange, version, token);
+			return new NodeInfo { Path = PortableExe(dirs), Version = version, Source = "portable" };
 		}
-		throw new RuntimeError("下载 Node 失败：" + ((last != null) ? Py.ExcStr(last) : "未知错误"));
+		finally { try { Utils.RemoveTree(temp); } catch { } }
+	}
+
+	internal static HttpClient DownloadClient() => new(new HttpClientHandler
+	{
+		AllowAutoRedirect = false, UseDefaultCredentials = false, UseCookies = false,
+	}) { Timeout = TimeSpan.FromMinutes(3) };
+
+	internal static byte[] Fetch(HttpClient client, Uri url, int limit, CancellationToken token)
+	{
+		if (url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort || url.UserInfo != "" ||
+			url.Fragment != "" || url.Host is not ("nodejs.org" or "registry.npmjs.org"))
+			throw new ValueError("Unsupported package origin");
+		using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+		deadline.CancelAfter(TimeSpan.FromMinutes(3));
+		using var request = new HttpRequestMessage(HttpMethod.Get, url);
+		using var reply = client.Send(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+		reply.EnsureSuccessStatusCode();
+		if (reply.Content.Headers.ContentLength > limit) throw new ValueError("Package too large");
+		using var stream = reply.Content.ReadAsStream(deadline.Token);
+		using var data = new MemoryStream();
+		var buffer = new byte[64 * 1024];
+		while (true)
+		{
+			int count = stream.ReadAsync(buffer.AsMemory(), deadline.Token).AsTask().GetAwaiter().GetResult();
+			if (count == 0) break;
+			if (data.Length + count > limit) throw new ValueError("Package too large");
+			data.Write(buffer, 0, count);
+		}
+		return data.ToArray();
 	}
 
 	public static string PortableExe(PluginDirs dirs)
@@ -310,25 +319,29 @@ public static class NodeRuntime
 
 	/// <summary>
 	/// 把 node-vX-linux-&lt;arch&gt;.tar.gz 解压并安装到 runtime/node。返回包名里的版本号（拿不到就用 "0.0.0"）。
-	/// 解压用系统 <c>tar -xzf</c>：tarball 里的 bin/npm、bin/npx 是符号链接，自己写的解包器会把它们丢掉。
+	/// 使用 .NET TarFile 保留归档内部的 bin/npm、bin/npx 链接。
 	/// </summary>
-	public static string InstallArchive(PluginDirs dirs, string archive, string file = null, Action<string> log = null)
+	internal static string InstallArchive(PluginDirs dirs, string archive, string file = null, Action<string> log = null)
+        => InstallArchive(dirs, archive, file, log, "", null, default);
+
+    private static string InstallArchive(PluginDirs dirs, string archive, string file, Action<string> log,
+        string requiredRange, string offeredVersion, CancellationToken token)
 	{
-		string tarExe = FindOnPath("tar");
-		if (tarExe == null)
-		{
-			throw new RuntimeError("找不到系统 tar，无法解压 Node 安装包（请安装 tar 或自行安装 Node " + MinMajor + "+）");
-		}
 		Directory.CreateDirectory(dirs.RuntimeRoot);
 		string tmp = Path.Combine(dirs.RuntimeRoot, ".extract-" + Guid.NewGuid().ToString("N").Substring(0, 8));
 		try
 		{
 			Directory.CreateDirectory(tmp);
-			int code = Utils.RunProcess(new[] { tarExe, "-xzf", Path.GetFullPath(archive), "-C", tmp }, tmp, log, 300.0);
-			if (code != 0)
+			token.ThrowIfCancellationRequested();
+			if ((file ?? archive).EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+				Utils.SafeExtractZip(archive, tmp);
+			else
 			{
-				throw new RuntimeError("解压 Node 安装包失败（tar 退出码 " + code + "）");
+				using var archiveStream = File.OpenRead(archive);
+				using var gzip = new GZipStream(archiveStream, CompressionMode.Decompress);
+				TarFile.ExtractToDirectory(gzip, tmp, overwriteFiles: false);
 			}
+			token.ThrowIfCancellationRequested();
 			string inner = Directory.GetDirectories(tmp).FirstOrDefault((string d) => File.Exists(Path.Combine(d, "bin", "node")) || File.Exists(Path.Combine(d, "node.exe"))) ?? tmp;
 			string exe = OperatingSystem.IsWindows()
 				? Path.Combine(inner, "node.exe")
@@ -342,17 +355,13 @@ public static class NodeRuntime
 				// tar 会还原权限位；再兜一次，免得 umask 把可执行位吃掉
 				File.SetUnixFileMode(exe, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
 			}
-			if (Directory.Exists(dirs.NodeDir))
-			{
-				Utils.RemoveTree(dirs.NodeDir);
-			}
-			Directory.Move(inner, dirs.NodeDir);
+			CommitRuntime(inner, dirs.NodeDir, OperatingSystem.IsWindows() ? "node.exe" : Path.Combine("bin", "node"), requiredRange, offeredVersion);
 			string installed = PortableExe(dirs);
 			if (installed == null)
 			{
 				throw new RuntimeError("Node 安装包解压后结构不对：缺少 bin/node");
 			}
-			return VersionFromTarball(file) ?? "0.0.0";
+			return offeredVersion ?? VersionFromTarball(file) ?? "0.0.0";
 		}
 		finally
 		{
@@ -412,18 +421,13 @@ public static class NodeRuntime
 	public static string ExtractHost(PluginDirs dirs)
 	{
 		string devDir = Environment.GetEnvironmentVariable("TIPCL_PLUGIN_HOST_DIR");
-		if (!string.IsNullOrEmpty(devDir) && File.Exists(Path.Combine(devDir, "host.mjs")))
+		if (!string.IsNullOrEmpty(devDir) && Path.IsPathFullyQualified(devDir) && ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) && File.Exists(Path.Combine(devDir, "host.mjs")))
 		{
 			return Path.Combine(devDir, "host.mjs");
 		}
 		Dictionary<string, string> res = HostResources();
 		if (res.Count == 0)
 		{
-			string existing = Path.Combine(dirs.HostDir, "host.mjs");
-			if (File.Exists(existing))
-			{
-				return existing;
-			}
 			throw new RuntimeError("程序里没有内置 Node 宿主脚本（plugin-host）");
 		}
 		string hash;
@@ -441,7 +445,17 @@ public static class NodeRuntime
 		}
 		string hostMjs = Path.Combine(dirs.HostDir, "host.mjs");
 		string verFile = Path.Combine(dirs.HostDir, ".version");
-		if (File.Exists(verFile) && File.Exists(hostMjs) && File.ReadAllText(verFile).Trim() == hash)
+		if (Directory.Exists(dirs.HostDir) && (File.GetAttributes(dirs.HostDir) & FileAttributes.ReparsePoint) != 0)
+            throw new RuntimeError("The Node host may not be a linked directory.");
+        // The version stamp is an optimization, not a trust root.
+        if (File.Exists(verFile) && File.Exists(hostMjs) && new FileInfo(verFile).Length == hash.Length &&
+            File.ReadAllText(verFile).Trim() == hash && res.All(item =>
+            {
+                string file = Path.Combine(dirs.HostDir, item.Key);
+                byte[] expected = CoreResources.ReadByResourceName(item.Value);
+                return File.Exists(file) && expected != null && new FileInfo(file).Length == expected.Length &&
+                    (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0 && File.ReadAllBytes(file).SequenceEqual(expected);
+            }))
 		{
 			return hostMjs;
 		}

@@ -43,8 +43,10 @@ public sealed partial class PluginsPage
             foreach (string dir in Directory.EnumerateDirectories(_dirs.PluginsRoot))
             {
                 string id = Path.GetFileName(dir);
-                if (id.StartsWith(".")) continue;
-                var info = InfoFromDir(id, dir, records.TryGetValue(id, out var rec) ? rec : null);
+                if (id.StartsWith(".") || IsOfficialId(id)) continue;
+                records.TryGetValue(id, out var rec);
+                if (rec?.Source == "dev") continue; // Linked manifest takes precedence over a copied directory.
+                var info = InfoFromDir(id, dir, rec);
                 if (info != null) list.Add(info);
                 records.Remove(id);
             }
@@ -52,13 +54,20 @@ public sealed partial class PluginsPage
         catch { }
         foreach (var rec in records.Values)
         {
+            if (IsOfficialId(rec.Id)) continue;
+            if (rec.Source == "dev" && Directory.Exists(rec.DevPath))
+            {
+                var linked = InfoFromDir(rec.Id, rec.DevPath, rec);
+                if (linked != null) list.Add(linked);
+                continue;
+            }
             // 记录在但目录没了（开发文件夹被移走等）：仍列出，卡片里给提示
             list.Add(new PluginInfo
             {
                 Id = rec.Id,
                 Name = rec.Id,
                 Version = rec.Version,
-                Enabled = rec.Enabled,
+                Enabled = rec.Enabled && !rec.RequiresConsent,
                 Source = rec.Source,
                 DevPath = rec.DevPath,
                 Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? I18nCore.Tr("开发文件夹不存在：") + rec.DevPath : I18nCore.Tr("扩展目录缺失"),
@@ -113,8 +122,8 @@ public sealed partial class PluginsPage
         {
             if (byId.TryGetValue(p.Id, out MarketItem? m))
             {
-                p.UpdateAvailable = m.Updatable;
-                p.MarketVersion = m.Updatable ? m.Version : "";
+                p.UpdateAvailable = m.Updatable && string.IsNullOrEmpty(_store.Get(p.Id)?.PinnedVersion);
+                p.MarketVersion = p.UpdateAvailable ? m.Version : "";
             }
             else
             {
@@ -138,7 +147,7 @@ public sealed partial class PluginsPage
                 Description = m.Description,
                 Runtime = m.Runtime,
                 Homepage = m.Homepage,
-                Enabled = rec?.Enabled ?? true,
+                Enabled = rec?.Enabled == true && !rec.RequiresConsent,
                 Source = rec?.Source ?? "local",
                 DevPath = rec?.DevPath ?? "",
                 Permissions = m.Permissions,
@@ -154,7 +163,7 @@ public sealed partial class PluginsPage
             {
                 Id = id,
                 Name = id,
-                Enabled = rec?.Enabled ?? true,
+                Enabled = rec?.Enabled == true && !rec.RequiresConsent,
                 Source = rec?.Source ?? "local",
                 DevPath = rec?.DevPath ?? "",
                 Error = I18nCore.Tr("清单读取失败：") + ex.Message,
@@ -238,6 +247,8 @@ public sealed partial class PluginsPage
         name.FontWeight = FontWeight.ExtraBold;
         name.Tip(p.Id);
         var sw = U.Switch(p.Enabled);
+        bool devAvailable = p.Source != "dev" || ExtensionPacks.IsEnabled(ExtensionPacks.DevTools);
+        sw.IsEnabled = devAvailable || p.Enabled; // Still allow disabling or unlinking an existing link.
         sw.Tip(p.Enabled ? I18nCore.Tr("点击禁用") : I18nCore.Tr("点击启用"));
         // 代码回弹开关时不要再走一遍处理器:否则「取消启用」会接着执行一次禁用,写日志还弹「已禁用」
         bool reverting = false;
@@ -248,19 +259,32 @@ public sealed partial class PluginsPage
                 return;
             }
             bool on = sw.IsChecked == true;
-            // 启用前逐项确认权限(安装时确认过的就不再问;老安装没有授权记录的会在这里补问一次)。
-            List<string> need = on ? MissingPermissions(p) : new List<string>();
-            if (need.Count > 0 && !await ConfirmEnableAsync(p, need))
+            if (on && !devAvailable)
             {
                 reverting = true;
                 sw.IsChecked = false;
                 reverting = false;
                 return;
             }
+            sw.IsEnabled = false;
             try
             {
-                // 启用会真的把宿主拉起来;Node 冷启动有几百毫秒,别卡住界面线程。
-                var r = await Task.Run(() => PluginRuntime.SetEnabled(p.Id, on, need));
+                // Installation is not a grant. Show the entire manifest for this
+                // extension (also when it declares no permissions), never a delta.
+                var record = _store.Get(p.Id);
+                var requested = EffectivePermissionsOf(p.Permissions, p.Runtime, true);
+                bool approve = on && (record?.RequiresConsent != false ||
+                    requested.Except(record.GrantedPermissions).Any());
+                if (approve && !await ConfirmEnableAsync(p, requested))
+                {
+                    reverting = true;
+                    sw.IsChecked = false;
+                    reverting = false;
+                    return;
+                }
+                var r = await Task.Run(() => approve
+                    ? PluginRuntime.Host.ApproveAndEnable(p.Id, requested)
+                    : PluginRuntime.SetEnabled(p.Id, on));
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
                     // .NET(WPF)扩展没有运行时:启用状态照落盘,但如实告诉用户它不会被执行
@@ -284,6 +308,7 @@ public sealed partial class PluginsPage
                 ToastHost.Show(on ? I18nCore.Tr("启用失败") : I18nCore.Tr("禁用失败"), ex.Message, ToastKind.Error);
                 return;
             }
+            finally { sw.IsEnabled = devAvailable || sw.IsChecked == true; }
             _ = LoadInstalledAsync();
         };
         var top = U.G(null, "Auto,*,Auto");
@@ -315,13 +340,15 @@ public sealed partial class PluginsPage
             PluginSlotHost.AppendMenu(menu, PluginSlots.MenuPluginsCard, () => PyDict.Of("plugin", p.Id));
         };
         AddItem(menu, I18nCore.Tr("权限"), "⚿", delegate { ShowPermissions(p); });
-        if (p.Source == "market")
+        if (devAvailable)
+            AddItem(menu, I18nCore.Tr("版本与运行管理"), "↶", async delegate { await ManagePluginAsync(p); });
+        if (p.Source == "market" && string.IsNullOrEmpty(_store.Get(p.Id)?.PinnedVersion))
         {
             AddItem(menu, p.MarketVersion.Length > 0 ? I18nCore.Tr("更新到 v") + p.MarketVersion : I18nCore.Tr("从市场更新"), "↑", async delegate { await UpdateFromMarketAsync(p); });
         }
         AddItem(menu, I18nCore.Tr("打开数据目录"), "▤", delegate { OpenFolder(_dirs.DataDir(p.Id)); });
         AddItem(menu, I18nCore.Tr("查看日志"), "≡", delegate { _ = ShowLogAsync(p.Id, p.DisplayName); });
-        if (p.Source == "dev" && p.DevPath.Length > 0)
+        if (devAvailable && p.Source == "dev" && p.DevPath.Length > 0)
         {
             AddItem(menu, I18nCore.Tr("打开开发文件夹"), "▤", delegate { OpenFolder(p.DevPath); });
         }
@@ -410,9 +437,9 @@ public sealed partial class PluginsPage
         string err = "";
         try
         {
-            // 走 Core 的 PluginInstaller:清单校验 → 暂存目录 → 原子替换(与市场安装同一条链)
-            await Task.Run(delegate { PluginRuntime.InstallLocal(path, dev, null, line => AppLog.Info("[扩展安装] " + line)); });
+            if (!await ReviewLocalInstallAsync(path, dev)) return;
         }
+        catch (OperationCanceledException) { return; }
         catch (Exception ex)
         {
             err = ex.Message;
@@ -423,7 +450,7 @@ public sealed partial class PluginsPage
             return;
         }
         ToastHost.Show(dev ? I18nCore.Tr("已链接开发文件夹") : I18nCore.Tr("扩展已安装"), label, ToastKind.Success);
-        (TopLevel.GetTopLevel(this) as TipCL.App.Shell.MainWindow)?.RefreshPluginUi();
+        PluginUiRefresh();
         await LoadInstalledAsync();
     }
 
@@ -439,35 +466,24 @@ public sealed partial class PluginsPage
         }
     }
 
-    /// <summary>启用前还差哪些权限没确认过(安装时确认过的就不再问)。</summary>
-    private static List<string> MissingPermissions(PluginInfo p)
-    {
-        return EffectivePermissionsOf(p.Permissions, p.Runtime, true)
-            .Where(perm => !p.Granted.Contains(perm))
-            .ToList();
-    }
-
-    /// <summary>
-    /// 启用前逐项确认权限(参考版由内核发 plugins.confirm,action="enable";Linux 没有 RPC 桥,走本地对话框)。
-    /// 用户点取消就不启用 —— 没有授权过的扩展不该因为一个开关就拿到 launcher/system 这些能力。
-    /// </summary>
-    private static async Task<bool> ConfirmEnableAsync(PluginInfo p, List<string> missing)
+    internal static async Task<bool> ConfirmEnableAsync(PluginInfo p, List<string> requested)
     {
         var body = U.V(10,
-            U.H(8, U.Txt(p.DisplayName, 15, bold: true), p.Version.Length > 0 ? U.Tag("v" + p.Version) : null));
-        if (missing.Contains(PluginPermissions.System))
+            U.Txt(p.DisplayName, 15, bold: true).Wrap(),
+            U.Muted(p.Id + " · " + p.Version).Wrap());
+        if (requested.Contains(PluginPermissions.System))
         {
             body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
         }
         body.Children.Add(U.Muted(I18nCore.Tr("启用后它会拿到这些权限：")));
         body.Children.Add(new ScrollViewer
         {
-            Content = PluginPermsView.List(missing),
+            Content = PluginPermsView.List(requested),
             MaxHeight = 300,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         });
         body.MinWidth = 420;
-        return await Dlg.Ask(I18nCore.Tr("启用扩展"), body, I18nCore.Tr("允许并启用"), I18nCore.Tr("取消"), danger: missing.Contains(PluginPermissions.System), width: 560);
+        return await Dlg.Ask(I18nCore.Tr("启用扩展"), body, I18nCore.Tr("允许并启用"), I18nCore.Tr("取消"), danger: requested.Contains(PluginPermissions.System), width: 560);
     }
 
     /// <summary>权限面板(参考版是 plugins_permissions 的只读展示;Linux 侧读清单 + 落盘授权)。</summary>
@@ -500,7 +516,7 @@ public sealed partial class PluginsPage
         try
         {
             using var doc = JsonDocument.Parse(PyJson.Dumps(entry, ensureAscii: false));
-            await InstallFromMarketAsync(MarketItem.From(doc.RootElement.Clone()));
+            await InstallFromMarketAsync(MarketItem.From(doc.RootElement.Clone()), entry);
         }
         catch (Exception ex)
         {

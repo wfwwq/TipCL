@@ -180,6 +180,7 @@ public static class LauncherImportDialog
             _primary.Name = "LauncherImport";
             _trust.Name = "LauncherTrust";
             _confirm.Name = "LauncherFolderConfirm";
+            _compat.Name = "LauncherCompatibility";
             _modeCopy.Name = "LauncherCopy";
             _targets.Name = "LauncherDestination";
             _selectAll.Name = "LauncherSelectAll";
@@ -574,7 +575,7 @@ public static class LauncherImportDialog
             {
                 try
                 {
-                    string warning = LauncherDataImport.Compatibility(source, new Instance(target.Instance), target.Version,
+                    string warning = LauncherDataImport.Compatibility(source, LauncherDataImport.ResolveTarget(target.Instance), target.Version,
                         _choices.Any(c => c.IsMod && c.Selected));
                     needsCheck = warning.Length > 0;
                     _compatibility.Text = needsCheck ? warning : I18nCore.Tr("游戏版本匹配。所选模组的依赖也需要保持完整。");
@@ -607,7 +608,7 @@ public static class LauncherImportDialog
                 {
                     try
                     {
-                        if (LauncherDiscovery.SamePath(Current.GameDirectory, VersionSettings.GameDir(new Instance(target.Instance), target.Version)))
+                        if (LauncherDiscovery.SamePath(Current.GameDirectory, VersionSettings.GameDir(LauncherDataImport.ResolveTarget(target.Instance), target.Version)))
                             reason = I18nCore.Tr("来源与目标相同，请选择其他目标版本。");
                     }
                     catch (Exception ex) { reason = ex.Message; }
@@ -666,10 +667,10 @@ public static class LauncherImportDialog
             Status(I18nCore.Tr("正在复制所选内容…"), "", "B.AccentText");
             var progress = Progress();
             bool mismatchConfirmed = _compat.IsVisible && _compat.IsChecked == true;
-            var result = await Task.Run(() => LauncherDataImport.Copy(source, new Instance(target.Instance), target.Version,
+            var result = await Task.Run(() => LauncherDataImport.Copy(source, LauncherDataImport.ResolveTarget(target.Instance), target.Version,
                 mods, worlds, mismatchConfirmed, _cts.Token, progress), _cts.Token);
             Status(I18nCore.Tr("已复制 ") + result.Imported.Count + I18nCore.Tr(" 项 · 跳过 ") + result.Skipped.Count + I18nCore.Tr(" 项"),
-                I18nCore.Tr("目标：") + VersionSettings.GameDir(new Instance(target.Instance), target.Version)
+                I18nCore.Tr("目标：") + VersionSettings.GameDir(LauncherDataImport.ResolveTarget(target.Instance), target.Version)
                 + (result.Skipped.Count > 0 ? I18nCore.Tr("\n未覆盖同名模组：\n") + string.Join("\n", result.Skipped) : ""),
                 result.Imported.Count > 0 ? "B.Ok" : "B.Warn");
             await ChangedAsync();

@@ -326,6 +326,8 @@ public sealed class PluginMarket
 	}
 
 	/// <summary>plugins_market()：合并后的列表，每项加 installed / installedVersion / updatable / compatible。</summary>
+	public Func<string, string> InstalledPinOf = _ => "";
+
 	public PyDict Rows(bool refresh)
 	{
 		List<PyDict> entries = Entries(refresh);
@@ -337,7 +339,8 @@ public sealed class PluginMarket
 			string installedVersion = InstalledVersionOf(id) ?? "";
 			row["installed"] = installedVersion.Length > 0;
 			row["installedVersion"] = installedVersion;
-			row["updatable"] = installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
+			row["pinnedVersion"] = InstalledPinOf(id);
+			row["updatable"] = string.IsNullOrEmpty(InstalledPinOf(id)) && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
 			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(AppInfo.APP_VERSION, eng);
 			row["permissionRows"] = PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) == "dotnet") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
@@ -396,7 +399,8 @@ public sealed class PluginMarket
 			hit = cands[0];
 			prefix = hit.FullName.Replace('\\', '/').Substring(0, hit.FullName.Length - PluginManifest.FileName.Length);
 		}
-		using StreamReader sr = new StreamReader(hit.Open(), Encoding.UTF8);
+		if (hit.Length > 1024 * 1024) throw new ValueError("Extension manifest too large.");
+        using StreamReader sr = new StreamReader(hit.Open(), Encoding.UTF8);
 		return (PluginManifest.Parse(sr.ReadToEnd()), prefix);
 	}
 
@@ -425,7 +429,10 @@ public sealed class PluginMarket
 	{
 		string root = Path.GetFullPath(dest).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 		using ZipArchive z = ZipFile.OpenRead(zipPath);
-		foreach (ZipArchiveEntry e in z.Entries)
+		if (z.Entries.Count > 20000) throw new ValueError("Too many files in extension.");
+        long remaining = 512L << 20;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ZipArchiveEntry e in z.Entries)
 		{
 			string name = e.FullName.Replace('\\', '/');
 			if (!name.StartsWith(prefix, StringComparison.Ordinal))
@@ -437,8 +444,12 @@ public sealed class PluginMarket
 			{
 				continue;
 			}
-			string full = Path.GetFullPath(Path.Combine(dest, rel.Replace('/', Path.DirectorySeparatorChar)));
-			if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar != root)
+			if (rel.Length > 1024 || (remaining -= e.Length) < 0 || rel.Contains(':') ||
+                rel.Any(char.IsControl) || !names.Add(rel.TrimEnd('/')) ||
+                rel.TrimEnd('/').Split('/').Any(k => k is "" or "." or ".." || k.EndsWith('.') || k.EndsWith(' ')))
+                throw new ValueError(I18nCore.Tr("扩展包含非法路径：") + name);
+            string full = Path.GetFullPath(Path.Combine(dest, rel.Replace('/', Path.DirectorySeparatorChar)));
+			if (!full.StartsWith(root, StringComparison.Ordinal))
 			{
 				throw new ValueError("扩展包含非法路径：" + name);
 			}
@@ -453,7 +464,7 @@ public sealed class PluginMarket
 			}
 			Directory.CreateDirectory(Path.GetDirectoryName(full));
 			using Stream s = e.Open();
-			using FileStream fs = new FileStream(full, FileMode.Create, FileAccess.Write);
+			using FileStream fs = new FileStream(full, FileMode.CreateNew, FileAccess.Write);
 			s.CopyTo(fs);
 		}
 	}

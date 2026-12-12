@@ -86,7 +86,7 @@ public sealed partial class SnapshotStore
                     throw new IOException("Restored content verification failed: " + entry.Key);
                 progress?.Invoke(entry.Key, ++done, manifest.Files.Count);
             }
-            Companion.WorldId.Write(staging, Guid.NewGuid().ToString("D"));
+            SaveManager.ResetWorldId(staging);
             Directory.Move(staging, target);
             return target;
         }

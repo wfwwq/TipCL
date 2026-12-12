@@ -254,23 +254,18 @@ public sealed partial class RollbackService
         if (new FileInfo(path).Length > 8 * 1024 * 1024)
             throw new InvalidDataException("Pending timeline data is too large.");
         object? raw = Utils.ReadJson(path);
-        if (raw is not PyDict d)
+        // A damaged list is not an empty list. Keep its bytes and every possible baseline
+        // intact: callers either skip pruning or skip this optional capture, not game launch.
+        if (raw is not PyDict d || d.Get("worlds") is not IEnumerable<object> worlds)
+            throw new InvalidDataException("Invalid pending timeline data.");
+        foreach (object o in worlds)
         {
-            // 坏了：另存一份再当空（不能让它一直挡住启动）
-            try { File.Copy(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture), true); } catch (Exception) { }
-            return list;
-        }
-        if (d.Get("worlds") is IEnumerable<object> worlds)
-        {
-            foreach (object o in worlds)
-            {
-                if (o is not PyDict wd) continue;
-                PendingWorld p = PendingWorld.FromJson(wd);
-                if (SaveManager.ValidateFolderName(p.World).Length != 0 || !SnapshotStore.IsSafeId(p.SnapshotId) ||
-                    (p.SessionId.Length != 0 && !SnapshotStore.IsSafeId(p.SessionId)))
-                    throw new InvalidDataException("Invalid pending timeline entry.");
-                list.Add(p);
-            }
+            if (o is not PyDict wd) throw new InvalidDataException("Invalid pending timeline record.");
+            PendingWorld p = PendingWorld.FromJson(wd);
+            if (SaveManager.ValidateFolderName(p.World).Length != 0 || !SnapshotStore.IsSafeId(p.SnapshotId) ||
+                (p.SessionId.Length != 0 && !SnapshotStore.IsSafeId(p.SessionId)))
+                throw new InvalidDataException("Invalid pending timeline entry.");
+            list.Add(p);
         }
         return list;
     }

@@ -1,12 +1,3 @@
-// M4-H P6:扩展安装器(文件级)—— 市场安装 / 本地安装 / 开发链接 / 卸载的真实现。
-//
-// 来源与口径:Windows 参考仓库 src/TipCL/Core/Plugins/PluginMarket.cs 的
-// InstallFromMarket + InstallPackage + SwapAndLoad + LinkDev + Uninstall,
-// **去掉两步**:npm install(Node 运行时,Linux 不内置,见 docs/PARITY.md §7.2)
-// 与 SwapAndLoad 里的宿主加载/重启(Linux 没有扩展运行时)。
-// 其余步骤逐条对齐:镜像候选下载 → sha256 → 包内清单 id/version 与索引一致 →
-// engines → 依赖检查 → 解压到 plugins/.staging/<id> → 旧版本挪 plugins/.backup/<id> →
-// 原子替换 → 写 plugins.json → 失败回滚。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -64,7 +55,7 @@ public sealed class PluginInstaller
 		}
 
 		Directory.CreateDirectory(_dirs.StagingRoot);
-		string zip = Path.Combine(_dirs.StagingRoot, id + "-" + Safe(version) + ".zip");
+		string zip = Path.Combine(_dirs.StagingRoot, Guid.NewGuid().ToString("N") + ".zip");
 		try
 		{
 			log?.Invoke(I18nCore.Tr("下载扩展包"));
@@ -86,9 +77,11 @@ public sealed class PluginInstaller
 	/// expectId / expectVersion 非空时必须与包内清单一致(市场条目的防串包检查)。
 	/// </summary>
 	public PluginManifest InstallPackage(string package, string source, string market, string expectId, string expectVersion,
-		IList<string> granted = null, Action<string> log = null)
-	{
-		if (source == "dev") AdvancedExtensions.RequireDevTools();
+		IList<string> granted = null, Action<string> log = null, System.Threading.CancellationToken cancellation = default,
+        bool prepareDependencies = false)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (source == "dev") AdvancedExtensions.RequireDevTools();
 		bool isZip = File.Exists(package);
 		bool isDir = !isZip && Directory.Exists(package);
 		if (!isZip && !isDir)
@@ -102,7 +95,7 @@ public sealed class PluginInstaller
 		CheckManifest(m, expectId, expectVersion);
 
 		Directory.CreateDirectory(_dirs.StagingRoot);
-		string staging = Path.Combine(_dirs.StagingRoot, m.Id);
+		string staging = Path.Combine(_dirs.StagingRoot, m.Id + "-" + Guid.NewGuid().ToString("N"));
 		TryDeleteDir(staging);
 		try
 		{
@@ -115,11 +108,21 @@ public sealed class PluginInstaller
 			}
 			else
 			{
-				CopyDir(package, staging);
+				PluginLifecycle.CopyTree(package, staging, false);
 			}
 			// 包内清单必须与索引一致(防串包 / 防挂羊头)
 			PluginManifest inner = PluginManifest.LoadDir(staging);
-			CheckManifest(inner, expectId, expectVersion);
+			CheckManifest(inner, m.Id, m.Version);
+            if (PluginLifecycle.ManifestHash(inner) != PluginLifecycle.ManifestHash(m))
+                throw new ValueError("Staged extension manifest differs from the approved package.");
+            if (inner.IsNode && inner.NpmInstall)
+            {
+                if (!prepareDependencies) throw new ValueError("Review this dependency plan before installation.");
+                NodeRuntime.InstallLockedDependencies(staging, inner.NpmRegistry, log, cancellation);
+            }
+            cancellation.ThrowIfCancellationRequested();
+            // Persist the disabled state before exposing new code to a second launcher.
+            _store.Update(m.Id, r => PluginLifecycle.RequireApproval(r, inner));
 
 			log?.Invoke(I18nCore.Tr("替换已安装版本"));
 			Swap(staging, m.Id);
@@ -135,13 +138,9 @@ public sealed class PluginInstaller
 			r.Source = source;
 			r.Market = market ?? "";
 			r.DevPath = "";
-			r.Enabled = true;
+			PluginLifecycle.RequireApproval(r, m);
 			r.Version = m.Version;
 			r.InstalledAt = NowText();
-			if (granted != null && granted.Count > 0)
-			{
-				r.GrantedPermissions = granted.Distinct().ToList();
-			}
 		});
 		log?.Invoke(I18nCore.Tr("已安装 ") + m.Id + " " + m.Version);
 		return m;
@@ -158,13 +157,9 @@ public sealed class PluginInstaller
 			r.Source = "dev";
 			r.DevPath = Path.GetFullPath(dir);
 			r.Market = "";
-			r.Enabled = true;
+			PluginLifecycle.RequireApproval(r, m);
 			r.Version = m.Version;
 			r.InstalledAt = NowText();
-			if (granted != null && granted.Count > 0)
-			{
-				r.GrantedPermissions = granted.Distinct().ToList();
-			}
 		});
 		return m;
 	}
@@ -207,7 +202,11 @@ public sealed class PluginInstaller
 		{
 			throw new ValueError(I18nCore.Tr("扩展包里没有清单"));
 		}
-		List<string> bad = PluginManifest.Validate(m.Raw);
+		PluginLifecycle.ValidateId(m.Id);
+        var pinned = _store.Get(m.Id)?.PinnedVersion;
+        if (!string.IsNullOrEmpty(pinned) && m.Version != pinned)
+            throw new ValueError(I18nCore.Tr("版本冲突或已固定：") + m.Id);
+        List<string> bad = PluginManifest.Validate(m.Raw);
 		if (bad.Count > 0)
 		{
 			throw new ValueError(I18nCore.Tr("扩展清单不合法:") + string.Join("; ", bad));
@@ -295,32 +294,9 @@ public sealed class PluginInstaller
 		}
 	}
 
-	private static string Safe(string s)
-	{
-		return new string((s ?? "").Where((char c) => !Path.GetInvalidFileNameChars().Contains(c)).ToArray());
-	}
-
 	public static string NowText()
 	{
 		return DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-	}
-
-	private static void CopyDir(string src, string dst)
-	{
-		Directory.CreateDirectory(dst);
-		foreach (string f in Directory.GetFiles(src))
-		{
-			File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), overwrite: true);
-		}
-		foreach (string d in Directory.GetDirectories(src))
-		{
-			string name = Path.GetFileName(d);
-			if (name == ".git")
-			{
-				continue;
-			}
-			CopyDir(d, Path.Combine(dst, name));
-		}
 	}
 
 	private static void TryDeleteDir(string path)

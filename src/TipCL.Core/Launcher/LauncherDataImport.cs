@@ -19,6 +19,46 @@ public static class LauncherDataImport
     private static readonly object Gate = new object();
     private const long MaxImportBytes = 64L << 30;
 
+    // A removed selection must not silently turn into the root instance in single-root mode.
+    internal static Instance ResolveTarget(string exactName)
+    {
+        var instance = new Instance(exactName);
+        if (instance.name != exactName || !Instances.ListInstances().Contains(exactName))
+            throw new IOException(I18nCore.Tr("请选择已安装的目标版本"));
+        ExternalInstances.RequireManaged(instance);
+        return instance;
+    }
+
+    // VersionSettings.ApplyIsolation may not have created the shared link yet.
+    // Resolve the known target without creating links or following arbitrary ones.
+    internal static string ContentDirectory(Instance target, string version, string kind)
+    {
+        var settings = VersionSettings.Load(target, version);
+        string game = VersionSettings.GameDir(target, version, settings);
+        NoLinks(game);
+        string local = Path.Combine(game, kind);
+        bool shared = Py.S(settings.Get("isolation")) == (kind == "mods" ? "saves" : "mods");
+        if (shared)
+        {
+            string expected = Path.Combine(target.path, kind);
+            NoLinks(expected);
+            if (Directory.Exists(local))
+            {
+                if (LauncherDiscovery.IsLink(local))
+                {
+                    var link = Directory.ResolveLinkTarget(local, returnFinalTarget: false);
+                    if (link == null || !LauncherDiscovery.SamePath(link.FullName, expected))
+                        throw new IOException(I18nCore.Tr("运行目录不存在，请选择正确目录"));
+                }
+                else if (Directory.EnumerateFileSystemEntries(local).Any()) return local;
+            }
+            else SaveSafety.RejectLink(local);
+            return expected;
+        }
+        NoLinks(local);
+        return local;
+    }
+
     public static string Compatibility(LauncherCandidate source, Instance target, string version, bool mods)
     {
         var identity = LauncherDiscovery.Identity(target.path, version);
@@ -47,7 +87,9 @@ public static class LauncherDataImport
             throw new IOException(I18nCore.Tr("请先确认版本/加载器兼容性"));
         string destination = VersionSettings.GameDir(target, version);
         string origin = LauncherDiscovery.FullPath(source.GameDirectory);
-        if (Inside(destination, origin) || Inside(origin, destination))
+        string modFolder = modNames.Count > 0 ? ContentDirectory(target, version, "mods") : null;
+        string saveFolder = worldNames.Count > 0 ? ContentDirectory(target, version, "saves") : null;
+        if (new[] { destination, modFolder, saveFolder }.Any(path => path != null && (Inside(path, origin) || Inside(origin, path))))
             throw new IOException(I18nCore.Tr("来源与目标目录相同或互相包含，无需重复导入"));
         foreach (string name in modNames)
             if (!LauncherDiscovery.IsMod(name) || !source.Mods.Contains(name)) throw new IOException(I18nCore.Tr("模组不在扫描结果中：") + name);
@@ -73,7 +115,7 @@ public static class LauncherDataImport
                 {
                     cancellation.ThrowIfCancellationRequested();
                     string src = Leaf(Path.Combine(origin, "mods"), name);
-                    string dst = Leaf(Path.Combine(destination, "mods"), name);
+                    string dst = Leaf(modFolder, name);
                     NoLinks(src);
                     NoLinks(dst);
                     if (File.Exists(dst) || Directory.Exists(dst)) { result.Skipped.Add("mods/" + name); continue; }
@@ -91,7 +133,7 @@ public static class LauncherDataImport
                     if (BedrockWorlds.IsBedrockDirectory(src)) throw new IOException(I18nCore.Tr("请选择基岩版存档入口"));
                     if (WorldInUse.Check(src, null, out string busyReason)) throw new IOException(I18nCore.Tr("世界正被占用：") + busyReason);
                     if (WorldLocks.IsBusy(src)) throw new IOException(I18nCore.Tr("存档正被 TipCL 使用：") + name);
-                    string saves = Path.Combine(destination, "saves");
+                    string saves = saveFolder;
                     NoLinks(saves);
                     string newName = SaveManager.UniqueFolder(saves, name);
                     // 同批次的重命名结果也必须去重。
@@ -118,7 +160,7 @@ public static class LauncherDataImport
                 // TipCL markers into it. Source consistency is checked above.
                 if (worldNames.Count > 0)
                 {
-                    NoLinks(Path.Combine(destination, "backups", "timemachine", ".locks"));
+                    NoLinks(Path.Combine(Path.GetDirectoryName(saveFolder), "backups", "timemachine", ".locks"));
                     publishLocks = SaveSafety.Lock(I18nCore.Tr("导入世界"), pending.Where(p => Directory.Exists(p.Item1)).Select(p => p.Item2).ToArray());
                 }
                 // 暂存全部成功后才发布，任何重名竞争都失败，不覆盖用户文件。

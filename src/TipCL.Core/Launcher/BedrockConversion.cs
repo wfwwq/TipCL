@@ -109,7 +109,7 @@ public static partial class BedrockConversion
             throw new IOException(I18nCore.Tr("请先安装 Java 1.21.10 并选择该目标版本。"));
         string engineError = CheckEngine();
         if (engineError.Length != 0) throw new IOException(engineError);
-        string saves = Path.Combine(VersionSettings.GameDir(target, version), "saves");
+        string saves = LauncherDataImport.ContentDirectory(target, version, "saves");
         LauncherDiscovery.NoLinks(saves);
         if (!source.Archive && (SaveSafety.Inside(source.Path, saves) || SaveSafety.Inside(saves, source.Path)))
             throw new IOException(I18nCore.Tr("来源和目标目录不能互相包含"));
@@ -128,6 +128,7 @@ public static partial class BedrockConversion
                 || sourceVersion < new Version(1, 12, 0) || sourceVersion.Minor == 15 || sourceVersion > new Version(MaximumSourceVersion))
                 throw new InvalidDataException(I18nCore.Tr("该基岩版本未在转换范围内，可改用原格式复制。"));
             PrepareInput(snapshot, Path.Combine(job, "input"), token);
+            Directory.Delete(snapshot, true); // No unrelated pack content in the worker directory.
             var warnings = RunWorker(job, token, progress);
             token.ThrowIfCancellationRequested();
             progress?.Report(I18nCore.Tr("校验 Java 世界与区域数据…"));
@@ -141,6 +142,9 @@ public static partial class BedrockConversion
             };
             SaveSafety.WriteDurable(Path.Combine(output, "tipcl-conversion-report.json"),
                 JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true }));
+            if (!LauncherDiscovery.SamePath(saves, LauncherDataImport.ContentDirectory(
+                    LauncherDataImport.ResolveTarget(target.name), version, "saves")) || !target.HasVersion(version))
+                throw new IOException(I18nCore.Tr("请选择已安装的目标版本"));
             string name = SaveManager.UniqueFolder(saves, world.Name + " (Java)");
             string targetPath = SaveSafety.Child(saves, name);
             LauncherDiscovery.NoLinks(Path.Combine(Path.GetDirectoryName(saves), "backups", "timemachine", ".locks"));

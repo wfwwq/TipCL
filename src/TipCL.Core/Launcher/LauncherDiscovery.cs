@@ -96,8 +96,13 @@ public static class LauncherDiscovery
             foreach (string folder in LauncherFolders) Add(Path.Combine(p, folder));
         }
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Add(AppDomain.CurrentDomain.BaseDirectory);
-        Add(Environment.CurrentDirectory);
+        foreach (string workspace in new[] { AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory })
+        {
+            Common(workspace);
+            if (Directory.Exists(Path.Combine(workspace, "versions")) || File.Exists(Path.Combine(workspace, "hmcl.json"))
+                || File.Exists(Path.Combine(workspace, ".hmcl.json")) || File.Exists(Path.Combine(workspace, "PCL", "Setup.ini")))
+                Add(workspace);
+        }
         Common(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         Common(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
         if (home.Length > 0)
@@ -183,6 +188,7 @@ public static class LauncherDiscovery
         }
         foreach (string p in locations)
         {
+            cancellation.ThrowIfCancellationRequested();
             try
             {
                 string path = FullPath(p);

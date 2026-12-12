@@ -102,6 +102,7 @@ public sealed partial class PluginsPage
                 var market = new PluginMarket
                 {
                     InstalledVersionOf = id => _store.Get(id)?.Version ?? "",
+                    InstalledPinOf = id => _store.Get(id)?.PinnedVersion ?? "",
                 };
                 // Rows 比 Entries 多了 installed / updatable / permissionRows,LINUX 侧就地取用
                 var rows = market.Rows(refresh);
@@ -242,14 +243,20 @@ public sealed partial class PluginsPage
 
     private Button InstallButton(MarketItem m)
     {
-        if (m.Installed && !m.Updatable)
+        if (m.Installed && (!m.Updatable || !string.IsNullOrEmpty(_store.Get(m.Id)?.PinnedVersion)))
         {
             var done = U.Btn(I18nCore.Tr("已安装"), BtnKind.Ghost);
             done.IsEnabled = false;
             return done;
         }
         var b = U.Btn(m.Updatable ? I18nCore.Tr("更新") : I18nCore.Tr("安装"), m.Updatable ? BtnKind.Soft : BtnKind.Primary);
-        b.Click += delegate { _ = InstallFromMarketAsync(m); };
+        b.Click += async delegate
+        {
+            if (!b.IsEnabled) return;
+            b.IsEnabled = false;
+            try { await InstallFromMarketAsync(m, owner: TopLevel.GetTopLevel(b) as Window); }
+            finally { b.IsEnabled = true; }
+        };
         if (m.Updatable && m.InstalledVersion.Length > 0)
         {
             b.Tip($"{m.InstalledVersion} → {m.Version}");
@@ -328,7 +335,7 @@ public sealed partial class PluginsPage
             body.Children.Add(BuildScreenshots(m.Screenshots));
         }
         body.Children.Add(U.H3(I18nCore.Tr("需要的权限")));
-        body.Children.Add(PluginPermsView.List(m.Permissions));
+        body.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
         if (m.Changelog.Length > 0)
         {
             body.Children.Add(U.H3(I18nCore.Tr("更新日志")));
@@ -427,74 +434,39 @@ public sealed partial class PluginsPage
 
     // ————— 安装 / 更新(真实现:下载 + sha256 + 原子替换,见 Core/Plugins/PluginInstaller) —————
 
-    /// <summary>市场安装 / 更新:未审核门 → 权限确认 → 后台安装 → 刷新列表。</summary>
-    private async Task InstallFromMarketAsync(MarketItem m)
+    /// <summary>Resolve the actual package and its dependencies before asking to install. Enabling is separate.</summary>
+    private async Task InstallFromMarketAsync(MarketItem m, PyDict? resolved = null, Window? owner = null)
     {
-        PyDict? entry = _entries.TryGetValue(m.Id, out var e) ? e : null;
-        if (entry == null)
+        var entry = resolved ?? (_entries.TryGetValue(m.Id, out var e) ? e : null);
+        if (entry == null || IsOfficialId(m.Id) || Py.S(entry.Get("id")) != m.Id)
         {
             ToastHost.Show(I18nCore.Tr("安装失败"), I18nCore.Tr("市场条目已经过期,请刷新后重试。"), ToastKind.Warning);
             return;
         }
-        bool verified = Py.Truthy(entry.Get("verified"));
-        if (!verified && !PluginMarket.AllowUnverified())
+        if (!Py.Truthy(entry.Get("verified")) && !PluginMarket.AllowUnverified())
         {
-            bool go = await Dlg.Confirm(I18nCore.Tr("未审核的扩展"),
-                string.Format(I18nCore.Tr("「{0}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。"), m.DisplayName) +
-                I18nCore.Tr("\n\n现在打开并继续安装?"));
-            if (!go) return;
-            Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, true);
-            Config.CONFIG.Save();
+            // Do not persist a weaker global trust policy from a single install.
+            await Dlg.Alert(I18nCore.Tr("未审核的扩展"),
+                string.Format(I18nCore.Tr("「{0}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。"), m.DisplayName),
+                owner);
+            return;
         }
-        List<string> perms = EffectivePermissionsOf(Py.ListOr(entry.Get("permissions")).Select(Py.S).ToList(), Py.S(Py.Or(entry.Get("runtime"), "node")), verified);
-        if (!await ConfirmPermissionsAsync(m, perms, verified)) return;
-
-        ToastHost.Show(m.Updatable ? I18nCore.Tr("正在更新") : I18nCore.Tr("正在安装"), m.DisplayName);
-        string err = "";
         try
         {
-            await Task.Run(delegate
-            {
-                PluginRuntime.InstallFromMarket(entry, perms, line => AppLog.Info("[扩展安装] " + line));
-            });
+            var manager = PluginRuntime.Host.Management();
+            if (!await ReviewInstallAsync(manager, I18nCore.Tr("下载并解析扩展依赖"),
+                () => manager.PrepareMarket(entry), owner)) return;
         }
+        catch (OperationCanceledException) { return; }
         catch (Exception ex)
         {
-            err = ex.Message;
-        }
-        if (err.Length > 0)
-        {
-            ToastHost.Show(m.Updatable ? I18nCore.Tr("更新失败") : I18nCore.Tr("安装失败"), err, ToastKind.Error);
+            ToastHost.Show(m.Updatable ? I18nCore.Tr("更新失败") : I18nCore.Tr("安装失败"), ex.Message, ToastKind.Error);
             return;
         }
         ToastHost.Show(m.Updatable ? I18nCore.Tr("已更新") : I18nCore.Tr("已安装"), m.DisplayName + " v" + m.Version, ToastKind.Success);
         PluginUiRefresh();
-        await LoadInstalledAsync();
         await LoadMarketAsync(refresh: false);
-    }
-
-    /// <summary>权限确认(参考版由内核在下载完成时发 plugins.confirm;Linux 没有宿主,装之前先问)。</summary>
-    private static async Task<bool> ConfirmPermissionsAsync(MarketItem m, List<string> perms, bool verified)
-    {
-        var body = U.V(10,
-            U.H(8, U.Txt(m.DisplayName, 15, bold: true), m.Version.Length > 0 ? U.Tag("v" + m.Version) : null, VerifiedTag(verified)));
-        if (!verified)
-        {
-            body.Children.Add(U.Small(I18nCore.Tr("这个扩展没有经过市场审核,来源和代码都没人检查过。")).Wrap());
-        }
-        if (perms.Contains(PluginPermissions.System))
-        {
-            body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只安装你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
-        }
-        body.Children.Add(U.Muted(I18nCore.Tr("它需要这些权限:")));
-        body.Children.Add(new ScrollViewer
-        {
-            Content = PluginPermsView.List(perms),
-            MaxHeight = 300,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        });
-        body.MinWidth = 420;
-        return await Dlg.Ask(I18nCore.Tr("安装扩展"), body, I18nCore.Tr("允许并安装"), I18nCore.Tr("取消"), danger: perms.Contains(PluginPermissions.System) && !verified, width: 560);
+        await LoadInstalledAsync();
     }
 
     /// <summary>Node 扩展自动带 system(参考版 PluginPerms.Effective 的语义)。</summary>

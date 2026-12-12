@@ -1,6 +1,7 @@
 """Offline regression tests: these calls must never reach GitHub."""
 import importlib.util
 from pathlib import Path
+from zipfile import ZipFile
 import subprocess
 import tempfile
 import unittest
@@ -18,8 +19,13 @@ SHA = "0" * 40
 class ReleaseGuard(unittest.TestCase):
     def test_normal_push_or_main_merge_only_builds(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp)):
-            for ref in (MAIN, FEATURE, RC):
+            for ref in (MAIN, RC):
                 self.assertEqual(release.candidate(ref, "push", SHA, {}), (SHA, False))
+
+    def test_non_release_feature_pushes_are_not_candidates(self):
+        for ref in (FEATURE, "refs/heads/refactor/private-source-port"):
+            with self.assertRaises(RuntimeError):
+                release.candidate(ref, "push", SHA, {})
 
     def test_dispatch_must_intentionally_name_main_head(self):
         payload = {"inputs": {"candidate_sha": SHA}}
@@ -84,10 +90,25 @@ class ReleaseGuard(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "already exists"):
             release.deployment(SHA, SHA)
 
+    def test_converter_inventory_and_pins_fail_closed(self):
+        self.assertEqual(32, release.ASSET_COUNT)
+        self.assertIn(release.CONVERTER, release.SINGLE)
+        host = (release.ROOT / "src/TipCL.Core/Launcher/BedrockConversion.cs").read_text(encoding="utf8")
+        stage = (release.ROOT / "tools/stage-bedrock-converter.py").read_text(encoding="utf8")
+        for value in (release.CONVERTER_JAR, release.CONVERTER_REV, release.CONVERTER_HASH, str(release.CONVERTER_SIZE)):
+            self.assertIn(value, host)
+            self.assertIn(value, stage)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / release.CONVERTER
+            with ZipFile(fake, "w") as archive:
+                archive.writestr("tools/bedrock-converter/" + release.CONVERTER_JAR, b"not a converter")
+            with self.assertRaisesRegex(RuntimeError, "inventory"):
+                release.verify_converter(fake)
+
     def test_asset_digest_and_completeness_before_publication(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "BUNDLE", Path(tmp)):
             assets = []
-            for i in range(30):
+            for i in range(release.ASSET_COUNT):
                 path = Path(tmp) / str(i)
                 path.write_bytes(path.name.encode())
                 assets.append(dict(name=path.name, state="uploaded", size=path.stat().st_size,

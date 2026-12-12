@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace TipCL.Core.Launcher.Rollback.Companion;
 
@@ -85,23 +86,16 @@ public static class WorldId
         try
         {
             string path = FilePath(worldDir);
-            if (File.Exists(path))
-            {
-                string text = File.ReadAllText(path).Trim();
-                if (IsValid(text)) return text.ToLowerInvariant();
-            }
-            // 替换到一半失败（Windows 上目标已被移走、tmp 还在）：用 tmp 里的 id，不要当成「没有 id」再生成新的。
-            string tmp = path + ".tmp";
-            if (!File.Exists(path) && File.Exists(tmp))
-            {
-                string text = File.ReadAllText(tmp).Trim();
-                if (IsValid(text))
-                {
-                    try { File.Move(tmp, path); } catch (Exception) { }
-                    return text.ToLowerInvariant();
-                }
-            }
-            return null;
+            SaveSafety.RejectLink(worldDir);
+            SaveSafety.RejectLink(Path.GetDirectoryName(path)!);
+            SaveSafety.RejectLink(path);
+            // A read-only preview may see an interrupted legacy write. Only Ensure
+            // (under the world lock) may publish it as the permanent identity.
+            if (!File.Exists(path)) path += ".tmp";
+            SaveSafety.RejectLink(path);
+            if (!File.Exists(path) || new FileInfo(path).Length > 1024) return null;
+            string text = File.ReadAllText(path).Trim();
+            return IsValid(text) ? text.ToLowerInvariant() : null;
         }
         catch (Exception)
         {
@@ -118,6 +112,7 @@ public static class WorldId
         string? existing = TryRead(worldDir);
         if (existing != null)
         {
+            if (!File.Exists(FilePath(worldDir))) Write(worldDir, existing);
             // 先查复制品（登记表与同一 saves 下的其它世界里，同一个 id 是否属于另一个仍然存在的目录），再登记。
             ResolveConflict(worldDir, registryPath, SiblingWorlds(worldDir));
             return TryRead(worldDir) ?? existing;
@@ -129,44 +124,29 @@ public static class WorldId
         return id;
     }
 
-    /// <summary>
-    /// 写 world-id（覆盖）。先写 .tmp 再替换；替换失败且目标已不在时保留 .tmp（下次 TryRead 会用它），
-    /// 绝不把唯一的一份 id 删掉。返回是否写成功。
-    /// </summary>
+    /// <summary>Publish a complete ID without following metadata links or truncating a legacy .tmp file.</summary>
     public static bool Write(string worldDir, string id)
     {
-        string path = FilePath(worldDir);
-        string tmp = path + ".tmp";
+        if (!IsValid(id) || !Directory.Exists(worldDir)) return false;
         try
         {
-            Directory.CreateDirectory(Path.Combine(worldDir, "tipcl"));
-            File.WriteAllText(tmp, id.ToLowerInvariant() + "\n");
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-        try
-        {
-            File.Move(tmp, path, overwrite: true);
+            SaveSafety.RejectLink(worldDir);
+            WriteMetadata(FilePath(worldDir), id.Trim().ToLowerInvariant() + "\n");
             return true;
         }
-        catch (Exception)
-        {
-            try
-            {
-                if (!File.Exists(path) && File.Exists(tmp))
-                {
-                    File.Move(tmp, path);
-                    return true;
-                }
-            }
-            catch (Exception)
-            {
-                // 目标不在、tmp 还在：留着 tmp，TryRead 会用它。
-            }
-            return false;
-        }
+        catch (Exception) { return false; }
+    }
+
+    private static void WriteMetadata(string path, string value)
+    {
+        string directory = Path.GetDirectoryName(path)!;
+        SaveSafety.RejectLink(directory);
+        SaveSafety.RejectLink(path);
+        Directory.CreateDirectory(directory);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        SaveSafety.WriteDurable(temporary, Encoding.UTF8.GetBytes(value));
+        try { File.Move(temporary, path, overwrite: true); }
+        finally { try { File.Delete(temporary); } catch (IOException) { } }
     }
 
     /// <summary>
@@ -181,7 +161,7 @@ public static class WorldId
         {
             string? id = TryRead(newWorldDir);
             if (id == null) return false;
-            PyDict registry = LoadRegistry(registryPath) ?? new PyDict();
+            if (LoadRegistry(registryPath) is not PyDict registry) return false;
             string before = registry.Get(id) is PyDict entry ? Py.Str(Py.Or(entry.Get("path"), "")) : "";
             Register(id, newWorldDir, registryPath);
             return !PathsEqual(before, RealPath(newWorldDir));
@@ -302,8 +282,7 @@ public static class WorldId
         string conflictPath = ConflictPath(copy);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(conflictPath)!);
-            File.WriteAllText(conflictPath,
+            WriteMetadata(conflictPath,
                 "world-id 冲突\r\n" // i18n:ignore(文件内容)
                 + "原 id: " + id + "\r\n" // i18n:ignore(文件内容)
                 + "保留路径: " + NormalizePath(original) + "\r\n" // i18n:ignore(文件内容)
@@ -380,8 +359,8 @@ public static class WorldId
         foreach (string candidate in candidates)
         {
             if (string.IsNullOrWhiteSpace(candidate) || !Directory.Exists(candidate)) continue;
-            if (SameDirectory(candidate, worldDir)) continue;
             if (!string.Equals(TryRead(candidate), id, StringComparison.OrdinalIgnoreCase)) continue;
+            if (SameDirectory(candidate, worldDir)) continue;
             return NormalizePath(candidate);
         }
         return null;
@@ -397,6 +376,8 @@ public static class WorldId
         if (!File.Exists(conflictPath)) return;
         try
         {
+            SaveSafety.RejectLink(conflictPath);
+            if (new FileInfo(conflictPath).Length > 64 * 1024) return;
             string oldId = "";
             string kept = "";
             string recordedNew = "";
@@ -410,12 +391,12 @@ public static class WorldId
             if (!IsValid(oldId) || kept.Length == 0 || !Directory.Exists(kept)) return;
             if (!SameDirectory(kept, worldDir)) return;
             // 当前 id 必须是那次（或之后反复）错判写进去的，而不是别人手动改的。
-            if (string.Equals(id, oldId, StringComparison.OrdinalIgnoreCase)) return;
+            if (!string.Equals(id, recordedNew, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, oldId, StringComparison.OrdinalIgnoreCase)) return;
             if (!Write(worldDir, oldId.ToLowerInvariant())) return;
             string resolved = conflictPath + ".resolved";
             try { File.Move(conflictPath, resolved, overwrite: true); } catch (Exception) { }
             id = oldId.ToLowerInvariant();
-            _ = recordedNew;
         }
         catch (Exception)
         {
@@ -498,10 +479,13 @@ public static class WorldId
     {
         if (PathsEqual(RealPath(a), RealPath(b))) return true;
         string marker = Path.Combine(a, "tipcl", ".same-" + Guid.NewGuid().ToString("N").Substring(0, 12));
+        bool created = false;
         try
         {
+            SaveSafety.RejectLink(a);
+            SaveSafety.RejectLink(Path.GetDirectoryName(marker)!);
             if (!Directory.Exists(Path.Combine(a, "tipcl"))) return false;
-            File.WriteAllText(marker, "");
+            using (new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None)) created = true;
             return File.Exists(Path.Combine(b, "tipcl", Path.GetFileName(marker)));
         }
         catch (Exception)
@@ -510,7 +494,7 @@ public static class WorldId
         }
         finally
         {
-            try { File.Delete(marker); } catch (Exception) { }
+            if (created) try { File.Delete(marker); } catch (Exception) { }
         }
     }
 
@@ -542,21 +526,32 @@ public static class WorldId
     {
         try
         {
+            SaveSafety.RejectLink(Path.GetDirectoryName(path)!);
+            SaveSafety.RejectLink(path);
             if (!File.Exists(path)) return new PyDict();
-            return Utils.ReadJson(path) is PyDict d && d.Get("ids") is PyDict ids ? ids : new PyDict();
+            if (new FileInfo(path).Length > 16 * 1024 * 1024) return null;
+            return Utils.ReadJson(path) is PyDict d && d.Get("ids") is PyDict ids ? ids : null;
         }
         catch (Exception)
         {
-            return new PyDict();
+            return null;
         }
     }
 
+    private static readonly object RegistryGate = new();
+
     private static void Register(string id, string worldDir, string registryPath)
+    {
+        lock (RegistryGate) RegisterLocked(id, worldDir, registryPath);
+    }
+
+    private static void RegisterLocked(string id, string worldDir, string registryPath)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(worldDir) || !Directory.Exists(worldDir)) return;
-            PyDict registry = LoadRegistry(registryPath) ?? new PyDict();
+            // Never replace an unreadable registry with a single newly seen world.
+            if (LoadRegistry(registryPath) is not PyDict registry) return;
             string real = RealPath(worldDir);
             // 同一个目录只留一个 id 条目：目录换过 id（复制品 / 恢复）时去掉旧条目里指向它的。
             foreach (string key in registry.Keys.ToList())
@@ -570,10 +565,7 @@ public static class WorldId
                 "name", Path.GetFileName(NormalizePath(worldDir)),
                 "seen", (long)Py.Time());
             PyDict root = PyDict.Of("ids", registry);
-            Directory.CreateDirectory(Path.GetDirectoryName(registryPath)!);
-            string tmp = registryPath + ".tmp";
-            Utils.WriteJson(tmp, root);
-            File.Move(tmp, registryPath, overwrite: true);
+            WriteMetadata(registryPath, PyJson.Dumps(root, 2, ensureAscii: false));
         }
         catch (Exception)
         {

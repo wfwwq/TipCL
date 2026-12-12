@@ -32,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--jar", type=Path, help="use a cached upstream JAR instead of HTTPS")
+    parser.add_argument("--archive", type=Path, help="create the optional ZIP for release, without user files")
     args = parser.parse_args()
     dest = args.output / "tools" / "bedrock-converter"
     if dest.exists() or dest.is_symlink():
@@ -53,6 +54,16 @@ def main():
                 "file": NAME, "sha256": EXPECTED, "url": URL, "targetVersion": "1.21.10", "javaMinimum": 17}
         (stage / "engine.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         stage.rename(dest)
+    if args.archive:
+        args.archive.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(args.archive, "x", compression=zipfile.ZIP_STORED) as output:
+            for item in sorted(dest.iterdir()):
+                if not item.is_file() or item.is_symlink():
+                    parser.error("invalid staged file")
+                entry = zipfile.ZipInfo(item.relative_to(args.output).as_posix(), (2026, 1, 1, 0, 0, 0))
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                output.writestr(entry, item.read_bytes())
     print(f"Staged {NAME} ({EXPECTED}) in {dest}")
 
 

@@ -33,12 +33,36 @@ public class PluginHostTests : IDisposable
 	{
 		string dir = _dirs.PluginDir(id);
 		Directory.CreateDirectory(dir);
-		File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), manifestJson);
+		// Explicitly model a previously installed record, not an untrusted copied directory.
+        File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), manifestJson.Replace("hello-node", id));
+        _host.StateStore.Update(id, rec => { rec.Version = "1.0.0"; rec.Enabled = true; });
 		return dir;
 	}
 
 	private const string NodeManifest = "{\"id\":\"hello-node\",\"name\":\"你好 Node\",\"version\":\"1.0.0\",\"runtime\":\"node\",\"main\":\"index.js\"}";
 	private const string NodeManifestWithUi = "{\"id\":\"hello-node\",\"name\":\"你好 Node\",\"version\":\"1.0.0\",\"runtime\":\"node\",\"main\":\"index.js\",\"permissions\":[\"ui\"],\"contributes\":{\"pages\":[{\"id\":\"panel\",\"label\":\"面板\",\"url\":\"https://example.com/panel\"}]}}";
+
+    [Fact]
+    public void CopiedDirectoryWithoutConsentDoesNotStartOrContributeUi()
+    {
+        string dir = _dirs.PluginDir("hello-node");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), NodeManifestWithUi);
+        Assert.False(Assert.Single(_host.Discover()).Enabled);
+        Assert.Empty(_host.LoadEnabled());
+        Assert.Empty(_host.UiContributions());
+        Assert.False(_host.IsRunning("hello-node"));
+    }
+
+    [Fact]
+    public void FolderCannotImpersonateAnotherManifest()
+    {
+        string dir = _dirs.PluginDir("different-id");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), NodeManifest);
+        Assert.Equal("error", Assert.Single(_host.Discover()).State);
+        Assert.Empty(_host.LoadEnabled());
+    }
 
 	[Fact]
 	public void DiscoverReturnsEmptyWhenRootMissing()

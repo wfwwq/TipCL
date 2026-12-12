@@ -380,6 +380,8 @@ public static class WorldLocks
         {
             MarkerPaths(key, out string dir, out string lockPath, out string infoPath);
             // An imported world must not redirect the lock or busy record to another file.
+            string? parent = Path.GetDirectoryName(dir);
+            if (parent != null) SaveSafety.RejectLink(parent);
             SaveSafety.RejectLink(dir);
             SaveSafety.RejectLink(lockPath);
             SaveSafety.RejectLink(infoPath);

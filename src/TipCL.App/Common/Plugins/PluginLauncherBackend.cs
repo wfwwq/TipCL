@@ -21,25 +21,13 @@ public sealed class PluginLauncherBackend : IPluginLauncherBackend
 
     public PluginLauncherBackend(IApi api) => _api = api ?? throw new ArgumentNullException(nameof(api));
 
-    public bool Supports(string method) => method switch
-    {
-        "extension_capabilities" => true,
-        "list_instances" => true,
-        "get_instance" => true,
-        "create_instance" => true,
-        "delete_instance" => true,
-        "launch_game" => true,
-        "list_versions" => true,
-        "scan_official_versions" => true,
-        "list_loader_versions" => true,
-        "mods_list" => true,
-        _ => false,
-    };
+    public bool Supports(string method) => PluginLauncherCatalog.Supports(method);
 
     public object? Call(string method, PyDict args)
     {
         try
         {
+            PluginLauncherCatalog.Validate(method, args);
             switch (method)
             {
                 case "extension_capabilities":
@@ -74,8 +62,19 @@ public sealed class PluginLauncherBackend : IPluginLauncherBackend
                         instance = Py.S(args.Get("instance")),
                         version = Py.S(args.Get("version")),
                     });
+                case "cancel_task":
+                    return PyDict.Of("ok", _api.CancelTask(Require(args, "task_id")));
+                case "get_setting":
+                    return PluginLauncherCatalog.PublicResult(method, Call<object>("get_setting",
+                        new { key = Require(args, "key"), dflt = args.Get("default") }));
+                case "install_game":
+                    var row = _api.StartTaskAsync("TipCL · install_game", async (progress, token) =>
+                    {
+                        await _api.CallAsync<object>("install_game", args, token);
+                    }).GetAwaiter().GetResult();
+                    return row.Id;
                 default:
-                    throw new PluginRpcException("unsupported_method", "Linux 版还没有接上启动器方法：" + method);
+                    return PluginLauncherCatalog.PublicResult(method, Call<object>(method, args));
             }
         }
         catch (PluginRpcException)

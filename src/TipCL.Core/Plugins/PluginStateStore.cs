@@ -15,6 +15,13 @@ public sealed class PluginRecord
 	public bool Enabled = true;
 
 	public string Version = "";
+	public string PinnedVersion = "";
+
+    // Old records keep their existing grants. New code is inert until explicitly approved.
+    public bool Managed;
+    public bool RequiresConsent;
+    public string ManifestHash = "";
+	public string HostMode = "shared";
 
 	/// <summary>market | local | dev</summary>
 	public string Source = "local";
@@ -52,6 +59,11 @@ public sealed class PluginRecord
 		{
 			d["settings"] = Settings;
 		}
+		d["managed"] = Managed;
+        d["requiresConsent"] = RequiresConsent;
+        d["manifestHash"] = ManifestHash;
+        d["pinnedVersion"] = PinnedVersion;
+		d["hostMode"] = HostMode;
 		return d;
 	}
 
@@ -63,6 +75,11 @@ public sealed class PluginRecord
 			Id = id,
 			Enabled = !d.ContainsKey("enabled") || Py.Truthy(d.Get("enabled")),
 			Version = Py.S(d.Get("version")),
+			PinnedVersion = Py.S(d.Get("pinnedVersion")),
+            Managed = Py.Truthy(d.Get("managed")),
+            RequiresConsent = Py.Truthy(d.Get("requiresConsent")),
+            ManifestHash = Py.S(d.Get("manifestHash")),
+			HostMode = Py.S(d.Get("hostMode")) == "isolated" ? "isolated" : "shared",
 			Source = Py.Or(d.Get("source"), "local") as string ?? "local",
 			DevPath = Py.S(d.Get("devPath")),
 			GrantedPermissions = Py.ListOr(d.Get("grantedPermissions")).Select(Py.S).Where((string s) => s.Length > 0).Distinct().ToList(),
@@ -226,7 +243,16 @@ public sealed class PluginStateStore
 		}
 	}
 
-	public bool Remove(string id)
+	public void Replace(string id, PyDict record)
+    {
+        lock (_lock)
+        {
+            _plugins[id] = PluginRecord.FromDict(id, record);
+            SaveLocked();
+        }
+    }
+
+    public bool Remove(string id)
 	{
 		lock (_lock)
 		{
