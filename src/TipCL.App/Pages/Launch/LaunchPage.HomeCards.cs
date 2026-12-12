@@ -11,12 +11,14 @@ namespace TipCL.App.Pages.Launch;
 
 public sealed partial class LaunchPage
 {
+    private HomeCardEditor? _homeEditor;
+    internal bool EditingCards => _homeEditor?.Editing == true;
+
     private void AttachHomeCards(Grid root, List<BlockSpec> specs)
     {
         HomeCardOptions Draft(bool compact) => new(specs.Skip(1).Select(s => (s.Id, s.Title, s.DefaultVisible)),
             UiPrefs.Load().GetHomeCards(compact), compact);
 
-        HomeCardEditor? editor = null;
         void Mount(HomeCardOptions? options)
         {
             // Reuse live controls (notes, progress and launch state). Only the
@@ -42,7 +44,7 @@ public sealed partial class LaunchPage
                     });
             }
             _blocks = new BlockHost(LayoutEngine.LaunchHeroPageId, specs, new Thickness(56, 0, 24, 18), page);
-            Reserve(editor?.Editing == true);
+            Reserve(EditingCards);
             root.Children.Add(_blocks);
         }
 
@@ -56,7 +58,7 @@ public sealed partial class LaunchPage
             return;
         }
 
-        editor = new HomeCardEditor(root, Draft, Mount, draft =>
+        _homeEditor = new HomeCardEditor(root, Draft, Mount, draft =>
         {
             var prefs = UiPrefs.Load();
             prefs.SetHomeCards(draft.Preference(), draft.Compact);
@@ -68,9 +70,9 @@ public sealed partial class LaunchPage
             var frame = new Grid { Children = { body } };
             if (spec.Id == "news") frame.HorizontalAlignment = HorizontalAlignment.Left;
             if (spec.Id == LayoutEngine.LaunchHeroBlockId) LayoutFill.SetFillsBody(frame, true);
-            editor.Register(spec.Id, frame, body);
+            _homeEditor.Register(spec.Id, frame, body);
             spec.Content = frame;
         }
-        Mount(Draft(editor.Compact));
+        Mount(Draft(_homeEditor.Compact));
     }
 }

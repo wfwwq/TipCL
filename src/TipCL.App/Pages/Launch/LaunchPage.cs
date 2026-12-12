@@ -256,7 +256,12 @@ public sealed partial class LaunchPage : PageBase
         _titleRow.Background = Brushes.Transparent;
         _titleRow.HorizontalAlignment = HorizontalAlignment.Left;
         _titleRow.Margin = new Thickness(0, 6, 0, 2);
-        _titleRow.PointerReleased += (_, e) => { OpenSwitchPopup(); e.Handled = true; };
+        _titleRow.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            OpenSwitchPopup();
+            e.Handled = true;
+        };
         HomeCardHold.LaunchKey(_titleRow, OpenSwitchPopup);
 
         _chipRow.Margin = new Thickness(0, 10, 0, 24);
@@ -360,7 +365,7 @@ public sealed partial class LaunchPage : PageBase
         _newsSlot = TipCL.Presentation.DesktopSlot.News(_newsCard, LoadNewsAsync);
         _newsCard.PointerReleased += (_, e) =>
         {
-            if (!_newsSlot.IsOriginal) return;
+            if (e.InitialPressMouseButton != MouseButton.Left || !_newsSlot.IsOriginal) return;
             OpenNewsPopup();
             e.Handled = true;
         };
@@ -394,6 +399,7 @@ public sealed partial class LaunchPage : PageBase
         // 页面不再需要那段“把滚轮转交给内容区”的转发(2026-11-19 修复 #2 随「内容区限高 62%」一起退场)。
         var root = UiClass.G();
         root.ClipToBounds = true;
+        root.Background = Brushes.Transparent; // Include margins when no image is showing.
         root.Add(_bgImage, 0, 0);
         var dynamicLayer = TimedWallpaper.Dynamic(background: true);
         var prior = new Border { Child = dynamicLayer, IsHitTestVisible = false };
@@ -445,7 +451,12 @@ public sealed partial class LaunchPage : PageBase
             Child = content,
         };
         Glass(b);
-        b.PointerReleased += (_, e) => { click(); e.Handled = true; };
+        b.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            click();
+            e.Handled = true;
+        };
         HomeCardHold.LaunchKey(b, click);
         return b;
     }

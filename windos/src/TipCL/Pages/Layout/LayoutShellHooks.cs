@@ -268,9 +268,9 @@ public static class LayoutShellHooks
 	}
 
 	/// <summary>自己或祖先上挂了 ContextMenu → 这是页面自带菜单,全局菜单不抢。</summary>
-	private static bool HasOwnMenu(DependencyObject src)
+	internal static bool HasOwnMenu(DependencyObject src, DependencyObject? stopBefore = null)
 	{
-		for (DependencyObject? cur = src; cur != null; cur = Parent(cur))
+		for (DependencyObject? cur = src; cur != null && cur != stopBefore; cur = Parent(cur))
 		{
 			if (cur is FrameworkElement { ContextMenu: not null })
 			{

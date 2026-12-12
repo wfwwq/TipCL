@@ -34,6 +34,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TipCL.App.Common;
+using TipCL.App.Pages.Launch;
+using TipCL.App.Pages.Settings;
 using TipCL.Core.Launcher;
 using ToastKind = TipCL.Core.Layout.ToastKind;
 
@@ -74,15 +76,19 @@ public static class LayoutShellHooks
         }
         _win = win;
         ContentControl? pageHost = win.PageHostControl;
-        if (pageHost != null && LayoutExtension.Open() != null)
+        if (pageHost != null)
         {
+            pageHost.KeyDown += OnHomeMenuKey;
             // 页面内容区:右键气泡链上先到 pageHost,弹完置 Handled ⇒ 窗口级那一遍自动让位
             _pageHandler = OnPageRightButtonUp;
             pageHost.AddHandler(InputElement.PointerReleasedEvent, _pageHandler, RoutingStrategies.Bubble, handledEventsToo: false);
         }
         // 窗口级兜底:源不在 pageHost 可视子树里(弹层 / 逻辑父)但落点仍在页面矩形内的情况
-        _windowHandler = OnWindowRightButtonUp;
-        if (LayoutExtension.Open() != null) win.AddHandler(InputElement.PointerReleasedEvent, _windowHandler, RoutingStrategies.Bubble, handledEventsToo: false);
+        if (LayoutExtension.Open() != null)
+        {
+            _windowHandler = OnWindowRightButtonUp;
+            win.AddHandler(InputElement.PointerReleasedEvent, _windowHandler, RoutingStrategies.Bubble, handledEventsToo: false);
+        }
         // 统一滚轮:窗口级 Tunnel(= WPF Preview),先于内层拿到事件,才能决定"接管并 Handled"或"放手"
         _wheelHandler = OnPreviewWheel;
         win.AddHandler(InputElement.PointerWheelChangedEvent, _wheelHandler, RoutingStrategies.Tunnel, handledEventsToo: false);
@@ -104,6 +110,7 @@ public static class LayoutShellHooks
         {
             if (_pageHandler != null && win.PageHostControl is { } pageHost)
             {
+                pageHost.KeyDown -= OnHomeMenuKey;
                 pageHost.RemoveHandler(InputElement.PointerReleasedEvent, _pageHandler);
             }
             if (_windowHandler != null)
@@ -161,35 +168,48 @@ public static class LayoutShellHooks
         {
             return;
         }
-        ContentControl? pageHost = win.PageHostControl;
-        Visual? source = e.Source as Visual;
+        if (win.PageHostControl?.Content is Visual page)
+            e.Handled = OpenPageMenu(win, page, e.Source as Visual, e.GetPosition(page));
+    }
+
+    private static void OnHomeMenuKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _win is not { CurrentPage: LaunchPage page } win) return;
+        if ((e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift)
+            || (e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None))
+            e.Handled = OpenPageMenu(win, page, e.Source as Visual, null);
+    }
+
+    private static bool OpenPageMenu(Shell.MainWindow win, Visual page, Visual? source, Point? position)
+    {
+        var pageHost = win.PageHostControl;
+        // The base wallpaper settings do not require the optional layout editor.
+        bool layout = _windowHandler != null && PlayerPack.LayoutAvailable;
+        if (page is LaunchPage { EditingCards: true } || (!layout && page is not LaunchPage)) return false;
         // 让位判定:文本框(含密码框)/ 自带 ContextMenu 的控件 / 菜单自身 —— 沿可视祖先链一直到 pageHost
         for (Visual? node = source; node != null && !ReferenceEquals(node, pageHost); node = ParentOf(node))
         {
-            if (node is TextBox)
-            {
-                return;
-            }
-            if (node is Control element && element.ContextMenu != null)
-            {
-                return;
-            }
-            if (node is ContextMenu || node is MenuItem || node is Menu)
-            {
-                return;
-            }
+            if (node is TextBox or ComboBox or ContextMenu or MenuItem or Menu ||
+                node is Control { ContextMenu: not null } or Control { ContextFlyout: not null })
+                return false;
         }
-        if (pageHost?.Content is not Visual page)
-        {
-            return;
-        }
-        Point point = e.GetPosition(page);
-        List<BlockHost> hosts = FindHosts(page);
+        List<BlockHost> hosts = layout ? FindHosts(page) : new();
         BlockHost? editing = hosts.Find(delegate (BlockHost host)
         {
             return host.Editor.IsEditing;
         });
         ContextMenu menu = new();
+        if (page is LaunchPage && editing == null)
+        {
+            var wallpaper = new MenuItem { Name = "HomeWallpaper", Header = I18nCore.Tr("壁纸") + "…" };
+            wallpaper.Click += (_, _) =>
+            {
+                if (!ReferenceEquals(win.CurrentPage, page)) return;
+                win.Navigate("settings", instant: true);
+                (win.CurrentPage as SettingsPage)?.OpenWallpaperSettings();
+            };
+            menu.Items.Add(wallpaper);
+        }
         if (editing == null)
         {
             // [v3] §1.A.8 / §1.A.9:页面上有可编辑(≥2 块、非单块页)的宿主才给「自定义布局...」;
@@ -199,7 +219,7 @@ public static class LayoutShellHooks
                 MenuItem enter = new() { Header = I18nCore.Tr("自定义布局...") };
                 enter.Click += delegate
                 {
-                    EnterEditAt(win, page, source, point);
+                    EnterEditAt(win, page, source, position ?? default);
                 };
                 menu.Items.Add(enter);
             }
@@ -219,20 +239,18 @@ public static class LayoutShellHooks
             };
             menu.Items.Add(reset);
         }
-        if (menu.Items.Count > 0)
+        if (layout)
         {
-            menu.Items.Add(new Separator());
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            MenuItem settings = new() { Header = I18nCore.Tr("布局设置...") };
+            settings.Click += delegate { OpenLayoutSettings(win); };
+            menu.Items.Add(settings);
         }
-        MenuItem settings = new() { Header = I18nCore.Tr("布局设置...") };
-        settings.Click += delegate
-        {
-            OpenLayoutSettings(win);
-        };
-        menu.Items.Add(settings);
-        menu.PlacementTarget = pageHost;
-        menu.Placement = Avalonia.Controls.PlacementMode.Pointer;
-        menu.Open(pageHost);
-        e.Handled = true;
+        var anchor = position == null && source is Control focus ? focus : pageHost;
+        menu.PlacementTarget = anchor;
+        menu.Placement = position == null ? PlacementMode.Center : PlacementMode.Pointer;
+        menu.Open(anchor);
+        return true;
     }
 
     /// <summary>

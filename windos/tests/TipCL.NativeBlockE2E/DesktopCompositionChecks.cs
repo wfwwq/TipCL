@@ -78,6 +78,20 @@ internal static class DesktopCompositionChecks
 
         window.Navigate("launch", true);
         var launch = (LaunchPage)pages["launch"];
+        var menu = ((Grid)launch.Content).ContextMenu;
+        Require(menu != null && menu.Items.Count == 1, "home wallpaper without layout");
+        var wallpaper = (MenuItem)menu.Items[0];
+        Require(wallpaper.Name == "HomeWallpaper", "home wallpaper command");
+        wallpaper.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Require(window.CurrentPageId == "settings" && window.PageInstance("settings") == pages["settings"], "settings route");
+        window.Navigate("launch", true);
+        using (global::TipCL.Tests.ExtensionScope.Use(typeof(TipCL.Pages.Layout.WidgetRegistry).Assembly))
+        {
+            var editable = new LaunchPage();
+            var commands = ((Grid)editable.Content).ContextMenu.Items.OfType<MenuItem>().ToArray();
+            Require(commands.Length == 2 && commands[0].Name == "HomeWallpaper" &&
+                Equals(commands[1].Header, I18n.L("编辑组件")), "layout must append, not replace, the wallpaper command");
+        }
         Select("page.launch", "tipcl.launch.quick");
         var replacement = window.PageInstance("launch");
         Require(replacement != launch && replacement?.Name == "ProviderPage", "dashboard");

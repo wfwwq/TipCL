@@ -159,30 +159,20 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 				_zMenu.Visibility = Visibility.Collapsed;
 			}
 		};
-		// 右键:常态「编辑组件」,编辑态「完成」(长按卡片 / F2 以外的入口)
-		ContextMenu cm = new ContextMenu();
-		root.ContextMenu = cm;
-		root.ContextMenuOpening += delegate(object _, ContextMenuEventArgs e)
+		// Contribute only the edit command, without clearing the host's wallpaper command.
+		var edit = new MenuItem { Header = I18n.L("编辑组件") };
+		edit.Click += delegate
 		{
-			if (e.OriginalSource is DependencyObject d && (InsideZone(d, _page.TitleRow!) || (_zDrawer != null && InsideZone(d, _zDrawer))))
-			{
+			if (_zMode == 0) ZoneBeginEdit();
+			else ZoneSetMode(0);
+		};
+		_page.ZoneEditingChanged += editing => edit.Header = editing ? I18n.L("完成") : I18n.L("编辑组件");
+		(root.ContextMenu ??= new ContextMenu()).Items.Add(edit);
+		_zDrawer.ContextMenuOpening += (_, e) =>
+		{
+			// Suppress the home menu inside the drawer, not a wallpaper tile's own menu.
+			if (e.OriginalSource is DependencyObject source && !LayoutShellHooks.HasOwnMenu(source, _zDrawer))
 				e.Handled = true;
-				return;
-			}
-			cm.Items.Clear();
-			MenuItem mi = new MenuItem { Header = (_zMode == 0) ? I18n.L("编辑组件") : I18n.L("完成") };
-			mi.Click += delegate
-			{
-				if (_zMode == 0)
-				{
-					ZoneBeginEdit();
-				}
-				else
-				{
-					ZoneSetMode(0);
-				}
-			};
-			cm.Items.Add(mi);
 		};
 	}
 

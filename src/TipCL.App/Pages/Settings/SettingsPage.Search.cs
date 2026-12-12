@@ -408,6 +408,23 @@ public sealed partial class SettingsPage
         e.Handled = true;
     }
 
+    // The compact extension mounts categories on Loaded. Resolve the same
+    // destination as Settings search afterwards, without changing any values.
+    internal void OpenWallpaperSettings()
+    {
+        void Open()
+        {
+            if (!IsLoaded) return;
+            var target = _searchTargets.FirstOrDefault(t => t.BlockId == "wallpaper" && t.Row == t.Block);
+            if (target != null) RevealSetting(target);
+        }
+#if NETFRAMEWORK
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, (Action)Open);
+#else
+        Dispatcher.UIThread.Post(Open, DispatcherPriority.Loaded);
+#endif
+    }
+
     private void RevealSetting(SearchTarget target)
     {
         if (!CanShow(target)) { RefreshSearch(); return; }

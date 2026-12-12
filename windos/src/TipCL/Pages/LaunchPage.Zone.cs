@@ -252,6 +252,22 @@ public sealed partial class LaunchPage
 				if (_zLoaded) ZoneMeasure(root.ActualWidth, root.ActualHeight, force: true);
 			});
 		}
+		// Static wallpaper is part of Settings even without either optional pack.
+		var menu = root.ContextMenu ??= new ContextMenu();
+		var wallpaper = new MenuItem { Name = "HomeWallpaper", Header = I18n.L("更改壁纸") + "…" };
+		wallpaper.Click += delegate
+		{
+			if (ZoneEditing || _homeEditor?.Editing == true ||
+				Window.GetWindow(root) is not MainWindow { CurrentPageId: "launch" } win) return;
+			win.OpenOriginal("settings");
+			(win.GetOriginalPage("settings") as SettingsPage)?.OpenWallpaperSettings();
+		};
+		menu.Items.Insert(0, wallpaper);
+		ZoneEditingChanged += editing => wallpaper.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+		root.ContextMenuOpening += (_, e) =>
+		{
+			if (_homeEditor?.Editing == true) e.Handled = true;
+		};
 		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zToast = new Border
 		{
