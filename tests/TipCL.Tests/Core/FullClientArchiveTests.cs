@@ -15,6 +15,9 @@ using FileKinds = TipCL.App.Common.FileKinds;
 namespace TipCL.Tests.Core;
 
 /// <summary>Shared offline fixtures: all JARs are inert placeholders, never executed.</summary>
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
 public sealed class FullClientArchiveTests : IDisposable
 {
     private readonly string dir = Directory.CreateTempSubdirectory("tipcl-client-").FullName;

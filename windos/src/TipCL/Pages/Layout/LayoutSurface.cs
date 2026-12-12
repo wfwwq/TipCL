@@ -22,6 +22,8 @@ internal interface ILaunchZoneEditor
     int Mode { get; }
     List<ZoneItem> LoadZoneItems();
     void SaveNote();
+    string WidgetTitle(string? id);
+    FrameworkElement BuildWidget(ZoneItem item, string size, bool preview);
     void ZoneBeginEdit();
     void ZoneOpenLibrary();
     void ZoneSetMode(int mode);
@@ -33,6 +35,7 @@ internal interface ILaunchZoneEditor
 
 internal interface ILayoutFeature
 {
+    void RegisterWidgets();
     ILaunchZoneEditor LaunchEditor(LaunchPage page, Grid root, Grid host, StackPanel foot);
     ILayoutSurface Create(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage, BlockNativeLayout? native);
     ILayoutSettings Settings(SettingsPage owner);

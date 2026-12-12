@@ -251,6 +251,63 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 		}
 	}
 
+	private static string? RefTypeOf(string refId)
+	{
+		try
+		{
+			return WidgetRegistry.FindWidget(refId)?.Type;
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	public string WidgetTitle(string? refId)
+	{
+		try
+		{
+			WidgetDef? w = (refId != null) ? WidgetRegistry.FindWidget(refId) : null;
+			if (w != null && !string.IsNullOrWhiteSpace(w.Title))
+			{
+				return w.Title;
+			}
+		}
+		catch
+		{
+		}
+		return I18n.L("自建组件");
+	}
+
+	public FrameworkElement BuildWidget(ZoneItem it, string es, bool preview)
+	{
+		string refId = it.Ref ?? "";
+		string? wt = RefTypeOf(refId);
+		if (wt == "playtime" || wt == "clock")
+			return _page.ZoneContent(new ZoneItem { Type = wt == "playtime" ? "play" : "clock" }, es, preview);
+		object? built = null;
+		if (refId.StartsWith("plugin:", StringComparison.Ordinal))
+		{
+			built = PluginBlocks.Build(refId, "launch");
+		}
+		else
+		{
+			WidgetDef? w = WidgetRegistry.FindWidget(refId);
+			built = (w != null) ? WidgetUI.Build(w, "launch") : WidgetUI.MissingWidget(refId);
+		}
+		Grid g = new Grid();
+		g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+		g.Children.Add(ZLabel(WidgetTitle(refId)));
+		if (built is UIElement el && !preview)
+		{
+			Border host = new Border { ClipToBounds = true, Margin = new Thickness(0.0, 4.0, 0.0, 0.0), Child = el };
+			Grid.SetRow(host, 1);
+			g.Children.Add(host);
+		}
+		return g;
+	}
+
 	public void EnsureCells(int rows)
 	{
 		if (_zMode != 0 && _zCells.Children.Count != rows * Math.Max(1, _page.ZoneColumns))

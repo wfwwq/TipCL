@@ -80,6 +80,10 @@ public class LayoutV2RpcTests : IDisposable
 		{
 			Assert.Throws<InvalidOperationException>(() => _api.layout_v2_get());
 			Assert.Throws<InvalidOperationException>(() => _api.layout_v2_apply(new PyDict()));
+			Assert.Equal("布局扩展未启用", LayoutTools.Get());
+			Assert.Equal("布局扩展未启用", LayoutTools.Apply(new PyDict()));
+			Assert.Equal("布局扩展未启用", LayoutTools.PreviewPlan(new PyDict())["error"]);
+			Assert.Equal("布局扩展未启用", LayoutTools.Run(LayoutTools.ApplyName, new PyDict()));
 			Assert.False(LayoutStoreV2.Save(LayoutV2.CreateDefault()));
 			Assert.Equal(before, File.ReadAllBytes(path));
 		}

@@ -6,8 +6,9 @@ using TipCL.Core.Launcher.Layout;
 
 namespace TipCL.Extensions;
 
-internal sealed class LayoutFeature : ILayoutFeature
+internal sealed partial class LayoutFeature : ILayoutFeature
 {
+    public void RegisterWidgets() => WidgetRegistry.EnsureRegistered();
     public ILayoutSurface Create(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage)
         => new LayoutEditor(pageId, specs, contentMargin, defaultPage);
     public ILayoutSettings Settings(SettingsPage owner) => new LayoutSettings(owner);

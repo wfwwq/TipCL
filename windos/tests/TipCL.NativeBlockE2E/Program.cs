@@ -86,6 +86,7 @@ internal static class Program
 
 		// 2) 起真后端 + 真插件管理(这一步就是 App 的启动路径)
 		Environment.SetEnvironmentVariable("TIPCL_HOME", home);
+		using var layout = global::TipCL.Tests.ExtensionScope.Use(typeof(WidgetRegistry).Assembly);
 		BridgeHost host = null;
 		try
 		{

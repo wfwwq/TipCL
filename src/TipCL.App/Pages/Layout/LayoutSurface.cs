@@ -14,6 +14,8 @@ namespace TipCL.App.Pages.Layout;
 
 internal interface ILayoutFeature
 {
+    void RegisterWidgets();
+    void WidgetDiagnostics(List<string> problems, TipCL.App.Shell.MainWindow? window, string pageId);
     ILayoutSurface Create(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage);
     ILayoutSettings Settings(SettingsPage owner);
     int? KnownBlockCount(string id);

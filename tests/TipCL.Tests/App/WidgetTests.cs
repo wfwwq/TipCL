@@ -863,14 +863,14 @@ public class WidgetTests : IDisposable
     /// <summary>8 个移植文件(相对仓库根)。</summary>
     private static readonly string[] PortedFiles =
     {
-        "src/TipCL.App/Pages/Layout/WidgetRegistry.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/WidgetCommon.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/WidgetUI.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/BasicWidgets.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/ShortcutWidget.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/PlaytimeWidget.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/DangerousWidgets.cs",
-        "src/TipCL.App/Pages/Layout/Widgets/PluginBlocks.cs"
+        "extensions/tipcl.layout/avalonia/WidgetRegistry.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/WidgetCommon.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/WidgetUI.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/BasicWidgets.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/ShortcutWidget.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/PlaytimeWidget.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/DangerousWidgets.cs",
+        "extensions/tipcl.layout/avalonia/Widgets/PluginBlocks.cs"
     };
 
     /// <summary>从测试输出目录往上找源码树根(含 src/TipCL.App 的那层)。</summary>

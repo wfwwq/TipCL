@@ -698,13 +698,13 @@ public sealed partial class ToolRunner
             case "fs_write":
             case "open_folder":
                 return RunLogsFs(call.name, args);
+            case PhoneTools.Name:
+                return await PhoneTools.ReadAsync(args, ct).ConfigureAwait(false);
             // ── 卡顿优化 + 存档备份(AI-perf-saves,实现见 ToolRunner.PerfSaves.cs)──
             case "get_system_info":
             case "diagnose_lag":
             case "tune_jvm":
             case "list_saves":
-            case PhoneTools.Name:
-                return await PhoneTools.ReadAsync(args, ct).ConfigureAwait(false);
             case "backup_save":
             case "list_save_backups":
             case "restore_save_backup":

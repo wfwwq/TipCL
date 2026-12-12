@@ -231,7 +231,7 @@ internal sealed class TourRunner
                 // 生产启动在 App.OnFrameworkInitializationCompleted 里做的接线(SetupWithoutStarting 不会走进去):
                 // 语言、部件工厂、布局 JSON 导入导出 / Toast、v1 投影 —— 与生产同序补上
                 I18nCore.InitLanguage();
-                TipCL.App.Pages.Layout.WidgetRegistry.EnsureRegistered();
+                TipCL.App.Pages.Layout.LayoutExtension.Open()?.RegisterWidgets();
                 TipCL.App.Pages.Layout.LayoutFx.Wire();
                 TipCL.Core.Launcher.Layout.LayoutStoreV2.V1Bridge = new TipCL.App.Pages.Layout.PagesLayoutV1Bridge();
                 // 插件宿主 API 后端(launcher/ui)与事件源:巡检要能点插件开关、看插件真的跑起来,

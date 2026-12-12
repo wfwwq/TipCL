@@ -4,6 +4,7 @@ using TipCL.App.Common;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Pages.Version;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Launcher.Layout;
 using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Plugins;
@@ -35,6 +36,10 @@ public sealed class PlayerPackTests
             using (ExtensionScope.Use())
             {
                 Assert.Null(LayoutExtension.Open());
+                Assert.Equal("布局扩展未启用", LayoutTools.Get());
+                Assert.Equal("布局扩展未启用", LayoutTools.Apply(null));
+                Assert.Equal("布局扩展未启用", LayoutTools.Plan(null).Error);
+                Assert.Equal("布局扩展未启用", LayoutTools.Run(LayoutTools.ApplyName, null));
                 Assert.Null(TimelineUi.Open());
                 Assert.Null(WallpaperExtension.Open());
                 var disabled = Page();
@@ -58,6 +63,8 @@ public sealed class PlayerPackTests
     {
         var host = typeof(BlockHost).Assembly;
         Assert.Null(host.GetType("TipCL.App.Pages.Layout.LayoutEditor"));
+        Assert.Null(host.GetType("TipCL.App.Pages.Layout.WidgetRegistry"));
+        Assert.Null(host.GetType("TipCL.App.Pages.Layout.DangerousWidgets"));
         Assert.Null(host.GetType("TipCL.App.Pages.Version.TimeMachine.TimeMachineDialog"));
         Assert.Null(typeof(SaveManager).Assembly.GetType("TipCL.Core.Launcher.Rollback.RollbackService"));
         using (ExtensionScope.Use(typeof(RollbackService).Assembly))

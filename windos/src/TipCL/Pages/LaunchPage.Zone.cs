@@ -308,39 +308,11 @@ public sealed partial class LaunchPage
 		ZoneLayout(_zItems, null);
 	}
 
-	internal static string? RefTypeOf(string refId)
-	{
-		try
-		{
-			return WidgetRegistry.FindWidget(refId)?.Type;
-		}
-		catch
-		{
-			return null;
-		}
-	}
-
-	private static string RefName(string? refId)
-	{
-		try
-		{
-			WidgetDef? w = (refId != null) ? WidgetRegistry.FindWidget(refId) : null;
-			if (w != null && !string.IsNullOrWhiteSpace(w.Title))
-			{
-				return w.Title;
-			}
-		}
-		catch
-		{
-		}
-		return I18n.L("自建组件");
-	}
-
 	internal string ZName(ZoneItem it)
 	{
 		if (it.Type == LaunchZone.TypeRef)
 		{
-			return RefName(it.Ref);
+			return _zoneEditor?.WidgetTitle(it.Ref) ?? it.Type;
 		}
 		return I18n.L(LaunchZone.TypeOf(it.Type)?.Name ?? it.Type);
 	}
@@ -714,7 +686,7 @@ public sealed partial class LaunchPage
 			case "log":
 				return ZLogContent(es);
 			case LaunchZone.TypeRef:
-				return ZRef(it, es, preview);
+				return _zoneEditor?.BuildWidget(it, es, preview) ?? ZLabel(it.Type);
 			}
 		}
 		catch (Exception ex)
@@ -725,7 +697,7 @@ public sealed partial class LaunchPage
 	}
 
 	// .lb:12 号、68% 不透明、单行省略
-	private static TextBlock ZLabel(string text)
+	internal static TextBlock ZLabel(string text)
 	{
 		TextBlock t = ZText(text, 12.0);
 		t.Opacity = 0.68;
@@ -1248,41 +1220,6 @@ public sealed partial class LaunchPage
 			s.Children.Add(t);
 		}
 		return s;
-	}
-
-	private FrameworkElement ZRef(ZoneItem it, string es, bool preview)
-	{
-		string refId = it.Ref ?? "";
-		string? wt = RefTypeOf(refId);
-		if (wt == "playtime")
-		{
-			return ZPlay(es);
-		}
-		if (wt == "clock")
-		{
-			return ZClockContent(es);
-		}
-		object? built = null;
-		if (refId.StartsWith("plugin:", StringComparison.Ordinal))
-		{
-			built = PluginBlocks.Build(refId, "launch");
-		}
-		else
-		{
-			WidgetDef? w = WidgetRegistry.FindWidget(refId);
-			built = (w != null) ? WidgetUI.Build(w, "launch") : WidgetUI.MissingWidget(refId);
-		}
-		Grid g = new Grid();
-		g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-		g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
-		g.Children.Add(ZLabel(RefName(refId)));
-		if (built is UIElement el && !preview)
-		{
-			Border host = new Border { ClipToBounds = true, Margin = new Thickness(0.0, 4.0, 0.0, 0.0), Child = el };
-			Grid.SetRow(host, 1);
-			g.Children.Add(host);
-		}
-		return g;
 	}
 
 	// 数据变了只重建受影响的组件内容(正在输入的便签不动)

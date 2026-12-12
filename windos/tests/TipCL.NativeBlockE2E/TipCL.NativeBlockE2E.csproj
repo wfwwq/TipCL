@@ -21,7 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 启动器本体:ITipCLPlugin / IPluginContext / PluginManager / WidgetRegistry / BridgeHost 都在这。
+    <!-- 启动器本体:ITipCLPlugin / IPluginContext / PluginManager / BridgeHost 都在这。
          Private=true:驱动自己也要在运行期解析这些类型(net48 的 exe 同时是程序集)。 -->
     <Reference Include="TipCL">
       <HintPath>$(MSBuildThisFileDirectory)..\..\src\TipCL\bin\$(Configuration)\net48\TipCL.exe</HintPath>
@@ -32,6 +32,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Layout controls and RPC implementations are optional. Exercise this fixture with that pack active. -->
+    <ProjectReference Include="..\..\..\extensions\tipcl.layout\wpf\TipCL.Layout.csproj" />
+    <Compile Include="..\TipCL.Tests\ExtensionScope.cs" Link="ExtensionScope.cs" />
     <!-- 样例插件:驱动要拿它的常量与本体的 dll(运行时装进临时 TIPCL_HOME) -->
     <ProjectReference Include="..\..\samples\dotnet-block-plugin\DotNetBlockSample.csproj" />
   </ItemGroup>

@@ -26,12 +26,12 @@ public partial class App : Application
 
         // R32-LINT:接线部件内容工厂(自建块 custom:<widgetId> / 插件块 plugin:...)。
         // 对齐 Windows 真源 windos/src/TipCL/App.xaml.cs:94 —— 在 I18n.Init 之后、
-        // V1Bridge 注入口之前调用 WidgetRegistry.EnsureRegistered()。
+        // V1Bridge 注入口之前，请已启用的布局包注册区块工厂。
         // 与上面的 InitLanguage 同理,必须放在 lifetime 判断之外:--smoke 走
         // SetupWithoutStarting(),此时没有 classic desktop lifetime,放进 if 里则
         // 自建块/插件块在无头截图路径上挂不上去,本项接线也就无法自证。
         // 在此之前 Linux 生产代码里没有任何调用点,工厂就绪但没插电(R32-LWD 报告 7.1)。
-        TipCL.App.Pages.Layout.WidgetRegistry.EnsureRegistered();
+        TipCL.App.Pages.Layout.LayoutExtension.Open()?.RegisterWidgets();
 
         // 插件宿主 API 接线：launcher / ui 后端注入 + 真实事件（任务/实例/游戏/主题）喂给插件总线。
         // 必须在任何插件可能被启动之前调用；无头截图路径（--smoke）也要接（它只订阅进程内事件，不开窗口）。

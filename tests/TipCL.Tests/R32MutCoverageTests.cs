@@ -279,7 +279,7 @@ public class R32MutCoverageTests
 	/// **强版本**:在进程内真跑生产初始化方法,断言 `WidgetRegistry.Registered == True`。
 	///
 	/// 为什么这能杀 M11:MUT-LIN 的变异就是把 `App.axaml.cs:34` 那一行
-	/// `TipCL.App.Pages.Layout.WidgetRegistry.EnsureRegistered();` 整行注释掉 —— 只要本用例调用
+	/// `TipCL.App.Pages.Layout.LayoutExtension.Open()?.RegisterWidgets();` 整行注释掉 —— 只要本用例调用
 	/// 这个方法体,注册表就再也不会被插电,断言必然红。它比源码守卫强的地方:注释掉、改成
 	/// `if (false)`、挪进 `if (ApplicationLifetime is ...)` 分支(生产上仍会跑,但无头路径不跑)、
 	/// 甚至改成调用别的重载,运行时都能分辨;源码守卫只认"有未注释的那一行"。
@@ -313,11 +313,16 @@ public class R32MutCoverageTests
 			{
 				Assert.False(WidgetRegistry.Registered, "前置条件:WidgetRegistry 应先被摘掉");
 
+				using (global::TipCL.Tests.ExtensionScope.Use())
+				{
+					((TipCL.App.App)current).OnFrameworkInitializationCompleted();
+					Assert.False(WidgetRegistry.Registered, "Disabled layout must not register a provider");
+				}
 				((TipCL.App.App)current).OnFrameworkInitializationCompleted();
 
 				Assert.True(WidgetRegistry.Registered,
 					"App.OnFrameworkInitializationCompleted() 跑完后 WidgetRegistry 仍未插上电 —— "
-					+ "src/TipCL.App/App.axaml.cs 里 WidgetRegistry.EnsureRegistered() 那一行"
+					+ "src/TipCL.App/App.axaml.cs 里 LayoutExtension.Open()?.RegisterWidgets() 那一行"
 					+ "(R32-LINT 提交 1823c3c 的接线)被删掉/注释掉/挪进 lifetime 分支了。"
 					+ "后果:自建块 custom:<id> 与插件块 plugin:... 在真实窗口里永远显示「区块不可用」。");
 				Assert.True(LayoutContentRegistry.Count >= 1,
@@ -340,7 +345,7 @@ public class R32MutCoverageTests
 
 	/// <summary>
 	/// **源码守卫**(与 `I18nLanguageWiringTests.AppStartupPath_CallsInitLanguage_OutsideTheLifetimeBranch`
-	/// 同一个 idiom):只看真正的代码行,断言 `WidgetRegistry.EnsureRegistered()` 存在且未注释、且在
+	/// 同一个 idiom):只看真正的代码行,断言 `LayoutExtension.Open()?.RegisterWidgets()` 存在且未注释、且在
 	/// lifetime 判断之前。它不依赖 Avalonia 会话形状、失败信息直接指向源码行,是上面那条运行时用例的廉价冗余
 	/// (但**不能**替代它:源码里有未注释的一行、初始化方法却没被调用,只有运行时用例能分辨)。
 	/// </summary>
@@ -359,14 +364,14 @@ public class R32MutCoverageTests
 			string t = l.Trim();
 			return !t.StartsWith("//", StringComparison.Ordinal)
 				&& !t.StartsWith("*", StringComparison.Ordinal)
-				&& t.Contains("WidgetRegistry.EnsureRegistered()", StringComparison.Ordinal);
+				&& t.Contains("LayoutExtension.Open()?.RegisterWidgets()", StringComparison.Ordinal);
 		});
 		int lifetimeAt = Array.FindIndex(lines, l =>
 			!l.Trim().StartsWith("//", StringComparison.Ordinal)
 			&& l.Contains("is IClassicDesktopStyleApplicationLifetime", StringComparison.Ordinal));
 
 		Assert.True(callAt >= 0,
-			"App.axaml.cs 里没有 WidgetRegistry.EnsureRegistered() 的**未注释**调用 —— "
+			"App.axaml.cs 里没有 LayoutExtension.Open()?.RegisterWidgets() 的**未注释**调用 —— "
 			+ "R32-LINT(提交 1823c3c)的部件接线被删掉了,自建块/插件块会重新回到「工厂就绪但没插电」。");
 		Assert.True(lifetimeAt >= 0, "App.axaml.cs 里找不到 lifetime 判断,本用例需要跟着改");
 		Assert.True(callAt < lifetimeAt,
