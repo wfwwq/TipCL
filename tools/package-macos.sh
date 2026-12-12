@@ -35,6 +35,7 @@ APP_VERSION="${APP_VERSION:-1.3.0}"
 
 echo "===== 打包 macOS（${CONFIG}，${RIDS[*]}）====="
 mkdir -p "$DIST"
+python3 tools/package-extensions.py avalonia
 
 # 1024 的图标源不存在时退到现有 PNG;有 sips/iconutil 才做 .icns
 make_icns() {

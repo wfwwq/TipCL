@@ -82,6 +82,7 @@ if [[ $APPIMAGE_ONLY -eq 1 ]]; then
         exit 1
     fi
 else
+    python3 tools/package-extensions.py avalonia
     echo "===== dotnet publish (linux-x64) ====="
     dotnet build-server shutdown >/dev/null 2>&1 || true
     dotnet publish src/TipCL.App -c Release -r linux-x64 "${PUBLISH_ARGS[@]}" -o dist/TipCL-linux-x64

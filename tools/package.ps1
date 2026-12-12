@@ -24,6 +24,8 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+python tools/package-extensions.py avalonia
+if ($LASTEXITCODE -ne 0) { throw "扩展包构建失败" }
 
 $publishArgs = @(
     "-c", "Release", "--self-contained", "true",
