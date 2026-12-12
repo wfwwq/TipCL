@@ -71,6 +71,17 @@ def package(source, target, staging):
     }
 
 
+def preview_push(env):
+    # These GitHub-supplied values identify the single opted-in preview build.
+    # Do not infer the channel from a PR's head branch, a tag or a fork.
+    return (env.get("GITHUB_ACTIONS") == "true"
+            and env.get("GITHUB_REPOSITORY") == "wfwwq/TipCL"
+            and env.get("GITHUB_EVENT_NAME") == "push"
+            and env.get("GITHUB_REF") == "refs/heads/refactor/optional-extensions"
+            and re.fullmatch("[0-9a-f]{40}", env.get("GITHUB_SHA", "")) is not None
+            and re.fullmatch("[1-9][0-9]{0,19}", env.get("GITHUB_RUN_ID", "")) is not None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("avalonia", "wpf"))
@@ -85,6 +96,7 @@ def main():
     run = os.environ.get("GITHUB_RUN_ID", "")
     if os.environ.get("GITHUB_REPOSITORY") != "wfwwq/TipCL" or not re.fullmatch("[1-9][0-9]{0,19}", run):
         run = ""
+    preview = args.preview or (not args.release_tag and preview_push(os.environ))
     host = (ROOT / "windos/src/TipCL/TipCL.csproj" if target == "wpf"
             else ROOT / "src/TipCL.App/TipCL.App.csproj")
     core = host.parent if target == "wpf" else ROOT / "src/TipCL.Core"
@@ -105,7 +117,9 @@ def main():
         # The exact bytes distributed to users are embedded in the launcher too. The
         # catalog cannot grant trust to a different URL, binary, or build at runtime.
         market = {"schema": 1, "repository": "wfwwq/TipCL", "target": target, "runId": run,
-                  "releaseTag": args.release_tag, "preview": args.preview, "packs": listings}
+                  "releaseTag": args.release_tag, "preview": preview, "packs": listings}
+        if run and re.fullmatch("[0-9a-f]{40}", os.environ.get("GITHUB_SHA", "")):
+            market["sourceCommit"] = os.environ["GITHUB_SHA"]
         data = (json.dumps(market, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
         if len(data) > 256 * 1024:
             raise ValueError("Official market catalog exceeds 256 KiB")

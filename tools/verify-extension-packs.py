@@ -104,11 +104,19 @@ def lifecycle(target, host, archives, home):
     damaged.write_bytes(archives["tipcl.mcp"].read_bytes() + b"changed")
     run("--extensions", "install", str(damaged), success=False)
     check(set(), set())
-    rows = [json.loads(line) for line in run("--extensions", "market").splitlines()]
+    rows = [json.loads(line) for line in run("--extensions", "market").splitlines() if line.strip()]
     require({row["Id"] for row in rows} == IDS and all(
         row["Available"] and row["Compatible"] and not row["Connected"]
         and row["Publisher"] == "wfwwq/TipCL" for row in rows), "Marketplace unavailable")
     catalog = archives["tipcl.mcp"].parent / f"catalog-{target}.json"
+    metadata = json.loads(catalog.read_text(encoding="utf-8"))
+    if metadata["preview"]:
+        prefix = "https://raw.githubusercontent.com/wfwwq/TipCL-market/extension-previews/sha256/"
+        require(not metadata["releaseTag"] and all(
+            row["Download"] == prefix + sha256(archives[row["Id"]].read_bytes()).hexdigest() + ".tipclx"
+            for row in rows), "Preview source does not match the actual launcher pins")
+    elif not metadata["releaseTag"]:
+        require(all(row["Download"] is None for row in rows), "Unexpected online source")
     bad_catalog = home / "different.json"
     bad_catalog.write_bytes(catalog.read_bytes() + b" ")
     run("--extensions", "connect", str(bad_catalog), success=False)
