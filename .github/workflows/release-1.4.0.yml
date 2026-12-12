@@ -1,7 +1,7 @@
 name: TipCL 1.4.0 candidate
 on:
   push:
-    branches: [main, refactor/optional-extensions]
+    branches: [main, refactor/optional-extensions, release/v1.4.0-rc]
   workflow_dispatch:
     inputs:
       candidate_sha:

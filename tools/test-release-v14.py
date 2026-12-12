@@ -11,20 +11,21 @@ release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 MAIN = "refs/heads/main"
 FEATURE = "refs/heads/refactor/optional-extensions"
+RC = "refs/heads/release/v1.4.0-rc"
 SHA = "0" * 40
 
 
 class ReleaseGuard(unittest.TestCase):
     def test_normal_push_or_main_merge_only_builds(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp)):
-            for ref in (MAIN, FEATURE):
+            for ref in (MAIN, FEATURE, RC):
                 self.assertEqual(release.candidate(ref, "push", SHA, {}), (SHA, False))
 
     def test_dispatch_must_intentionally_name_main_head(self):
         payload = {"inputs": {"candidate_sha": SHA}}
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp)):
             self.assertEqual(release.candidate(MAIN, "workflow_dispatch", SHA, payload), (SHA, True))
-            for ref, revision in ((MAIN, "1" * 40), (FEATURE, SHA)):
+            for ref, revision in ((MAIN, "1" * 40), (FEATURE, SHA), (RC, SHA)):
                 with self.assertRaises(RuntimeError):
                     release.candidate(ref, "workflow_dispatch", revision, payload)
 
@@ -45,7 +46,7 @@ class ReleaseGuard(unittest.TestCase):
             first = release.head()
             event = dict(before=parent, forced=False, created=False)
             self.assertEqual(release.candidate(MAIN, "push", first, event), (parent, True))
-            for ref, payload in ((FEATURE, event), (MAIN, dict(event, forced=True)),
+            for ref, payload in ((FEATURE, event), (RC, event), (MAIN, dict(event, forced=True)),
                                  (MAIN, dict(event, before=SHA))):
                 with self.assertRaises(RuntimeError):
                     release.candidate(ref, "push", first, payload)

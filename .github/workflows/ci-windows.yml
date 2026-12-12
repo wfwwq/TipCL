@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "refactor/**"]
+    branches: [main, "refactor/**", "release/v1.4.0-rc"]
     paths:
       - "windos/**"
       - "shared/**"

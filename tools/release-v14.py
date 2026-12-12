@@ -54,7 +54,8 @@ def sha(path):
 def candidate(ref, event, current, proof):
     """A regular merge always builds only. The activation commit must add exactly one blob."""
     check(re.fullmatch("[a-f0-9]{40}", current), "Invalid revision")
-    check(ref == "refs/heads/main" or ref == "refs/heads/refactor/optional-extensions", "Wrong branch")
+    check(ref in ("refs/heads/main", "refs/heads/refactor/optional-extensions",
+                  "refs/heads/release/v1.4.0-rc"), "Wrong branch")
     if event == "workflow_dispatch":
         check(ref == "refs/heads/main" and proof["inputs"]["candidate_sha"] == current,
               "Dispatch must specify the exact main SHA")

@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Common.Plugins;
@@ -58,8 +61,9 @@ public class ExtensionPageTests
     });
 
     [Fact]
-    public void MarketplaceShowsPinnedListingsBeforeCommunityResultsAndKeepsSourcesSeparate() => TestApp.RunAsync(async () =>
+    public void MarketplaceShowsPinnedListingsBeforeCommunityResultsAndKeepsSourcesSeparate() => TestApp.Run(() =>
     {
+        using var context = new MarketplaceUiContext();
         using var packs = ExtensionPacks.UseForTests();
         using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
         string previous = I18nCore.CurrentLang;
@@ -88,6 +92,19 @@ public class ExtensionPageTests
                 window.UpdateLayout();
                 return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             }
+            // Keep the bounded wait on the headless session's UI thread. An awaited
+            // timer can strand its continuation when Dispatch resets the test dispatcher.
+            void PumpUntil(Func<bool> ready)
+            {
+                var elapsed = Stopwatch.StartNew();
+                while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                Assert.True(ready(), "The marketplace did not update within the UI deadline.");
+            }
             void Source(string name)
             {
                 var button = page.GetVisualDescendants().OfType<Button>().Single(
@@ -98,7 +115,7 @@ public class ExtensionPageTests
             Assert.Contains("官方来源", labels);
             foreach (var pack in ExtensionPacks.Store.Catalog) Assert.Contains(pack.Name, labels);
 
-            for (int i = 0; i < 100 && !Labels().Contains("Community sample"); i++) await Task.Delay(20);
+            PumpUntil(() => Labels().Contains("Community sample"));
             Assert.Contains("Community sample", Labels());
             Assert.DoesNotContain("False official", Labels());
             Source("第三方扩展");
@@ -108,8 +125,7 @@ public class ExtensionPageTests
             Assert.DoesNotContain("Community sample", Labels());
             var search = page.GetVisualDescendants().OfType<TextBox>().Single();
             search.Text = ExtensionPacks.Mcp;
-            for (int i = 0; i < 50 && Labels().Contains(ExtensionPacks.Store.Catalog.First(p => p.Id != ExtensionPacks.Mcp).Name); i++)
-                await Task.Delay(20);
+            PumpUntil(() => !Labels().Contains(ExtensionPacks.Store.Catalog.First(p => p.Id != ExtensionPacks.Mcp).Name));
             var matched = ExtensionPacks.Store.Catalog.Where(p => Labels().Contains(p.Name));
             Assert.Equal(ExtensionPacks.Mcp, Assert.Single(matched).Id);
         }
@@ -122,4 +138,16 @@ public class ExtensionPageTests
             File.Delete(path);
         }
     });
+
+    // The headless session reuses its thread across dispatcher instances. Pin the
+    // real async market read to the dispatcher this fixture pumps, then restore it.
+    private sealed class MarketplaceUiContext : IDisposable
+    {
+        private readonly SynchronizationContext? _previous = SynchronizationContext.Current;
+
+        public MarketplaceUiContext() => SynchronizationContext.SetSynchronizationContext(
+            new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+
+        public void Dispose() => SynchronizationContext.SetSynchronizationContext(_previous);
+    }
 }
