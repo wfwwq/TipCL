@@ -405,14 +405,18 @@ public class ExtensionPageTests
         string index = Path.GetTempFileName();
         I18nCore.CurrentLang = "zh_CN";
         var window = new Window { Width = 460, Height = 720 };
-        var store = ExtensionPacks.Store;
+        // Other launcher tests may already have real legacy records in the process
+        // profile. Never write our malformed fixture into that profile, even briefly.
+        var profile = Directory.CreateTempSubdirectory("tipcl-inventory-");
+        var dirs = new PluginDirs(profile.FullName);
+        var legacy = new PluginStateStore(dirs.StateFile);
+        var store = new ExtensionPackStore(dirs, ExtensionPacks.Store.Catalog);
         string archive = Path.Combine(store.DirectoryPath, ExtensionPacks.Mcp + ".tipclx");
-        bool created = false;
         try
         {
             File.WriteAllText(index, """{"schema":0}""");
             Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
-            var page = new PluginsPage();
+            var page = new PluginsPage(dirs, legacy, store);
             window.Content = page;
             window.Show();
             List<string?> Labels()
@@ -427,7 +431,6 @@ public class ExtensionPageTests
             Directory.CreateDirectory(store.DirectoryPath);
             using (var stream = new FileStream(archive, FileMode.CreateNew, FileAccess.Write))
             {
-                created = true;
                 stream.WriteByte(0);
             }
             page.ShowTab("installed");
@@ -442,8 +445,16 @@ public class ExtensionPageTests
             query.Text = ExtensionPacks.Mcp;
             PumpUntil(() => Labels().Contains("需要修复"));
             File.Delete(archive);
-            created = false;
             query.Text = "";
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("还没有安装扩展"));
+
+            legacy.Update("missing-legacy", rec => rec.Enabled = false);
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("missing-legacy"));
+            Assert.DoesNotContain("还没有安装扩展", Labels());
+            Assert.DoesNotContain("官方", Labels());
+            Assert.True(legacy.Remove("missing-legacy"));
             page.ShowTab("installed");
             PumpUntil(() => Labels().Contains("还没有安装扩展"));
             Assert.Equal(0, requests);
@@ -454,7 +465,7 @@ public class ExtensionPageTests
             I18nCore.CurrentLang = previous;
             if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
             else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
-            if (created) File.Delete(archive);
+            profile.Delete(recursive: true);
             File.Delete(index);
         }
     });

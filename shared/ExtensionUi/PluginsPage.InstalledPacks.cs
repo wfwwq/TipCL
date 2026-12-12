@@ -27,7 +27,9 @@ namespace TipCL.App.Pages.Plugins;
 public sealed partial class PluginsPage
 {
     private TextBox? _installedQuery;
-#if !NETFRAMEWORK
+#if NETFRAMEWORK
+    private ExtensionPackStore InstalledStore => ExtensionPacks.Store;
+#else
     private Control? _legacyNotice;
 #endif
     private List<ExtensionPackStatus> _installedPacks = new List<ExtensionPackStatus>();
@@ -72,7 +74,7 @@ public sealed partial class PluginsPage
     {
         // Read local state once, not once per search keystroke. A connected
         // catalog, adjacent archive or retained preferences are not installs.
-        var store = ExtensionPacks.Store;
+        var store = InstalledStore;
         _installedPacks = store.Catalog.Select(pack => store.Status(pack.Id))
             .Where(ShowInstalledPack).ToList();
         DrawInstalled();

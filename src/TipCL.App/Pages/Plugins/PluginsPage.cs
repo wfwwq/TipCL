@@ -75,10 +75,18 @@ public sealed partial class PluginsPage : PageBase
     private readonly PluginDirs _dirs;
     private readonly PluginStateStore _store;
 
-    public PluginsPage() : base("plugins", I18nCore.Tr("扩展系统"))
+    private ExtensionPackStore InstalledStore { get; }
+
+    public PluginsPage() : this(PluginRuntime.Host.Dirs, PluginRuntime.Host.StateStore, ExtensionPacks.Store) { }
+
+    // Both inventories must describe the same profile. Use the launcher's live
+    // session in the app, not a new store that loses pending-restart state.
+    internal PluginsPage(PluginDirs dirs, PluginStateStore state, ExtensionPackStore inventory)
+        : base("plugins", I18nCore.Tr("扩展系统"))
     {
-        _dirs = PluginRuntime.Host.Dirs;
-        _store = PluginRuntime.Host.StateStore;
+        _dirs = dirs;
+        _store = state;
+        InstalledStore = inventory;
         _tInstalled = TabBtn(I18nCore.Tr("已安装"), Tab.Installed);
         _tMarket = TabBtn(I18nCore.Tr("扩展市场"), Tab.Market);
         var more = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
