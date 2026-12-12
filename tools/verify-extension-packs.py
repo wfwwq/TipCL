@@ -31,6 +31,14 @@ def verify_artifacts(target, host):
     require(pins.keys() == IDS, f"Unexpected release catalog: {pins.keys()}")
     require(host.is_file(), f"Missing host: {host}")
     directory = ROOT / "dist/extensions" / target
+    catalog_path = directory / f"catalog-{target}.json"
+    require(catalog_path.read_bytes() == (core / "obj/Release/extension-market.json").read_bytes(),
+            "Published catalog does not match the host input")
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    require(catalog["schema"] == 1 and catalog["target"] == target and
+            catalog["repository"] == "wfwwq/TipCL", "Unrecognized official source")
+    listings = {item["id"]: item for item in catalog["packs"]}
+    require(len(catalog["packs"]) == len(IDS) and listings.keys() == IDS, "Incomplete catalog")
     archives = {}
     for pack_id in sorted(IDS):
         source = ROOT / "extensions" / pack_id
@@ -41,6 +49,12 @@ def verify_artifacts(target, host):
         require(not list(host.parent.rglob(dll)), f"Base app includes {dll}")
         path = directory / f"{pack_id}-{manifest['version']}-{target}.tipclx"
         require(sha256(path.read_bytes()).hexdigest() == pins[pack_id], f"Unpinned {path.name}")
+        item = listings[pack_id]
+        require(item["file"] == path.name and item["size"] == path.stat().st_size
+                and item["sha256"] == pins[pack_id]
+                and all(item[k] == manifest[k] for k in ("version", "hostApi", "engines", "platforms",
+                                                        "name", "nameEn", "description", "descriptionEn",
+                                                        "capabilities")), f"Bad official listing: {pack_id}")
         with ZipFile(path) as archive:
             expected = {"manifest.json", dll}
             expected.update(f.relative_to(source).as_posix()
@@ -90,8 +104,19 @@ def lifecycle(target, host, archives, home):
     damaged.write_bytes(archives["tipcl.mcp"].read_bytes() + b"changed")
     run("--extensions", "install", str(damaged), success=False)
     check(set(), set())
-    for archive in archives.values():
-        run("--extensions", "install", str(archive))
+    rows = [json.loads(line) for line in run("--extensions", "market").splitlines()]
+    require({row["Id"] for row in rows} == IDS and all(
+        row["Available"] and row["Compatible"] and not row["Connected"]
+        and row["Publisher"] == "wfwwq/TipCL" for row in rows), "Marketplace unavailable")
+    catalog = archives["tipcl.mcp"].parent / f"catalog-{target}.json"
+    bad_catalog = home / "different.json"
+    bad_catalog.write_bytes(catalog.read_bytes() + b" ")
+    run("--extensions", "connect", str(bad_catalog), success=False)
+    run("--extensions", "connect", str(catalog))
+    check(set(), set())  # Selecting a catalog never installs or enables anything.
+    for pack_id in archives:
+        run("--extensions", "install", pack_id)
+    run("--extensions", "disconnect")
     check(IDS, set())
     for pack_id in archives:
         run("--extensions", "enable", pack_id)
@@ -105,7 +130,7 @@ def lifecycle(target, host, archives, home):
     check(set(), set())
     for relative in sentinels:
         require((home / relative).read_bytes() == b'{"sentinel":true}', f"Modified {relative}")
-    print(f"{target}: offline CLI lifecycle, tamper rejection and user-data preservation passed")
+    print(f"{target}: offline marketplace lifecycle, tamper rejection and user-data preservation passed")
 
 
 def main():

@@ -27,6 +27,7 @@ public sealed class ExtensionPackStore
 {
     private readonly string _directory;
     private readonly string _home;
+    internal string DirectoryPath => _directory;
     public IReadOnlyList<ExtensionPack> Catalog { get; }
     private readonly object _gate = new object();
     private readonly Dictionary<string, VerifiedPack> _active = new Dictionary<string, VerifiedPack>();
@@ -101,11 +102,14 @@ public sealed class ExtensionPackStore
     // Atomic replacement retains the previous package on failure. An enable grant is bound
     // to one archive hash; a different build cannot inherit the permission.
     public ExtensionPack Install(string path, string? expectedId = null)
+        => InstallVerified(VerifiedPack.Read(path, Catalog, expectedId));
+
+    internal ExtensionPack InstallVerified(VerifiedPack package)
     {
         lock (_gate)
         {
-            var package = VerifiedPack.Read(path, Catalog, expectedId);
             var pack = package.Manifest;
+            if (!Catalog.Contains(pack)) throw new InvalidDataException("Unknown package.");
             if (!File.Exists(Archive(pack))) DeleteIfExists(Marker(pack));
             package.Save(Archive(pack));
             _failures.Remove(pack.Id);

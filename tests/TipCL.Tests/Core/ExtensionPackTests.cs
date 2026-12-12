@@ -6,7 +6,7 @@ using Xunit;
 
 namespace TipCL.Tests.Core;
 
-public sealed class ExtensionPackTests : IDisposable
+public sealed partial class ExtensionPackTests : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("tipcl-packs-").FullName;
     private const string Id = ExtensionPacks.Wallpaper;

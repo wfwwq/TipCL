@@ -24,6 +24,8 @@ public static class ExtensionPacks
         () => new ExtensionPackStore(new PluginDirs(), ExtensionPack.Catalog()));
     private static readonly ConcurrentDictionary<string, Lazy<Assembly>> Loaded = new ConcurrentDictionary<string, Lazy<Assembly>>();
     public static ExtensionPackStore Store => Session.Value;
+    private static readonly Lazy<ExtensionMarket> Official = new Lazy<ExtensionMarket>(() => ExtensionMarket.Open(Store));
+    public static ExtensionMarket Market => Official.Value;
 
     public static bool IsEnabled(string id) => TestAssemblies.Value?.ContainsKey(id) ?? (Store.Active(id) != null);
 

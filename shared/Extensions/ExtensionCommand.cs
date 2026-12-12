@@ -1,10 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>Offline CLI for inventory, deployment and diagnosis. It never executes a supplied entry point.</summary>
+/// <summary>CLI for inventory, explicit installation and diagnosis. It never executes a supplied entry point.</summary>
 public static class ExtensionCommand
 {
     public const string Flag = "--extensions";
@@ -36,8 +37,28 @@ public static class ExtensionCommand
                         }));
                     }
                     return healthy || args[1] == "list" ? 0 : 1;
+                case 2 when args[1] == "market":
+                    var market = ExtensionPacks.Market;
+                    foreach (var pack in market.Listings)
+                        output.WriteLine(JsonSerializer.Serialize(new
+                        {
+                            pack.Id, pack.Name, pack.Version, pack.Engine, pack.HostApi, pack.Platforms,
+                            pack.Compatible, Target = ExtensionPack.Target, pack.FileName, pack.Sha256,
+                            market.Publisher, market.CatalogFile, market.Available, market.Connected, market.BuildUrl,
+                            Download = market.DownloadUri(pack)?.AbsoluteUri
+                        }));
+                    return 0;
+                case 3 when args[1] == "connect":
+                    ExtensionPacks.Market.Connect(args[2]);
+                    return 0;
+                case 2 when args[1] == "disconnect":
+                    ExtensionPacks.Market.Disconnect();
+                    return 0;
                 case 3 when args[1] == "install":
-                    output.WriteLine(store.Install(args[2]).Id);
+                    var installed = store.Catalog.Any(pack => pack.Id == args[2])
+                        ? ExtensionPacks.Market.InstallAsync(args[2]).GetAwaiter().GetResult()
+                        : store.Install(args[2]);
+                    output.WriteLine(installed.Id);
                     return 0;
                 case 3 when args[1] == "enable" || args[1] == "disable":
                     store.SetEnabled(args[2], args[1] == "enable");
@@ -46,7 +67,7 @@ public static class ExtensionCommand
                     store.Uninstall(args[2]);
                     return 0;
                 default:
-                    errors.WriteLine("--extensions list | doctor | install FILE.tipclx | enable ID | disable ID | uninstall ID");
+                    errors.WriteLine("--extensions list | doctor | market | connect CATALOG.json | disconnect | install ID | install FILE.tipclx | enable ID | disable ID | uninstall ID");
                     return 2;
             }
         }

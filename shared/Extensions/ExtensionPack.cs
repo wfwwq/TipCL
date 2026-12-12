@@ -80,6 +80,7 @@ public sealed class ExtensionPack
 internal sealed class VerifiedPack
 {
     public ExtensionPack Manifest { get; }
+    internal const int MaxBytes = 64 * 1024 * 1024;
     private readonly byte[] _bytes;
 
     private VerifiedPack(ExtensionPack manifest, byte[] bytes)
@@ -112,9 +113,14 @@ internal sealed class VerifiedPack
         // Bound input before allocating. Never parse an unrecognized zip, resolve a user-supplied
         // assembly path, or re-open the archive after validation (including on process restart).
         using var stream = File.OpenRead(path);
-        if (stream.Length > 64 * 1024 * 1024) throw new InvalidDataException(I18nCore.Tr("扩展包超过 64 MiB。"));
+        if (stream.Length > MaxBytes) throw new InvalidDataException(I18nCore.Tr("扩展包超过 64 MiB。"));
         using var reader = new BinaryReader(stream);
-        var bytes = reader.ReadBytes((int)stream.Length);
+        return Check(reader.ReadBytes((int)stream.Length), catalog, expectedId);
+    }
+
+    internal static VerifiedPack Check(byte[] bytes, IReadOnlyList<ExtensionPack> catalog, string? expectedId)
+    {
+        if (bytes.Length > MaxBytes) throw new InvalidDataException(I18nCore.Tr("扩展包超过 64 MiB。"));
         string hash = Hash(bytes);
         var manifest = catalog.FirstOrDefault(x => x.Sha256 == hash && (expectedId == null || expectedId == x.Id));
         if (manifest == null)

@@ -16,5 +16,8 @@
     <EmbeddedResource Include="$(BaseIntermediateOutputPath)$(Configuration)/extension-pins.json"
                       Condition="Exists('$(BaseIntermediateOutputPath)$(Configuration)/extension-pins.json') and '$(TipCLBootstrap)' != 'true'"
                       LogicalName="TipCL.Extensions.pins.json" WithCulture="false" />
+    <EmbeddedResource Include="$(BaseIntermediateOutputPath)$(Configuration)/extension-market.json"
+                      Condition="Exists('$(BaseIntermediateOutputPath)$(Configuration)/extension-market.json') and '$(TipCLBootstrap)' != 'true'"
+                      LogicalName="TipCL.Extensions.market.json" WithCulture="false" />
   </ItemGroup>
 </Project>
