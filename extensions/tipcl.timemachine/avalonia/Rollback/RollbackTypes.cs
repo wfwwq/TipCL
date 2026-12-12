@@ -13,37 +13,71 @@ public static class Dimensions
     public const string Nether = "minecraft:the_nether";
     public const string End = "minecraft:the_end";
 
-    /// <summary>维度标识换成世界目录下的相对目录（不含 region）。</summary>
+    /// <summary>1.12 及更早 Forge 模组维度（世界根下的 DIM&lt;n&gt;/，n 可为负）的标识命名空间：legacy:dim&lt;n&gt;。</summary>
+    public const string LegacyNamespace = "legacy";
+
+    /// <summary>
+    /// 维度标识换成世界目录下的相对目录（不含 region）。
+    /// 原版三维度走经典布局；legacy:dim&lt;n&gt; → DIM&lt;n&gt;；其它（模组 / 数据包维度）一律
+    /// dimensions/&lt;ns&gt;/&lt;path…&gt;（标识里第一个冒号是命名空间分隔，path 可以带多级 /）。
+    /// </summary>
     public static string DirOf(string dimension)
     {
         string dim = dimension ?? Overworld;
         if (dim == Overworld) return "";
         if (dim == Nether) return "DIM-1";
         if (dim == End) return "DIM1";
-        if (dim.StartsWith("minecraft:", StringComparison.Ordinal)) return "dimensions/" + dim;
-        return "dimensions/" + dim;
+        if (TryLegacyDimNumber(dim, out int n)) return "DIM" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ModernDirOf(dim);
     }
 
-    /// <summary>目录换回维度标识；认不出返回 null。经典布局（region/、DIM-1/）与 26.x 的 dimensions/&lt;ns&gt;/&lt;name&gt;/ 都认。</summary>
+    /// <summary>
+    /// 目录换回维度标识；认不出返回 null。认：经典布局（region/、DIM-1/、DIM1/）、1.12 Forge 的 DIM&lt;n&gt;/、
+    /// 1.16+ / 26.x 的 dimensions/&lt;ns&gt;/&lt;path…&gt;/（path 可多级，标识为 ns:path）。
+    /// </summary>
     public static string? FromDir(string dir)
     {
         string d = (dir ?? "").Replace('\\', '/').Trim('/');
         if (d.Length == 0 || d == "region") return Overworld;
         if (d == "DIM-1") return Nether;
         if (d == "DIM1") return End;
+        if (IsLegacyDimDir(d, out int n)) return LegacyNamespace + ":dim" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (d.StartsWith("dimensions/", StringComparison.Ordinal))
         {
             string tail = d.Substring("dimensions/".Length);
-            if (tail.Length == 0) return null;
+            int slash = tail.IndexOf('/');
+            if (slash <= 0 || slash == tail.Length - 1) return null; // 只有命名空间没有路径
             if (tail == "minecraft/overworld") return Overworld;
             if (tail == "minecraft/the_nether") return Nether;
             if (tail == "minecraft/the_end") return End;
-            return tail.Replace('/', ':');
+            return tail.Substring(0, slash) + ":" + tail.Substring(slash + 1);
         }
         return null;
     }
 
-    /// <summary>维度标识换成 26.x 的 dimensions/&lt;ns&gt;/&lt;name&gt; 相对目录。</summary>
+    /// <summary>世界根下的 DIM&lt;n&gt; 目录名（1.12 Forge 维度；DIM-1 / DIM1 也匹配，调用方先判原版）。</summary>
+    public static bool IsLegacyDimDir(string name, out int number)
+    {
+        number = 0;
+        if (string.IsNullOrEmpty(name) || name.Length < 4 || !name.StartsWith("DIM", StringComparison.Ordinal)) return false;
+        string digits = name.Substring(3);
+        for (int i = 0; i < digits.Length; i++)
+        {
+            char ch = digits[i];
+            if (!(ch >= '0' && ch <= '9') && !(i == 0 && ch == '-' && digits.Length > 1)) return false;
+        }
+        return int.TryParse(digits, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out number);
+    }
+
+    private static bool TryLegacyDimNumber(string dim, out int number)
+    {
+        number = 0;
+        string prefix = LegacyNamespace + ":dim";
+        if (!dim.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        return IsLegacyDimDir("DIM" + dim.Substring(prefix.Length), out number);
+    }
+
+    /// <summary>维度标识换成 1.16+ / 26.x 的 dimensions/&lt;ns&gt;/&lt;path…&gt; 相对目录。</summary>
     public static string ModernDirOf(string dimension)
     {
         string dim = dimension ?? Overworld;
@@ -65,11 +99,14 @@ public static class Dimensions
     private static string LeafDir(string worldDir, string dimension, string leaf)
     {
         string rel = DirOf(dimension);
-        string classic = rel.Length == 0 || rel.StartsWith("dimensions/", StringComparison.Ordinal)
-            ? System.IO.Path.Combine(worldDir, leaf)
-            : System.IO.Path.Combine(worldDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar), leaf);
         string modern = System.IO.Path.Combine(worldDir,
             ModernDirOf(dimension).Replace('/', System.IO.Path.DirectorySeparatorChar), leaf);
+        // 模组 / 数据包维度只有 dimensions/ 布局：以前这里退回了世界根的 region/（主世界），
+        // 找不到目录时会把自定义维度的坐标当主世界读写。
+        if (rel.StartsWith("dimensions/", StringComparison.Ordinal)) return modern;
+        string classic = rel.Length == 0
+            ? System.IO.Path.Combine(worldDir, leaf)
+            : System.IO.Path.Combine(worldDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar), leaf);
         if (System.IO.Directory.Exists(modern)) return modern;
         if (System.IO.Directory.Exists(classic)) return classic;
         return classic;
@@ -108,6 +145,17 @@ public sealed class BlockChange
 
     /// <summary>会话结束时该坐标的方块实体 NBT；null = 没有。</summary>
     public byte[]? BeAfter;
+
+    /// <summary>
+    /// 这条记录明确记了方块实体：BeBefore / BeAfter 为 null 时表示「确实没有」，而不是「没记录」。
+    /// BeBefore / BeAfter 有一个不为 null 时本来就算记录了（见 <see cref="HasBeInfo"/>），这个标志只用来表达
+    /// 「记了，且两端都没有」。日志的 blk 记录不带 BE、快照 diff 只在 BE 变化时才填，这两种 null/null 都是「没记录」。
+    /// 改写 BeBefore / BeAfter 的代码（对账等）应同时把它置 true。持久化键 "bk"。
+    /// </summary>
+    public bool BeRecorded;
+
+    /// <summary>这条记录带方块实体信息（BeBefore / BeAfter 可信，null = 没有方块实体）。合并净变化时只采信这种记录的 BE。</summary>
+    public bool HasBeInfo => BeRecorded || BeBefore != null || BeAfter != null;
 
     /// <summary>被噪声规则认定为自然变化（默认不回滚，但保留在记录里）。</summary>
     public bool Natural;
@@ -266,6 +314,15 @@ public sealed class WorldOperation
     public string? PlayerUuid;
     public string? PlayerName;
 
+    /// <summary>
+    /// 操作级说明 / 风险提示（面向用户，已翻译）：游戏升级后回滚会写回旧版本数据、level.dat 会同时回滚房主背包、
+    /// 单人世界里单独回滚房主 playerdata 可能不生效、只有容器内容变化等。空串 = 没有要提示的。
+    /// </summary>
+    public string Note = "";
+
+    /// <summary>机器可读的标记（常量见 <see cref="OperationTags"/>），界面 / AI 工具按它上色或过滤。</summary>
+    public List<string> Tags = new List<string>();
+
     /// <summary>时间线索引里记录的块数。Changes 还没读进来时用它，读进来后以明细为准。</summary>
     public int CountHint;
 
@@ -313,8 +370,23 @@ public sealed class SessionRecord
     public bool IsRollback;
     public string RollbackOf = "";
 
+    /// <summary>RollbackOf 以它开头 = 这是「整体还原到快照」登记的撤销会话（SnapshotId = 还原前的快照）。</summary>
+    public const string SnapshotRestorePrefix = "snapshot:";
+
+    /// <summary>
+    /// 整体还原登记的撤销会话（RC-16）：它的操作来自 WorldDiff，目标快照有、写前快照没有的区块会被当新区块跳过，
+    /// 按操作撤销会漏；精确撤销 = 再 RestoreSnapshot 到 <see cref="SnapshotId"/>（见 RollbackService.UndoRollback）。
+    /// </summary>
+    public bool IsSnapshotRestore => IsRollback && (RollbackOf ?? "").StartsWith(SnapshotRestorePrefix, StringComparison.Ordinal);
+
     /// <summary>基线快照清单文件名（timemachine/<world>/sessions/ 下）。</summary>
     public string SnapshotId = "";
+
+    /// <summary>会话结束时拍的 Head 快照清单 id（对账 / 事后切来源要它；GC 保留会话时一并保留）。旧数据为空串。</summary>
+    public string HeadSnapshotId = "";
+
+    /// <summary>本局异常退出（游戏崩溃 / 被杀 / 启动器崩溃后补整理）：保留策略固定保留它，直到用户手动删。</summary>
+    public bool Crashed;
 
     public int ChangeCount;
     public int NaturalCount;
@@ -344,6 +416,28 @@ public sealed class SessionRecord
 
     /// <summary>外部会话：世界里有伴生模组日志，但 TipCL 没有这次会话前的快照（只读展示）。</summary>
     public bool External;
+
+    /// <summary>会话结束时 level.dat 的 DataVersion / 版本名（0 / 空 = 读不出或旧时间线）。基线的在 <see cref="DataVersion"/>。</summary>
+    public int HeadDataVersion;
+    public string HeadGameVersion = "";
+
+    /// <summary>
+    /// 基线与会话结束时的游戏版本不同（这次会话里游戏升级 / 降级过）。不落盘，按字段现算。
+    /// 1.9 以前的世界没有 DataVersion（基线为 0）：会话结束时 &gt;0 也算升级（RV-09）。
+    /// 会话结束时为 0 是旧时间线 / 读不出，这时只在两边版本名都有且不同时算变了。
+    /// </summary>
+    public bool VersionChanged => HeadDataVersion > 0
+        ? DataVersion != HeadDataVersion
+        : GameVersion.Length > 0 && HeadGameVersion.Length > 0 && !string.Equals(GameVersion, HeadGameVersion, StringComparison.Ordinal);
+
+    /// <summary>面向用户的问题清单（已翻译）：整个区域文件读不出被跳过、区块读不出、游戏升级等。</summary>
+    public List<string> Warnings = new List<string>();
+
+    /// <summary>diff 有区域文件 / 区块被跳过：列出的变化不完整，被跳过的地方的改动看不到、也回滚不了。</summary>
+    public bool DiffIncomplete;
+
+    /// <summary>日志来源时用到的模组会话 id（世界 tipcl/journal 下的文件名前缀）；清理过期会话时一并删它们的日志段。</summary>
+    public List<string> JournalSessions = new List<string>();
 }
 
 /// <summary>冲突：Head 既不是 before 也不是 after。</summary>
@@ -409,6 +503,14 @@ public sealed class RollbackPlan
     /// <summary>冲突处理策略：skip / force。</summary>
     public string ConflictMode = "skip";
 
+    /// <summary>
+    /// force 模式下因为来自日志不完整的会话（SourceSelector.ForceAllowed = false）而没有强制、仍算冲突的位置数。
+    /// </summary>
+    public int ForceRefused;
+
+    /// <summary>给用户 / 模型看的说明（例如 force 被降级成 skip 的原因）。</summary>
+    public List<string> Notes = new List<string>();
+
     public int ConflictCount => Conflicts.Count + EntityConflicts.Count + FileConflicts.Count;
 
     /// <summary>有没有任何要写的东西（方块、实体、玩家数据、冲突）。</summary>
@@ -423,6 +525,17 @@ public sealed class RollbackOptions
     public bool Enabled = true;
     public int KeepSessions = 20;
     public int KeepDays = 30;
+
+    /// <summary>每个世界保留最近几个「回滚前」整档备份（Saves.BackupBeforeRollback）；0 = 不限。手动备份不受影响。</summary>
+    public int KeepRollbackBackups = 5;
+
+    /// <summary>保留最近几份手动快照（SaveManager.SnapshotNow 的 manual-*）。</summary>
+    public int KeepManualSnapshots = 3;
+
+    /// <summary>
+    /// 异常退出（Crashed）的会话最多固定保留最近几个（RC-15）；更早的按普通会话的保留策略处理。0 = 不固定保留。
+    /// </summary>
+    public int KeepCrashedSessions = 3;
     public int ClusterGap = 2;
     public int SplitMinBlocks = 30;
     public double SplitMinRatio = 0.15;
@@ -451,6 +564,12 @@ public sealed class RollbackOptions
             if (enabled != null) o.Enabled = Py.Truthy(enabled);
             o.KeepSessions = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_sessions"), (long)o.KeepSessions));
             o.KeepDays = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_days"), (long)o.KeepDays));
+            object? keepRb = cfg.Get("timemachine.keep_rollback_backups");
+            if (keepRb != null) o.KeepRollbackBackups = (int)Py.Int(keepRb);
+            object? keepManual = cfg.Get("timemachine.keep_manual_snapshots");
+            if (keepManual != null) o.KeepManualSnapshots = (int)Py.Int(keepManual);
+            object? keepCrashed = cfg.Get("timemachine.keep_crashed_sessions");
+            if (keepCrashed != null) o.KeepCrashedSessions = (int)Py.Int(keepCrashed);
             o.ClusterGap = (int)Py.Int(Py.Or(cfg.Get("timemachine.cluster_gap"), (long)o.ClusterGap));
             o.SplitMinBlocks = (int)Py.Int(Py.Or(cfg.Get("timemachine.split_min_blocks"), (long)o.SplitMinBlocks));
             double ratio = Py.Float(Py.Or(cfg.Get("timemachine.split_min_ratio"), o.SplitMinRatio));

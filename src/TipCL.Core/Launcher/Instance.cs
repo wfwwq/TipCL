@@ -13,6 +13,14 @@ public class Instance
 
 	public bool is_root;
 
+	// Never reinterpret a stale external instance as a managed folder after detach.
+	internal readonly string ExternalId;
+	public bool IsExternal => ExternalId != null;
+	internal PyDict External => ExternalInstances.RequireLink(this);
+
+	public string GameDataPath => IsExternal
+		? ExternalInstances.GameDirectory(this, External.Get("version")) : path;
+
 	private string Meta_Path => PPath.Join(path, ".instance.json");
 
 	public Instance(object name = null)
@@ -23,12 +31,15 @@ public class Instance
 		}
 		string text = Instances.ResolveName(name);
 		this.name = ((text.Length > 0) ? text : Instances.RootName());
-		path = Instances.GetInstancePath(this.name);
+		var link = this.name == Instances.RootName() ? null : ExternalInstances.Find(this.name);
+		ExternalId = link?.Get("id") as string;
+		path = Instances.GetInstancePath(this.name, link);
 		is_root = new PPath(path).Equals(new PPath(Config.CONFIG.instances_dir).Resolve());
 	}
 
 	public void Create(PyDict meta = null)
 	{
+		ExternalInstances.RequireManaged(this);
 		if (is_root)
 		{
 			EnsureStandardDirs();
@@ -53,6 +64,7 @@ public class Instance
 
 	public void Delete()
 	{
+		if (IsExternal) { ExternalInstances.Detach(this); return; }
 		if (is_root)
 		{
 			throw new InstanceError("游戏目录不能删除，请到「版本管理」里逐个卸载版本。");
@@ -79,11 +91,18 @@ public class Instance
 
 	public void Rename(object new_name)
 	{
+		if (IsExternal)
+		{
+			ExternalInstances.Rename(this, Py.S(new_name));
+			name = Py.S(new_name);
+			return;
+		}
 		if (is_root)
 		{
 			throw new InstanceError("游戏目录不能重命名，请到设置里改「游戏目录」。");
 		}
-		string instancePath = Instances.GetInstancePath(new_name);
+		if (ExternalInstances.Find(new_name) != null) throw new InstanceError(I18nCore.Tr("实例名称已被外部实例使用"));
+		string instancePath = Instances.GetInstancePath(new_name, null);
 		if (LocalFs.Exists(instancePath))
 		{
 			throw new InstanceError(Py.Fmt("实例 {0} 已存在。", new_name));
@@ -125,6 +144,7 @@ public class Instance
 
 	public PyDict Meta()
 	{
+		if (IsExternal) return External;
 		object obj = Utils.ReadJson(Meta_Path, new PyDict());
 		if (!Py.Truthy(obj))
 		{
@@ -135,6 +155,7 @@ public class Instance
 
 	public void SetMeta(string key, object value)
 	{
+		if (IsExternal) { ExternalInstances.SetMeta(this, key, value); return; }
 		PyDict pyDict = Meta();
 		pyDict[key] = value;
 		Utils.WriteJson(Meta_Path, pyDict);
@@ -188,18 +209,19 @@ public class Instance
 
 	public string LibrariesDir()
 	{
-		if (Py.Truthy(Config.CONFIG.Get("shared_libraries")) && PrivateClient) return PPath.Join(path, "libraries");
+		if (IsExternal || (Py.Truthy(Config.CONFIG.Get("shared_libraries")) && PrivateClient)) return PPath.Join(path, "libraries");
 		return Config.CONFIG.LibrariesDir(path);
 	}
 
 	public string AssetsDir()
 	{
-		if (Py.Truthy(Config.CONFIG.Get("shared_assets")) && PrivateClient) return PPath.Join(path, "assets");
+		if (IsExternal || (Py.Truthy(Config.CONFIG.Get("shared_assets")) && PrivateClient)) return PPath.Join(path, "assets");
 		return Config.CONFIG.AssetsDir(path);
 	}
 
 	public void EnsureStandardDirs()
 	{
+		if (IsExternal) return;
 		string[] sTANDARD_DIRS = Instances._STANDARD_DIRS;
 		foreach (string text in sTANDARD_DIRS)
 		{
@@ -209,6 +231,11 @@ public class Instance
 
 	public List<object> InstalledIds()
 	{
+		if (IsExternal)
+		{
+			string id = Py.S(External.Get("version"));
+			return HasVersion(id) ? new List<object> { id } : new List<object>();
+		}
 		List<object> list = new List<object>();
 		foreach (string item in LocalFs.SortedChildren(VersionsDir()))
 		{
@@ -226,6 +253,7 @@ public class Instance
 
 	public object VersionJson(string version_id)
 	{
+		if (IsExternal) return LauncherDiscovery.VersionJson(path, version_id);
 		return Utils.ReadJson(PPath.Join(VersionsDir(), version_id, version_id + ".json"));
 	}
 
@@ -286,6 +314,7 @@ public class Instance
 	/// </summary>
 	public bool HasVersion(string version_id)
 	{
+		if (IsExternal && version_id != Py.S(External.Get("version"))) return false;
 		return LocalFs.IsFile(PPath.Join(VersionsDir(), version_id, version_id + ".json"));
 	}
 }

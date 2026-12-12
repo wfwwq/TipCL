@@ -305,12 +305,12 @@ public sealed partial class SettingsPage : PageBase
 
         var wallpaperCard = UiClass.Card(UiClass.V(4, WallpaperExtension.Open()?.Settings(),
             Rows(
-                UiClass.Field(I18nCore.Tr("壁纸文件"), _bgPath, "留空就不用壁纸"),
+                UiClass.Field(I18nCore.Tr("壁纸文件"), _bgPath, I18nCore.Tr("留空就不用壁纸")),
                 UiClass.Field(I18nCore.Tr("轮播文件夹"), _bgFolder, I18nCore.Tr("设了文件夹就按间隔换图，优先于上面那张单图")),
                 UiClass.Field(I18nCore.Tr("随机顺序"), _bgShuffle, I18nCore.Tr("关掉则按文件名顺序轮")),
                 UiClass.Field(I18nCore.Tr("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18nCore.Tr("分钟")),
-                UiClass.Field(I18nCore.Tr("模糊"), SliderRow(_bgBlur, _bgBlurLbl), "把壁纸推远一点，文字更好读"),
-                UiClass.Field(I18nCore.Tr("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), "按当前主题压淡 / 压暗壁纸"),
+                UiClass.Field(I18nCore.Tr("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18nCore.Tr("把壁纸推远一点，文字更好读")),
+                UiClass.Field(I18nCore.Tr("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18nCore.Tr("按当前主题压淡 / 压暗壁纸")),
                 UiClass.Field("", UiClass.H(8, _bgUndo, _bgInfo.VCenter())))));
 
         var themePackCard = UiClass.Card(UiClass.V(4, UiClass.Small(I18nCore.Tr("和上面的「外观」用的是同一套配色与背景:这里把它连同窗口、主页设置整包存成多个方案,方便在不同风格之间来回切(只负责存 / 取,不改「外观」里的当前选择)")).Wrap(),
@@ -478,6 +478,12 @@ public sealed partial class SettingsPage : PageBase
         return pill;
     }
 
+    protected override void OnDeactivate()
+    {
+        _sub?.ShellDetach();
+        FlushSave();
+    }
+
     private int _navSelected;
 
     /// <summary>切到某个内层导航项(0 通用 / 1 账号 / 2 Java / 3 下载与网络 / 4 服务器 / 5 游戏时长 / 6 反馈与关于);冒烟脚本按 SMOKE_SETTINGS_TAB 调它。</summary>
@@ -485,6 +491,7 @@ public sealed partial class SettingsPage : PageBase
 
     internal void Select(int i)
     {
+        if (i < 0 || i >= _views.Length) return;
         if (i == LayoutView && _layoutSettings == null) return;
         _navSelected = i;
         for (int k = 0; k < _nav.Count; k++)

@@ -79,12 +79,23 @@ public sealed partial class SettingsPage
 
     // ───────────────────────────── 装载 ─────────────────────────────
 
+    private readonly Dictionary<string, string> _savedValues = new();
+
+    public override Task RefreshAsync() => LoadAsync();
+
     private async Task LoadAsync()
     {
+        // 刷新不能吃掉待保存的编辑，也不能与另一轮回填交错。
+        if (_sync || _saving || _saveTimer is { IsEnabled: true }) return;
+        if (_loaded && (ReadSettingsValues().Any(p => !MatchesSaved(p.Key, p.Value))
+            || (_gameDir.Text ?? "").Trim() != _gameDir0
+            || _cfClear || _aiKeyClear || !string.IsNullOrWhiteSpace(_cfKey.Text)
+            || !string.IsNullOrWhiteSpace(_aiKey.Text))) return;
         _sync = true;
+        IsEnabled = false;
         try
         {
-            var cfg = await Api.TryCallAsync<TipCL.Core.Launcher.LauncherConfig>("get_settings");
+            var cfg = await Api.CallAsync<TipCL.Core.Launcher.LauncherConfig>("get_settings");
             bool backendDark = UiClass.IsDark;
             if (cfg != null)
             {
@@ -131,9 +142,7 @@ public sealed partial class SettingsPage
                 _aiCtx.Text = _aiCtxCustom;
                 _aiMaxTokens.Text = S("ai_max_tokens", "8192");
                 _aiFallback.Text = S("ai_fallback_model");
-                _gameDir0 = S("game_dir");
-                if (string.IsNullOrEmpty(_gameDir0))
-                    _gameDir0 = S("root");
+                _gameDir0 = cfg.instances_dir;
                 _gameDir.Text = _gameDir0;
                 _bgPath.Text = S("ui_background");
                 _bgFolder.Text = S("ui_background_folder");
@@ -143,10 +152,7 @@ public sealed partial class SettingsPage
                 _bgDim.Value = Math.Clamp(I("ui_background_dim", 0), 0, 80);
                 SyncPersistedVisuals(S("theme_color", _extras.ThemeColor), S("ui_bg_preset", _extras.Background));
             }
-            else
-            {
-                _dark.IsChecked = backendDark;
-            }
+            else throw new InvalidOperationException(I18nCore.Tr("设置读取失败"));
             SyncSecretBoxes();
             SyncAiRows();
             SyncAppearanceControls();
@@ -168,10 +174,13 @@ public sealed partial class SettingsPage
                 ApplyDark(backendDark);
             else
                 ApplyVisuals();
+            _savedValues.Clear();
+            RememberSaved(ReadSettingsValues());
         }
         finally
         {
             _sync = false;
+            IsEnabled = true;
         }
         _loaded = true;
         await ReloadThemePacksAsync();
@@ -234,7 +243,7 @@ public sealed partial class SettingsPage
         foreach (var s in new[] { _flyDur, _threads, _segs, _mem, _bgInterval, _bgBlur, _bgDim })
             s.PropertyChanged += (_, e) => { if (e.Property.Name == nameof(Slider.Value)) QueueSave(); };
         // 文本框打字时不存，离开输入框（或回车）再存，免得存进半截路径
-        foreach (var t in new[] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiFallback, _cfKey, _bgPath, _bgFolder })
+        foreach (var t in new[] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiMaxTokens, _aiFallback, _cfKey, _bgPath, _bgFolder })
         {
             t.LostFocus += (_, _) => QueueSave();
             t.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) QueueSave(); };
@@ -306,11 +315,9 @@ public sealed partial class SettingsPage
         {
             try
             {
-                Directory.CreateDirectory(typed);
-                string probe = Path.Combine(typed, ".tipcl-write-probe");
-                await File.WriteAllTextAsync(probe, "ok");
-                File.Delete(probe);
-                _gameDir0 = typed;
+                // Reuse the launcher's canonical path validation and instances_dir update.
+                _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path = typed }) ?? typed;
+                if ((_gameDir.Text ?? "").Trim() == typed) _gameDir.Text = _gameDir0;
             }
             catch (Exception ex)
             {
@@ -320,6 +327,67 @@ public sealed partial class SettingsPage
             }
         }
 
+        var data = ReadSettingsValues();
+        foreach (string key in data.Keys.ToList())
+            if (MatchesSaved(key, data[key])) data.Remove(key);
+        // 秘密行：非空才提交，否则按清除标记提交 *_clear
+        bool clearCf = _cfClear, clearAi = _aiKeyClear;
+        string cf = (_cfKey.Text ?? "").Trim();
+        if (cf.Length > 0) data["curseforge_api_key"] = cf;
+        else if (_cfClear) data["curseforge_api_key_clear"] = Py.Box(true);
+        string aiKey = (_aiKey.Text ?? "").Trim();
+        if (aiKey.Length > 0) data["ai_api_key"] = aiKey;
+        else if (_aiKeyClear) data["ai_api_key_clear"] = Py.Box(true);
+
+        if (data.Count > 0)
+        {
+            await Api.CallAsync<object?>("save_settings", new { data });
+            // Never copy submitted credentials or one-shot clear flags into the comparison cache.
+            data.Remove("curseforge_api_key");
+            data.Remove("curseforge_api_key_clear");
+            data.Remove("ai_api_key");
+            data.Remove("ai_api_key_clear");
+            RememberSaved(data);
+            if (cf.Length > 0 && (_cfKey.Text ?? "").Trim() == cf)
+            {
+                _cfKey.Text = "";
+                _cfSet = true;
+            }
+            if (aiKey.Length > 0 && (_aiKey.Text ?? "").Trim() == aiKey)
+            {
+                _aiKey.Text = "";
+                _aiKeySet = true;
+            }
+            if (clearCf && cf.Length == 0 && _cfClear) { _cfClear = false; _cfSet = false; }
+            if (clearAi && aiKey.Length == 0 && _aiKeyClear) { _aiKeyClear = false; _aiKeySet = false; }
+            SyncSecretBoxes();
+        }
+
+        string lang = KeyOf(_lang);
+        bool langChanged = !string.IsNullOrEmpty(lang) && lang != _lang0;
+        if (langChanged)
+        {
+            await Api.CallAsync<object?>("set_language", new { lang });
+            _lang0 = lang;
+        }
+
+        // 外观未编辑时不重放旧控件值（例如用户刚点过标题栏明暗按钮）。
+        if (data.ContainsKey("ui_fly_animation") || data.ContainsKey("ui_fly_duration_ms"))
+        {
+            _extras.FlyAnimation = _fly.IsChecked == true;
+            _extras.FlyDurationMs = (int)_flyDur.Value;
+            SaveExtras();
+        }
+        if (data.ContainsKey("ui_motion")) Motion.Enabled = _motion.IsChecked == true;
+        if (data.ContainsKey("theme_color") || data.ContainsKey("ui_bg_preset")) ApplyVisuals();
+
+        if (langChanged)
+            Toast(I18nCore.Tr("语言已切换"), I18nCore.Tr("下次启动启动器后界面才会变成新语言"), ToastKind.Info);
+    }
+
+    // 快照取 UI 的归一化值：只提交用户改过的键，不把其他页面的新配置覆盖成旧值。
+    private PyDict ReadSettingsValues()
+    {
         var data = new PyDict
         {
             ["ui_dark"] = Py.Box(_dark.IsChecked == true),
@@ -363,39 +431,18 @@ public sealed partial class SettingsPage
             ["ui_show_fps"] = Py.Box(_fps.IsChecked == true),
             ["ui_fly_animation"] = Py.Box(_fly.IsChecked == true),
             ["ui_fly_duration_ms"] = Py.Box((int)_flyDur.Value),
-            ["game_dir"] = _gameDir0,
             ["allow_multi_instance"] = Py.Box(_multi.IsChecked == true),
         };
-        // 秘密行：非空才提交，否则按清除标记提交 *_clear
-        string cf = (_cfKey.Text ?? "").Trim();
-        if (cf.Length > 0) data["curseforge_api_key"] = cf;
-        else if (_cfClear) data["curseforge_api_key_clear"] = Py.Box(true);
-        string aiKey = (_aiKey.Text ?? "").Trim();
-        if (aiKey.Length > 0) data["ai_api_key"] = aiKey;
-        else if (_aiKeyClear) data["ai_api_key_clear"] = Py.Box(true);
+        return data;
+    }
 
-        await Api.CallAsync<object?>("save_settings", new { data });
-        await Api.TryCallAsync<object?>("set_multi_instance", null, new { allow = _multi.IsChecked == true });
+    private bool MatchesSaved(string key, object? value) =>
+        _savedValues.TryGetValue(key, out string? saved) && saved == JsonSerializer.Serialize(value);
 
-        string lang = KeyOf(_lang);
-        bool langChanged = !string.IsNullOrEmpty(lang) && lang != _lang0;
-        if (langChanged)
-        {
-            await Api.TryCallAsync<object?>("set_language", null, new { lang });
-            _lang0 = lang;
-        }
-
-        // Extras 双写（后端设置 + 本地文件）
-        _extras.ThemeColor = _color;
-        _extras.Background = KeyOf(_bg);
-        _extras.FlyAnimation = _fly.IsChecked == true;
-        _extras.FlyDurationMs = (int)_flyDur.Value;
-        SaveExtras();
-        Motion.Enabled = _motion.IsChecked == true;
-        ApplyVisuals();
-
-        if (langChanged)
-            Toast(I18nCore.Tr("语言已切换"), I18nCore.Tr("下次启动启动器后界面才会变成新语言"), ToastKind.Info);
+    private void RememberSaved(PyDict data)
+    {
+        foreach (var pair in data)
+            _savedValues[pair.Key] = JsonSerializer.Serialize(pair.Value);
     }
 
     private static int IntOr(string? s, int fallback)
@@ -423,16 +470,11 @@ public sealed partial class SettingsPage
 
     private void ApplyDark(bool dark)
     {
+        // Ui.ApplyTheme replays the custom palette exactly once when the theme changes.
         if (TopLevel.GetTopLevel(this) is MainWindow win)
-        {
             win.SetDark(dark);
-            ThemeService.Replay();
-        }
         else
-        {
             UiClass.ApplyTheme(dark);
-            ThemeService.Replay();
-        }
         _saveState.Text = _loaded ? I18nCore.Tr("已自动保存") : _saveState.Text;
     }
 
@@ -541,6 +583,7 @@ private void SyncAiRows()
     protected override void OnActivate()
     {
         base.OnActivate();
+        _sub?.ShellAttach(null);
         RefreshAiLine();
     }
 
@@ -560,10 +603,10 @@ private void SyncAiRows()
     {
         string folder = (_bgFolder.Text ?? "").Trim();
         string path = (_bgPath.Text ?? "").Trim();
-        _bgInfo.Text = folder.Length > 0 ? I18nCore.Tr("正在轮播文件夹里的图片")
-            : path.Length == 0 ? I18nCore.Tr("当前没有壁纸，界面走主题底色")
-            : "壁纸设置已保存（渲染管线 M3 接入）";
-        _bgUndo.IsVisible = false; // background_history 后端 M3 接
+        _bgInfo.Text = folder.Length > 0 || path.Length > 0
+            ? I18nCore.Tr("文件壁纸和轮播设置仅随主题包保存，不会更改当前界面。")
+            : I18nCore.Tr("当前没有壁纸，界面走主题底色");
+        _bgUndo.IsVisible = false;
     }
 
     // ───────────────────────────── 动作 ─────────────────────────────
@@ -574,10 +617,9 @@ private void SyncAiRows()
         if (string.IsNullOrEmpty(path)) return;
         try
         {
-            Directory.CreateDirectory(path);
-            _gameDir0 = path;
-            _gameDir.Text = path;
-            Toast(I18nCore.Tr("已切换目录"), path, ToastKind.Success);
+            _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path }) ?? path;
+            _gameDir.Text = _gameDir0;
+            Toast(I18nCore.Tr("已切换目录"), _gameDir0, ToastKind.Success);
         }
         catch (Exception ex)
         {

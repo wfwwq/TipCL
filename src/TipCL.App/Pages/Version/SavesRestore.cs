@@ -10,6 +10,7 @@ using TipCL.App.Common;
 using TipCL.App.Common.Launch;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Rollback;
 
 namespace TipCL.App.Pages.Version;
 
@@ -44,7 +45,7 @@ internal static class SavesRestore
     /// 还原(覆盖同名存档):先自动备份当前存档,再回滚;游戏运行中直接拒绝(抛 InvalidOperationException,消息已走词表)。
     /// 返回 SaveBackups.RestoreWithSafetyBackup 的结果 <c>{name, path, from, overwrite, safety_backup, safety_backup_path}</c>。
     /// </summary>
-    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName)
+    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName, string? targetName = null)
     {
         if (GameRunning())
         {
@@ -52,7 +53,20 @@ internal static class SavesRestore
         }
         var inst = new Instance(string.IsNullOrEmpty(instance) ? null! : instance);
         object? ver = string.IsNullOrEmpty(version) ? null : version;
-        PyDict result = await Task.Run(() => SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite: true));
+        PyDict result = await Task.Run(() =>
+        {
+            // 别的启动器 / 手动开的游戏 LaunchCore 看不到：按要覆盖的世界查占用（WorldInUse：Linux 扫 /proc）与时光机忙碌
+            PyDict plan = SaveBackups.PlanRestore(inst, backupName, ver, true);
+            string current = targetName == null ? Py.S(plan.Get("current_path"))
+                : System.IO.Path.Combine(Saves.BackupsDir(inst, ver), "..", "saves", targetName);
+            if (Py.Truthy(plan.Get("current_exists")))
+            {
+                string why = BlockedReason(current);
+                if (why.Length > 0) throw new InvalidOperationException(why);
+            }
+            return targetName == null ? SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite: true)
+                : Saves.RestoreBackup(inst, backupName, ver, targetName, overwrite: true);
+        });
         try
         {
             InProcessApi.Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
@@ -65,6 +79,28 @@ internal static class SavesRestore
     }
 
     /// <summary>还原成功后 Toast 的正文:说明回滚前那份存档备份成了哪个文件。</summary>
+    internal static string BlockedReason(string worldDir)
+    {
+        // 覆盖这个世界前的占用 / 忙碌判定：世界文件被别的进程开着（WorldInUse.Check：Windows 试开独占、Linux 扫 /proc，
+        // 不只认本启动器拉起的游戏），或时光机正在整理时间线 / 回滚（WorldLocks.IsBusy）。能还原返回空串。会读盘：别在 UI 线程上调。
+        if (string.IsNullOrEmpty(worldDir) || !System.IO.Directory.Exists(worldDir)) return "";
+        try
+        {
+            if (WorldLocks.IsBusy(worldDir))
+                return I18nCore.Tr("正在{purpose}…").Replace("{purpose}", WorldLocks.BusyPurpose(worldDir)) + " " + I18nCore.Tr("完成后再还原。");
+            if (WorldInUse.Check(worldDir, null, out string reason))
+            {
+                string msg = I18nCore.Tr("存档正被占用，请先退出游戏");
+                return reason.Length > 0 ? msg + "（" + reason + "）" : msg;
+            }
+        }
+        catch (Exception ex)
+        {
+            return I18nCore.Tr("读取失败") + ": " + ex.Message;
+        }
+        return "";
+    }
+
     internal static string DoneText(PyDict result, string backupName)
     {
         string safety = Py.S(result.Get("safety_backup"));

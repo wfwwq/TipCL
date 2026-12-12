@@ -93,7 +93,7 @@ public static class ContentExport
 		{
 			return PPath.Join(VersionSettings.GameDir(instance, version), text);
 		}
-		return PPath.Join(instance.path, text);
+		return PPath.Join(instance.GameDataPath, text);
 	}
 
 	public static string SourcePath(Instance instance, object kind, object name, object version = null)

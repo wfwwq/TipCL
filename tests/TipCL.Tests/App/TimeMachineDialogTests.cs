@@ -57,6 +57,7 @@ public class TimeMachineDialogTests : IDisposable
     private void SeedTimeline()
     {
         var store = new SnapshotStore(_gameDir, _world, Path.Combine(_gameDir, "saves", _world));
+        Directory.CreateDirectory(store.Root);
         File.WriteAllLines(store.StatesPath, States);
         long start = DateTimeOffset.Now.AddHours(-3).ToUnixTimeSeconds();
         var session = new SessionRecord

@@ -1,5 +1,6 @@
 // 路线 B 的来源：JournalReader + OperationSegmenter → SessionRecord。
 // 只负责「日志里有什么、切成什么操作」；快照、规划、写回、时间线仍走路线 A 的引擎。
+// 单位：SessionRecord.StartedAt / EndedAt 是秒；操作与变化的时间是毫秒（见 TimeUnits）。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,12 +22,12 @@ public sealed class CompanionLogSource : IOperationSource
     {
         string dir = JournalDir(world);
         if (!Directory.Exists(dir)) return SourceAvailability.No("世界目录里没有 tipcl/journal");
-        if (!string.IsNullOrEmpty(stub.SessionId) && JournalReader.HasJournal(dir, stub.SessionId))
-            return SourceAvailability.Yes("找到本次会话的伴生模组日志");
         if (!JournalReader.HasAnyJournal(dir)) return SourceAvailability.No("journal 目录里没有段文件");
-        if (!string.IsNullOrEmpty(stub.SessionId) && stub.CompanionInjected)
-            return SourceAvailability.No("没有本次会话的日志: " + stub.SessionId);
-        return SourceAvailability.Yes("找到伴生模组日志");
+        List<string> ids = SourceSelector.LocateJournalSessions(world, stub);
+        if (ids.Count > 0) return SourceAvailability.Yes("找到本次会话的伴生模组日志");
+        return SourceAvailability.No(string.IsNullOrEmpty(stub.SessionId)
+            ? "没有与本次会话对得上的日志"
+            : "没有本次会话的日志: " + stub.SessionId);
     }
 
     public SessionRecord Build(WorldRef world, SessionStub stub, Action<double>? progress, CancellationToken ct)
@@ -40,12 +41,12 @@ public sealed class CompanionLogSource : IOperationSource
             WorldPath = SnapshotDiffSource.ResolveWorldDir(world),
             WorldId = world.WorldId,
             SnapshotId = stub.BaseSnapshot,
-            StartedAt = stub.StartMs,
-            EndedAt = stub.EndMs,
+            StartedAt = TimeUnits.ToSeconds(stub.StartMs),
+            EndedAt = TimeUnits.ToSeconds(stub.EndMs),
             Source = SourceKind.CompanionLog,
             Health = SessionHealth.Incomplete,
             Analyzed = false,
-            Note = "没有找到可读的伴生模组日志",
+            Note = I18nCore.Tr("没有找到可读的伴生模组日志"),
         };
     }
 
@@ -58,12 +59,14 @@ public sealed class CompanionLogSource : IOperationSource
         string journalDir = JournalReader.JournalDir(worldDir);
         if (!Directory.Exists(journalDir)) return null;
 
-        string? sessionId = JournalReader.LocateSession(journalDir, stub.SessionId, stub.StartMs);
-        if (string.IsNullOrEmpty(sessionId)) return null;
+        List<string> ids = SourceSelector.LocateJournalSessions(world, stub);
+        if (ids.Count == 0) return null;
         ct.ThrowIfCancellationRequested();
 
         table ??= BlockStateTable.Shared;
-        JournalSession journal = JournalReader.Read(journalDir, sessionId, table, log);
+        // 选择阶段刚读过同一份日志就直接用，不再解压解析一遍。
+        JournalSession journal = JournalHandoff.Take(journalDir, ids, table)
+            ?? JournalReader.ReadMerged(journalDir, ids, SourceSelector.MergedId(stub, ids), table, log);
         if (!journal.Exists) return null;
         progress?.Invoke(0.3);
         ct.ThrowIfCancellationRequested();
@@ -74,17 +77,22 @@ public sealed class CompanionLogSource : IOperationSource
         progress?.Invoke(0.8);
         ct.ThrowIfCancellationRequested();
 
-        long startedAt = stub.StartMs > 0 ? stub.StartMs : (journal.Header?.StartMs ?? 0);
-        long endedAt = journal.Segments.Count > 0 ? journal.Segments.Max(s => s.LastTimeMs) : 0;
-        if (endedAt <= 0 && journal.Changes.Count > 0)
-            endedAt = journal.Changes.Where(c => c.TimeMs.HasValue).Select(c => c.TimeMs!.Value).DefaultIfEmpty(0).Max();
+        long startedAt = TimeUnits.ToSeconds(stub.StartMs);
+        if (startedAt <= 0) startedAt = TimeUnits.ToSeconds(journal.Header?.StartMs ?? 0);
+        long lastMs = journal.Segments.Count > 0 ? journal.Segments.Max(s => s.LastTimeMs) : 0;
+        if (lastMs <= 0 && journal.Changes.Count > 0)
+            lastMs = journal.Changes.Where(c => c.TimeMs.HasValue).Select(c => c.TimeMs!.Value).DefaultIfEmpty(0).Max();
+        long endedAt = TimeUnits.ToSeconds(lastMs);
+        if (endedAt <= 0) endedAt = TimeUnits.ToSeconds(stub.EndMs);
         if (endedAt <= 0) endedAt = (long)Py.Time();
+        if (startedAt > 0 && endedAt < startedAt) endedAt = startedAt;
 
         JournalIndexCheck indexCheck = JournalReader.VerifyIndex(journal);
-        bool complete = journal.HasEnd && !journal.HasError && !journal.Incomplete && !journal.FutureVersion && indexCheck.Ok;
+        bool complete = SourceSelector.IsComplete(journal, indexCheck);
+        string id = journal.Id.Length > 0 ? journal.Id : SourceSelector.MergedId(stub, ids);
         SessionRecord session = new SessionRecord
         {
-            Id = journal.Id.Length > 0 ? journal.Id : sessionId,
+            Id = id,
             WorldName = world.WorldName,
             WorldPath = worldDir,
             WorldId = string.IsNullOrEmpty(world.WorldId) ? WorldId.TryRead(worldDir) ?? "" : world.WorldId,
@@ -101,24 +109,34 @@ public sealed class CompanionLogSource : IOperationSource
             Source = SourceKind.CompanionLog,
             Health = complete ? SessionHealth.Complete : SessionHealth.Incomplete,
             External = string.IsNullOrEmpty(stub.BaseSnapshot),
-            Note = Describe(journal, indexCheck),
+            Note = Describe(journal, indexCheck, complete),
         };
         progress?.Invoke(1.0);
-        log?.Invoke($"时光机: {world.WorldName} 日志切出 {ops.Count} 个操作（{journal.Changes.Count} 条变化，{journal.NaturalTotal} 处自然变化）");
+        log?.Invoke($"时光机: {world.WorldName} 日志切出 {ops.Count} 个操作（{journal.Changes.Count} 条变化，{journal.NaturalTotal} 处自然变化）"); // i18n:ignore(日志)
         return session;
     }
 
-    private static string Describe(JournalSession journal, JournalIndexCheck indexCheck)
+    private static string Describe(JournalSession journal, JournalIndexCheck indexCheck, bool complete)
     {
         List<string> notes = new List<string>();
         if (journal.HasError)
-            notes.Add("伴生模组报告错误"
+            notes.Add(I18nCore.Tr("伴生模组报告错误")
                 + (journal.ErrorCode.Length > 0 ? "（" + journal.ErrorCode + "）" : "")
                 + (journal.ErrorMessage.Length > 0 ? ": " + journal.ErrorMessage : ""));
-        if (!journal.HasEnd) notes.Add("日志不完整（缺少 end 记录）");
-        else if (journal.Incomplete) notes.Add("日志在最后一条完整记录后被截断，已按可读部分切分");
-        if (journal.FutureVersion) notes.Add("日志格式 v" + journal.Version + " 高于本版支持的 v" + JournalReader.CurrentVersion);
+        if (!journal.HasEnd) notes.Add(I18nCore.Tr("日志不完整（缺少 end 记录）"));
+        else if (journal.Segments.Any(s => s.Truncated)) notes.Add(I18nCore.Tr("日志在最后一条完整记录后被截断，已按可读部分切分"));
+        if (journal.Dropped > 0) notes.Add(I18nCore.Tr("伴生模组丢弃了 {n} 条记录").Replace("{n}", journal.Dropped.ToString()));
+        else if (journal.HasEnd && !journal.DroppedKnown) notes.Add(I18nCore.Tr("无法确认模组是否丢过记录"));
+        if (journal.MissingReferences > 0) notes.Add(I18nCore.Tr("{n} 条记录缺字符串 / 玩家索引，已丢弃").Replace("{n}", journal.MissingReferences.ToString()));
+        int bad = journal.ParseErrors - journal.MissingReferences;
+        if (bad > 0) notes.Add(I18nCore.Tr("跳过 {n} 条坏行").Replace("{n}", bad.ToString()));
+        if (journal.FutureVersion) notes.Add(I18nCore.Tr("日志格式 v{version} 高于本版支持的 v{supported}")
+            .Replace("{version}", journal.Version.ToString())
+            .Replace("{supported}", JournalReader.CurrentVersion.ToString()));
         if (!indexCheck.Ok) notes.Add(indexCheck.Reason);
+        if (journal.Parts.Count > 1) notes.Add(I18nCore.Tr("由 {n} 次进入世界的记录拼成").Replace("{n}", journal.Parts.Count.ToString()));
+        // 标记保持原文：SourceSelector.ForceAllowed 按它识别（界面显示时同样可读）。
+        if (!complete) notes.Add(SourceSelector.NoForceNote); // i18n:ignore(机读标记)
         return string.Join("; ", notes);
     }
 
@@ -151,6 +169,6 @@ public sealed class CompanionLogSource : IOperationSource
             patched++;
         }
         head?.Dispose();
-        if (patched > 0) log?.Invoke($"日志: {patched} 条方块实体记录按当前世界补齐了方块状态");
+        if (patched > 0) log?.Invoke($"日志: {patched} 条方块实体记录按当前世界补齐了方块状态"); // i18n:ignore(日志)
     }
 }

@@ -527,6 +527,7 @@ public static class McLauncher
 
 	public static LaunchCommand BuildLaunchCommand(Instance instance, string version_id, PyDict account_props, object java_exe, object memory_mb = null, object width = null, object height = null, IEnumerable<object> extra_game_args = null, object extra_jvm_args = null, string game_directory = null, object authlib_api = null)
 	{
+		if (instance.IsExternal) game_directory = ExternalInstances.GameDirectory(instance, version_id);
 		memory_mb = memory_mb ?? ((object)4096L);
 		PyDict pyDict = instance.VersionJson(version_id) as PyDict;
 		if (!Py.Truthy(pyDict))

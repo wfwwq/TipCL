@@ -54,12 +54,15 @@ public static class SavesDialog
         // 插件启停会同时触发 Changed(id) 和 Changed("")，两次回调并发重载会互相清空/重填。
         // 每次重载领一个递增号，回来发现号变了就丢弃结果（只让最新一次落界面）。
         int reloadGeneration = 0;
+        int mediaGeneration = 0;
+        bool alive = true;
+        bool actionBusy = false;
 
         async Task ReloadAsync()
         {
             int generation = ++reloadGeneration;
             var saves = await api.TryCallAsync<List<object?>>("list_saves", null, new { instance, version }) ?? new();
-            if (generation != reloadGeneration) return;
+            if (!alive || generation != reloadGeneration) return;
             // 动作槽按钮（§1.1）：每次重载现取，插件停用/崩溃后按钮跟着消失。
             var pluginActions = PluginFacade.ActionsForSlot(PluginActions.SavesWorldRow);
             list.Children.Clear();
@@ -88,8 +91,8 @@ public static class SavesDialog
                     acts.Children.Add(PluginActionButton(instance, version, name, worldDir, action));
                 acts.Children.Add(Chip(I18nCore.Tr("备份"), async () =>
                 {
-                    await api.CallAsync<string>("backup_save", new { instance, name, version });
-                    ToastHost.Show(I18nCore.Tr("已开始备份"), name);
+                    await Task.Run(() => Saves.BackupSave(new Instance(instance), name, string.IsNullOrEmpty(version) ? null : version));
+                    ToastHost.Show(I18nCore.Tr("存档备份完成"), name, ToastKind.Success);
                     await ReloadAsync();
                 }, I18nCore.Tr("备份失败")));
                 acts.Children.Add(Chip(I18nCore.Tr("导出"), async () =>
@@ -102,7 +105,7 @@ public static class SavesDialog
                 acts.Children.Add(Chip(I18nCore.Tr("打开"), async () => { await api.CallAsync<string>("open_save", new { instance, name, version }); }));
                 acts.Children.Add(Chip(I18nCore.Tr("装数据包"), () => InstallDatapackAsync(instance, version, name), I18nCore.Tr("安装失败")));
                 var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger, null);
-                del.Click += (_, _) => _ = Run(async () =>
+                del.Click += (_, _) => _ = Execute(async () =>
                 {
                     if (await Dlg.Confirm(I18nCore.Tr("删除存档"), I18nCore.Tr("「{name}」会被永久删除,其中的建筑与进度都无法恢复。").Replace("{name}", name), I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true))
                     {
@@ -121,7 +124,7 @@ public static class SavesDialog
             }
 
             var backRows = await api.TryCallAsync<List<object?>>("list_save_backups", null, new { instance, version }) ?? new();
-            if (generation != reloadGeneration) return;
+            if (!alive || generation != reloadGeneration) return;
             backups.Children.Clear();
             backups.Children.Add(UiClass.Txt(I18nCore.Tr("备份({n})").Replace("{n}", backRows.Count.ToString()), 12.5, bold: true));
             if (backRows.Count == 0) backups.Children.Add(UiClass.Muted(I18nCore.Tr("还没有备份")));
@@ -167,6 +170,7 @@ public static class SavesDialog
                 acts.Children.Add(restore);
                 acts.Children.Add(Chip(I18nCore.Tr("删除"), async () =>
                 {
+                    if (!await Dlg.Confirm(I18nCore.Tr("删除备份"), bn, I18nCore.Tr("删除"), danger: true)) return;
                     await api.CallAsync<object>("delete_save_backup", new { instance, backup_name = bn, version });
                     await ReloadAsync();
                 }, I18nCore.Tr("删除失败")));
@@ -181,9 +185,11 @@ public static class SavesDialog
 
         async Task ReloadMediaAsync()
         {
-            media.Children.Clear();
+            int generation = ++mediaGeneration;
             string key = MediaKindAt(kind.SelectedIndex);
             var rows = await api.TryCallAsync<List<object?>>("list_media", null, new { instance, kind = key, version }) ?? new();
+            if (!alive || generation != mediaGeneration) return;
+            media.Children.Clear();
             mediaCount.Text = I18nCore.Tr("{n} 个文件").Replace("{n}", rows.Count.ToString());
             if (rows.Count == 0)
             {
@@ -240,7 +246,6 @@ public static class SavesDialog
             kindBar,
             Scroll(media, 170));
 
-        bool alive = true;
         Action<string> onPluginsChanged = id => Dispatcher.UIThread.Post(() =>
         {
             if (alive) _ = Run(ReloadAsync, I18nCore.Tr("读取失败"));
@@ -266,10 +271,19 @@ public static class SavesDialog
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
 
+        async Task Execute(Func<Task> action, string? error = null)
+        {
+            if (actionBusy || !alive) return;
+            actionBusy = true;
+            list.IsEnabled = backups.IsEnabled = false;
+            try { await Run(action, error); }
+            finally { actionBusy = false; list.IsEnabled = backups.IsEnabled = true; }
+        }
+
         Button Chip(string text, Func<Task> act, string? err = null)
         {
             var b = UiClass.Btn(text, BtnKind.Chip);
-            b.Click += (_, _) => _ = Run(act, err);
+            b.Click += (_, _) => _ = Execute(act, err);
             return b;
         }
     }
@@ -307,7 +321,7 @@ public static class SavesDialog
     internal static async Task InstallDatapackAsync(string instance, string version, string save)
     {
         var api = InProcessApi.Instance;
-        var files = await api.TryCallAsync<List<string>>("get_installed_datapacks", null, new { instance }) ?? new();
+        var files = await api.TryCallAsync<List<string>>("get_installed_datapacks", null, new { instance, version }) ?? new();
         if (files.Count == 0)
         {
             await Dlg.Alert(I18nCore.Tr("没有数据包"), I18nCore.Tr("先到「下载 → 数据包」装一个,再回来装进存档。"));

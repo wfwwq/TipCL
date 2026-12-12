@@ -355,7 +355,7 @@ public static class WorldLocks
             ? Path.GetDirectoryName(parent)
             : null;
         dir = game != null
-            ? Path.Combine(game, "backups", "timemachine", ".locks")
+            ? Path.Combine(game, "backups", ".tipcl-locks")
             : Path.Combine(parent ?? key, ".tipcl-locks");
         string name;
         using (System.Security.Cryptography.SHA1 sha = System.Security.Cryptography.SHA1.Create())

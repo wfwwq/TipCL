@@ -51,6 +51,7 @@ public static class FirstRunWizard
         I18nCore.Tr("先把游戏目录和下载源定下来。"),
         "版本都会装在这个目录里;下载源决定从哪儿拉文件。",
         "这两项只影响以后新建的版本,已经装好的不受影响。",
+        I18nCore.Tr("可直接接入旧启动器的实例，也可只复制模组与世界；这一步可以跳过。"),
         I18nCore.Tr("想用自己的 AI 就填这两格；不想弄就留空，不影响后面的步骤。"),
         "最后几句,都是容易错过的地方。",
     };
@@ -65,7 +66,7 @@ public static class FirstRunWizard
     public static async Task ShowAsync()
     {
         var api = InProcessApi.Instance;
-        string curDir = Py.S(Config.CONFIG.Get("game_dir", Config.CONFIG.Get("root", "")));
+        string curDir = Config.CONFIG.instances_dir;
         var gameDir = UiClass.Input(I18nCore.Tr("游戏目录"), curDir);
         var browse = U.Btn("浏览...", BtnKind.Chip, null, "Folder");
         browse.Click += (_, _) => _ = BrowseAsync();
@@ -109,11 +110,12 @@ public static class FirstRunWizard
         var pages = new Control[]
         {
             UiClass.V(6,
-                UiClass.Txt(I18nCore.Tr("四步就能开始玩"), 14, bold: true),
+                UiClass.Txt(I18nCore.Tr("五步就能开始玩"), 14, bold: true),
                 UiClass.Muted(I18nCore.Tr("1. 选游戏目录和下载源")),
                 UiClass.Muted(I18nCore.Tr("2. 定默认内存和版本隔离")),
-                UiClass.Muted(I18nCore.Tr("3. 填 AI 模型和 API Key（可以先留空）")),
-                UiClass.Muted(I18nCore.Tr("4. 看一眼几个容易错过的功能")),
+                UiClass.Muted(I18nCore.Tr("3. 从其他启动器导入（可以跳过）")),
+                UiClass.Muted(I18nCore.Tr("4. 填 AI 模型和 API Key（可以先留空）")),
+                UiClass.Muted(I18nCore.Tr("5. 看一眼几个容易错过的功能")),
                 UiClass.Small("这些以后都能在设置里改;不想现在弄就点「跳过向导」。").Wrap()),
             UiClass.V(8,
                 UiClass.Txt("游戏目录(版本都装在这里)"), dirRow,
@@ -123,6 +125,7 @@ public static class FirstRunWizard
                 UiClass.Txt(I18nCore.Tr("默认内存")), memRow,
                 UiClass.Txt(I18nCore.Tr("新版本默认隔离")), iso,
                 UiClass.Small("「完全独立」= 每个版本有自己的 mods / 配置 / 存档,换版本不会把上一个版本的模组拖进去。").Wrap()),
+            TipCL.App.Pages.Library.LauncherImportDialog.Intro(),
             aiPage,
             BuildHighlights(),
         };
@@ -244,7 +247,7 @@ public static class FirstRunWizard
             index = Math.Clamp(i, 0, pages.Length - 1);
             for (int j = 0; j < pages.Length; j++) pages[j].IsVisible = j == index;
             hint.Text = Hints[index];
-            step.Text = $"第 {index + 1} / {pages.Length} 步";
+            step.Text = index == 0 ? "" : string.Format(I18nCore.Tr("第 {0} / {1} 步"), index, pages.Length - 1);
             back.IsEnabled = index > 0;
             next.Content = UiClass.Txt(index == pages.Length - 1 ? I18nCore.Tr("开始使用") : I18nCore.Tr("下一步"));
             Motion.FadeIn(pages[index], 200, 8);

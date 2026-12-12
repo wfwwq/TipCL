@@ -27,7 +27,7 @@ public static class LaunchFlow
 	{
 		PyDict pyDict = VersionSettings.Load(instance, version_id);
 		string text = VersionSettings.ApplyIsolation(instance, version_id, pyDict);
-		long num = GlobalMods.Apply(PPath.Join(text, "mods"));
+		long num = instance.IsExternal ? 0 : GlobalMods.Apply(PPath.Join(text, "mods"));
 		// AI-perf-saves:版本设置 → 实例设置(.instance.json,tune_jvm 写的)→ 调用方传的 → 全局 default_memory_mb(见 JvmTuning)
 		// AI2-stability:顺序只写在 EffectiveJvm.Resolve 一处(Preflight / preflight_check 用同一份结果比物理内存)
 		PyDict effective = EffectiveJvm.Resolve(instance, version_id, memory_mb, pyDict);

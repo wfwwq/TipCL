@@ -90,7 +90,7 @@ public sealed class PluginWorlds
 		string gameDir;
 		try
 		{
-			gameDir = version.Length == 0 ? inst.path : VersionSettings.GameDir(inst, version);
+			gameDir = version.Length == 0 ? inst.GameDataPath : VersionSettings.GameDir(inst, version);
 		}
 		catch (Exception ex) when (ex is ValueError || ex is InstanceError || ex is ArgumentException)
 		{
@@ -112,7 +112,7 @@ public sealed class PluginWorlds
 	}
 
 	/// <summary>saves 下有 level.dat 的目录才算存档（与 RollbackService.ListWorlds 同一判据）。</summary>
-	private static List<string> WorldNames(string gameDir)
+	internal static List<string> WorldNames(string gameDir)
 	{
 		List<string> names = new List<string>();
 		string saves = Path.Combine(gameDir, "saves");

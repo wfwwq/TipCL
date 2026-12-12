@@ -47,7 +47,7 @@ public static partial class FullClientArchive
 
     // ZipArchive materializes the central directory before Entries.Count is available.
     // Bound its reads too, including ZIP64, not just the extracted file stream.
-    private sealed class ArchiveFile : FileStream
+    internal sealed class ArchiveFile : FileStream
     {
         private long remaining = 64L << 20;
         public ArchiveFile(string path) : base(path, FileMode.Open, FileAccess.Read, FileShare.Read) { }

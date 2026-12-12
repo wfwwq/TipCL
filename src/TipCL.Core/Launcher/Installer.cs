@@ -49,6 +49,7 @@ public class Installer
 
 	public Installer(Instance instance, DownloadManager dm = null, Action<string, long, long> on_progress = null, Func<bool> cancel = null)
 	{
+		ExternalInstances.RequireManaged(instance);
 		this.instance = instance;
 		this.dm = dm ?? new DownloadManager(null, on_progress, cancel);
 		this.on_progress = on_progress;
@@ -350,6 +351,8 @@ public class Installer
 
 	public static string NativesDir(Instance inst, string version_id, PyDict version_json = null)
 	{
+		if (inst.IsExternal)
+			return PPath.Join(ExternalInstances.StateDirectory(inst), "natives", Utils.SafeVersionId(version_id));
 		if (Py.Truthy(version_json) && Manifest.IsLegacyVersion(version_json))
 		{
 			return PPath.Join(inst.path, "bin", "natives");
@@ -1901,6 +1904,7 @@ public class Installer
 
 	public void UninstallVersion(object version_id)
 	{
+		ExternalInstances.RequireManaged(instance);
 		string text = Py.SS(version_id);
 		if (text.Length == 0 || text == "." || text == ".." || text.IndexOfAny(new char[2] { '/', '\\' }) >= 0 || text.Contains(":"))
 		{

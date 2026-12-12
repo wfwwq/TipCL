@@ -2,6 +2,7 @@
 // 被判定为自然变化的 Change **不丢弃**（Natural = true），默认不回滚，高级选项里可以一起回滚。
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using TipCL.Core.Launcher.Rollback.Anvil;
 
@@ -22,16 +23,16 @@ public static class NoiseFilter
         "power", "powered", "lit", "triggered", "extended", "eye", "in_wall", "east", "west", "north", "south", "waterlogged",
     };
 
-    private static readonly HashSet<string> LeavesProps = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "distance", "persistent", "waterlogged",
-    };
-
-    /// <summary>给变化打上 Natural 标记，返回被打上标记的条数。</summary>
+    /// <summary>
+    /// 给变化打上 Natural 标记，返回被打上标记的条数。
+    /// 打完后再做一遍「火」的修正：方块被烧成火（X→火，按真实变化）旁边的「空气→火」属于同一场火，
+    /// 不能留作自然变化，否则回滚烧毁的房子时火还留在原处继续烧。
+    /// </summary>
     public static int MarkNatural(IEnumerable<BlockChange> changes, BlockStateTable table)
     {
+        List<BlockChange> list = changes as List<BlockChange> ?? new List<BlockChange>(changes);
         int n = 0;
-        foreach (BlockChange c in changes)
+        foreach (BlockChange c in list)
         {
             if (c.Natural) continue;
             if (IsNatural(c, table))
@@ -40,17 +41,69 @@ public static class NoiseFilter
                 n++;
             }
         }
+        n -= ReclaimFireNextToBurns(list, table);
         return n;
     }
 
+    private static int ReclaimFireNextToBurns(List<BlockChange> list, BlockStateTable table)
+    {
+        HashSet<(string, int, int, int)> burns = new HashSet<(string, int, int, int)>();
+        foreach (BlockChange c in list)
+        {
+            if (c.Natural) continue;
+            if (IsFire(table.NameOf(c.After)) && !IsAirName(table.NameOf(c.Before))) burns.Add((c.Dimension, c.X, c.Y, c.Z));
+        }
+        if (burns.Count == 0) return 0;
+        int reclaimed = 0;
+        foreach (BlockChange c in list)
+        {
+            if (!c.Natural || !IsFire(table.NameOf(c.After)) || !IsAirName(table.NameOf(c.Before))) continue;
+            bool near = false;
+            for (int dx = -1; dx <= 1 && !near; dx++)
+                for (int dy = -1; dy <= 1 && !near; dy++)
+                    for (int dz = -1; dz <= 1 && !near; dz++)
+                        near = burns.Contains((c.Dimension, c.X + dx, c.Y + dy, c.Z + dz));
+            if (!near) continue;
+            c.Natural = false;
+            reclaimed++;
+        }
+        return reclaimed;
+    }
+
+    private static bool IsFire(string name) => name == "minecraft:fire" || name == "minecraft:soul_fire";
+
+    private static bool IsAirName(string name) => name == "minecraft:air" || name == "minecraft:cave_air" || name == "minecraft:void_air";
+
+    /// <summary>
+    /// 单条变化是不是自然变化。方块实体也一起看：方块规则命中但 BE 有实质变化（不只是计时字段）时不算自然；
+    /// 方块没变、BE 只有计时字段变化（熔炉烧着、漏斗冷却、刷怪笼倒计时……）算自然。
+    /// </summary>
     public static bool IsNatural(BlockChange c, BlockStateTable table)
     {
+        if (c == null || table == null) return false;
+        if (c.BeChanged || c.Before == c.After) return BlockEntityNoise.IsNaturalOnly(c, table) || (IsNaturalBlock(c, table) && BeIsNoise(c));
+        if (BlockEntityNoise.IsNaturalOnly(c, table)) return true; // 熔炉熄灭这类只有联动属性变了
+        return IsNaturalBlock(c, table);
+    }
+
+    private static bool BeIsNoise(BlockChange c)
+    {
+        BeDiffKind kind = BlockEntityNoise.Classify(c.BeBefore, c.BeAfter);
+        return kind == BeDiffKind.Same || kind == BeDiffKind.NaturalOnly;
+    }
+
+    private static bool IsNaturalBlock(BlockChange c, BlockStateTable table)
+    {
+        if (c.Before == c.After) return false;
         string before = table.Get(c.Before);
         string after = table.Get(c.After);
         string bn = table.NameOf(c.Before);
         string an = table.NameOf(c.After);
         Dictionary<string, string> bp = Props(before);
         Dictionary<string, string> ap = Props(after);
+
+        // 1.12 及更早的数字 ID 世界：规范串是 minecraft:<1.12 名字>[data=<meta>]，属性只有 data
+        if (IsLegacyNatural(bn, an, bp, ap)) return true;
 
         if (bn == an)
         {
@@ -65,7 +118,11 @@ public static class NoiseFilter
                 return OnlyDiff(bp, ap, "moisture");
 
             if (name.EndsWith("_leaves", StringComparison.Ordinal))
-                return OnlyDiff(bp, ap, LeavesProps.ToArray());
+                return OnlyDiff(bp, ap, "distance");
+
+            // 1.12 及更早的数字 ID 树叶：data 的 0x8 位是「待检查腐烂」，游戏自己翻
+            if (IsLegacyLeaves(name))
+                return LegacyLeafData(bp) is int bd && LegacyLeafData(ap) is int ad && bd != ad && (bd & ~8) == (ad & ~8);
 
             if (name == "minecraft:water" || name == "minecraft:lava")
                 return OnlyDiff(bp, ap, "level", "falling");
@@ -80,18 +137,23 @@ public static class NoiseFilter
                 return OnlyDiff(bp, ap, RedstoneProps.ToArray());
         }
 
-        // 草/菌丝蔓延
-        if (bn == "minecraft:dirt" && (an == "minecraft:grass_block" || an == "minecraft:mycelium")) return true;
-        if (an == "minecraft:dirt" && (bn == "minecraft:grass_block" || bn == "minecraft:mycelium")) return true;
+        // 草/菌丝蔓延（1.12 的 minecraft:grass 就是草方块）
+        if (bn == "minecraft:dirt" && (an == "minecraft:grass_block" || an == "minecraft:mycelium" || an == "minecraft:grass")) return true;
+        if (an == "minecraft:dirt" && (bn == "minecraft:grass_block" || bn == "minecraft:mycelium" || bn == "minecraft:grass")) return true;
 
-        // 叶子腐烂
-        if (bn.EndsWith("_leaves", StringComparison.Ordinal) && an == "minecraft:air") return true;
+        // 叶子腐烂：只有 persistent=false（自然生成的树叶）才会腐烂；玩家放的树叶（persistent=true）消失是玩家拆的。
+        if (bn.EndsWith("_leaves", StringComparison.Ordinal) && IsAirName(an))
+            return bp.TryGetValue("persistent", out string? persistent) && persistent == "false";
+        // 1.12：data 的 0x4 位是「不会腐烂」（玩家放置）
+        if (IsLegacyLeaves(bn) && IsAirName(an))
+            return LegacyLeafData(bp) is int ld && (ld & 4) == 0;
 
         // 结冰 / 化冰
         if ((bn == "minecraft:water" && an == "minecraft:ice") || (bn == "minecraft:ice" && an == "minecraft:water")) return true;
 
-        // 火（自然蔓延/熄灭）
-        if (bn == "minecraft:fire" || an == "minecraft:fire") return true;
+        // 火：只有「空气→火」（蔓延 / 雷击）与「火→空气」（熄灭）算自然。
+        // 「方块→火」是方块被烧毁，回滚就是要把它恢复，算真实变化；「火→方块」是有人在火上放了东西，同样是真实变化。
+        if ((IsFire(bn) && IsAirName(an)) || (IsAirName(bn) && IsFire(an))) return true;
 
         // 雪融化 / 积雪
         if ((bn == "minecraft:snow" && an == "minecraft:air") || (bn == "minecraft:air" && an == "minecraft:snow")) return true;
@@ -100,6 +162,80 @@ public static class NoiseFilter
         if ((bn == "minecraft:vine" && an == "minecraft:air") || (bn == "minecraft:air" && an == "minecraft:vine")) return true;
 
         return false;
+    }
+
+    private static bool IsLegacyLeaves(string name) => name == "minecraft:leaves" || name == "minecraft:leaves2";
+
+    /// <summary>1.12 里同名、只有 data（生长阶段 / 含水量 / 红石强度 / 水位……）会自己变的方块。</summary>
+    private static readonly HashSet<string> LegacyDataNatural = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "minecraft:wheat", "minecraft:carrots", "minecraft:potatoes", "minecraft:beetroots", "minecraft:nether_wart",
+        "minecraft:melon_stem", "minecraft:pumpkin_stem", "minecraft:reeds", "minecraft:cactus", "minecraft:chorus_flower",
+        "minecraft:farmland", "minecraft:redstone_wire", "minecraft:snow_layer", "minecraft:water", "minecraft:flowing_water",
+        "minecraft:lava", "minecraft:flowing_lava", "minecraft:vine", "minecraft:frosted_ice", "minecraft:fire",
+    };
+
+    /// <summary>1.12 里靠换方块名表示开关状态的成对方块（data 相同才算同一个方块的自然切换）。</summary>
+    private static readonly (string, string)[] LegacyStatePairs =
+    {
+        ("minecraft:unpowered_repeater", "minecraft:powered_repeater"),
+        ("minecraft:redstone_torch", "minecraft:unlit_redstone_torch"),
+        ("minecraft:redstone_lamp", "minecraft:lit_redstone_lamp"),
+        ("minecraft:redstone_ore", "minecraft:lit_redstone_ore"),
+        ("minecraft:furnace", "minecraft:lit_furnace"),
+    };
+
+    private static bool IsLegacyProps(Dictionary<string, string> p) => p.Count == 0 || (p.Count == 1 && p.ContainsKey("data"));
+
+    private static bool IsLegacyNatural(string bn, string an, Dictionary<string, string> bp, Dictionary<string, string> ap)
+    {
+        if (!IsLegacyProps(bp) || !IsLegacyProps(ap)) return false;
+        int? bd = LegacyLeafData(bp);
+        int? ad = LegacyLeafData(ap);
+        if (bd == null || ad == null) return false;
+        if (bn == an)
+        {
+            if (bd == ad) return false;
+            if (LegacyDataNatural.Contains(bn)) return true;
+            switch (bn)
+            {
+                case "minecraft:cocoa": return (bd & 3) == (ad & 3);           // 低 2 位朝向，高位是成熟度
+                case "minecraft:sapling": return (bd & 7) == (ad & 7);         // 0x8 是生长阶段
+                case "minecraft:piston":
+                case "minecraft:sticky_piston":
+                case "minecraft:unpowered_comparator":
+                case "minecraft:powered_comparator":
+                    return (bd & ~8) == (ad & ~8); // 0x8 是伸出 / 通电
+                case "minecraft:daylight_detector":
+                case "minecraft:daylight_detector_inverted":
+                    return true; // data 是输出强度
+                default: return false;
+            }
+        }
+        foreach ((string a, string b) in LegacyStatePairs)
+        {
+            if (((bn == a && an == b) || (bn == b && an == a)) && bd == ad) return true;
+        }
+        if ((bn == "minecraft:unpowered_comparator" && an == "minecraft:powered_comparator")
+            || (bn == "minecraft:powered_comparator" && an == "minecraft:unpowered_comparator"))
+            return (bd & ~8) == (ad & ~8);
+        bool bw = bn == "minecraft:water" || bn == "minecraft:flowing_water";
+        bool aw = an == "minecraft:water" || an == "minecraft:flowing_water";
+        if (bw && aw) return true;
+        bool bl = bn == "minecraft:lava" || bn == "minecraft:flowing_lava";
+        bool al = an == "minecraft:lava" || an == "minecraft:flowing_lava";
+        if (bl && al) return true;
+        if ((bw && (an == "minecraft:ice" || an == "minecraft:frosted_ice")) || (aw && (bn == "minecraft:ice" || bn == "minecraft:frosted_ice"))) return true;
+        if ((bn == "minecraft:snow_layer" && IsAirName(an)) || (IsAirName(bn) && an == "minecraft:snow_layer")) return true;
+        return false;
+    }
+
+    /// <summary>数字 ID 规范串的 meta（minecraft:leaves[data=4]）；meta=0 时规范串不带方括号，按 0。</summary>
+    private static int? LegacyLeafData(Dictionary<string, string> props)
+    {
+        if (props.Count == 0) return 0;
+        if (!props.TryGetValue("data", out string? v)) return null;
+        return int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ? d : (int?)null;
     }
 
     private static bool IsRedstone(string name)
@@ -149,9 +285,11 @@ public static class NoiseFilter
     /// <summary>自然变化在时间线里单独归类，命名用这个。</summary>
     public static string DescribeNatural(IReadOnlyList<BlockChange> changes, BlockStateTable table)
     {
-        if (changes.Count == 0) return "自然变化";
+        if (changes.Count == 0) return I18nCore.Tr("自然变化");
         var top = changes.GroupBy(c => table.NameOf(c.After)).OrderByDescending(g => g.Count()).First();
-        return "自然变化 · " + NameZh.Of(top.Key) + " · " + changes.Count + " 块";
+        return I18nCore.Tr("自然变化 · {zh} · {n} 块")
+            .Replace("{zh}", NameZh.Of(top.Key))
+            .Replace("{n}", changes.Count.ToString(CultureInfo.InvariantCulture));
     }
 }
 

@@ -186,6 +186,20 @@ public static class FileDrop
 
     private static async Task<string> ApplyAsync(Control owner, string kind, List<string> paths, DropContext ctx)
     {
+        if (kind == FileKinds.World)
+        {
+            var javaPaths = new List<string>();
+            foreach (string source in paths)
+            {
+                bool bedrock = await Task.Run(() => BedrockWorlds.IsBedrockDirectory(source)
+                    || (File.Exists(source) && BedrockWorlds.InspectArchive(source) != null));
+                if (bedrock) await TipCL.App.Pages.Library.BedrockImportDialog.ShowAsync(source);
+                else javaPaths.Add(source);
+            }
+            if (javaPaths.Count == 0) return "";
+            paths = javaPaths;
+        }
+
         var window = TopLevel.GetTopLevel(owner) as MainWindow;
         switch (kind)
         {

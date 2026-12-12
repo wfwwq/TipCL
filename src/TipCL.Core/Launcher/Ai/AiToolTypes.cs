@@ -144,7 +144,7 @@ public static class ToolMeta
         new("run_test_launch", false, "launch", "medium", true),
         new("get_task_status", true, "read", "low", true),
         // AI-timemachine:时光机(§14)。读三个只读;两个写工具改存档的 region(整档备份 + 撤销会话),
-        // 按高风险的 write_local 记,并且永不「本对话都允许」(见 TimeMachineTools.NeverAlwaysAllow)
+        // 高风险写入每次都要求单独确认，包括免确认模式；拒绝规则仍优先。
         new("list_world_sessions", true, "read", "low", false),
         new("list_operations", true, "read", "low", false),
         new("preview_rollback", true, "read", "low", false),

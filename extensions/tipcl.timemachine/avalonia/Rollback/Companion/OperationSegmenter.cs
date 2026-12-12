@@ -65,29 +65,49 @@ public static class OperationSegmenter
             else eventChanges.Add(c);
         }
 
-        List<WorldOperation> ops = new List<WorldOperation>();
-        foreach (IGrouping<string, BlockChange> group in playerChanges.GroupBy(GroupKey).OrderBy(g => FirstSeq(g)))
+        // 玩家操作先切好，填名字放到最后：方块实体记录可能还要挪到改了这格方块的操作里（见 AttachBlockEntityEdits）。
+        List<(WorldOperation Op, string Actor, string Uuid, string Dimension)> playerOps = new List<(WorldOperation, string, string, string)>();
+        // 按玩家 UUID 分组（离线服可能有同名不同 UUID 的玩家；改名后仍是同一人），没有 UUID 的旧日志按名字。
+        foreach (IGrouping<string, BlockChange> group in playerChanges.GroupBy(c => GroupKey(c, journal)).OrderBy(g => FirstSeq(g)))
         {
             string[] key = group.Key.Split('\u0001');
-            string actor = key.Length > 0 ? key[0] : "";
-            string dimension = key.Length > 1 ? key[1] : Dimensions.Overworld;
+            string dimension = key.Length > 2 ? key[2] : Dimensions.Overworld;
+            List<BlockChange> members = SortBySeq(group);
+            string uuid = key.Length > 0 && key[0].StartsWith("u:", StringComparison.Ordinal) ? key[0].Substring(2) : "";
+            // 显示名取这个人最后一次出现时的名字。
+            string actor = members.Count > 0 ? members[members.Count - 1].Actor ?? "" : "";
 
             List<WorldOperation> groupOps = new List<WorldOperation>();
-            foreach (List<BlockChange> slice in SegmentPlayerGroup(group.ToList(), table, options))
+            foreach (List<BlockChange> slice in SegmentPlayerGroup(members, table, options))
             {
                 groupOps.AddRange(ClusterSlice(slice, table, options));
             }
             groupOps = MergeFragmentsByTime(groupOps, options.MergeMinBlocks);
-            foreach (WorldOperation op in groupOps)
-            {
-                FillPlayerOperation(op, actor, dimension, journal, table, options, playerCount: journal.Players.Count);
-                ops.Add(op);
-            }
+            foreach (WorldOperation op in groupOps) playerOps.Add((op, actor, uuid, dimension));
         }
 
+        List<WorldOperation> eventOps = new List<WorldOperation>();
         foreach (List<BlockChange> group in GroupEvents(eventChanges, options))
         {
-            ops.Add(BuildEventOperation(group, journal, table));
+            eventOps.Add(BuildEventOperation(group, journal, table));
+        }
+
+        // 同一格的方块与方块实体记录落在同一个操作里（会话里新放的箱子之后放东西的记录跟着放置它的操作走）。
+        HashSet<WorldOperation> touched = AttachBlockEntityEdits(playerOps.Select(p => p.Op).Concat(eventOps).ToList());
+
+        List<WorldOperation> ops = new List<WorldOperation>();
+        int playerCount = DistinctPlayers(journal);
+        foreach ((WorldOperation op, string actor, string uuid, string dimension) in playerOps)
+        {
+            if (op.Changes.Count == 0) continue;
+            FillPlayerOperation(op, actor, uuid, dimension, journal, table, options, playerCount);
+            ops.Add(op);
+        }
+        foreach (WorldOperation op in eventOps)
+        {
+            if (op.Changes.Count == 0) continue;
+            if (touched.Contains(op)) RefreshEventOperation(op, table);
+            ops.Add(op);
         }
 
         ops.Sort((a, b) => (a.StartMs ?? long.MaxValue).CompareTo(b.StartMs ?? long.MaxValue));
@@ -95,8 +115,19 @@ public static class OperationSegmenter
         return ops;
     }
 
-    private static string GroupKey(BlockChange c)
-        => (c.Actor ?? "") + "\u0001" + (c.Dimension ?? Dimensions.Overworld);
+    private static string GroupKey(BlockChange c, JournalSession journal)
+    {
+        string uuid = journal.ActorUuidOf(c);
+        string who = uuid.Length > 0 ? "u:" + uuid : "n:" + (c.Actor ?? "");
+        return who + "\u0001\u0001" + (c.Dimension ?? Dimensions.Overworld);
+    }
+
+    private static int DistinctPlayers(JournalSession journal)
+    {
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JournalPlayer p in journal.Players) seen.Add(p.Uuid.Length > 0 ? p.Uuid : p.Name);
+        return seen.Count;
+    }
 
     private static long FirstSeq(IEnumerable<BlockChange> changes)
     {
@@ -306,41 +337,110 @@ public static class OperationSegmenter
         return ChangeClusterer.Cluster(slice, table, cluster);
     }
 
-    /// <summary>小于阈值的碎片按时间并入最近的操作（同玩家、同维度）。</summary>
+    /// <summary>
+    /// 小于阈值的碎片按时间并入最近的操作（同玩家、同维度）。
+    /// 列表按开始时间排序后，时间上最近的一定是前一个或后一个；从前往后扫一遍即可
+    /// （以前每并一次都从头扫、内层再扫全表，最坏 O(n³)）。语义与旧实现一致：总是先处理最靠前的碎片，
+    /// 距离相同时并入前一个。
+    /// 「容器内容」操作（ClusterSlice 专门拆出来、默认不勾选）既不当碎片并出去，也不当并入目标：
+    /// 否则容器记录又回到了建造操作里（回滚房子顺带回滚箱子），或者小建造被并进默认不勾选的容器操作。
+    /// </summary>
     private static List<WorldOperation> MergeFragmentsByTime(List<WorldOperation> ops, int minBlocks)
     {
         if (ops.Count <= 1 || minBlocks <= 0) return ops;
-        List<WorldOperation> list = ops.OrderBy(o => o.StartMs ?? 0).ToList();
-        bool changed = true;
-        while (changed)
+        List<WorldOperation> containers = ops.Where(o => OperationTags.Has(o, OperationTags.Container)).ToList();
+        List<WorldOperation> list = ops.Where(o => !OperationTags.Has(o, OperationTags.Container)).OrderBy(o => o.StartMs ?? 0).ToList();
+        int i = 0;
+        while (i < list.Count && list.Count > 1)
         {
-            changed = false;
-            for (int i = 0; i < list.Count; i++)
+            if (list[i].BlockCount >= minBlocks)
             {
-                if (list[i].BlockCount >= minBlocks) continue;
-                int best = -1;
-                long bestDelta = long.MaxValue;
-                for (int j = 0; j < list.Count; j++)
-                {
-                    if (j == i) continue;
-                    long delta = Math.Abs((list[i].StartMs ?? 0) - (list[j].StartMs ?? 0));
-                    if (delta < bestDelta)
-                    {
-                        bestDelta = delta;
-                        best = j;
-                    }
-                }
-                if (best < 0) break;
-                list[best].Changes.AddRange(list[i].Changes);
-                list.RemoveAt(i);
-                changed = true;
-                break;
+                i++;
+                continue;
             }
+            long start = list[i].StartMs ?? 0;
+            int best;
+            if (i == 0) best = 1;
+            else if (i == list.Count - 1) best = i - 1;
+            else
+            {
+                long before = Math.Abs(start - (list[i - 1].StartMs ?? 0));
+                long after = Math.Abs(start - (list[i + 1].StartMs ?? 0));
+                best = after < before ? i + 1 : i - 1;
+            }
+            list[best].Changes.AddRange(list[i].Changes);
+            list.RemoveAt(i);
+            // 并入前一个：前面的都已达标（并入只会让块数变多），从当前位置继续；
+            // 并入后一个：它挪到了 i，下一轮继续检查它。
         }
+        list.AddRange(containers);
         return list;
     }
 
-    private static void FillPlayerOperation(WorldOperation op, string actor, string dimension,
+    /// <summary>
+    /// 同一格的方块记录与方块实体记录必须落在同一个操作里：
+    /// 会话里放下 / 拆掉 / 换掉方块（箱子、熔炉、告示牌……）的格子，它的「只改方块实体」记录（往箱子里放东西、改告示牌字）
+    /// 并到改了这格方块状态的那个操作里（取之前最近的一次；都在之后就取第一次），不单独成容器操作、也不散到别的时间片的操作里。
+    /// 按位置净变化看，这些格子在会话前根本没有这个容器——回滚房子时箱子连同里面的东西一起撤掉才对；
+    /// 拆开的话只回滚房子会撞上「箱子内容和记录对不上」的冲突，规划合并净变化时也看不到另一半。
+    /// 于是容器操作只剩「方块状态本会话没变、只有内容变」的格子。返回改动过的操作。
+    /// </summary>
+    private static HashSet<WorldOperation> AttachBlockEntityEdits(List<WorldOperation> ops)
+    {
+        HashSet<WorldOperation> touched = new HashSet<WorldOperation>();
+
+        // 每格的「改了方块状态」的记录（按 q 升序）与所在操作。容器操作里只有联动属性变化（木桶开合等），不算。
+        Dictionary<(string, int, int, int), List<(long Seq, WorldOperation Op)>> stateChanges = new Dictionary<(string, int, int, int), List<(long, WorldOperation)>>();
+        foreach (WorldOperation op in ops)
+        {
+            if (OperationTags.Has(op, OperationTags.Container)) continue;
+            foreach (BlockChange c in op.Changes)
+            {
+                if (c.Before == c.After) continue;
+                (string, int, int, int) key = (c.Dimension ?? Dimensions.Overworld, c.X, c.Y, c.Z);
+                if (!stateChanges.TryGetValue(key, out List<(long, WorldOperation)>? list)) stateChanges[key] = list = new List<(long, WorldOperation)>();
+                list.Add((c.Seq ?? long.MinValue, op));
+            }
+        }
+        if (stateChanges.Count == 0) return touched;
+        foreach (List<(long Seq, WorldOperation Op)> list in stateChanges.Values) list.Sort((a, b) => a.Seq.CompareTo(b.Seq));
+
+        foreach (WorldOperation source in ops)
+        {
+            bool isContainer = OperationTags.Has(source, OperationTags.Container);
+            List<BlockChange> keep = new List<BlockChange>(source.Changes.Count);
+            foreach (BlockChange c in source.Changes)
+            {
+                // 只挪「只改方块实体」的记录；容器操作里的联动属性变化（Before != After）也一起挪。
+                bool beOnly = c.HasBeInfo && (c.Before == c.After || isContainer);
+                WorldOperation? owner = null;
+                if (beOnly && stateChanges.TryGetValue((c.Dimension ?? Dimensions.Overworld, c.X, c.Y, c.Z), out List<(long Seq, WorldOperation Op)>? list))
+                {
+                    long seq = c.Seq ?? long.MaxValue;
+                    owner = list[0].Op;
+                    foreach ((long Seq, WorldOperation Op) p in list)
+                    {
+                        if (p.Seq < seq) owner = p.Op;
+                        else break;
+                    }
+                }
+                if (owner == null || ReferenceEquals(owner, source))
+                {
+                    keep.Add(c);
+                    continue;
+                }
+                owner.Changes.Add(c);
+                touched.Add(owner);
+                touched.Add(source);
+            }
+            source.Changes = keep;
+        }
+        foreach (WorldOperation op in touched)
+            op.Changes.Sort((a, b) => (a.Seq ?? long.MaxValue).CompareTo(b.Seq ?? long.MaxValue));
+        return touched;
+    }
+
+    private static void FillPlayerOperation(WorldOperation op, string actor, string uuid, string dimension,
         JournalSession journal, BlockStateTable table, SegmenterOptions options, int playerCount)
     {
         op.SessionId = journal.Id;
@@ -351,8 +451,9 @@ public static class OperationSegmenter
         op.StartMs = MinTime(op.Changes);
         op.EndMs = MaxTime(op.Changes);
         op.PlayerName = actor.Length == 0 ? null : actor;
-        op.PlayerUuid = actor.Length == 0 ? null : NullIfEmpty(journal.PlayerUuid(actor));
-        if (op.Name == "零散改动") op.Name = "";
+        op.PlayerUuid = uuid.Length > 0 ? uuid : actor.Length == 0 ? null : NullIfEmpty(journal.PlayerUuid(actor));
+        // 零散桶靠标签认（以前比较显示名，英文界面下对不上，零散桶的名字原样留着）。
+        if (OperationTags.Has(op, OperationTags.Scatter)) op.Name = "";
         OperationStats.Apply(op, table);
         op.Kind = KindFor(op.Category);
         op.Name = string.IsNullOrEmpty(op.Name) ? OperationNamer.Name(op, table) : op.Name;
@@ -379,7 +480,29 @@ public static class OperationSegmenter
         op.Changes = changes;
         OperationStats.Apply(op, table);
         op.Name = EventName(cause, changes.Count);
+        if (IsFunctionCause(cause))
+        {
+            // #tick / #load 函数每刻都在跑（地图机制、计分板小游戏……）：回滚它们多半不是玩家想要的。
+            op.DefaultSelected = false;
+            OperationTags.Add(op, OperationTags.Function);
+            OperationTags.AddNote(op, I18nCore.Tr("这些改动是数据包函数（#tick / #load 或 /function）写的，通常是地图或数据包自己的机制在运行，所以默认不勾选。"));
+        }
         return op;
+    }
+
+    /// <summary>模组给数据包函数写的来源（command.function）。</summary>
+    public const string FunctionCause = "command.function";
+
+    private static bool IsFunctionCause(string cause)
+        => cause == FunctionCause || cause.StartsWith(FunctionCause + ".", StringComparison.Ordinal);
+
+    /// <summary>事件操作里并进了容器记录：重算统计、时间与名字（名字里有块数）。</summary>
+    private static void RefreshEventOperation(WorldOperation op, BlockStateTable table)
+    {
+        op.StartMs = MinTime(op.Changes);
+        op.EndMs = MaxTime(op.Changes);
+        OperationStats.Apply(op, table);
+        op.Name = EventName(op.Changes[0].Cause ?? "", op.Changes.Count);
     }
 
     private static List<List<BlockChange>> GroupEvents(List<BlockChange> changes, SegmenterOptions options)
@@ -450,19 +573,20 @@ public static class OperationSegmenter
     {
         string number = count.ToString("N0", CultureInfo.InvariantCulture);
         string name;
-        if (cause == "command" || cause.StartsWith("command.", StringComparison.Ordinal)) name = "命令改动";
-        else if (cause == "mob" || cause.StartsWith("mob.", StringComparison.Ordinal)) name = "生物改动";
-        else if (cause == "rollback") name = "回滚";
+        if (IsFunctionCause(cause)) name = I18nCore.Tr("数据包函数改动");
+        else if (cause == "command" || cause.StartsWith("command.", StringComparison.Ordinal)) name = I18nCore.Tr("命令改动");
+        else if (cause == "mob" || cause.StartsWith("mob.", StringComparison.Ordinal)) name = I18nCore.Tr("生物改动");
+        else if (cause == "rollback") name = I18nCore.Tr("回滚");
         else if (cause == "explosion" || cause.StartsWith("explosion.", StringComparison.Ordinal))
         {
             string detail = cause.Length > "explosion".Length ? cause.Substring("explosion.".Length) : "";
-            if (detail.IndexOf("creeper", StringComparison.OrdinalIgnoreCase) >= 0) name = "苦力怕爆炸";
-            else if (detail.IndexOf("tnt", StringComparison.OrdinalIgnoreCase) >= 0) name = "TNT 爆炸";
-            else if (detail.IndexOf("bed", StringComparison.OrdinalIgnoreCase) >= 0) name = "床爆炸";
-            else name = "爆炸";
+            if (detail.IndexOf("creeper", StringComparison.OrdinalIgnoreCase) >= 0) name = I18nCore.Tr("苦力怕爆炸");
+            else if (detail.IndexOf("tnt", StringComparison.OrdinalIgnoreCase) >= 0) name = I18nCore.Tr("TNT 爆炸");
+            else if (detail.IndexOf("bed", StringComparison.OrdinalIgnoreCase) >= 0) name = I18nCore.Tr("床爆炸");
+            else name = I18nCore.Tr("爆炸");
         }
-        else name = cause.Length == 0 ? "其他改动" : cause;
-        return name + " · " + number + " 块";
+        else name = cause.Length == 0 ? I18nCore.Tr("其他改动") : cause;
+        return I18nCore.Tr("{name} · {n} 块").Replace("{name}", name).Replace("{n}", number);
     }
 
     private static long? MinTime(IReadOnlyList<BlockChange> changes)

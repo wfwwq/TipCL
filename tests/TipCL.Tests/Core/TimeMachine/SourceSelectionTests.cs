@@ -1177,7 +1177,7 @@ public class SourceSelectionTests
             => _lines.Add("{\"t\":\"hb\",\"ts\":" + ts + ",\"tick\":" + tick + "}");
 
         public void End(string reason = "normal")
-            => _lines.Add("{\"t\":\"end\",\"ts\":" + (StartMs + 60_000) + ",\"reason\":" + PyJson.DumpsU(reason) + "}");
+            => _lines.Add("{\"t\":\"end\",\"dropped\":0,\"ts\":" + (StartMs + 60_000) + ",\"reason\":" + PyJson.DumpsU(reason) + "}");
 
         public void Err(string code, string message)
             => _lines.Add("{\"t\":\"err\",\"ts\":" + (StartMs + 30_000) + ",\"code\":" + PyJson.DumpsU(code)

@@ -78,6 +78,7 @@ public static class VersionOps
 
 	public static string RenameVersion(Instance instance, object old_id0, object new_id0)
 	{
+		ExternalInstances.RequireManaged(instance);
 		string text = SanitizeId(new_id0);
 		string text2 = _checked_id(old_id0);
 		if (text == text2)
@@ -106,6 +107,7 @@ public static class VersionOps
 
 	public static string CopyVersion(Instance instance, object old_id, object new_id0)
 	{
+		ExternalInstances.RequireManaged(instance);
 		string text = SanitizeId(new_id0);
 		string src = _vdir(instance, old_id);
 		string text2 = PPath.Join(instance.VersionsDir(), text);
@@ -172,9 +174,9 @@ public static class VersionOps
 		}
 		bool flag = Py.Truthy(obj);
 		PyDict settings = (flag ? VersionSettings.Load(instance, obj) : null);
-		string text = (flag ? VersionSettings.GameDir(instance, obj, settings) : instance.path);
+		string text = (flag ? VersionSettings.GameDir(instance, obj, settings) : instance.GameDataPath);
 		string text2 = (flag ? PPath.Join(instance.VersionsDir(), obj) : instance.VersionsDir());
-		return PyDict.Of("root", instance.path, "game", text, "mods", flag ? VersionSettings.ModsDir(instance, obj, settings) : PPath.Join(instance.path, "mods"), "saves", PPath.Join(text, "saves"), "screenshots", PPath.Join(text, "screenshots"), "resourcepacks", PPath.Join(text, "resourcepacks"), "shaderpacks", PPath.Join(text, "shaderpacks"), "datapacks", PPath.Join(text, "datapacks"), "logs", PPath.Join(text, "logs"), "crash-reports", PPath.Join(text, "crash-reports"), "version", text2);
+		return PyDict.Of("root", instance.path, "game", text, "mods", flag ? VersionSettings.ModsDir(instance, obj, settings) : PPath.Join(text, "mods"), "saves", PPath.Join(text, "saves"), "screenshots", PPath.Join(text, "screenshots"), "resourcepacks", PPath.Join(text, "resourcepacks"), "shaderpacks", PPath.Join(text, "shaderpacks"), "datapacks", PPath.Join(text, "datapacks"), "logs", PPath.Join(text, "logs"), "crash-reports", PPath.Join(text, "crash-reports"), "version", text2);
 	}
 
 	public static string OpenFolder(Instance instance, object version_id = null, object which = null)
@@ -187,11 +189,12 @@ public static class VersionOps
 		string text = (string)Py.Or((which is string key) ? pyDict[key] : null, pyDict["root"]);
 		PPath pPath = new PPath(instance.path).Resolve();
 		PPath pPath2 = new PPath(text).Resolve();
-		if (!pPath2.Equals(pPath) && !pPath2.IsRelativeTo(pPath.ToString()))
+		if (!pPath2.Equals(pPath) && !pPath2.IsRelativeTo(pPath.ToString())
+			&& !(instance.IsExternal && SaveSafety.Inside(instance.GameDataPath, text)))
 		{
 			throw new VersionOpError(Py.Fmt("非法路径: {0}", text));
 		}
-		Utils.EnsureDir(text);
+		if (!instance.IsExternal) Utils.EnsureDir(text);
 		if (!Crash.OpenPath(text))
 		{
 			throw new VersionOpError(Py.Fmt("无法打开: {0}", text));

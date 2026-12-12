@@ -174,7 +174,12 @@ public class AiToolsTimeMachineTests : IDisposable
             => Task.FromResult<T?>(default);
     }
 
-    private ToolRunner Runner() => new(new FakeBackend()) { PermissionMode = "yolo", Instance = _instName };
+    private ToolRunner Runner() => new(new FakeBackend())
+    {
+        PermissionMode = "yolo", Instance = _instName,
+        // Rollback and undo now require a per-call acknowledgement in every mode.
+        Confirm = (_, _, _, _) => Task.FromResult((true, false)),
+    };
 
     private static PyDict Json(string text) => Py.D(PyJson.Loads(text));
 
@@ -221,9 +226,9 @@ public class AiToolsTimeMachineTests : IDisposable
         Assert.Contains("mode", props.Keys);
         Assert.Contains("operations", Py.ListOr(schema.Get("required")).Select(Py.Str));
         PyDict previewProps = Py.D(Schemas("preview_rollback").Get("properties"));
-        Assert.Equal(new[] { "instance", "operations", "world" }, previewProps.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(new[] { "instance", "mode", "operations", "version", "world" }, previewProps.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
         PyDict sessions = Schemas("list_world_sessions");
-        Assert.Equal(new[] { "instance", "world" }, Py.D(sessions.Get("properties")).Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(new[] { "instance", "version", "world" }, Py.D(sessions.Get("properties")).Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
 
         // 「把昨天盖的房子撤了」要能带出这套工具(按需加载)
         List<string> picked = Tools.SelectToolSchemas(new List<object>

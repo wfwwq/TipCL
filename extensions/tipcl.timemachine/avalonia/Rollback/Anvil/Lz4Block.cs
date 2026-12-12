@@ -12,7 +12,7 @@ namespace TipCL.Core.Launcher.Rollback.Anvil;
 
 public static class Lz4Block
 {
-    /// <summary>单次解压输出上限；region 区块压缩后最多 255 扇区，正常数据远小于此。</summary>
+    /// <summary>解压输出总量上限（裸块与整条块流都按它算，与 NbtIo.MaxDecodedBytes 一致）；超限当坏区块。</summary>
     public const int MaxOutputBytes = 64 << 20;
 
     private const int BlockSize = 1 << 16;
@@ -175,6 +175,7 @@ public static class Lz4Block
                 if (checksum != 0) throw new InvalidDataException("LZ4: 收尾块校验值非 0");
                 break;
             }
+            if (output.Length + originalLength > MaxOutputBytes) throw new InvalidDataException("LZ4: 解压总量超过上限"); // i18n:ignore(日志)
             if (payload.Length - pos < compressedLength) throw new InvalidDataException("LZ4: 块数据被截断");
 
             ReadOnlySpan<byte> block = payload.Slice(pos, compressedLength);

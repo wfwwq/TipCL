@@ -283,7 +283,7 @@ public static class Preflight
 			{
 			}
 		}
-		return PPath.Join(inst.path, "mods");
+		return PPath.Join(inst.GameDataPath, "mods");
 	}
 
 	private static void _check_libraries(Instance inst, PyDict resolved, List<object> items)

@@ -157,6 +157,12 @@ public class SaveManagerTests
         finally { TryDelete(game); }
     }
 
+    private static void WriteManifest(string directory, string id)
+    {
+        var manifest = new SnapshotManifest { Id = id, CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        File.WriteAllText(Path.Combine(directory, id + ".json"), PyJson.Dumps(manifest.ToJson()));
+    }
+
     [Fact]
     public void 时光机_世界级开关与快照统计()
     {
@@ -179,10 +185,14 @@ public class SaveManagerTests
             string legacy = Path.Combine(game, "backups", "timemachine", "w", "sessions");
             Directory.CreateDirectory(byId);
             Directory.CreateDirectory(legacy);
-            File.WriteAllText(Path.Combine(byId, "base-1.json"), "{}");
-            File.WriteAllText(Path.Combine(byId, "base-2.json"), "{}");
-            File.WriteAllText(Path.Combine(legacy, "base-2.json"), "{}");
-            File.WriteAllText(Path.Combine(legacy, "base-0.json"), "{}");
+            WriteManifest(byId, "base-1");
+            WriteManifest(byId, "base-2");
+            WriteManifest(legacy, "base-2");
+            WriteManifest(legacy, "base-0");
+            // Corrupt and incomplete manifests must not inflate a user's restorable snapshot count.
+            File.WriteAllText(Path.Combine(legacy, "broken.json"), "{}");
+            File.WriteAllText(Path.Combine(legacy, "missing.json"),
+                """{"id":"missing","files":{"level.dat":{"sha":"missing-object"}}}""");
             WorldSummary s = SaveManager.Describe(game, "w");
             Assert.Equal(id, s.WorldId);
             Assert.Equal(3, s.SnapshotCount);
@@ -242,7 +252,7 @@ public class SaveManagerTests
             // 老世界没有 world-id，时间线按世界名存
             string legacySessions = Path.Combine(game, "backups", "timemachine", "old", "sessions");
             Directory.CreateDirectory(legacySessions);
-            File.WriteAllText(Path.Combine(legacySessions, "base-1.json"), "{}");
+            WriteManifest(legacySessions, "base-1");
 
             string dst = SaveManager.Rename(game, "old", "新名字", "New Name");
             Assert.False(Directory.Exists(w));

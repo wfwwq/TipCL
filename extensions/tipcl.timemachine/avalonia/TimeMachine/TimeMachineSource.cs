@@ -42,6 +42,9 @@ internal static class TimeMachineSource
         Config.CONFIG.Save();
     }
 
+    /// <summary>伴生模组由启动器从 &lt;TIPCL_HOME&gt;/runtime/companion 注入，不进实例 mods。</summary>
+    public static string CompanionDir => Path.Combine(Utils.ROOT, "runtime", "companion");
+
     public static TimeMachineSourceMode Read()
         => Parse(Py.S(Config.CONFIG.Get(ConfigKey, "auto")));
 
@@ -91,7 +94,7 @@ internal static class TimeMachineSource
         if (Effective(session, mode) != SourceKind.CompanionLog) return label;
         WorldOperation? first = session.Operations.FirstOrDefault(o => !string.IsNullOrWhiteSpace(o.PlayerName));
         string time = first?.StartMs is long ms && ms > 0
-            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("HH:mm")
+            ? DateTimeOffset.FromUnixTimeMilliseconds(TimeUnits.ToMs(ms)).ToLocalTime().ToString("HH:mm")
             : "";
         string player = first?.PlayerName ?? "";
         if (player.Length > 0 && time.Length > 0) return label + " · " + player + " · " + time;
@@ -100,8 +103,21 @@ internal static class TimeMachineSource
         return label;
     }
 
-    public static SourceAvailability ProbeCompanion(Instance instance, string version, string worldDir)
-        => CompanionHandshake.Available(instance, version, worldDir)
-            ? SourceAvailability.Yes(I18nCore.Tr("已检测到 Fabric 与伴生模组"))
-            : SourceAvailability.No(I18nCore.Tr("精确记录：请在对应游戏目录的 mods 中自行安装适用于 Fabric 1.21.1 的 TipCL Companion。没有可用日志时使用快照。"));
+    /// <summary>Inspect installed, user-managed companions and existing journals only.</summary>
+    public static SourceAvailability ProbeCompanion(Instance instance, string version, string worldDir = "")
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(worldDir))
+            {
+                string gameDir = string.IsNullOrEmpty(version) ? instance.path : VersionSettings.GameDir(instance, version);
+                if (CompanionHandshake.Installed(gameDir, instance.VersionJson(version) as PyDict))
+                    return SourceAvailability.Yes(I18nCore.Tr("已检测到 Fabric 与伴生模组"));
+            }
+            else if (CompanionHandshake.Available(instance, version, worldDir))
+                return SourceAvailability.Yes(I18nCore.Tr("已检测到 Fabric 与伴生模组"));
+        }
+        catch (Exception) { }
+        return SourceAvailability.No(I18nCore.Tr("精确记录：请在对应游戏目录的 mods 中自行安装适用于 Fabric 1.21.1 的 TipCL Companion。没有可用日志时使用快照。"));
+    }
 }

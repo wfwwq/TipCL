@@ -103,6 +103,13 @@ public static class FileKinds
                 v.Detail = "Modrinth 整合包(.mrpack)";
                 return v;
             }
+            if (ext == ".mcworld")
+            {
+                v.Kinds.Add(World);
+                v.Sure = true;
+                v.Detail = I18nCore.Tr("基岩版存档");
+                return v;
+            }
             if (ext == ".zip" || ext == ".jar")
             {
                 return IdentifyArchive(v, path, ext == ".jar");
@@ -206,7 +213,7 @@ public static class FileKinds
             v.Detail = "CurseForge 整合包(manifest.json)";
             return v;
         }
-        if (Has("level.dat"))
+        if (Has("level.dat") || (!jar && names.Any(n => n.EndsWith("/level.dat", StringComparison.Ordinal))))
         {
             v.Kinds.Add(World);
             v.Sure = true;
