@@ -156,6 +156,14 @@ public class ExtensionPageTests
             Button Action(string text) => page.GetVisualDescendants().OfType<Button>().Single(
                 b => AutomationProperties.GetName(b) == text);
             void Click(string text) => Action(text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void ClickAt(Button button)
+            {
+                window.UpdateLayout();
+                var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
             void Press(PhysicalKey key)
             {
                 window.KeyPressQwerty(key, RawInputModifiers.None);
@@ -170,18 +178,30 @@ public class ExtensionPageTests
             Assert.DoesNotContain("官方扩展", labels);
             Assert.DoesNotContain("第三方扩展", labels);
             Assert.DoesNotContain("详情", labels);
-            Assert.DoesNotContain("安装", labels);
+            Assert.Contains("安装", labels);
+            Assert.Contains("不兼容", labels);
+            Assert.DoesNotContain("未安装", labels);
             Assert.Equal(catalog.Count, labels.Count(t => t == "官方"));
             var sample = Card("community.sample");
             Assert.DoesNotContain(Card("community.blocked").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "官方");
             Assert.DoesNotContain(sample.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "官方");
             var cards = catalog.Select(p => Card(p.Id)).Append(sample).ToList();
-            Assert.All(cards, card => Assert.Same(sample.Parent, card.Parent));
-            var names = ((Panel)sample.Parent!).Children.OfType<Button>().Select(AutomationProperties.GetName).ToList();
-            Assert.Equal(names.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), names);
+            var grid = Assert.IsType<UniformGrid>(sample.Parent!.Parent);
+            Assert.All(cards, card => Assert.Same(grid, card.Parent!.Parent));
+            Assert.Single(((Grid)Card("community.future").Parent!).Children.OfType<Button>());
+            var install = Action("安装 · Community sample");
+            Assert.Same(sample.Parent, install.Parent);
+            Assert.Empty(sample.GetVisualDescendants().OfType<Button>());
+            void AssertMixedNameOrder()
+            {
+                var names = grid.Children.OfType<Grid>().Select(g =>
+                    AutomationProperties.GetName(g.Children.OfType<Button>().First())).ToList();
+                Assert.Equal(grid.Children.Count, names.Count);
+                Assert.Equal(names.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), names);
+            }
+            AssertMixedNameOrder();
 
             var search = page.GetVisualDescendants().OfType<TextBox>().Single();
-            var grid = Assert.IsType<UniformGrid>(sample.Parent);
             PumpUntil(() => { window.UpdateLayout(); return grid.Columns == 3; });
             Assert.All(cards, b => Assert.InRange(b.Bounds.Width, 270, 370));
             var compatible = page.GetVisualDescendants().OfType<CheckBox>().Single();
@@ -192,7 +212,7 @@ public class ExtensionPageTests
             Click("Utility  2");
             Assert.DoesNotContain("官方", Labels());
             Assert.Contains("Community sample", Labels());
-            Click("全部  8");
+            Click("全部  " + (catalog.Count + 2));
             compatible.IsChecked = false;
             var order = page.GetVisualDescendants().OfType<ComboBox>().Single();
             order.SelectedIndex = 1;
@@ -204,13 +224,28 @@ public class ExtensionPageTests
             window.Width = 460;
             PumpUntil(() => { window.UpdateLayout(); return grid.Columns == 1; });
             search.Text = "Sample author";
-            PumpUntil(() => !Labels().Contains("官方") && Labels().Contains("Community sample"));
+            PumpUntil(() => grid.Children.Count == 1 && Labels().Contains("Community sample"));
             sample = Card("community.sample");
             Assert.InRange(sample.Bounds.Width, 140, window.Width);
-            var point = sample.TranslatePoint(new Point(sample.Bounds.Width / 2, sample.Bounds.Height / 2), window)!.Value;
-            window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
+            // A real pointer click on the footer must not bubble to the details
+            // action or fetch anything until the user chooses to proceed.
+            install = Action("安装 · Community sample");
+            Assert.True(sample.Focus());
+            Press(PhysicalKey.Tab);
+            Assert.True(install.IsFocused);
+            ClickAt(install);
+            PumpUntil(() => window.OwnedWindows.Any());
+            var download = Assert.Single(window.OwnedWindows);
+            Assert.Equal("安装第三方扩展？", download.Title);
+            Assert.DoesNotContain("返回", Labels());
+            Assert.Equal(0, requests);
+            download.Close();
+            PumpUntil(() => !window.OwnedWindows.Any() && install.IsEnabled);
+            Assert.Equal("Sample author", search.Text);
+            Assert.Equal(1, order.SelectedIndex);
+            Assert.Equal(0, requests);
+
+            ClickAt(sample);
             PumpUntil(() => Labels().Contains("返回"));
             labels = Labels();
             Assert.Contains("Sample summary", labels);
@@ -239,6 +274,16 @@ public class ExtensionPageTests
             // A detail click cannot opt the user into unreviewed packages.
             search.Text = "community.blocked";
             PumpUntil(() => Labels().Contains("MCP Utility") && !Labels().Contains("Community sample"));
+            var unreviewed = Action("安装 · MCP Utility");
+            Assert.True(unreviewed.Focus());
+            Press(PhysicalKey.Enter);
+            PumpUntil(() => window.OwnedWindows.Any());
+            var denied = Assert.Single(window.OwnedWindows);
+            Assert.Equal("未审核的扩展", denied.Title);
+            Assert.DoesNotContain("返回", Labels());
+            denied.Close();
+            PumpUntil(() => !window.OwnedWindows.Any() && unreviewed.IsEnabled);
+            Assert.False(PluginMarket.AllowUnverified());
             Assert.True(Card("community.blocked").Focus());
             Press(PhysicalKey.Space);
             PumpUntil(() => Labels().Contains("返回"));
@@ -257,6 +302,15 @@ public class ExtensionPageTests
             var matched = catalog.Where(p => Labels().Contains(p.Name));
             var mcp = Assert.Single(matched);
             Assert.Equal(ExtensionPacks.Mcp, mcp.Id);
+            if (!ExtensionPacks.Market.Available)
+            {
+                Assert.Contains("未就绪", Labels());
+                Assert.Single(((Grid)Card(mcp.Id).Parent!).Children.OfType<Button>());
+            }
+            else if (mcp.Compatible && !ExtensionPacks.Store.Status(mcp.Id).Installed)
+            {
+                Assert.True(Action("安装 · " + mcp.Name).IsEnabled);
+            }
             Assert.True(Card(mcp.Id).Focus());
             Press(PhysicalKey.Enter);
             PumpUntil(() => Labels().Contains("返回"));
@@ -279,9 +333,8 @@ public class ExtensionPageTests
             Assert.Equal(0, requests);
             I18nCore.CurrentLang = "en";
             page.ShowTab("market");
-            var englishNames = ((Panel)Card("community.sample").Parent!).Children.OfType<Button>()
-                .Select(AutomationProperties.GetName).ToList();
-            Assert.Equal(englishNames.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), englishNames);
+            AssertMixedNameOrder();
+            Assert.True(Action("Install · Community sample").IsEnabled);
             Assert.Equal(catalog.Count, Labels().Count(t => t == "Official"));
             Assert.DoesNotContain("官方", Labels());
         }
@@ -294,6 +347,126 @@ public class ExtensionPageTests
             if (allowUnverified == null) Config.CONFIG.data.Remove(PluginMarket.SettingAllowUnverified);
             else Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, allowUnverified);
             File.Delete(path);
+        }
+    });
+
+    [Fact]
+    public void InstalledProjectionUsesTheHostStoreNotNamesOrPermissions()
+    {
+        var records = PluginsPage.LegacyRows(new[]
+        {
+            new PluginInfo { Id = ExtensionPacks.Mcp, Name = "Duplicate", Source = "dev" },
+            new PluginInfo { Id = ExtensionPacks.Mcp.ToUpperInvariant(), Source = "market" },
+            new PluginInfo { Id = "../not-an-id" },
+            new PluginInfo { Id = "example.local", Name = "MCP", Source = "system", Permissions = new() { "system" } },
+            new PluginInfo { Id = "example.local", Source = "market" }
+        });
+        Assert.Equal("example.local", Assert.Single(records).Id);
+
+        var state = new ExtensionPackStatus { Manifest = ExtensionPacks.Store.Catalog.First(), HasSavedData = true };
+        Assert.False(PluginsPage.ShowInstalledPack(state));
+        state.Installed = true;
+        state.InstalledVersion = "0.9.0";
+        Assert.True(PluginsPage.ShowInstalledPack(state));
+        Assert.Equal(I18nCore.Tr("已禁用"), PluginsPage.PackState(state));
+        state.Enabled = true;
+        Assert.True(state.RestartRequired);
+        Assert.Equal(I18nCore.Tr("已启用"), PluginsPage.PackState(state));
+        state.Active = true;
+        Assert.False(state.RestartRequired);
+        state.Enabled = false;
+        Assert.True(state.RestartRequired);
+        state.Active = false;
+        state.Problem = "mismatch";
+        Assert.Equal(I18nCore.Tr("需要修复"), PluginsPage.PackState(state));
+        state.UpgradeAvailable = true;
+        Assert.Equal(I18nCore.Tr("有更新"), PluginsPage.PackState(state));
+        state.Installed = false;
+        state.Active = true;
+        Assert.True(PluginsPage.ShowInstalledPack(state));
+        Assert.Equal(I18nCore.Tr("已移除，重启后生效"), PluginsPage.PackState(state));
+        state.Active = false;
+        Assert.False(PluginsPage.ShowInstalledPack(state));
+    }
+
+    [Fact]
+    public void InstalledPageHandlesEmptyAndInvalidOfflinePacksWithoutTrustingTheirNames() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionPacks.UseForTests();
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
+        string previous = I18nCore.CurrentLang;
+        object? indexes = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        string index = Path.GetTempFileName();
+        I18nCore.CurrentLang = "zh_CN";
+        var window = new Window { Width = 460, Height = 720 };
+        // Other launcher tests may already have real legacy records in the process
+        // profile. Never write our malformed fixture into that profile, even briefly.
+        var profile = Directory.CreateTempSubdirectory("tipcl-inventory-");
+        var dirs = new PluginDirs(profile.FullName);
+        var legacy = new PluginStateStore(dirs.StateFile);
+        var store = new ExtensionPackStore(dirs, ExtensionPacks.Store.Catalog);
+        string archive = Path.Combine(store.DirectoryPath, ExtensionPacks.Mcp + ".tipclx");
+        try
+        {
+            File.WriteAllText(index, """{"schema":0}""");
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
+            var page = new PluginsPage(dirs, legacy, store);
+            window.Content = page;
+            window.Show();
+            List<string?> Labels()
+            {
+                window.UpdateLayout();
+                return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            }
+            PumpUntil(() => Labels().Contains("1 个市场地址读取失败"));
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("还没有安装扩展"));
+            Assert.DoesNotContain("官方", Labels());
+            Directory.CreateDirectory(store.DirectoryPath);
+            using (var stream = new FileStream(archive, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.WriteByte(0);
+            }
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("需要修复"));
+            Assert.Single(Labels(), t => t == ExtensionPacks.Mcp);
+            Assert.DoesNotContain("官方", Labels());
+            Assert.DoesNotContain("启用", Labels());
+            Assert.DoesNotContain("重载", Labels());
+            var query = Assert.Single(page.GetVisualDescendants().OfType<TextBox>());
+            query.Text = "no-such-extension";
+            PumpUntil(() => Labels().Contains("没有匹配的已安装扩展"));
+            query.Text = ExtensionPacks.Mcp;
+            PumpUntil(() => Labels().Contains("需要修复"));
+            File.Delete(archive);
+            query.Text = "";
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("还没有安装扩展"));
+
+            legacy.Update("missing-legacy", rec => rec.Enabled = false);
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("missing-legacy"));
+            Assert.DoesNotContain("还没有安装扩展", Labels());
+            Assert.DoesNotContain("官方", Labels());
+            Assert.True(legacy.Remove("missing-legacy"));
+            page.ShowTab("installed");
+            PumpUntil(() => Labels().Contains("还没有安装扩展"));
+            Assert.Equal(0, requests);
+        }
+        finally
+        {
+            window.Close();
+            I18nCore.CurrentLang = previous;
+            if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
+            profile.Delete(recursive: true);
+            File.Delete(index);
         }
     });
 

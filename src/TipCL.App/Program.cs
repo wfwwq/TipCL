@@ -8,6 +8,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == TipCL.ExtensionUi.BundleCommand.Flag)
+            return TipCL.ExtensionUi.BundleCommand.Run(args, Console.Out, Console.Error);
         if (args.Length > 0 && args[0] == TipCL.Core.Plugins.ExtensionCommand.Flag)
             return TipCL.Core.Plugins.ExtensionCommand.Run(args, Console.Out, Console.Error);
 

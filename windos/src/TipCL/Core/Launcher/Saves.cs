@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -41,6 +42,7 @@ public static class Saves
 
 	public static List<object> ListSaves(Instance instance, object version_id = null)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
 		string text = PPath.Join(_game_dir(instance, version_id), "saves");
 		if (!LocalFs.IsDir(text))
 		{
@@ -56,7 +58,7 @@ public static class Saves
 				list.Add(PyDict.Of("name", name, "path", item, "icon", LocalFs.IsFile(text2) ? text2 : "", "bytes", _dir_size(item), "mtime", LocalFs.MTimeInt(item)));
 			}
 		}
-		return list;
+		return Modules.SaveCatalog.Worlds(list);
 	}
 
 	public static void DeleteSave(Instance instance, object name, object version_id = null)
@@ -175,6 +177,7 @@ public static class Saves
 
 	public static PyDict BackupSave(Instance instance, object name, object version_id = null, Action<string, long, long> on_progress = null)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
 		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), name);
 		if (!LocalFs.IsDir(text))
 		{
@@ -216,6 +219,8 @@ public static class Saves
 
 	public static List<object> ListBackups(Instance instance, object save_name = null, object version_id = null)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
+		var index = Modules.SaveCatalog;
 		string text = BackupsDir(instance, version_id);
 		if (!LocalFs.IsDir(text))
 		{
@@ -229,13 +234,13 @@ public static class Saves
 			if ((Utils.IS_WINDOWS ? name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) : name.EndsWith(".zip", StringComparison.Ordinal)) && !name.StartsWith(".") && LocalFs.IsFile(item))
 			{
 				string text2 = StripStamp(pPath.Stem);
-				if (!Py.Truthy(save_name) || Py.Eq(text2, save_name))
+				if (index.Matches(save_name, text2))
 				{
 					list.Add(PyDict.Of("name", name, "path", item, "save", text2, "bytes", LocalFs.Size(item), "mtime", LocalFs.MTimeInt(item)));
 				}
 			}
 		}
-		return list.OrderByDescending((PyDict r) => (long)r["mtime"]).Cast<object>().ToList();
+		return index.Backups(list);
 	}
 
 	private static bool WinDrive(string member)
@@ -259,6 +264,7 @@ public static class Saves
 
 	public static PyDict RestoreBackup(Instance instance, object backup_name, object version_id = null, object target_name = null, bool overwrite = false)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
 		string text = _safe_child(BackupsDir(instance, version_id), backup_name, "备份");
 		if (!LocalFs.IsFile(text))
 		{

@@ -382,8 +382,8 @@ public sealed partial class AiPage : PageBase
 		Grid grid2 = Ui.G(null, "Auto,Auto,Auto,*,Auto,Auto,Auto");
 		grid2.Add(el.VCenter(), 0);
 		grid2.Add(_titleText.M(8.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
-		if (TipCL.Core.Plugins.AdvancedExtensions.Create<Border>(TipCL.Core.Plugins.ExtensionPacks.Mcp, "TipCL.Pages.McpBadge") is { } badge)
-			grid2.Add(badge.VCenter(), 0, 2);
+		grid2.Add(new TipCL.ExtensionUi.ServiceSlot(TipCL.Core.Plugins.ExtensionPacks.Mcp, () =>
+			TipCL.Core.Plugins.AdvancedExtensions.Create<Border>(TipCL.Core.Plugins.ExtensionPacks.Mcp, "TipCL.Pages.McpBadge")).VCenter(), 0, 2);
 		grid2.Add(_ringHost.VCenter(), 0, 4);
 		grid2.Add(_usageLabel.M(6.0, 0.0, 6.0), 0, 5);
 		grid2.Add(more.VCenter(), 0, 6);
@@ -1605,6 +1605,7 @@ public sealed partial class AiPage : PageBase
 		sPanel.HorizontalAlignment = HorizontalAlignment.Center;
 		sPanel.VerticalAlignment = VerticalAlignment.Center;
 		sPanel.Margin = new Thickness(0.0, 90.0, 0.0, 40.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(sPanel, "assistant.welcome", border, textBlock, textBlock2, uniformGrid);
 		return sPanel;
 	}
 
@@ -2494,8 +2495,8 @@ public sealed partial class AiPage : PageBase
 					string version = AiChatOps.InstalledVersionOf(card.FinishMessage);
 					PageBase.Run(async delegate
 					{
-						PageBase.Win?.Navigate("launch");
-						if (PageBase.Win?.GetPage("launch") is LaunchPage launchPage)
+						PageBase.Win?.OpenOriginal("launch");
+						if (PageBase.Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 						{
 							await launchPage.LaunchNowAsync(instance, (version.Length > 0) ? version : null);
 						}

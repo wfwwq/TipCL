@@ -15,6 +15,19 @@ public sealed class PluginRecord
 
 	public string Version = "";
 
+	// Both launchers can use the same TIPCL_HOME. Preserve Avalonia's signed-off
+	// installation metadata on round trips. Its review cannot authorize the other host.
+	private readonly PyDict _review = new PyDict();
+	internal string ViewReceipt
+    {
+        get => Source == "wpf-view" ? Py.S(_review.Get("manifestHash")) : "";
+        set => _review["manifestHash"] = value;
+    }
+
+    internal bool ManagedElsewhere => Py.Truthy(_review.Get("managed")) ||
+		Py.Truthy(_review.Get("requiresConsent")) || Py.S(_review.Get("contentHash")).Length > 0 ||
+		Py.S(_review.Get("hostMode")) == "isolated";
+
 	/// <summary>market | local | dev</summary>
 	public string Source = "local";
 
@@ -51,13 +64,14 @@ public sealed class PluginRecord
 		{
 			d["settings"] = Settings;
 		}
+		foreach (var item in _review) d[item.Key] = item.Value;
 		return d;
 	}
 
 	public static PluginRecord FromDict(string id, PyDict d)
 	{
 		d = d ?? new PyDict();
-		return new PluginRecord
+		var record = new PluginRecord
 		{
 			Id = id,
 			Enabled = !d.ContainsKey("enabled") || Py.Truthy(d.Get("enabled")),
@@ -70,6 +84,9 @@ public sealed class PluginRecord
 			Config = (d.Get("config") as PyDict)?.Copy() ?? new PyDict(),
 			Settings = (d.Get("settings") as PyDict)?.Copy() ?? new PyDict()
 		};
+		foreach (string key in new[] { "managed", "requiresConsent", "manifestHash", "contentHash", "pinnedVersion", "hostMode" })
+			if (d.ContainsKey(key)) record._review[key] = d[key];
+		return record;
 	}
 }
 

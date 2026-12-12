@@ -69,6 +69,10 @@ public sealed class NodeHostProcess : IDisposable
 	/// <summary>进程退出（只触发一次）：退出码（拿不到时 -1）。</summary>
 	public Action<int> OnExit;
 
+    // A closed RPC channel, even after Kill(), is not proof that OS timers stopped.
+    private volatile bool _confirmedStopped;
+    internal bool ConfirmedStopped => _confirmedStopped || _proc == null;
+
 	public bool Running
 	{
 		get
@@ -224,6 +228,7 @@ public sealed class NodeHostProcess : IDisposable
 		{
 			if (_proc.HasExited)
 			{
+                _confirmedStopped = true;
 				code = _proc.ExitCode;
 			}
 		}
@@ -269,6 +274,7 @@ public sealed class NodeHostProcess : IDisposable
 			{
 				Kill();
 			}
+            if (_proc.HasExited) _confirmedStopped = true;
 		}
 		catch (Exception)
 		{
@@ -283,6 +289,7 @@ public sealed class NodeHostProcess : IDisposable
 			if (_proc != null && !_proc.HasExited)
 			{
 				_proc.Kill(entireProcessTree: true);
+                if (_proc.WaitForExit(2500)) _confirmedStopped = true;
 			}
 		}
 		catch (Exception)

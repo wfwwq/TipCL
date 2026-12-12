@@ -25,44 +25,13 @@ public sealed partial class PluginsPage
 	{
 		if (!AppServices.Ready)
 		{
+			RenderInstalled();
 			return;
 		}
 		// 后端还不支持扩展时（旧桥 / 内核未就绪）不报错，只显示空列表
 		JsonElement r = await PageBase.Api.TryCallAsync<JsonElement>("plugins_list");
-		_installed = J.Items(r).Select(PluginInfo.From).Where((PluginInfo p) => p.Id.Length > 0).ToList();
+		_installed = LegacyRows(J.Items(r).Select(PluginInfo.From));
 		RenderInstalled();
-	}
-
-	private void RenderInstalled()
-	{
-		_installedHost.Children.Clear();
-		foreach (List<ProgressBar> list in _bars.Values)
-		{
-			list.RemoveAll((ProgressBar b) => b.Tag as string == "installed");
-		}
-		// L4(设计 §2.3 第 10 处):已安装网格列数进布局文档 pages["plugins"].cols(只在页面声明 mode=grid 时生效;
-		// 现状 3 列保持不变,写入方是 L2/L5 的网格编辑)
-		_installedHost.Columns = (_installed.Count == 0) ? 1 : SplitRatioStore.PageColumns("plugins", 3, 1, 6);
-		if (_installed.Count == 0)
-		{
-			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有安装扩展"), I18n.L("去扩展市场看看，或者把扩展 zip 拖进这个页面。"));
-			_installedHost.Children.Add(empty);
-			return;
-		}
-		List<PluginInfo> ordered = _installed.OrderBy((PluginInfo x) => x.DisplayName, StringComparer.CurrentCulture).ToList();
-		foreach (PluginInfo p in ordered)
-		{
-			_installedHost.Children.Add(InstalledCard(p));
-		}
-		// 开关启用 / 禁用后会整表重绘:以前每次都重放入场动画(卡片从透明淡入),看起来像整张卡片消失又闪回来。
-		// 只有列表里的扩展变了(首次进入、安装、卸载)才播动画,同一批扩展刷新状态时原地替换。
-		string key = string.Join("\n", ordered.Select((PluginInfo x) => x.Id));
-		bool sameSet = key == _lastInstalledKey;
-		_lastInstalledKey = key;
-		if (Motion.Enabled && !sameSet)
-		{
-			Motion.Stagger(_installedHost, 22.0, 180.0, 8.0);
-		}
 	}
 
 	private static Border StateBadge(PluginInfo p)
@@ -75,7 +44,7 @@ public sealed partial class PluginsPage
 		{
 			"running" => Ui.Tag(I18n.L("运行中"), "B.Ok", "B.AccentSoft"),
 			"error" => Ui.Tag(I18n.L("出错"), "B.Danger", "B.DangerSoft"),
-			"restart_required" => Ui.Tag(I18n.L("重启后生效"), "B.Warn", "B.WarnSoft"),
+			"restart_required" => Ui.Tag(I18n.L("需重启"), "B.Warn", "B.WarnSoft"),
 			"loading" => Ui.Tag(I18n.L("加载中"), "B.Info", "B.InfoSoft"),
 			"stopped" => Ui.Tag(I18n.L("已停止")),
 			_ => Ui.Tag((p.State.Length > 0) ? p.State : I18n.L("未知")),
@@ -108,6 +77,7 @@ public sealed partial class PluginsPage
 		name.FontWeight = FontWeights.ExtraBold;
 		name.ToolTip = p.Id;
 		CheckBox sw = Ui.Switch(p.Enabled);
+		sw.IsEnabled = !p.ManagedElsewhere;
 		sw.ToolTip = p.Enabled ? I18n.L("点击禁用") : I18n.L("点击启用");
 		sw.Click += delegate
 		{
@@ -142,7 +112,7 @@ public sealed partial class PluginsPage
 		desc.Margin = new Thickness(0.0, 10.0, 0.0, 12.0);
 		Button more = Ui.IconBtn("\ue712", I18n.L("更多"));
 		ContextMenu menu = new ContextMenu();
-		if (p.UpdateAvailable)
+		if (p.UpdateAvailable && !p.ManagedElsewhere)
 		{
 			AddItem(menu, I18n.L("更新"), "\ue896", delegate
 			{
@@ -180,23 +150,11 @@ public sealed partial class PluginsPage
 			//   「配置」= manifest 有 config / credentials 或扩展注册了 kind=settings 视图（内核 hasSettings）；
 			//   「扩展设置」= 扩展运行中且用 ctx.settings.page 注册了独立设置界面。
 			PluginInfo cur = PluginUi.Plugin(p.Id) ?? p;
-			config.Visibility = cur.HasSettings ? Visibility.Visible : Visibility.Collapsed;
-			pluginSettings.Visibility = PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
+			config.Visibility = cur.HasSettings && !cur.ManagedElsewhere ? Visibility.Visible : Visibility.Collapsed;
+			pluginSettings.Visibility = !cur.ManagedElsewhere && PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
 			PluginSlotHost.AppendMenu(menu, PluginSlotHost.MenuPluginsCard, () => new Dictionary<string, object?> { ["plugin"] = p.Id });
 		};
-		if (p.Enabled)
-		{
-			AddItem(menu, I18n.L("重新加载"), "\ue72c", delegate
-			{
-				PageBase.Run(async delegate
-				{
-					await PageBase.Api.CallAsync("plugins_reload", new { id = p.Id });
-					PageBase.Toast(I18n.L("已重新加载"), p.DisplayName, ToastKind.Success);
-					await PluginUi.RefreshAsync();
-					await LoadInstalledAsync();
-				}, I18n.L("重新加载失败"));
-			});
-		}
+		// This legacy host cannot guarantee a reviewed, reversible live reload.
 		AddItem(menu, I18n.L("打开数据目录"), "\ue8b7", delegate
 		{
 			OpenFolder(PluginDataDir(p.Id));
@@ -223,11 +181,14 @@ public sealed partial class PluginsPage
 				Ui.OpenUrl(p.Homepage);
 			});
 		}
-		menu.Items.Add(new Separator());
-		AddItem(menu, (p.Source == "dev") ? I18n.L("取消链接") : I18n.L("卸载"), "\ue74d", delegate
+		if (!p.ManagedElsewhere)
 		{
-			PageBase.Run(() => UninstallAsync(p), I18n.L("卸载失败"));
-		});
+			menu.Items.Add(new Separator());
+			AddItem(menu, (p.Source == "dev") ? I18n.L("取消链接") : I18n.L("卸载"), "\ue74d", delegate
+			{
+				PageBase.Run(() => UninstallAsync(p), I18n.L("卸载失败"));
+			});
+		}
 		more.ContextMenu = menu;
 		more.Click += delegate
 		{
@@ -238,10 +199,22 @@ public sealed partial class PluginsPage
 		foot.Add(Ui.H(6.0, Ui.Muted((p.Source == "dev") ? I18n.L("开发链接") : ((p.Version.Length > 0) ? ("v" + p.Version) : "")).VCenter(), (p.State == "running" && p.Enabled) ? null : StateBadge(p), (p.Source == "dev") ? Ui.Tag(I18n.L("开发"), "B.Warn", "B.WarnSoft").Tip(p.DevPath) : null, (p.Source == "local") ? Ui.Tag(I18n.L("本地")) : null, (p.Runtime == "dotnet") ? Ui.Tag(".NET") : null, p.UpdateAvailable ? Ui.Tag(I18n.L("有更新"), "B.Warn", "B.WarnSoft") : null).VCenter(), 0);
 		foot.Add(more.VCenter(), 0, 1);
 		SPanel body = Ui.V(0.0, top, desc, foot);
-		if (p.Error.Length > 0)
+		if (p.ManagedElsewhere)
+			body.Children.Add(Ui.Small(I18n.L("请使用安装此扩展的 Avalonia 版管理它。")).Wrap());
+		else if (p.Error.Length > 0)
 		{
 			body.Children.Add(Ui.Txt(p.Error, 12.0, bold: false, "B.Danger").Wrap().M(0.0, 6.0, 0.0, 0.0));
 		}
+        if (ProviderActions(p, TipCL.Core.Plugins.CompositionHost.Current, DrawInstalled) is WrapPanel options)
+            body.Children.Add(options);
+        if (p.Runtime == "declarative" && p.Enabled && p.State == "running")
+        {
+            var actions = new WrapPanel();
+            AddReloadControl(actions, p.Id, p.DisplayName, official: false);
+            body.Children.Add(actions);
+        }
+		else if (p.Runtime != "declarative" && p.Enabled && p.State != "restart_required")
+			body.Children.Add(Ui.Small(I18n.L("不支持热重载，更改需重启。")).Wrap());
 		if (p.State == "restart_required")
 		{
 			body.Children.Add(Ui.Small(I18n.L(".NET 扩展的启用、禁用、更新和卸载要重启 TipCL 才生效")).Wrap().M(0.0, 6.0, 0.0, 0.0));
@@ -257,6 +230,7 @@ public sealed partial class PluginsPage
 		// UniformGrid 单元格会把子元素拉满整格高度；卡片要按内容自适应（贴效果图）
 		card.VerticalAlignment = VerticalAlignment.Top;
 		card.Margin = new Thickness(7.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(card, "extensions.card", desc);
 		return card;
 	}
 

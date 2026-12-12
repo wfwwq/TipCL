@@ -174,6 +174,8 @@ public sealed class PluginInfo
 
 	public bool Enabled;
 
+	public bool ManagedElsewhere;
+
 	public string State = "";
 
 	public string Error = "";
@@ -206,6 +208,7 @@ public sealed class PluginInfo
 			Icon = J.Str(e, "icon"),
 			Runtime = J.Str(e, "runtime", "node"),
 			Enabled = J.Bool(e, "enabled"),
+			ManagedElsewhere = J.Bool(e, "managedElsewhere"),
 			State = J.Str(e, "state"),
 			Error = J.Str(e, "error"),
 			Source = J.Str(e, "source"),

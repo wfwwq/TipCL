@@ -52,7 +52,8 @@ public sealed partial class PluginsPage
             Pack = pack;
             Tags = new[] { pack.Id switch
             {
-                ExtensionPacks.Layout or ExtensionPacks.Wallpaper => Tr("个性化"),
+                ExtensionPacks.Layout or ExtensionPacks.Wallpaper or ExtensionPacks.TimedWallpaper
+                    or ExtensionPacks.InstanceIcons or ExtensionPacks.SimpleLayout => Tr("个性化"),
                 ExtensionPacks.TimeMachine => Tr("存档"),
                 ExtensionPacks.Mcp or ExtensionPacks.PhoneSync => Tr("互联"),
                 ExtensionPacks.DevTools => Tr("开发工具"),
@@ -95,7 +96,7 @@ public sealed partial class PluginsPage
         public ExtensionPackStatus PackStatus => _packStatus ??= ExtensionPacks.Store.Status(Pack!.Id);
         public bool Installed => Pack != null ? PackStatus.Installed : Community!.Installed;
         public string State => !Compatible ? Tr("不兼容") :
-            Pack != null ? (PackStatus.RestartRequired ? Tr("重启后生效") : PackState(PackStatus)) :
+            Pack != null ? (PackStatus.RestartRequired && PackStatus.Installed ? Tr("需重启") : PackState(PackStatus)) :
             Community!.Updatable ? Tr("有更新") : Community.Installed ? Tr("已安装") : Tr("未安装");
     }
 
@@ -137,9 +138,20 @@ public sealed partial class PluginsPage
         _marketInfo.Margin = new Thickness(12, 0, 0, 0);
         summary.Add(_marketInfo.Wrap(), 0, 1);
         _marketHost.Children.Add(summary);
-        _marketGrid.SizeChanged += (_, e) =>
-            _marketGrid.Columns = e.NewSize.Width >= 930 ? 3 : e.NewSize.Width >= 615 ? 2 : 1;
+        _marketGrid.SizeChanged += delegate { FitMarketColumns(); };
+        TipCL.Presentation.SimpleLayoutHost.BindGrid(_marketGrid, FitMarketColumns);
         return U.V(0, bar);
+    }
+
+    private void FitMarketColumns()
+    {
+#if NETFRAMEWORK
+        double width = _marketGrid.ActualWidth;
+#else
+        double width = _marketGrid.Bounds.Width;
+#endif
+        int normal = width >= 930 ? 3 : width >= 615 ? 2 : 1;
+        _marketGrid.Columns = TipCL.Presentation.SimpleLayoutHost.Columns(_marketGrid, normal);
     }
 
     private void RenderTags(List<Listing> all, List<Listing> matches)
@@ -171,6 +183,8 @@ public sealed partial class PluginsPage
 
     private void RenderMarket()
     {
+        var focused = _marketGrid.Children.OfType<Grid>().FirstOrDefault(g => g.IsKeyboardFocusWithin);
+        bool onInstall = focused?.Children.OfType<Button>().Any(b => b.Tag == null && b.IsKeyboardFocusWithin) == true;
         _marketGrid.Children.Clear();
 #if NETFRAMEWORK
         foreach (var bars in _bars.Values) bars.RemoveAll(b => b.Tag as string == "market");
@@ -210,12 +224,13 @@ public sealed partial class PluginsPage
 
         // Rebind after installation, catalog updates or a removed index. Never
         // leave an install button pointing at a stale community market entry.
-        if (ReferenceEquals(_body.Content, _marketDetail))
+        if (_tab == Tab.Market && ReferenceEquals(_body.Content, _marketDetail))
         {
             var current = rows.FirstOrDefault(r => r.Id == (_marketDetail.Tag as string));
             if (current == null) ReturnToMarket();
             else ShowMarketDetail(current, focus: _marketDetail.IsKeyboardFocusWithin);
         }
+        else if (focused?.Tag is string id) FocusMarketCard(id, onInstall);
     }
 
     private static string SingleLine(string text) =>
@@ -254,7 +269,7 @@ public sealed partial class PluginsPage
         return grid;
     }
 
-    private Button MarketCard(Listing row)
+    private Grid MarketCard(Listing row)
     {
         var description = U.Txt(SingleLine(row.Summary), 13, fg: "B.InkSoft").Wrap().Trim();
         description.LineHeight = 19;
@@ -262,15 +277,35 @@ public sealed partial class PluginsPage
 #if !NETFRAMEWORK
         description.MaxLines = 2;
 #endif
-        description.Margin = new Thickness(0, 10, 0, 10);
+        description.Margin = new Thickness(0, 8, 0, 6);
         var data = U.G(null, "*,Auto");
-        data.Add(U.Small(string.Join("  ·  ", row.Tags.Take(2))).Trim(), 0);
+        data.MinHeight = 28;
+        var tags = string.Join("  ·  ", row.Tags.Take(2));
         var state = row.State;
-        if (row.Compatible && !row.Installed && row.Community?.Downloads > 0)
-            state = row.Community.Downloads.ToString("N0") + Tr(" 下载");
-        var status = U.Txt(state, 12, fg: row.Installed || !row.Compatible ? "B.AccentText" : "B.InkMuted");
-        status.Margin = new Thickness(8, 0, 0, 0);
-        data.Add(status, 0, 1);
+        Button? install = null;
+        if (row.Compatible && !row.Installed && (row.Pack == null || !row.PackStatus.RestartRequired))
+        {
+            if (row.Community != null)
+            {
+                if (row.Community.Downloads > 0)
+                    tags += "  ·  " + row.Community.Downloads.ToString("N0") + Tr(" 下载");
+                install = InstallButton(row.Community, fromCard: true);
+            }
+            else if (!PackAvailable(row.Pack!)) state = Tr("未就绪");
+            else if (_installingPacks.Contains(row.Id)) state = Tr("正在安装…");
+            else install = U.Btn(Tr("安装"), BtnKind.Primary, async delegate { await InstallCardPackAsync(row); });
+        }
+        data.Add(U.Small(tags).Trim().VCenter(), 0);
+        if (install == null)
+        {
+            var status = U.Txt(state, 12, fg: row.Installed || !row.Compatible ? "B.AccentText" : "B.InkMuted");
+            if (row.Pack != null && !row.Installed && !PackAvailable(row.Pack))
+                status.Tip(Tr("此构建没有匹配的官方扩展包。"));
+            status.Margin = new Thickness(8, 0, 0, 0);
+            data.Add(status.VCenter(), 0, 1);
+        }
+        else data.Margin = new Thickness(0, 0, 78, 0);
+
         var body = U.G("Auto,*,Auto,Auto");
         body.Add(MarketIdentity(row, detail: false), 0);
         body.Add(description.VTop(), 1);
@@ -278,15 +313,29 @@ public sealed partial class PluginsPage
 #if NETFRAMEWORK
         if (row.Community != null) body.Add(MarketProgress(row.Id), 3);
 #endif
+        // Siblings, not nested buttons. The large hit target still opens details;
+        // Tab moves to the independent action in its reserved footer space.
+        var slot = new Grid { Tag = row.Id, Margin = new Thickness(5) };
         var card = U.Btn(row.Name, BtnKind.Normal, delegate { ShowMarketDetail(row); });
         card.Tag = row.Id;
         card.HorizontalAlignment = card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalAlignment = card.VerticalContentAlignment = VerticalAlignment.Stretch;
         card.MinHeight = 150;
-        card.Margin = new Thickness(5);
-        card.Padding = new Thickness(16, 14, 16, 14);
+        card.Padding = new Thickness(16, 14, 16, 10);
         card.Content = body;
-        return card;
+        slot.Children.Add(card);
+        if (install != null)
+        {
+            AutomationProperties.SetName(install, Tr("安装") + " · " + SingleLine(row.Name));
+            install.HorizontalAlignment = HorizontalAlignment.Right;
+            install.VerticalAlignment = VerticalAlignment.Bottom;
+            install.Padding = new Thickness(12, 4, 12, 4);
+            install.MinWidth = 62;
+            install.Margin = new Thickness(0, 0, 15, 10);
+            slot.Children.Add(install);
+        }
+        TipCL.Presentation.SimpleLayoutHost.Bind(slot, "extensions.card", description, card);
+        return slot;
     }
 
     private void ShowMarketDetail(Listing row, bool focus = true)
@@ -333,10 +382,18 @@ public sealed partial class PluginsPage
     private void ReturnToMarket()
     {
         var id = _marketDetail.Tag as string;
+        if (_tab == Tab.Installed) { ReturnToInstalled(id); return; }
         _body.Content = _marketView;
         _marketDetail.Content = null;
-        var card = _marketGrid.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == id);
-        if (card != null) FocusWhenVisible(card);
+        FocusMarketCard(id, false);
+    }
+
+    private void FocusMarketCard(string? id, bool install)
+    {
+        var slot = _marketGrid.Children.OfType<Grid>().FirstOrDefault(g => g.Tag as string == id);
+        var buttons = slot?.Children.OfType<Button>().Where(b => b.IsEnabled);
+        var target = install ? buttons?.LastOrDefault() : buttons?.FirstOrDefault();
+        if (target != null) FocusWhenVisible(target);
         else _search.Focus();
     }
 
@@ -360,7 +417,7 @@ public sealed partial class PluginsPage
         Field(Tr("适用 TipCL"), string.IsNullOrWhiteSpace(engine) ? Tr("未注明") : engine);
         Field(Tr("运行环境"), row.Pack != null ? string.Join(" / ", row.Pack.Platforms) :
             row.Community!.Runtime == "dotnet" ? ".NET" : "Node.js");
-        Field(Tr("状态"), row.Pack != null && row.PackStatus.RestartRequired && row.Compatible
+        Field(Tr("状态"), row.Pack != null && row.Installed && row.PackStatus.RestartRequired && row.Compatible
             ? PackState(row.PackStatus) + "  ·  " + Tr("重启后生效") : row.State);
         facts.SizeChanged += (_, e) =>
             facts.Columns = e.NewSize.Width < 320 ? 1 : e.NewSize.Width < 720 ? 2 : 4;
@@ -398,12 +455,15 @@ public sealed partial class PluginsPage
         return U.V(8, strip, U.Card(content, 16));
     }
 
+    private static string CommunitySource(MarketItem m) =>
+        Uri.TryCreate(m.Market, UriKind.Absolute, out var url) &&
+        (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
+            ? url.Authority : Tr("本地索引");
+
     private void FillCommunityDetail(Panel body, Listing row)
     {
         var m = row.Community!;
-        var source = Uri.TryCreate(m.Market, UriKind.Absolute, out var url) &&
-            (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
-            ? url.Authority : Tr("本地索引");
+        var source = CommunitySource(m);
         var actions = new WrapPanel();
         var install = InstallButton(m);
         install.IsEnabled &= row.Compatible;

@@ -2,7 +2,7 @@
   <!-- Only the extension API, metadata and the release's SHA-256 pins belong to the host.
        Extensions reference the host, never the reverse. -->
   <ItemGroup>
-    <InternalsVisibleTo Include="TipCL.TimeMachine;TipCL.Layout;TipCL.Wallpaper;TipCL.DevTools;TipCL.Mcp;TipCL.PhoneSync" />
+    <InternalsVisibleTo Include="TipCL.TimeMachine;TipCL.Layout;TipCL.Wallpaper;TipCL.DevTools;TipCL.Mcp;TipCL.PhoneSync;TipCL.TimedWallpaper;TipCL.InstanceIcons;TipCL.SimpleLayout" />
     <InternalsVisibleTo Include="TipCL.App" Condition="'$(MSBuildProjectName)' == 'TipCL.Core'" />
   </ItemGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.Core'">
@@ -11,6 +11,15 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.App'">
     <Compile Include="$(MSBuildThisFileDirectory)*.cs;$(MSBuildThisFileDirectory)../PlayerExtensions/*.cs;$(MSBuildThisFileDirectory)../AdvancedExtensions/*.cs"
              Link="Plugins/Extensions/%(Filename)%(Extension)" />
+    <!-- Data-only composition presets are shipped independently of installable packs. -->
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
+                      LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/avalonia.lock.json"
+                      Condition="'$(MSBuildProjectName)' == 'TipCL.Core'"
+                      LogicalName="TipCL.Composition.lock.json" WithCulture="false" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/wpf.lock.json"
+                      Condition="'$(MSBuildProjectName)' == 'TipCL'"
+                      LogicalName="TipCL.Composition.lock.json" WithCulture="false" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../extensions/*/manifest.json"
                       LogicalName="TipCL.Extensions.%(RecursiveDir)manifest.json" WithCulture="false" />
     <EmbeddedResource Include="$(BaseIntermediateOutputPath)$(Configuration)/extension-pins.json"

@@ -343,7 +343,7 @@ public sealed class PluginMarket
 			row["updatable"] = string.IsNullOrEmpty(InstalledPinOf(id)) && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
 			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(AppInfo.APP_VERSION, eng);
-			row["permissionRows"] = PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) == "dotnet") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
+			row["permissionRows"] = PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}
 		List<object> errs;

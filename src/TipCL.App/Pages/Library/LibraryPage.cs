@@ -164,6 +164,7 @@ public sealed class LibraryPage : PageBase
         subHead.TextWrapping = TextWrapping.Wrap;
         var head = UiClass.V(4, heading, toolbar, subHead);
         head.Name = "LibraryHeader";
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "library.tools", h2, _count, toolbar, subHead);
         _empty.IsVisible = false;
 
         _rightCol = UiClass.V(12, head, _groupsHost, _empty);
@@ -431,6 +432,7 @@ public sealed class LibraryPage : PageBase
         var icon = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8) };
         icon[!Border.BackgroundProperty] = icon.GetResourceObservable("B.AccentSoft").ToBinding();
         icon.Child = Center(IconLib.Make("Folder", "B.AccentText", 14));
+        TipCL.ExtensionUi.InstanceIcons.Bind(icon, instName, info.Path);
 
         var tail = UiClass.H(6);
         tail.VerticalAlignment = VerticalAlignment.Center;
@@ -647,6 +649,7 @@ public sealed class LibraryPage : PageBase
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = g,
         };
+        TipCL.Presentation.SimpleLayoutHost.Bind(row, "library.version", mid, tail);
         row.PointerEntered += (_, _) => row[!Border.BackgroundProperty] = row.GetResourceObservable("B.RowHover").ToBinding();
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
         row.DoubleTapped += (_, e) =>
@@ -762,6 +765,7 @@ public sealed class LibraryPage : PageBase
             mi.Click += (_, _) => Run(() => { act(); return Task.CompletedTask; });
             menu.Items.Add(mi);
         }
+        TipCL.ExtensionUi.InstanceIcons.AppendMenu(menu, instance, FolderPathFor(instance), work => Run(work));
         Item(I18nCore.Tr("打开文件夹"), () => OpenInFileManager(FolderPathFor(instance), I18nCore.Tr("打开失败")));
         Item(I18nCore.Tr("设为默认实例"), () => Run(async () =>
         {

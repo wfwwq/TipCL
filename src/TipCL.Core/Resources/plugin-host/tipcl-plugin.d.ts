@@ -247,7 +247,33 @@ export interface RouteSpec {
   fetch(request: Request, extra: { plugin: string; signal: AbortSignal }): Response | Promise<Response>;
 }
 
+/** Host controls all page rendering, route navigation and network clients. */
+export type PresentationRoute = 'launch' | 'library' | 'instance' | 'download' | 'ai' | 'multiplayer' | 'tasks';
+export type PresentationCapability = `page.${PresentationRoute}` | 'slot.launch.news' | 'slot.download.sources';
+export type ProviderCapability = PresentationCapability | 'service.download.search' | 'service.news';
+export type ProviderRequirement = `${ProviderCapability}@${number}.${number}.${number}`;
+export interface PresentationCard { title: string; text: string; route?: PresentationRoute; when?: string }
+export type ProviderDeclaration = { requires?: ProviderRequirement[] } & (
+  | { capability: PresentationCapability; title: string; cards: PresentationCard[] }
+  | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
+  | { capability: 'service.news'; policy: 'cacheOnly' });
+export interface DeclarativeManifest {
+  runtime: 'declarative'; id: string; name?: string; description?: string; author?: string; version: string;
+  engines?: { tipcl: string }; permissions: ProviderCapability[];
+  config?: Record<string, { type: 'boolean'; label: string; description?: string; default: boolean }>;
+  contributes: { providers: ProviderDeclaration[] };
+}
+export interface ProviderStatus {
+  readonly capability: ProviderCapability;
+  readonly provider: string;
+  readonly version: string;
+  readonly hostVersion: string | null;
+  readonly selected: boolean;
+}
+
 export interface PluginContext {
+  /** Available only to approved isolated providers. No activation or selection API. */
+  readonly composition?: { describe(capability: ProviderCapability): Promise<ProviderStatus> };
   readonly id: string;
   readonly manifest: any;
   readonly paths: { plugin: string; data: string; cache: string; logs: string };

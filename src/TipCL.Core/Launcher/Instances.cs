@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -100,21 +101,8 @@ public static class Instances
 
 	public static List<object> ListInstances()
 	{
-		// R36-F2:根实例(.minecraft 本体)永远排在列表首位,其后接子实例(去重)。
-		// 旧逻辑“根未标记且有子实例 → 只返回子实例”会让根的版本从列表里消失。
-		string root = RootName();
-		List<object> list = new List<object> { root };
-		foreach (object item in ListLegacyInstances())
-		{
-			string text = Py.Str(item);
-			if (text.Length > 0 && text != root)
-			{
-				list.Add(text);
-			}
-		}
-		foreach (string external in ExternalInstances.Names())
-			if (!list.Contains(external)) list.Add(external);
-		return list;
+		using var serviceLease = Modules.Hold(Modules.Instances);
+		return Modules.Discovery.Names(RootName(), ListLegacyInstances(), ExternalInstances.Names());
 	}
 
 	public static string EffectiveDefault()

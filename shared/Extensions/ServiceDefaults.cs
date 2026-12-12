@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace TipCL.Core.Plugins;
+
+/// <summary>
+/// Trusted, offline registration only. Construct once per GUI/CLI lifetime. No
+/// constructors touch accounts, worlds, the network, command lines or a game.
+/// Only the two public, sealed policy values may cross the declarative SDK.
+/// </summary>
+public sealed class DefaultServiceBundle : IDisposable
+{
+    private List<IDisposable>? _registrations = new();
+
+    public DefaultServiceBundle(CompositionHost host)
+    {
+        if (host == null) throw new ArgumentNullException(nameof(host));
+        void Bind<T>(string id, string provider, T implementation) where T : class =>
+            _registrations!.Add(host.RegisterDefault<T>(id, provider, implementation));
+        void Offer<T>(string id, string provider, T implementation) where T : class =>
+            _registrations!.Add(host.Register<T>(id, provider, implementation));
+
+        try
+        {
+            Bind<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search", DownloadSearchPolicy.Standard);
+            Offer<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search.modrinth",
+                new DownloadSearchPolicy(DownloadSourceChoice.Modrinth));
+            Bind<INewsPolicy>(BusinessServices.News, "tipcl.news", NewsPolicy.Standard);
+            Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));
+            Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);
+            Offer(BusinessServices.Transfer, "tipcl.download.serial", new TransferPlan(serial: true));
+            Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
+            Bind(BusinessServices.Auth, "tipcl.auth", AccountStatus.Standard);
+            Bind(BusinessServices.Instances, "tipcl.instances", InstanceIndex.Standard);
+            Offer(BusinessServices.Instances, "tipcl.instances.sorted", new InstanceIndex(sorted: true));
+            Bind(BusinessServices.Saves, "tipcl.saves", SaveIndex.Standard);
+            Offer(BusinessServices.Saves, "tipcl.saves.latest", new SaveIndex(latest: true));
+            Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
+            Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
+            Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);
+            Bind(BusinessServices.Ai, "tipcl.ai", AiPresentation.Standard);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        var registrations = Interlocked.Exchange(ref _registrations, null);
+        if (registrations == null) return;
+        for (int i = registrations.Count - 1; i >= 0; --i) registrations[i].Dispose();
+    }
+}
+
+/// <summary>
+/// Lookup at the point of use, never in a page constructor. Older callers,
+/// safe mode and unregistered/removed providers keep the original default.
+/// Long operations acquire a host lease before lookup and keep their snapshot.
+/// </summary>
+internal static class BusinessServices
+{
+    internal const string Search = "service.download.search";
+    internal const string Transfer = "service.download.transfer";
+    internal const string Catalog = "service.catalog";
+    internal const string News = "service.news";
+    internal const string Auth = "service.auth.status";
+    internal const string Instances = "service.instances";
+    internal const string Saves = "service.saves";
+    internal const string Playtime = "service.playtime";
+    internal const string Launch = "service.launch";
+    internal const string Ai = "service.ai";
+
+    private static CompositionHost Host => CompositionHost.Current;
+
+    internal static IDisposable Hold(string id) => Host.Acquire(id);
+
+    internal static T Get<T>(string id, T fallback) where T : class =>
+        Host.Resolve<T>(id) ?? fallback;
+
+    internal static TransferPlan TransferPlanner => Get(Transfer, TransferPlan.Standard);
+    internal static CatalogIndex Metadata => Get(Catalog, CatalogIndex.Standard);
+    internal static AccountStatus Identity => Get(Auth, AccountStatus.Standard);
+    internal static InstanceIndex Discovery => Get(Instances, InstanceIndex.Standard);
+    internal static SaveIndex SaveCatalog => Get(Saves, SaveIndex.Standard);
+    internal static PlaytimeFormat Duration => Get(Playtime, PlaytimeFormat.Standard);
+    internal static LaunchPresentation LaunchView => Get(Launch, LaunchPresentation.Standard);
+    internal static AiPresentation Models => Get(Ai, AiPresentation.Standard);
+
+    // Reject foreign CLR implementations without ever evaluating their getters.
+    internal static DownloadSearchPolicy SearchSource =>
+        Host.Resolve<IDownloadSearchPolicy>(Search) as DownloadSearchPolicy
+        ?? DownloadSearchPolicy.Standard;
+    internal static NewsPolicy NewsSource =>
+        Host.Resolve<INewsPolicy>(News) as NewsPolicy ?? NewsPolicy.Standard;
+}

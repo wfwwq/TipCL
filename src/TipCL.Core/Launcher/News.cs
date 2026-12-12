@@ -7,6 +7,7 @@
 // _rows_from 遇到结构不对的载荷返回空而不是抛 KeyError / TypeError。
 using System;
 using System.Collections.Generic;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -104,36 +105,12 @@ public static class News
 	/// </summary>
 	public static List<object> Fetch(DownloadManager dm = null)
 	{
-		dm ??= new DownloadManager(2L);
-		Exception error = null;
-		foreach (string url in URLS)
-		{
-			try
-			{
-				List<object> rows = _rows_from(dm.FetchJson(url, 15L));
-				if (rows.Count > 0)
-				{
-					WriteCache(rows);
-					return rows;
-				}
-			}
-			catch (Exception ex)
-			{
-				error = ex;
-			}
-		}
-		List<object> cached = LoadCached();
-		if (cached.Count > 0)
-		{
-			return cached;
-		}
-		if (error != null)
-		{
-			// 不抛:新闻行是启动页上的装饰,断网不该影响启动。原因已由下层 DownloadManager.FetchJson 记 WARNING。
-			Utils.log.Info("新闻获取失败,本次显示「暂无新闻」: %s", Py.ExcStr(error));
-		}
-		return new List<object>();
+		using var serviceLease = Modules.Hold(Modules.News);
+		return Modules.NewsSource.Refresh(dm);
 	}
+
+	internal static void LogFailure(Exception error) =>
+		Utils.log.Info("新闻获取失败,本次显示「暂无新闻」: %s", Py.ExcStr(error));
 
 	/// <summary>读缓存;文件不存在 / JSON 坏 / 结构不对一律返回空列表(不抛)。</summary>
 	public static List<object> LoadCached()
@@ -161,7 +138,7 @@ public static class News
 	}
 
 	/// <summary>写缓存失败只记日志:拿不到缓存下次再抓,不该让本次新闻行出错。</summary>
-	private static void WriteCache(List<object> rows)
+	internal static void WriteCache(List<object> rows)
 	{
 		try
 		{

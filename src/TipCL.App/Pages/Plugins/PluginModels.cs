@@ -132,6 +132,7 @@ public sealed class PluginInfo
     public string Source = "";
     public List<string> Permissions = new List<string>();
     public List<string> Granted = new List<string>();
+    internal string ReviewedContentHash = "";
     public bool HasSettings;
     public string DevPath = "";
     public bool UpdateAvailable;

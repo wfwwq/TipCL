@@ -125,6 +125,7 @@ public sealed partial class PluginHost : IDisposable
 			AppendLog(id, "[" + level + "] " + text);
 		};
 		rt.OnState = OnRuntimeState;
+        rt.ReviewedReload = Reload;
 		rt.OnUiRegister = OnRuntimeUiRegister;
 		rt.OnUiUnregister = OnRuntimeUiUnregister;
 		rt.OnSettingsRequest = OnSettingsRequest;
@@ -162,12 +163,9 @@ public sealed partial class PluginHost : IDisposable
 				}
 			}
 		}
-		if (state == "error")
-		{
-			ClearRuntimeUi(id);
-		}
 		if (state != "running")
 		{
+            ClearRuntimeUi(id);
 			// 扩展已经不在了：它注册的 AI 工具与钩子不能留着 —— 留着会让模型把调用发到一个死掉的宿主上。
 			PluginTools.UnregisterPlugin(id);
 			PluginHooks.UnregisterPlugin(id);
@@ -260,7 +258,7 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = PluginManifest.LoadDir(dir);
         if (m.Id != id) throw new ValueError("Extension identity does not match its folder.");
 		PluginRecord r = _store.Get(id);
-		bool enabled = r?.Enabled == true && !r.RequiresConsent;
+		bool enabled = r?.Enabled == true && !r.RequiresConsent && r.Source != "wpf-view";
         if (r?.Managed == true && r.ManifestHash != PluginLifecycle.ManifestHash(m)) enabled = false;
 		bool dev = r?.Source == "dev";
 		string state;
@@ -523,11 +521,15 @@ public sealed partial class PluginHost : IDisposable
         if (enabled && record?.Source == "dev") AdvancedExtensions.RequireDevTools();
         if (enabled && record?.RequiresConsent == true) throw new ValueError("Explicit approval required.");
         if (record?.Managed == true) granted = null; // Only ApproveAndEnable may replace managed grants.
-		PluginInstanceInfo info = Info(id);
-		if (info == null)
-		{
-			throw new PyException("PluginError", "扩展不存在:" + id);
-		}
+        // A damaged/unmounted development directory must not trap a running extension.
+        var info = enabled || record == null ? Info(id) : null;
+        if (info == null && (enabled || record == null))
+            throw new PyException("PluginError", "扩展不存在:" + id);
+        if (enabled)
+        {
+            PluginLifecycle.VerifyReviewedFiles(_dirs, record, info.Manifest);
+            if (info.Manifest.HasProviders) Runtime.Providers.Preflight(info.Manifest, record);
+        }
 		_store.Update(id, delegate (PluginRecord r)
 		{
 			r.Enabled = enabled;
@@ -640,6 +642,7 @@ public sealed partial class PluginHost : IDisposable
 	public PluginManifest InstallFromMarket(PyDict entry, IList<string> granted = null, Action<string> log = null)
 	{
 		PluginManifest m = Installer.InstallFromMarket(entry, granted, log);
+        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		Changed?.Invoke(m.Id);
 		Changed?.Invoke("");
@@ -652,6 +655,7 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = dev
 			? Installer.LinkDev(path, granted)
 			: Installer.InstallPackage(path, "local", "", null, null, granted, log);
+        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		AppendLog(m.Id, dev ? "[host] 已链接开发文件夹:" + path : "[host] 已本地安装:" + path);
 		Changed?.Invoke(m.Id);
@@ -681,43 +685,6 @@ public sealed partial class PluginHost : IDisposable
 		Changed?.Invoke(id);
 		Changed?.Invoke("");
 		return PyDict.Of("ok", true, "source", r?.Source ?? "");
-	}
-
-	/// <summary>重新读一遍状态;正在跑的扩展先卸载再重载(参考版是重启扩展进程)。</summary>
-	public PyDict Reload(string id)
-	{
-		PluginInstanceInfo info = Info(id);
-		if (info == null && _store.Get(id) == null)
-		{
-			throw new PyException("PluginError", "扩展不存在:" + id);
-		}
-		bool wasRunning;
-		lock (_stateLock)
-		{
-			wasRunning = info != null && _running.Contains(id);
-		}
-		if (wasRunning)
-		{
-			try
-			{
-				Runtime.Stop(id);
-			}
-			catch (Exception)
-			{
-			}
-			lock (_stateLock)
-			{
-				_running.Remove(id);
-			}
-		}
-		_store.Load();
-		if (wasRunning)
-		{
-			Start(id);
-		}
-		Changed?.Invoke(id);
-		Changed?.Invoke("");
-		return PyDict.Of("ok", true, "state", Info(id)?.State ?? "disabled");
 	}
 
 	/// <summary>已启用扩展的 UI 贡献汇总(kind 分发表数据源):manifest 静态声明 + 运行时 ui.register。</summary>

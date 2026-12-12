@@ -33,7 +33,7 @@ public static class ExtensionCommand
                             pack.Id, pack.Version, pack.Name, pack.Capabilities, pack.Engine,
                             pack.Platforms, pack.Compatible, Target = ExtensionPack.Target,
                             pack.FileName, pack.Sha256, status.Installed, status.Enabled, status.Active,
-                            status.RestartRequired, status.HasSavedData, status.Problem
+                            status.InstalledVersion, status.UpgradeAvailable, status.RestartRequired, status.HasSavedData, status.Problem
                         }));
                     }
                     return healthy || args[1] == "list" ? 0 : 1;
@@ -44,7 +44,7 @@ public static class ExtensionCommand
                         {
                             pack.Id, pack.Name, pack.Version, pack.Engine, pack.HostApi, pack.Platforms,
                             pack.Compatible, Target = ExtensionPack.Target, pack.FileName, pack.Sha256,
-                            market.Publisher, market.CatalogFile, market.Available, market.Connected, market.BuildUrl,
+                            market.Publisher, market.CatalogFile, market.Available, market.Connected, market.OfflineReady, market.BuildUrl,
                             Download = market.DownloadUri(pack)?.AbsoluteUri
                         }));
                     return 0;

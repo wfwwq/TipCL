@@ -28,7 +28,10 @@
                 </Border>
                 <Ellipse Name="BridgeDot" Width="8" Height="8" Margin="0,-3,-3,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{DynamicResource B.Danger}" Stroke="{DynamicResource B.Paper}" StrokeThickness="1.5" Visibility="Collapsed" />
               </Grid>
-              <TextBlock Text="TipCL" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0" />
+              <Grid>
+                <TextBlock x:Name="BrandName" Text="TipCL" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <Border x:Name="LayoutModeSlot" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+              </Grid>
             </StackPanel>
             <!-- 顶栏页签:顺序、显隐与文案全部由 shell.tabs 驱动,见 MainWindow.RebuildShellTabs +
                  Pages/Layout/ShellTabs.cs;这里只留五个内置页签的骨架与样式,书写顺序无关,每次都会按计划重排。

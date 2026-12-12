@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "layers": [
+    {
+      "id": "default",
+      "select": {
+        "page.launch": "tipcl.launch@1.0.0",
+        "page.library": "tipcl.library@1.0.0",
+        "page.instance": "tipcl.instance@1.0.0",
+        "page.account": "tipcl.account@1.0.0",
+        "page.ai": "tipcl.ai@1.0.0",
+        "page.multiplayer": "tipcl.multiplayer@1.0.0",
+        "page.settings": "tipcl.settings@1.0.0",
+        "page.tasks": "tipcl.tasks@1.0.0",
+        "page.download": "tipcl.download@1.0.0",
+        "page.plugins": "tipcl.plugins@1.0.0",
+        "slot.launch.news": "tipcl.launch.news@1.0.0",
+        "slot.download.sources": "tipcl.download.sources@1.0.0",
+        "service.download.search": "tipcl.search@1.0.0",
+        "service.news": "tipcl.news@1.0.0",
+        "service.download.transfer": "tipcl.download@1.0.0",
+        "service.catalog": "tipcl.catalog@1.0.0",
+        "service.auth.status": "tipcl.auth@1.0.0",
+        "service.instances": "tipcl.instances@1.0.0",
+        "service.saves": "tipcl.saves@1.0.0",
+        "service.playtime": "tipcl.playtime@1.0.0",
+        "service.launch": "tipcl.launch@1.0.0",
+        "service.ai": "tipcl.ai@1.0.0"
+      }
+    },
+    {
+      "id": "minimal",
+      "select": {
+        "page.launch": "tipcl.launch.quick@1.0.0",
+        "service.news": "tipcl.news.cached@1.0.0"
+      }
+    }
+  ]
+}

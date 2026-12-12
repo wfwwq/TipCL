@@ -52,6 +52,17 @@ public static partial class DynamicWallpaper
 		return Path.Combine(root, "wallpapers", "dynamic");
 	}
 
+	private static bool ManagedFolderAllowed(string dir)
+	{
+		string root = RootDir();
+		foreach (var path in new[] { Path.GetDirectoryName(root), root, dir })
+		{
+			if (Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+				return false;
+		}
+		return true;
+	}
+
 	public static bool IsBuiltin(string id)
 	{
 		return BuiltinIds.Contains(id, StringComparer.OrdinalIgnoreCase);
@@ -67,6 +78,7 @@ public static partial class DynamicWallpaper
 		string dir = Path.Combine(RootDir(), id);
 		try
 		{
+			if (!ManagedFolderAllowed(dir)) return null;
 			Directory.CreateDirectory(dir);
 			foreach (string t in BuiltinTimes)
 			{
@@ -103,15 +115,15 @@ public static partial class DynamicWallpaper
 	}
 
 	/// <summary>按 id 找包(内置包会先释放)。</summary>
-	public static DynamicWallpaperPack? Find(string? id)
+	public static DynamicWallpaperPack? Find(string? id, bool prepareBuiltin = true)
 	{
 		id = (id ?? "").Trim();
 		if (id.Length == 0 || id == "." || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || id.Contains(".."))
 		{
 			return null;
 		}
-		string dir = (IsBuiltin(id) ? EnsureBuiltin(id) : null) ?? Path.Combine(RootDir(), id);
-		return Directory.Exists(dir) ? DynamicWallpaperPack.Load(dir, out _) : null;
+		string dir = (prepareBuiltin && IsBuiltin(id) ? EnsureBuiltin(id) : null) ?? Path.Combine(RootDir(), id);
+		return ManagedFolderAllowed(dir) && Directory.Exists(dir) ? DynamicWallpaperPack.Load(dir, out _) : null;
 	}
 
 	/// <summary>列出全部可用包:内置在前(固定顺序),用户包按名称。</summary>
@@ -129,7 +141,7 @@ public static partial class DynamicWallpaper
 		try
 		{
 			string root = RootDir();
-			if (Directory.Exists(root))
+			if (ManagedFolderAllowed(root) && Directory.Exists(root))
 			{
 				foreach (string dir in Directory.EnumerateDirectories(root))
 				{
@@ -175,7 +187,8 @@ public static partial class DynamicWallpaper
 			}
 			else
 			{
-				List<string> imgs = Directory.EnumerateFiles(folder).Where((string f) => IsImage(f)).ToList();
+				List<string> imgs = Directory.EnumerateFiles(folder).Where(f => IsImage(f)
+					&& DynamicWallpaperPack.IsSceneFile(folder, Path.GetFileName(f))).ToList();
 				pack = DynamicWallpaperPack.InferFromFiles(imgs, DynamicWallpaperPack.SafeId(baseName), baseName, out error);
 				if (pack != null)
 				{
@@ -202,15 +215,17 @@ public static partial class DynamicWallpaper
 				n++;
 			}
 			id = Path.GetFileName(dst);
+			if (!ManagedFolderAllowed(dst)) throw new InvalidDataException();
 			Directory.CreateDirectory(dst);
+			var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (DynamicWallpaperSlot s in pack.Slots)
 			{
-				string to = Path.Combine(dst, Path.GetFileName(s.Image));
-				if (!string.Equals(Path.GetFullPath(s.Path), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase))
-				{
-					File.Copy(s.Path, to, overwrite: true);
-				}
-				s.Image = Path.GetFileName(s.Image);
+				// Two subfolders can both contain background.jpg; flatten without overwriting either slot.
+				string name = Path.GetFileName(s.Image);
+				int suffix = 1;
+				while (!taken.Add(name)) name = ++suffix + "-" + Path.GetFileName(s.Image);
+				File.Copy(s.Path, Path.Combine(dst, name), overwrite: false);
+				s.Image = name;
 			}
 			pack.Id = id;
 			if (pack.Name.Length == 0)
@@ -235,7 +250,7 @@ public static partial class DynamicWallpaper
 			return false;
 		}
 		string dir = Path.Combine(RootDir(), id);
-		if (!Directory.Exists(dir))
+		if (!ManagedFolderAllowed(dir) || !Directory.Exists(dir))
 		{
 			return false;
 		}
@@ -293,10 +308,7 @@ public static partial class DynamicWallpaper
 		{
 			p.Id = found.Id;
 		}
-		string tmp = manifest + ".part";
-		File.WriteAllText(tmp, p.ToJson(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-		File.Copy(tmp, manifest, overwrite: true);
-		File.Delete(tmp);
+		ExtensionPackStore.WriteAtomic(manifest, new UTF8Encoding(false).GetBytes(p.ToJson()));
 		await RefreshAsync();
 	}
 

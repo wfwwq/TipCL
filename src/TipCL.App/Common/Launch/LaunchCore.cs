@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.App.Common.Launch;
 
@@ -59,6 +60,7 @@ public static class LaunchCore
     /// </summary>
     public static async Task RunAsync(TaskProgress progress, CancellationToken ct, IApi api, PyDict args)
     {
+        using var serviceLease = Modules.Hold(Modules.Launch);
         void Log(string t) => progress.Log(t);
 
         string version = Py.S(args.Get("version"));
@@ -76,12 +78,7 @@ public static class LaunchCore
         Instance inst = InstancesApi.EnsureInstance(args.Get("instance"));
         PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), javaExe);
         var items = Py.ListOr(Py.Or(pre.Get("items"), new List<object>())).Cast<PyDict>().ToList();
-        foreach (var item in items)
-        {
-            object level = item.Get("level");
-            if (Py.Eq(level, "error") || Py.Eq(level, "warn"))
-                Log("[预检:" + Py.Str(level) + "] " + Py.Str(item.Get("title")) + ": " + Py.Str(item.Get("detail")));
-        }
+        foreach (string notice in Modules.LaunchView.Notices(items)) Log(notice);
         if (!Py.Truthy(pre.Get("ok", true)))
         {
             var errors = items.Where((PyDict it) => Py.Eq(it.Get("level"), "error")).ToList();

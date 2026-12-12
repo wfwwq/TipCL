@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -261,11 +262,8 @@ public static class Client
 
 	public static string CurrentModel(PyDict settings)
 	{
-		if (IsCustom(Mode(settings)))
-		{
-			return CustomModel(settings);
-		}
-		return Defaults.DEFAULT_MODEL;
+		bool custom = IsCustom(Mode(settings));
+		return Modules.Models.Model(custom, custom ? CustomModel(settings) : "", Defaults.DEFAULT_MODEL);
 	}
 
 	public static bool SupportsImage(PyDict settings)

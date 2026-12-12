@@ -82,14 +82,35 @@ public class PageDefaultsV3Tests
 	/// </summary>
 	private static List<SpecLine> HostSpecs(string src, string pageId, out string tail)
 	{
-		int at = src.IndexOf("new BlockHost(\"" + pageId + "\"", StringComparison.Ordinal);
+		string prefix = "new BlockHost(\"" + pageId + "\"";
+		int at = src.IndexOf(prefix, StringComparison.Ordinal);
 		Assert.True(at >= 0, "找不到宿主:" + pageId);
-		Match end = new Regex("\\r?\\n\\s*\\}(?=[,)])").Match(src, at);
-		Assert.True(end.Success, "宿主的块列表没有收尾:" + pageId);
-		string body = src.Substring(at, end.Index - at);
-		int semi = src.IndexOf(';', end.Index);
-		Assert.True(semi > end.Index);
-		tail = src.Substring(end.Index, semi - end.Index);
+		int arg = at + prefix.Length;
+		// Search indexes can share a named list with their host. Resolve the actual
+		// second argument instead of scanning forward into the next inline host.
+		Match named = Regex.Match(src.Substring(arg), @"^\s*,\s*(\w+)\s*(?=[,)])");
+		int start = arg;
+		string close = @"\r?\n\s*\}(?=[,)])";
+		if (named.Success)
+		{
+			string name = Regex.Escape(named.Groups[1].Value);
+			string declaration = @"\b(?:var|List<BlockSpec>)\s+" + name + @"\s*=\s*new\s+List<BlockSpec>\s*\{";
+			Match list = Assert.Single(Regex.Matches(src.Substring(0, at), declaration).Cast<Match>());
+			start = list.Index + list.Length;
+			close = @"\r?\n\s*\}\s*;";
+		}
+		else
+		{
+			Assert.Matches(@"^\s*,\s*new\s+List<BlockSpec>\s*\{", src.Substring(arg));
+		}
+		Match end = new Regex(close).Match(src, start);
+		Assert.True(end.Success && (!named.Success || end.Index < at), "宿主的块列表没有收尾:" + pageId);
+		string body = src.Substring(start, end.Index - start);
+		Assert.DoesNotContain("new BlockHost(", body);
+		int tailStart = named.Success ? arg + named.Length : end.Index;
+		int semi = src.IndexOf(';', tailStart);
+		Assert.True(semi > tailStart);
+		tail = src.Substring(tailStart, semi - tailStart);
 		List<SpecLine> specs = new List<SpecLine>();
 		foreach (Match m in Regex.Matches(body, "new BlockSpec \\{ Id = \"([^\"]+)\", Title = I18n\\.L\\(\"([^\"]+)\"\\)([^\\r\\n]*)"))
 		{
@@ -103,6 +124,28 @@ public class PageDefaultsV3Tests
 		// 不允许漏抓:列表里 BlockSpec 的个数必须和抓到的行数相同
 		Assert.Equal(Regex.Matches(body, "new BlockSpec\\b").Count, specs.Count);
 		return specs;
+	}
+
+	[Fact]
+	public void HostSpecsResolvesTheReferencedListNotAnAdjacentBlock()
+	{
+		const string source = """
+			var picked = new List<BlockSpec> {
+				new BlockSpec { Id = "first", Title = I18n.L("A"), DefaultVisible = false },
+				new BlockSpec { Id = "next", Title = I18n.L("B") }
+			};
+			var skipped = new List<BlockSpec> {
+				new BlockSpec { Id = "wrong", Title = I18n.L("C") }
+			};
+			new BlockHost("selected", picked, margin);
+			new BlockHost("different", new List<BlockSpec> {
+				new BlockSpec { Id = "wrong", Title = I18n.L("D") }
+			});
+			""";
+		var rows = HostSpecs(source, "selected", out var tail);
+		Assert.Equal(new[] { "first", "next" }, rows.Select(row => row.Id));
+		Assert.Equal(new[] { false, true }, rows.Select(row => row.DefaultVisible));
+		Assert.Equal(", margin)", tail);
 	}
 
 	public static IEnumerable<object[]> DefaultPages()

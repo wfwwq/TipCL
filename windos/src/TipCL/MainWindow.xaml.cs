@@ -75,6 +75,7 @@ public partial class MainWindow : Window
 	}
 
 	private readonly Dictionary<string, PageBase> _pages = new Dictionary<string, PageBase>();
+	private readonly TipCL.Presentation.DesktopPages _desktopPages;
 
 	private PageBase? _current;
 
@@ -109,19 +110,8 @@ public partial class MainWindow : Window
 	private const double SideDefaultWidth = 196.0;
 
 	// 顶栏页签壳（action-first）：侧栏不再挂可视树，但导航数据结构与行缓存保留，
-	public static readonly List<NavDef> NavDefs = new List<NavDef>
-	{
-		new NavDef("launch", I18n.L("启动"), "\ue7c1", () => new LaunchPage()),
-		new NavDef("library", I18n.L("实例库"), "\ue80a", () => new LibraryPage()),
-		new NavDef("instance", I18n.L("版本管理"), "\ue80a", () => new VersionManagePage()),
-		new NavDef("account", I18n.L("账号"), "\ue77b", () => new AccountPage()),
-		new NavDef("ai", I18n.L("AI 助手"), "\ue99a", () => new AiPage()),
-		new NavDef("multiplayer", I18n.L("联机"), "\ue701", () => new MultiplayerPage()),
-		new NavDef("settings", I18n.L("设置"), "\ue713", () => new SettingsPage()),
-		new NavDef("tasks", I18n.L("下载任务"), "\ue9d5", () => new TasksPage()),
-		new NavDef("download", I18n.L("下载"), "\ue896", () => new DownloadPage()),
-		new NavDef("plugins", I18n.L("扩展"), "\uea86", () => new TipCL.Pages.Plugins.PluginsPage())
-	};
+	public static readonly List<NavDef> NavDefs = TipCL.Presentation.DesktopPageBundle.Defaults
+		.Select(entry => new NavDef(entry.Id, I18n.L(entry.Label), entry.Glyph, entry.Create)).ToList();
 
 	private UiPrefs _prefs = new UiPrefs();
 
@@ -322,6 +312,10 @@ public partial class MainWindow : Window
 			base.Dispatcher.Invoke(SyncTasks);
 		};
 		LoadUiPrefs();
+		TipCL.Presentation.SimpleLayoutHost.Connect(this);
+		_desktopPages = new TipCL.Presentation.DesktopPages(this, () => _currentId, NativePage,
+			id => NavigatePage(id, true, false, true), OpenOriginal, id => Navigate(id));
+		TipCL.Presentation.SimpleLayoutHost.Bind(LayoutModeSlot, "mode-switch", BrandName);
 		BuildDock();
 		Navigate("launch", instant: true);
 		base.Loaded += delegate
@@ -606,6 +600,7 @@ public partial class MainWindow : Window
 			Toast(I18n.L("游戏已经在运行"), I18n.L("快捷方式只把启动器打开了,没有再启动一个实例"), ToastKind.Info);
 			return;
 		}
+		if (_currentId == "launch" && _current is not LaunchPage) OpenOriginal("launch");
 		if (_current is LaunchPage launchPage)
 		{
 			await launchPage.LaunchNowAsync(instance!, version);
@@ -807,21 +802,24 @@ public partial class MainWindow : Window
 
 	private async Task ReloadCurrentAsync()
 	{
-		if (_current != null)
-		{
-			await _current.EnsureLoadedAsync();
-			_current.OnShown();
-		}
+		var page = _current;
+		if (page == null) return;
+		await page.EnsureLoadedAsync();
+		if (ReferenceEquals(page, _current)) page.OnShown();
 	}
 
-	public void Navigate(string id, bool instant = false)
+	public void Navigate(string id, bool instant = false) => NavigatePage(id, instant, false, false);
+
+	// An explicit native command (e.g. launch a selected instance) must not
+	// silently turn into ordinary navigation to a dashboard replacement.
+	internal void OpenOriginal(string id) => NavigatePage(id, true, true, true);
+	internal PageBase? GetOriginalPage(string id) => _desktopPages.Resolve(id, true);
+
+	private void NavigatePage(string id, bool instant, bool original, bool refresh)
 	{
-		if (_currentId == id)
-		{
-			return;
-		}
-		PageBase page = GetPage(id);
-		if (page == null)
+		if (_currentId == id && !refresh) return;
+		var page = original ? GetOriginalPage(id) : GetPage(id);
+		if (page == null || ReferenceEquals(page, _current))
 		{
 			return;
 		}
@@ -834,21 +832,14 @@ public partial class MainWindow : Window
 		_currentId = id;
 		_current = page;
 		SyncTabs();
-		if (instant || !Motion.Enabled)
-		{
-			PageHost.Content = page;
-		}
-		else
-		{
-			Motion.PageSwap(PageHost, page, forward);
-		}
+		Motion.PageSwap(PageHost, page, forward, instant);
 		SyncDock();
 		if (_bridgeReady)
 		{
 			Run(async delegate
 			{
 				await page.EnsureLoadedAsync();
-				page.OnShown();
+				if (ReferenceEquals(page, _current)) page.OnShown();
 			});
 		}
 	}
@@ -858,36 +849,21 @@ public partial class MainWindow : Window
 		PageBase.Run(work, I18n.L("出错"));
 	}
 
+	private PageBase NativePage(TipCL.Presentation.NativePageFactory factory)
+	{
+		if (!_pages.TryGetValue(factory.Id, out var page))
+			_pages[factory.Id] = page = factory.Create();
+		return page;
+	}
+
 	public PageBase? GetPage(string id)
 	{
-		if (_pages.TryGetValue(id, out PageBase value))
-		{
-			return value;
-		}
-		if (id == "design-sheet")
-		{
-			// dev-only 样张页，不在导航注册
-			value = new DesignSheetPage
-			{
-				Id = id
-			};
-			_pages[id] = value;
-			return value;
-		}
-		NavDef navDef = NavDefs.FirstOrDefault((NavDef d) => d.Id == id);
-		if ((object)navDef == null)
-		{
-			value = CreatePluginPage(id);
-			if (value != null)
-			{
-				_pages[id] = value;
-			}
-			return value;
-		}
-		value = navDef.Create();
-		value.Id = id;
-		_pages[id] = value;
-		return value;
+		var standard = _desktopPages.Resolve(id);
+		if (standard != null) return standard;
+		if (_pages.TryGetValue(id, out var existing)) return existing;
+		var extra = id == "design-sheet" ? new DesignSheetPage { Id = id } : CreatePluginPage(id);
+		if (extra != null) _pages[id] = extra;
+		return extra;
 	}
 
 	private void ToggleMax()
@@ -1568,6 +1544,7 @@ public partial class MainWindow : Window
 	/// <summary>按导航 id 取已创建的页面实例(null = 还没建)。全局右键跳「设置 → 布局」用。</summary>
 	public PageBase? PageInstance(string id)
 	{
+		if (id == _currentId) return _current;
 		if (!string.IsNullOrEmpty(id) && _pages.TryGetValue(id, out PageBase value))
 		{
 			return value;

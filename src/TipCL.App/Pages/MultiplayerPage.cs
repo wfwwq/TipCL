@@ -75,6 +75,7 @@ public sealed class MultiplayerPage : PageBase
             UiClass.H(10, _dot, _state),
             _detail,
             UiClass.H(8, allowFw, openFw, shutdown)), 18);
+        TipCL.Presentation.SimpleLayoutHost.Bind(stateCard, "multiplayer.status", _state, _detail);
 
         var copyRoom = UiClass.Btn(I18nCore.Tr("复制邀请码"), BtnKind.Chip, async (_, _) =>
             await CopyAsync(_room.Text ?? "", I18nCore.Tr("已把邀请码复制到剪贴板")));

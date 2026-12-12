@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "target": "avalonia",
+  "platforms": [
+    "windows",
+    "macos",
+    "linux"
+  ],
+  "profiles": {
+    "default": "76f5263246d07a46d6724cd18f7293e93536deabbcf421cf78fe3f2ac75eb1b3",
+    "minimal": "91a3256bc578c5d2d1e60d0ce1831f09684f9e1f5b21f534412ee6f4caec8c20",
+    "replacement": "b448c72e4fdc95349e41c5e66d3d8bd8c4a3918c8d3821a3013cd3bf1da42031"
+  }
+}

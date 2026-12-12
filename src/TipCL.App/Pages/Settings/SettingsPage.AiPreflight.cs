@@ -24,7 +24,7 @@ public sealed partial class SettingsPage
         });
         // 回到设置页时按配置刷新(别处改过 config 也能看到真实状态)
         _aiPreflight.AttachedToVisualTree += (_, _) => _aiPreflight.IsChecked = AiPreflight.IsEnabled();
-        return UiClass.Field(I18nCore.Tr("启动前 AI 预检"), _aiPreflight,
+        return SearchField(SearchLabel.Tr("启动前 AI 预检", "ai preflight 启动检查"), _aiPreflight,
             I18nCore.Tr("点「启动游戏」时先检查 Java、前置模组、加载器、内存与磁盘;发现问题会显示提示条,可一键交给 AI 修复"));
     }
 }

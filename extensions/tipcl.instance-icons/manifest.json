@@ -1,0 +1,29 @@
+{
+  "id": "tipcl.instance-icons",
+  "name": "实例图标",
+  "nameEn": "Instance icons",
+  "description": "为实例库中的每个实例单独选择本地 PNG 或 JPEG 图标，随时恢复默认图标。",
+  "descriptionEn": "Choose a local PNG or JPEG for each instance in the library. Restore the default icon at any time.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.4.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.InstanceIcons",
+  "capabilities": [
+    "ui.instance-icons"
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.Extensions.InstanceIconsFeature"
+    ],
+    "wpf": [
+      "TipCL.Extensions.InstanceIconsFeature"
+    ]
+  }
+}

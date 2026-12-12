@@ -41,6 +41,9 @@
     <ProjectReference Include="../../extensions/tipcl.layout/avalonia/TipCL.Layout.csproj" />
     <ProjectReference Include="../../extensions/tipcl.timemachine/avalonia/TipCL.TimeMachine.csproj" />
     <ProjectReference Include="../../extensions/tipcl.wallpaper/avalonia/TipCL.Wallpaper.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.timed-wallpaper/avalonia/TipCL.TimedWallpaper.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.instance-icons/avalonia/TipCL.InstanceIcons.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.simple-layout/avalonia/TipCL.SimpleLayout.csproj" />
     <ProjectReference Include="../../extensions/tipcl.mcp/avalonia/TipCL.Mcp.csproj" />
     <ProjectReference Include="../../extensions/tipcl.phone-sync/avalonia/TipCL.PhoneSync.csproj" />
   </ItemGroup>

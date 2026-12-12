@@ -666,18 +666,23 @@ public static class Motion
 		}, 0.0, done);
 	}
 
-	public static void PageSwap(ContentControl host, UIElement next, bool forward = true)
+	public static void PageSwap(ContentControl host, UIElement next, bool forward = true) =>
+		PageSwap(host, next, forward, false);
+
+	// A live provider change can overtake the outgoing animation. Invalidate
+	// that pending callback even for an immediate (non-animated) replacement.
+	internal static void PageSwap(ContentControl host, UIElement next, bool forward, bool instant)
 	{
 		int gen = ++_swapGen;
 		UIElement old = host.Content as UIElement;
-		if (!Enabled || old == null || old == next)
+		if (instant || !Enabled || old == null || old == next)
 		{
 			if (old != null && old != next)
 			{
 				Reset(old);
 			}
 			host.Content = next;
-			if (Enabled)
+			if (Enabled && !instant)
 			{
 				FadeIn(next, 230.0, 12.0);
 			}

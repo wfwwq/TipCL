@@ -23,6 +23,9 @@ public partial class App : Application
         // --smoke 走 SetupWithoutStarting(),此时没有 classic desktop lifetime,
         // 放进 if 里就覆盖不到无头截图路径,本项修复也就无法自证)。
         TipCL.Core.Launcher.I18nCore.InitLanguage();
+        TipCL.App.Common.TimedWallpaper.EnsureRegistered();
+        TipCL.ExtensionUi.InstanceIcons.EnsureRegistered();
+        TipCL.ExtensionUi.ServiceSlot.EnsureRegistered();
 
         // R32-LINT:接线部件内容工厂(自建块 custom:<widgetId> / 插件块 plugin:...)。
         // 对齐 Windows 真源 windos/src/TipCL/App.xaml.cs:94 —— 在 I18n.Init 之后、
@@ -39,6 +42,7 @@ public partial class App : Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            TipCL.Presentation.DesktopPages.EnsureDefaults();
             TipCL.App.Pages.Layout.LayoutFx.Wire(); // M2-B4：布局 JSON 导出/导入与 Toast 接线
             // R32-LW:注入 v1 投影实现(对齐 windos App.xaml.cs:97 LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge())。
             // 必须在建窗口之前装配:v2 首次加载/迁移时就要能读旧的 ui_page_layouts.json,并把 v2 写回 v1。
@@ -79,7 +83,8 @@ public partial class App : Application
             }
             desktop.Exit += (_, _) =>
             {
-                TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); // 收起扩展宿主,别留 node 孤儿进程
+                try { TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); }
+                finally { TipCL.Presentation.DesktopPages.Shutdown(); }
             };
         }
 

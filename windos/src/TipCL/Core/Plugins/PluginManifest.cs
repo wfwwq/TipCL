@@ -31,7 +31,7 @@ public static class PluginPermissions
 
 	public static bool IsKnown(string p)
 	{
-		return Array.IndexOf(All, p) >= 0;
+		return Array.IndexOf(All, p) >= 0 || ProviderManifest.IsCapability(p);
 	}
 
 	/// <summary>给界面显示的中文说明。</summary>
@@ -58,7 +58,7 @@ public static class PluginPermissions
 		case System:
 			return "完整电脑权限：可以读写文件、联网、运行程序";
 		default:
-			return p;
+			return ProviderManifest.IsCapability(p) ? ProviderManifest.Describe(p) : p;
 		}
 	}
 }
@@ -93,7 +93,7 @@ public sealed class PluginManifest
 
 	public string Homepage { get; private set; }
 
-	/// <summary>node | dotnet</summary>
+	/// <summary>node | dotnet | declarative</summary>
 	public string Runtime { get; private set; }
 
 	/// <summary>Node 宿主端入口，可以是多个（DESIGN §8）。</summary>
@@ -134,6 +134,10 @@ public sealed class PluginManifest
 
 	public bool IsDotnet => Runtime == "dotnet";
 
+	public bool IsDeclarative => Runtime == "declarative";
+
+	public bool HasProviders => ProviderManifest.HasProviders(Raw);
+
 	public static bool IsValidId(string id)
 	{
 		return id != null && IdRe.IsMatch(id) && !id.Contains("..");
@@ -161,6 +165,8 @@ public sealed class PluginManifest
 				text = text.Substring(1);
 			}
 			obj = PyJson.Loads(text);
+			if (obj is PyDict raw && (raw.Get("runtime") is "declarative" || ProviderManifest.HasProviders(raw)))
+				ProviderManifest.CheckJson(text);
 		}
 		catch (Exception ex)
 		{
@@ -301,9 +307,11 @@ public sealed class PluginManifest
 		{
 			rt = "node";
 		}
-		if (rt != "node" && rt != "dotnet")
+		try { ProviderManifest.Read(d); }
+		catch (ValueError ex) { e.Add(ex.Message); }
+		if (rt != "node" && rt != "dotnet" && rt != "declarative")
 		{
-			e.Add("runtime 只能是 node 或 dotnet");
+			e.Add("runtime 只能是 node、dotnet 或 declarative");
 		}
 		if (rt == "node")
 		{

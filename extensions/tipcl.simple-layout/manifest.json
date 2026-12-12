@@ -1,0 +1,29 @@
+{
+  "id": "tipcl.simple-layout",
+  "name": "简洁布局",
+  "nameEn": "Simple layout",
+  "description": "按页面切换精简的启动、实例库、下载、扩展和设置布局，保留所有操作。",
+  "descriptionEn": "Switch to compact views tailored to Home, Library, Downloads, Extensions and Settings without losing actions.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.4.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.SimpleLayout",
+  "capabilities": [
+    "ui.simple-layout"
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.Extensions.SimpleLayoutFeature"
+    ],
+    "wpf": [
+      "TipCL.Extensions.SimpleLayoutFeature"
+    ]
+  }
+}

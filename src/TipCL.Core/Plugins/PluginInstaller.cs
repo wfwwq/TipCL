@@ -93,9 +93,11 @@ public sealed class PluginInstaller
 			? PluginMarket.ReadZipManifest(package).manifest
 			: PluginManifest.LoadDir(package);
 		CheckManifest(m, expectId, expectVersion);
+        if (m.IsDeclarative) ProviderManifest.CheckPackage(package);
 
 		Directory.CreateDirectory(_dirs.StagingRoot);
 		string staging = Path.Combine(_dirs.StagingRoot, m.Id + "-" + Guid.NewGuid().ToString("N"));
+        string content;
 		TryDeleteDir(staging);
 		try
 		{
@@ -113,6 +115,7 @@ public sealed class PluginInstaller
 			// 包内清单必须与索引一致(防串包 / 防挂羊头)
 			PluginManifest inner = PluginManifest.LoadDir(staging);
 			CheckManifest(inner, m.Id, m.Version);
+            if (inner.IsDeclarative) ProviderManifest.CheckPackage(staging);
             if (PluginLifecycle.ManifestHash(inner) != PluginLifecycle.ManifestHash(m))
                 throw new ValueError("Staged extension manifest differs from the approved package.");
             if (inner.IsNode && inner.NpmInstall)
@@ -121,6 +124,7 @@ public sealed class PluginInstaller
                 NodeRuntime.InstallLockedDependencies(staging, inner.NpmRegistry, log, cancellation);
             }
             cancellation.ThrowIfCancellationRequested();
+            content = PluginLifecycle.ContentHash(staging, cancellation);
             // Persist the disabled state before exposing new code to a second launcher.
             _store.Update(m.Id, r => PluginLifecycle.RequireApproval(r, inner));
 
@@ -139,6 +143,7 @@ public sealed class PluginInstaller
 			r.Market = market ?? "";
 			r.DevPath = "";
 			PluginLifecycle.RequireApproval(r, m);
+            r.ContentHash = content;
 			r.Version = m.Version;
 			r.InstalledAt = NowText();
 		});
@@ -152,6 +157,7 @@ public sealed class PluginInstaller
 		AdvancedExtensions.RequireDevTools();
 		PluginManifest m = PluginManifest.LoadDir(dir);
 		CheckManifest(m, null, null);
+        if (m.HasProviders) throw new ValueError("Install a reviewed provider package.");
 		_store.Update(m.Id, delegate (PluginRecord r)
 		{
 			r.Source = "dev";
@@ -168,6 +174,7 @@ public sealed class PluginInstaller
 	public PluginRecord Uninstall(string id, bool deleteData)
 	{
 		PluginRecord r = _store.Get(id);
+        PluginLifecycle.RejectForeign(r);
 		if (r == null && !Directory.Exists(_dirs.PluginDir(id)))
 		{
 			throw new ValueError(I18nCore.Tr("扩展不存在:") + id);
@@ -203,6 +210,7 @@ public sealed class PluginInstaller
 			throw new ValueError(I18nCore.Tr("扩展包里没有清单"));
 		}
 		PluginLifecycle.ValidateId(m.Id);
+        PluginLifecycle.RejectForeign(_store.Get(m.Id));
         var pinned = _store.Get(m.Id)?.PinnedVersion;
         if (!string.IsNullOrEmpty(pinned) && m.Version != pinned)
             throw new ValueError(I18nCore.Tr("版本冲突或已固定：") + m.Id);

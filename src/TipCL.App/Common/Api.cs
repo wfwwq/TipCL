@@ -680,25 +680,7 @@ public sealed class InProcessApi : IApi
 
             // —— 账号(设置页「账号」内层导航)——
             case "get_account_rows":
-            {
-                var am = new AccountManager();
-                var rows = new List<object>();
-                foreach (object it in am.accounts)
-                {
-                    var a = Py.D(it);
-                    rows.Add(PyDict.Of(
-                        "name", Py.Or(a.Get("name"), ""),
-                        "type", Py.Or(a.Get("type"), "offline"),
-                        "uuid", Py.Or(a.Get("uuid"), ""),
-                        "api", Py.Or(a.Get("api"), ""),
-                        "avatar", Skin.AvatarUrl(a),
-                        "body", Skin.BodyUrl(a),
-                        "skin_file", Py.Or(a.Get("skin_file"), ""),
-                        "skin_model", Skin.SkinModel(a),
-                        "active", Py.Eq(a.Get("name"), am.active)));
-                }
-                return rows;
-            }
+                return new AccountManager().StatusRows();
             case "authlib_presets":
                 return Authlib.PRESETS
                     .Select(p => (object)PyDict.Of("name", p[0], "api", p[1]))

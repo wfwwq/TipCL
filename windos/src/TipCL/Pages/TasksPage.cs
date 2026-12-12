@@ -57,6 +57,7 @@ public sealed class TasksPage : PageBase
 			Rebuild();
 		}, "\uea99");
 		Grid grid = Ui.Section(I18n.L("下载任务"), I18n.L("安装、下载、启动都在这里排队"), Ui.H(8.0, _summary.VCenter(), button));
+		TipCL.Presentation.SimpleLayoutHost.Bind(grid, "tasks.header");
 		// 布局自定义：概览与任务列表各成一个区块，默认顺序与可见性和旧版完全一致
 		base.Content = new BlockHost("tasks", new List<BlockSpec>
 		{
@@ -156,6 +157,7 @@ public sealed class TasksPage : PageBase
 		grid2.Add(progressBar.VCenter(), 0);
 		grid2.Add(textBlock3.M(10.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
 		Border border = Ui.Card(Ui.V(9.0, grid, grid2, logWrap), 14.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "tasks.progress", grid2);
 		Motion.HoverLift(border, 1.004, 1.0, 16.0);
 		Card card = new Card
 		{

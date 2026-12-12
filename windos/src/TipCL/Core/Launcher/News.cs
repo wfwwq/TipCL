@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -62,36 +62,11 @@ public static class News
 
 	public static List<object> Fetch(DownloadManager dm = null)
 	{
-		dm = dm ?? new DownloadManager(2L);
-		Exception ex = null;
-		string[] uRLS = URLS;
-		foreach (string url in uRLS)
-		{
-			try
-			{
-				List<object> list = _rows_from(dm.FetchJson(url, 15L));
-				if (list.Count > 0)
-				{
-					Utils.WriteJson(CACHE, list);
-					return list;
-				}
-			}
-			catch (Exception ex2)
-			{
-				ex = ex2;
-			}
-		}
-		List<object> list2 = LoadCached();
-		if (list2.Count > 0)
-		{
-			return list2;
-		}
-		if (ex != null)
-		{
-			ExceptionDispatchInfo.Capture(ex).Throw();
-		}
-		return new List<object>();
+		using var serviceLease = Modules.Hold(Modules.News);
+		return Modules.NewsSource.Refresh(dm);
 	}
+
+	internal static void WriteCache(List<object> rows) => Utils.WriteJson(CACHE, rows);
 
 	public static List<object> LoadCached()
 	{

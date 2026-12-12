@@ -154,7 +154,7 @@ public sealed partial class LaunchPage
 		HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
 		VerticalAlignment = VerticalAlignment.Stretch,
 		HorizontalAlignment = HorizontalAlignment.Stretch,
-		Margin = new Thickness(LaunchZone.MarginLeft, LaunchZone.MarginTop, LaunchZone.MarginRight, LaunchZone.MarginBottom),
+		Margin = new Thickness(LaunchZone.MarginLeft, HomeCardOptions.HeaderHeight, LaunchZone.MarginRight, LaunchZone.MarginBottom),
 		Background = Brushes.Transparent
 	};
 
@@ -222,6 +222,29 @@ public sealed partial class LaunchPage
 		_zFoot.Children.Add(_zOver);
 		if (Wallpaper.Dynamic is { } dynamicWallpaper) _zFoot.Children.Add(dynamicWallpaper.Button(this));
 		_zoneEditor = LayoutExtension.Open()?.LaunchEditor(this, root, _zHost, _zFoot);
+		var adjust = HomeCardOptions.AdjustButton();
+		adjust.Click += async delegate
+		{
+			if (_zoneEditor != null)
+			{
+				ZoneBeginEdit();
+				return;
+			}
+			if (AppServices.Window is not { } window) return;
+			var options = new HomeCardOptions(LaunchZone.Defaults().Skip(1).Select(i =>
+				(i.Type, i.Type == "play" ? I18n.L("本周游戏时长") : ZName(i), true)), window.Prefs.GetHomeCards());
+			if (await options.ShowAsync())
+			{
+				window.Prefs.SetHomeCards(options.Preference());
+				window.SaveUiPrefs();
+				_zItems = LaunchZone.HomeCards(window.Prefs.GetHomeCards());
+				ZoneLayout(_zItems, null);
+			}
+			await Dispatcher.InvokeAsync(() => adjust.Focus());
+		};
+		ZoneEditingChanged += editing => adjust.Visibility = editing ? Visibility.Hidden : Visibility.Visible;
+		root.Children.Add(adjust);
+		Panel.SetZIndex(adjust, 4);
 		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zToast = new Border
 		{
@@ -300,7 +323,7 @@ public sealed partial class LaunchPage
 			return;
 		}
 		_zLoaded = true;
-		_zItems = _zoneEditor?.LoadZoneItems() ?? LaunchZone.Defaults();
+		_zItems = _zoneEditor?.LoadZoneItems() ?? LaunchZone.HomeCards(AppServices.Window?.Prefs.GetHomeCards());
 		if (base.Content is FrameworkElement root)
 		{
 			ZoneMeasure(root.ActualWidth, root.ActualHeight, force: true);
@@ -326,6 +349,7 @@ public sealed partial class LaunchPage
 		}
 		// 全屏自适配:先整体放大网格(格子 + 卡片内容),放大后还有余量才加列。拖动 / 改尺寸用的是
 		// e.GetPosition(_zCanvas),坐标已经在缩放前的格子空间里,不用另算。
+		height -= HomeCardOptions.HeaderHeight - LaunchZone.MarginTop;
 		double scale = LaunchZone.ScaleFor(width, height);
 		int cols = LaunchZone.ColsFor(width, scale);
 		int rowsFit = LaunchZone.RowsFor(height, scale);
@@ -352,7 +376,8 @@ public sealed partial class LaunchPage
 
 	internal ZonePack ZoneLayout(List<ZoneItem> list, string? skip)
 	{
-		ZonePack p = LaunchZone.PackFit(list, _zCols, _zRowsFit);
+		ZonePack p = _zoneEditor == null ? LaunchZone.PackHome(list, _zCols, _zRowsFit)
+			: LaunchZone.PackFit(list, _zCols, _zRowsFit);
 		int used = LaunchZone.RowsUsed(p);
 		// 编辑态在最下面多留一行空格子:组件可以拖到现有内容下面(拖到哪停在哪)
 		bool edit = _zMode != 0;

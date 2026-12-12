@@ -333,7 +333,7 @@ public sealed class PluginMarket
 			row["updatable"] = p != null && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
 			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(PluginManager.TipclVersion, eng);
-			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) == "dotnet") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
+			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}
 		List<object> errs;
@@ -505,6 +505,7 @@ public sealed class PluginMarket
 			hit = cands[0];
 			prefix = hit.FullName.Replace('\\', '/').Substring(0, hit.FullName.Length - PluginManifest.FileName.Length);
 		}
+        if (hit.Length > 1024 * 1024) throw new ValueError("Extension manifest too large.");
 		using StreamReader sr = new StreamReader(hit.Open(), Encoding.UTF8);
 		return (PluginManifest.Parse(sr.ReadToEnd()), prefix);
 	}
@@ -555,11 +556,20 @@ public sealed class PluginMarket
 			throw new ValueError(string.Join("；", depErrs));
 		}
 		PluginRecord old = _mgr.State.Get(m.Id);
+		if (old?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(old));
 		PluginInstance oldInst = _mgr.Get(m.Id);
+        if (m.IsDeclarative)
+        {
+            if (opt.Source == "dev") throw new ValueError("Install a reviewed provider package.");
+            ProviderManifest.CheckPackage(package);
+        }
+        if ((old != null && (old.Source == "wpf-view") != m.IsDeclarative) ||
+            (oldInst?.Manifest != null && oldInst.Manifest.IsDeclarative != m.IsDeclarative))
+            throw new ValueError("Uninstall the previous extension before switching runtime.");
 		bool isUpdate = oldInst?.Manifest != null;
 		List<string> granted = old?.GrantedPermissions ?? new List<string>();
 		List<string> newPerms = m.Permissions.Except(granted).ToList();
-		if (!opt.SkipConfirm && (newPerms.Count > 0 || !isUpdate))
+		if (!opt.SkipConfirm && (m.IsDeclarative || newPerms.Count > 0 || !isUpdate))
 		{
 			ctx?.Progress(2L, 5L, I18nCore.Tr("等待确认权限"));
 			string action = isUpdate ? "update" : "install";
@@ -582,7 +592,15 @@ public sealed class PluginMarket
 		Directory.CreateDirectory(staging);
 		try
 		{
-			if (isZip)
+            if (m.IsDeclarative)
+            {
+                // Stage exactly the data that the user reviewed; never copy or
+                // re-open another file from a mutable source after consent.
+                File.WriteAllText(Path.Combine(staging, PluginManifest.FileName),
+                    PyJson.Dumps(m.Raw, ensureAscii: false), new UTF8Encoding(false));
+                ProviderManifest.CheckPackage(staging);
+            }
+			else if (isZip)
 			{
 				ExtractWithPrefix(package, prefix, staging);
 			}
@@ -592,7 +610,8 @@ public sealed class PluginMarket
 			}
 			// 再读一次解出来的清单，确保和校验的一致
 			PluginManifest check = PluginManifest.LoadDir(staging);
-			if (check.Id != m.Id || check.Version != m.Version)
+			if (check.Id != m.Id || check.Version != m.Version || check.Runtime != m.Runtime ||
+                (m.IsDeclarative && PyJson.Dumps(check.Raw) != PyJson.Dumps(m.Raw)))
 			{
 				throw new ValueError("解压后的清单不一致");
 			}
@@ -682,6 +701,7 @@ public sealed class PluginMarket
 			_mgr.SetState(inst, "restart_required", "更新已下载，重启 TipCL 后生效");
 			return I18nCore.Tr("已下载，重启 TipCL 后生效");
 		}
+        if (m.IsDeclarative && inst != null) _mgr.Unload(m.Id);
 		if (inst != null && inst.IsNode && (inst.State == "running" || inst.State == "loading"))
 		{
 			_mgr.Unload(m.Id);
@@ -691,6 +711,8 @@ public sealed class PluginMarket
 			Utils.RemoveTree(backup);
 		}
 		Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
+        string viewReceipt = m.IsDeclarative
+            ? PluginManager.ViewDigest(File.ReadAllBytes(Path.Combine(staging, PluginManifest.FileName))) : "";
 		bool movedOld = false;
 		try
 		{
@@ -717,16 +739,17 @@ public sealed class PluginMarket
 		}
 		_mgr.State.Update(m.Id, delegate(PluginRecord r)
 		{
-			r.Enabled = true;
+            r.Enabled = !m.IsDeclarative;
 			r.Version = m.Version;
-			r.Source = opt.Source;
+            r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
+            if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
 			r.DevPath = "";
 			r.Market = opt.Market ?? "";
 			r.InstalledAt = PluginManager.NowText();
-			r.GrantedPermissions = m.Permissions.Union(granted).Distinct().ToList();
+            r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
 		});
 		_mgr.Discover();
-		_mgr.LoadEnabled();
+        if (!m.IsDeclarative) _mgr.LoadEnabled();
 		PluginInstance now = _mgr.Get(m.Id);
 		if (now != null && now.State == "error" && movedOld)
 		{
@@ -817,6 +840,7 @@ public sealed class PluginMarket
 	{
 		PluginInstance p = _mgr.Require(id);
 		PluginRecord r = _mgr.State.Get(id);
+		if (r?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(r));
 		bool restart = p.IsDotnet && p.DotNetLoaded;
 		_mgr.Unload(id);
 		_mgr.ClearRegistrations(id, keepManifest: false);

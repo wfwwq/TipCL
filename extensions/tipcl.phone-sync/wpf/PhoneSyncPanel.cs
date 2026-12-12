@@ -31,6 +31,7 @@ public static class PhoneSyncPanel
 
 	public static async Task ShowAsync()
 	{
+		using var activity = TipCL.Core.Plugins.ServiceLifetime.Phone.Enter();
 		if (PhoneLink.Current == null)
 		{
 			await Dlg.Alert(I18n.L("手机同步"), I18n.L("请先在设置里连接手机"));
@@ -73,6 +74,7 @@ public static class PhoneSyncPanel
 		}
 		async Task Work(Func<Task> f)
 		{
+			using var activity = TipCL.Core.Plugins.ServiceLifetime.Phone.Enter();
 			if (busy)
 			{
 				return;

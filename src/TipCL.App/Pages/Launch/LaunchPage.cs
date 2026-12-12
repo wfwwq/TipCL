@@ -127,6 +127,7 @@ public sealed partial class LaunchPage : PageBase
         IsVisible = false,
     };
 
+    private bool _timedWallpaperVisible;
     private readonly Grid _bgShade = new() { IsHitTestVisible = false, IsVisible = false };
 
     // —— 底部新闻行 ——
@@ -141,6 +142,8 @@ public sealed partial class LaunchPage : PageBase
     private readonly StackPanel _newsHost = new() { Spacing = 6 };
 
     private Border? _newsCard;
+    private TipCL.Presentation.DesktopSlot _newsSlot = null!;
+    private int _newsGeneration;
 
     // —— 底部区块(下载任务 / 游戏时长 / 便签 / 日志,默认收起)——
     private readonly StackPanel _taskHost = UiClass.V(6);
@@ -322,6 +325,7 @@ public sealed partial class LaunchPage : PageBase
         UpdateStatusRow();
 
         _hero = UiClass.V(0, kicker, _titleRow, _chipRow, launchRow, statusRow);
+        TipCL.Presentation.SimpleLayoutHost.Bind(_hero, "home.hero", kicker, _titleRow, _chipRow, launchRow, statusRow);
         _hero.MaxWidth = 680;
         _hero.HorizontalAlignment = HorizontalAlignment.Left;
         // 英雄区现在是布局里的一块(AI6-L1):左右留白由区块宿主的页边距给(56 / 24),
@@ -352,7 +356,13 @@ public sealed partial class LaunchPage : PageBase
             Child = UiClass.H(10, tag, _newsTicker, arrow),
         };
         Glass(_newsCard);
-        _newsCard.PointerReleased += (_, e) => { OpenNewsPopup(); e.Handled = true; };
+        _newsSlot = TipCL.Presentation.DesktopSlot.News(_newsCard, LoadNewsAsync);
+        _newsCard.PointerReleased += (_, e) =>
+        {
+            if (!_newsSlot.IsOriginal) return;
+            OpenNewsPopup();
+            e.Handled = true;
+        };
         var logCard = UiClass.Card(_log, 10);
         logCard.Height = 240;
         _notes.Text = Py.S(Config.CONFIG.Get("ui_notes", ""));
@@ -366,7 +376,7 @@ public sealed partial class LaunchPage : PageBase
         // 布局文档里还没有 launch 时默认 = 12 列网格(PageDefaultLayouts.LaunchContent:英雄区整行 + 新闻整行;
         // 任务 / 时长 / 便签显示后两两并排、日志占整行,四块仍默认隐藏);存过 launch 的用户照文档,
         // 只是文档里还没有英雄区块时读入会把 hero 排到首位(见 LayoutPageState.Load)。
-        _blocks = new TipCL.App.Pages.Layout.BlockHost(TipCL.App.Pages.Layout.LayoutEngine.LaunchHeroPageId, new List<TipCL.App.Pages.Layout.BlockSpec>
+        var homeBlocks = new List<TipCL.App.Pages.Layout.BlockSpec>
         {
             // 英雄区(实例名 / 启动 / 联机 / 配置 + 背景):AI 预检条也在它里面,跟着这块一起走
             new() { Id = TipCL.App.Pages.Layout.LayoutEngine.LaunchHeroBlockId, Title = I18nCore.Tr("主区域"), Content = _hero },
@@ -375,7 +385,7 @@ public sealed partial class LaunchPage : PageBase
             new() { Id = "playtime", Title = I18nCore.Tr("游戏时长"), Content = UiClass.Card(_playTotal), DefaultVisible = false },
             new() { Id = "notes", Title = I18nCore.Tr("便签"), Content = UiClass.Card(_notes), DefaultVisible = false },
             new() { Id = "log", Title = I18nCore.Tr("日志"), Content = logCard, DefaultVisible = false },
-        }, new Thickness(56, 0, 24, 18), TipCL.App.Pages.Layout.PageDefaultLayouts.LaunchContent());
+        };
 
         // 根布局:背景层铺满整页(截图 / 内置 hero 是**页面背景**,不属于任何块、不会被布局吃掉),
         // 区块宿主浮在它上面盖住整页内容区 —— 于是整页都能放自己的卡片(AI6-L1 之前宿主只占下方内容区,
@@ -384,10 +394,19 @@ public sealed partial class LaunchPage : PageBase
         var root = UiClass.G();
         root.ClipToBounds = true;
         root.Add(_bgImage, 0, 0);
-        if (WallpaperExtension.Open() is { } wallpaper)
-            root.Add(wallpaper.Background(), 0, 0);
+        var dynamicLayer = TimedWallpaper.Dynamic(background: true);
+        var prior = new Border { Child = dynamicLayer, IsHitTestVisible = false };
+        root.Add(prior, 0, 0);
+        root.Add(TimedWallpaper.Background(visible =>
+        {
+            if (visible == _timedWallpaperVisible) return;
+            _timedWallpaperVisible = visible;
+            // Detaching the underlying dynamic scene suspends its clock and releases its bitmaps.
+            prior.Child = visible ? null : dynamicLayer;
+            ApplyHeroTone(_bgImage.Source != null);
+        }), 0, 0);
         root.Add(_bgShade, 0, 0);
-        root.Add(_blocks, 0, 0);
+        AttachHomeCards(root, homeBlocks);
         Content = root;
         ApplyHeroTone(onImage: false);
         SyncHero();
@@ -462,8 +481,9 @@ public sealed partial class LaunchPage : PageBase
 
     private void ApplyHeroTone(bool onImage)
     {
+        _bgImage.IsVisible = onImage && !_timedWallpaperVisible;
+        onImage |= _timedWallpaperVisible;
         _onImage = onImage;
-        _bgImage.IsVisible = onImage;
         _bgShade.IsVisible = onImage;
         if (_hero != null)
         {
@@ -933,6 +953,9 @@ public sealed partial class LaunchPage : PageBase
 
     private async Task LoadNewsAsync()
     {
+        int generation = ++_newsGeneration, revision = _newsSlot.Revision;
+        bool Current() => generation == _newsGeneration && revision == _newsSlot.Revision && _newsSlot.IsOriginal;
+        if (!Current()) return;
         _newsHost.Children.Clear();
         string mode = Py.S(Config.CONFIG.Get("homepage_mode", "news"));
         if (mode == "blank")
@@ -950,19 +973,23 @@ public sealed partial class LaunchPage : PageBase
                 string text = string.IsNullOrWhiteSpace(path) || !File.Exists(path)
                     ? I18nCore.Tr("未设置自定义主页。到设置 → 启动页主页 填本地 HTML 路径。")
                     : await Task.Run(() => File.ReadAllText(path));
+                if (!Current()) return;
                 _newsHost.Children.Add(UiClass.Muted(text.Length > 2000 ? text.Substring(0, 2000) + "…" : text));
                 _newsTicker.Text = text.Length > 60 ? text.Substring(0, 60) + "…" : text;
             }
             catch (Exception ex)
             {
+                if (!Current()) return;
                 _newsHost.Children.Add(UiClass.Muted(I18nCore.Tr("读不了自定义主页：") + ex.Message));
                 _newsTicker.Text = I18nCore.Tr("读不了自定义主页");
             }
             return;
         }
         var rows = await Api.TryCallAsync<List<object>>("cached_news", new List<object>()) ?? new List<object>();
+        if (!Current()) return;
         FillNews(rows);
         var fresh = await Api.TryCallAsync<List<object>>("fetch_news", new List<object>());
+        if (!Current()) return;
         if (fresh is { Count: > 0 })
             FillNews(fresh);
     }

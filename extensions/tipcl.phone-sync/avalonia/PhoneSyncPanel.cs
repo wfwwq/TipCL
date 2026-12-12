@@ -165,6 +165,7 @@ internal sealed class PhoneSyncPanel : Border
     /// <summary>串行化操作(对比/传输都不许并发)并把异常打进日志 + Toast。</summary>
     private async Task RunAsync(Func<Task> body)
     {
+        using var activity = TipCL.Core.Plugins.ServiceLifetime.Phone.Enter();
         if (_busy)
         {
             return;

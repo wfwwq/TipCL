@@ -70,6 +70,7 @@ public sealed class DownloadPage : PageBase
     private List<VersionRow> _all = new();
 
     private int _seg;
+    private readonly TipCL.Presentation.DesktopSlot _sourceSlot;
 
     private int _filter;
 
@@ -106,6 +107,7 @@ public sealed class DownloadPage : PageBase
         var top = UiClass.G(null, "*,Auto");
         top.Margin = new Thickness(22, 16, 22, 12);
         top.Add(segRail, 0);
+        _sourceSlot = TipCL.Presentation.DesktopSlot.Sources(segRail, Segs, () => _seg, ShowSeg);
         top.Add(UiClass.H(6, new TipCL. App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.DownloadToolbar), task), 0, 1); // PLUGIN-UI-EXT：download.toolbar
         task.VerticalAlignment = VerticalAlignment.Center;
 
@@ -131,6 +133,7 @@ public sealed class DownloadPage : PageBase
         var card = UiClass.Card(_list, 0);
         card.Padding = new Thickness(0, 4, 0, 4);
         card.Margin = new Thickness(22, 0, 22, 16);
+        TipCL.Presentation.SimpleLayoutHost.Bind(bar, "download.filters", _search, fs, card);
         // [R32-LINMORE] 规格 §2.1-1:原版分段的「筛选行 + 列表卡」改成区块宿主 BlockHost("download")。
         // contentMargin 传 0:bar.Margin=(22,0,22,2)、card.Margin=(22,0,22,16) 已自管页边距,
         // 传默认 pad 会双倍留白(Windows DownloadPage:111/115 注释同一理由)。
@@ -144,6 +147,7 @@ public sealed class DownloadPage : PageBase
         _shell = UiClass.G("Auto,*");
         _shell.Add(top, 0);
         _shell.Add(_host, 1);
+        TipCL.Presentation.SimpleLayoutHost.Bind(_shell, "download.sources", top, rail, segRail, _host, top.Children[1]);
         Body = _shell;
 
         TaskStore.Added += _ => Dispatcher.UIThread.Post(SyncTasks);
@@ -181,6 +185,7 @@ public sealed class DownloadPage : PageBase
         // 照 Windows:离开分段先通知旧分段(停掉它的防抖与在途搜索)
         if (_seg >= 1 && _seg < _subs.Length) _subs[_seg]?.ShellDetach();
         _seg = k;
+        _sourceSlot.SyncSelection();
         for (int i = 0; i < 7; i++)
             _segBtns[i].IsChecked = i == k;
         if (k == 0)

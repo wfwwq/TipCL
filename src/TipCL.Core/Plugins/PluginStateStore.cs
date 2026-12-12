@@ -21,6 +21,7 @@ public sealed class PluginRecord
     public bool Managed;
     public bool RequiresConsent;
     public string ManifestHash = "";
+    public string ContentHash = "";
 	public string HostMode = "shared";
 
 	/// <summary>market | local | dev</summary>
@@ -62,6 +63,7 @@ public sealed class PluginRecord
 		d["managed"] = Managed;
         d["requiresConsent"] = RequiresConsent;
         d["manifestHash"] = ManifestHash;
+        d["contentHash"] = ContentHash;
         d["pinnedVersion"] = PinnedVersion;
 		d["hostMode"] = HostMode;
 		return d;
@@ -79,6 +81,7 @@ public sealed class PluginRecord
             Managed = Py.Truthy(d.Get("managed")),
             RequiresConsent = Py.Truthy(d.Get("requiresConsent")),
             ManifestHash = Py.S(d.Get("manifestHash")),
+            ContentHash = Py.S(d.Get("contentHash")),
 			HostMode = Py.S(d.Get("hostMode")) == "isolated" ? "isolated" : "shared",
 			Source = Py.Or(d.Get("source"), "local") as string ?? "local",
 			DevPath = Py.S(d.Get("devPath")),

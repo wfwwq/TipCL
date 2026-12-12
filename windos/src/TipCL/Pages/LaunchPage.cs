@@ -180,6 +180,7 @@ public sealed partial class LaunchPage : PageBase
 		Visibility = Visibility.Collapsed
 	};
 
+	private bool _timedWallpaperVisible;
 	private readonly Grid _bgShade = new Grid
 	{
 		IsHitTestVisible = false,
@@ -203,6 +204,8 @@ public sealed partial class LaunchPage : PageBase
 	private readonly List<Border> _glass = new List<Border>();
 
 	private Border? _newsCard;
+	private TipCL.Presentation.DesktopSlot _newsSlot = null!;
+	private int _newsGeneration;
 
 	// R36/AI6 启动页:整页可自定义 —— 主区域(英雄区)也是组件区里的一项;排版 / 编辑态 / 组件库见 LaunchPage.Zone.cs。
 	// 这里留给外部订阅者一个统一出口(编辑态切换,例如设置 → 布局的页面卡片)。
@@ -476,6 +479,7 @@ public sealed partial class LaunchPage : PageBase
 		// 主区域(英雄区)也是组件区里的一项(LaunchZone.HeroType):内容 / 事件原样复用,
 		// 位置 / 尺寸 / 显示与否由组件区排版决定;进可视树的第一站还是页面根,加载后由 ZoneFill 搬进它的卡片
 		_hero = Ui.V(0.0, kicker, _titleRow, _chipRow, launchRow, statusRow);
+		TipCL.Presentation.SimpleLayoutHost.Bind(_hero, "home.hero", kicker, _titleRow, _chipRow, launchRow, statusRow);
 		_hero.HorizontalAlignment = HorizontalAlignment.Left;
 		_hero.VerticalAlignment = VerticalAlignment.Center;
 		_hero.Margin = new Thickness(0.0);
@@ -504,9 +508,10 @@ public sealed partial class LaunchPage : PageBase
 			Child = Ui.H(10.0, tag, _newsTicker, arrow)
 		};
 		ZGlass(_newsCard, 31, 46, 46);
+		_newsSlot = TipCL.Presentation.DesktopSlot.News(_newsCard, LoadNewsAsync);
 		_newsCard.MouseLeftButtonUp += delegate
 		{
-			OpenNewsPopup();
+			if (_newsSlot.IsOriginal) OpenNewsPopup();
 		};
 		// —— 根布局:背景层铺满;主区域 / 新闻条 / 组件区 / AI 都是固定层(效果图 .win 里的绝对定位)——
 		// 旧版的 BlockHost("launch")(新闻 / 任务 / 时长 / 便签 / 日志一排排大卡片)整个去掉:
@@ -515,6 +520,12 @@ public sealed partial class LaunchPage : PageBase
 		root.ClipToBounds = true;
 		root.Background = Brushes.Transparent; // 没截图时英雄区空白处也要能接到右键
 		root.Children.Add(_bgImage);
+		root.Children.Add(TimedWallpaper.Background(visible =>
+		{
+			if (visible == _timedWallpaperVisible) return;
+			_timedWallpaperVisible = visible;
+			if (IsLoaded) ApplyHeroTone(_bgImage.Source != null);
+		}));
 		root.Children.Add(_bgShade);
 		root.Children.Add(_hero);
 		root.Children.Add(_newsCard);
@@ -618,8 +629,9 @@ public sealed partial class LaunchPage : PageBase
 
 	private void ApplyHeroTone(bool onImage)
 	{
+		Visibility v = (onImage && !_timedWallpaperVisible ? Visibility.Visible : Visibility.Collapsed);
+		onImage |= _timedWallpaperVisible;
 		_onImage = onImage;
-		Visibility v = (onImage ? Visibility.Visible : Visibility.Collapsed);
 		_bgImage.Visibility = v;
 		// 壁纸下可读性（需求 1.2 审计）：用户设了壁纸时主区文字原来走深色（B.Ink）直接压在壁纸上，
 		// 浅色/花哨壁纸下看不清。现在有壁纸也按「在图上」处理：白字 + 标题阴影 + 左侧/底部渐变遮罩。
@@ -659,7 +671,7 @@ public sealed partial class LaunchPage : PageBase
 		_launchGlow.Opacity = (onImage ? 0.45 : 0.3);
 		ZoneToneAll();
 #if IMMERSIVE || PREMIUM
-		SyncImmersive(onImage);
+		SyncImmersive(onImage && !_timedWallpaperVisible);
 #endif
 	}
 
@@ -701,7 +713,7 @@ public sealed partial class LaunchPage : PageBase
 				root.Children.Remove(_bgImage);
 				root.Children.Remove(_bgShade);
 				root.Children.Insert(0, _bgImage);
-				root.Children.Insert(1, _bgShade);
+				root.Children.Insert(2, _bgShade); // Timed wallpaper is between the screenshot and shade.
 				win.PageWash.Opacity = 1.0;
 				GlassTopBar(win.TopBar, on: false);
 			}
@@ -1339,6 +1351,9 @@ public sealed partial class LaunchPage : PageBase
 
 	private async Task LoadNewsAsync()
 	{
+		int generation = ++_newsGeneration, revision = _newsSlot.Revision;
+		bool Current() => generation == _newsGeneration && revision == _newsSlot.Revision && _newsSlot.IsOriginal;
+		if (!Current()) return;
 		_newsHost.Children.Clear();
 		_newsHost.Children.Add(Ui.Skeleton(14.0));
 		_newsHost.Children.Add(Ui.Skeleton(12.0, 180.0));
@@ -1347,6 +1362,7 @@ public sealed partial class LaunchPage : PageBase
 			key = "homepage_mode",
 			@default = "news"
 		}, "news");
+		if (!Current()) return;
 		if (text == "blank")
 		{
 			_newsHost.Children.Clear();
@@ -1361,10 +1377,12 @@ public sealed partial class LaunchPage : PageBase
 				key = "custom_homepage",
 				@default = ""
 			}, "");
+			if (!Current()) return;
 			_newsHost.Children.Clear();
 			try
 			{
 				string text2 = ((string.IsNullOrWhiteSpace(path) || !File.Exists(path)) ? I18n.L("未设置自定义主页。到设置 → 启动页主页 填本地 HTML 路径。") : (await Task.Run(() => File.ReadAllText(path))));
+				if (!Current()) return;
 				string text3 = text2;
 				_newsHost.Children.Add(Ui.Muted((text3.Length > 2000) ? (text3.Substring(0, 2000) + "…") : text3));
 				_newsTicker.Text = (text3.Length > 60) ? (text3.Substring(0, 60) + "…") : text3;
@@ -1372,14 +1390,17 @@ public sealed partial class LaunchPage : PageBase
 			}
 			catch (Exception ex)
 			{
+				if (!Current()) return;
 				_newsHost.Children.Add(Ui.Muted(I18n.L("读不了自定义主页：") + ex.Message));
 				_newsTicker.Text = I18n.L("读不了自定义主页");
 				return;
 			}
 		}
 		List<NewsRow> rows = (await PageBase.Api.TryCallAsync("cached_news", null, new List<NewsRow>())) ?? new List<NewsRow>();
+		if (!Current()) return;
 		FillNews(rows);
 		List<NewsRow> list = await PageBase.Api.TryCallAsync<List<NewsRow>>("fetch_news");
+		if (!Current()) return;
 		if (list != null && list.Count > 0)
 		{
 			FillNews(list);

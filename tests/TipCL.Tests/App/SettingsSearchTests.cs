@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using TipCL.App.Common;
+using TipCL.App.Pages.Settings;
+using TipCL.Core.Launcher;
+using Xunit;
+using Ui = TipCL.App.Ui.Ui;
+
+namespace TipCL.Tests.App;
+
+[Collection("TipCL 真机交互回归")]
+public sealed class SettingsSearchTests
+{
+    private static void Tick()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void Until(Func<bool> ready)
+    {
+        var wait = Stopwatch.StartNew();
+        while (!ready() && wait.Elapsed < TimeSpan.FromSeconds(6)) { Tick(); Thread.Sleep(10); }
+        Assert.True(ready());
+    }
+
+    private static void KeyDown(Control source, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
+        source.RaiseEvent(e);
+        Assert.True(e.Handled);
+        Tick();
+    }
+
+    [Theory]
+    [InlineData("zh_CN", 720)]
+    [InlineData("en", 980)]
+    public void SearchNavigatesRealControlsWithoutSavingOrIndexingValues(string language, int width) => TestApp.Run(() =>
+    {
+        using var packs = ExtensionScope.Use();
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+        string original = Utils.ROOT, originalLanguage = I18nCore.CurrentLang;
+        bool dark = Ui.IsDark;
+        string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
+        string home = Directory.CreateTempSubdirectory("tipcl-search-").FullName;
+        var window = new Window { Width = width, Height = 514 };
+        try
+        {
+            Utils.SetRoot(home);
+            Config.Reset();
+            Config.CONFIG.Set("language", language);
+            I18nCore.CurrentLang = language;
+            var page = new SettingsPage();
+            T Get<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var search = Get<TextBox>("_settingsSearch");
+            var list = Get<ScrollViewer>("_searchResults");
+            var results = Get<List<Button>>("_resultButtons");
+            void Query(string value)
+            {
+                search.Focus();
+                search.Text = value;
+                Tick();
+                window.UpdateLayout();
+            }
+            window.Content = page;
+            window.Show();
+            Until(() => page.IsEnabled && Get<bool>("_loaded"));
+            Tick();
+            string? Snapshot() => File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null;
+            var before = Snapshot();
+            bool? proxyBefore = Get<CheckBox>("_proxy").IsChecked;
+            double memoryBefore = Get<Slider>("_mem").Value;
+            Get<TextBox>("_cfKey").Text = "opaque-unsubmitted-input";
+            Assert.Equal(language == "en" ? "Search settings" : "搜索设置", AutomationProperties.GetName(search));
+            Query("opaque-unsubmitted-input");
+            Assert.Empty(results);
+            Assert.True(list.IsVisible);
+            Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), b => b.Text == I18nCore.Tr("Settings.Search.Empty"));
+            KeyDown(search, Key.Escape);
+            Assert.False(list.IsVisible);
+            Assert.Empty(search.Text!);
+            Assert.Null(page._views[2]);
+
+            Query("MCP Server");
+            Assert.Empty(results);
+            var slots = page._views[0]!.GetVisualDescendants().OfType<TipCL.ExtensionUi.ServiceSlot>().ToArray();
+            Assert.NotEmpty(slots);
+            using (ExtensionScope.Use(typeof(McpSettings).Assembly))
+            {
+                foreach (var slot in slots) slot.Update();
+                Tick();
+                Assert.Single(results);
+                Assert.Equal("MCP Server", search.Text);
+            }
+            foreach (var slot in slots) slot.Update();
+            Tick();
+            Assert.Empty(results);
+            Assert.Equal("opaque-unsubmitted-input", Get<TextBox>("_cfKey").Text);
+            Query("手机同步");
+            Assert.Empty(results);
+            Query("fallback model");
+            Assert.Empty(results);
+            Query("proxy");
+            var match = Assert.Single(results);
+            Assert.Contains(I18nCore.Tr("跟随系统代理"), AutomationProperties.GetName(match));
+            Assert.True(match.Bounds.Width <= window.Bounds.Width);
+            match.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Tick();
+            Assert.Same(page._views[3], page._view.Content);
+            Assert.True(Get<CheckBox>("_proxy").IsKeyboardFocusWithin);
+            Assert.Equal(proxyBefore, Get<CheckBox>("_proxy").IsChecked);
+            Assert.False(list.IsVisible);
+
+            KeyDown(Get<CheckBox>("_proxy"), Key.F, KeyModifiers.Control);
+            Assert.True(search.IsKeyboardFocusWithin);
+            Query("下载");
+            Assert.NotEmpty(results);
+            KeyDown(search, Key.Down);
+            Assert.True(results[0].IsKeyboardFocusWithin);
+            KeyDown(results[0], Key.Escape);
+            Assert.False(list.IsVisible);
+            Query("  GAME   RAM ");
+            Assert.NotEmpty(results);
+            KeyDown(search, Key.Enter);
+            Assert.Same(page._views[0], page._view.Content);
+            var mem = Get<Slider>("_mem");
+            Assert.True(mem.IsKeyboardFocusWithin);
+            Assert.Equal(memoryBefore, mem.Value);
+            Assert.Contains(mem.GetVisualAncestors().OfType<ScrollViewer>(), s => s.Offset.Y > 0);
+
+            Query("默认 JVM 参数");
+            KeyDown(search, Key.Enter);
+            Assert.True(Get<TextBox>("_jvm").IsKeyboardFocusWithin);
+            Query("dark mode");
+            Assert.NotEmpty(results);
+            Get<Button>("_clearSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(list.IsVisible);
+            Assert.False(Get<DispatcherTimer?>("_saveTimer")?.IsEnabled == true);
+            Assert.Equal("opaque-unsubmitted-input", Get<TextBox>("_cfKey").Text);
+            Assert.Equal(before, Snapshot());
+
+            Query("Java path");
+            Assert.Null(page._views[2]);
+            KeyDown(search, Key.Enter);
+            var java = Assert.IsType<JavaView>(page._view.Content);
+            // Drain the lazy tab's real load before restoring global test state.
+            var javaList = (StackPanel)typeof(JavaView).GetField("_list", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(java)!;
+            Until(() => javaList.Children.Count > 0);
+            Assert.True(java.JavaPathEditor.IsKeyboardFocusWithin);
+            Assert.Equal(before, Snapshot());
+            Assert.Equal(0, requests);
+        }
+        finally
+        {
+            window.Close();
+            Tick();
+            Utils.SetRoot(original);
+            Config.Reset();
+            I18nCore.CurrentLang = originalLanguage;
+            Ui.ApplyTheme(dark);
+            ThemeService.Apply(accent, background);
+            SynchronizationContext.SetSynchronizationContext(previous);
+            Directory.Delete(home, true);
+        }
+    });
+}

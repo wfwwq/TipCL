@@ -511,6 +511,10 @@ export function createContext(plugin, scope) {
     /** Ask TipCL to unload and load this plugin again (DESIGN §4 `plugin.reload`); resolves once the request is accepted. */
     reload: () => plugin.request('plugin.reload', {}),
     capabilities: () => plugin.request('host.capabilities', {}),
+    // Do not shadow an existing DSH service in ordinary legacy plugins.
+    ...(plugin.manifest?.contributes?.providers ? { composition: Object.freeze({
+      describe: (capability) => plugin.request('composition.describe', { capability }),
+    }) } : {}),
     /** @param {() => (void | (() => any))} setup @param {string} [label] */
     effect(setup, label) {
       let cleanup;

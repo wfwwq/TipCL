@@ -21,6 +21,23 @@ internal sealed class WallpaperFeature : IDynamicWallpaper
 {
     private static string L(string zh, string en) => DynamicWallpaper.English ? en : zh;
 
+    public void ValidateRefresh()
+    {
+        string id = DynamicWallpaper.Selected;
+        if (id.Length == 0) return;
+        var scene = DynamicWallpaper.Find(id, prepareBuiltin: false) ?? throw new InvalidDataException();
+        // Validate exactly the displayed pair, not an unbounded list of custom frames.
+        int pinned = scene.IndexOfSlot(DynamicWallpaper.Slot);
+        var state = pinned < 0 ? scene.StateAt(DateTime.Now) : new DynamicWallpaperState(pinned, pinned, 0);
+        void Check(int index)
+        {
+            using var file = File.OpenRead(scene.Slots[index].Path);
+            using var check = Bitmap.DecodeToWidth(file, 1600);
+        }
+        Check(state.Current);
+        if (state.Blend > 0) Check(state.Next);
+    }
+
     public Control Background()
     {
         var current = new Image { Stretch = Stretch.UniformToFill };

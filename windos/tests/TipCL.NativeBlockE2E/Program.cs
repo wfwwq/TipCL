@@ -48,6 +48,9 @@ internal static class Program
 	[STAThread]
 	private static int Main(string[] args)
 	{
+		if (Array.IndexOf(args, "--desktop-composition") >= 0)
+			return args.Length == 1 ? DesktopCompositionChecks.Run() : 2;
+
 		string repo = FindRepoRoot();
 		string sampleDir = Path.Combine(repo, "samples", "dotnet-block-plugin");
 		string dll = Option(args, "--dll") ?? Path.Combine(sampleDir, "bin", "Release", "DotNetBlockSample.dll");

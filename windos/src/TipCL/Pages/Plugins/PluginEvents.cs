@@ -209,8 +209,8 @@ public static class PluginEvents
 		{
 			return;
 		}
-		win.Navigate("ai");
-		if (win.GetPage("ai") is AiPage ai)
+		win.OpenOriginal("ai");
+		if (win.GetOriginalPage("ai") is AiPage ai)
 		{
 			await ai.EnsureLoadedAsync();
 			await ai.OpenChatAsync(chatId, view, plugin);

@@ -209,6 +209,7 @@ public sealed class LibraryPage : PageBase
 		};
 		head.Add(headActions, 0, 2);
 		head.Add(subHead, 1, 0, 1, 3);
+		TipCL.Presentation.SimpleLayoutHost.Bind(head, "library.tools", h2, _count, headActions, subHead);
 		_empty.Show(shown: false);
 		// 壁纸下可读性（需求 1.2 审计第 5 项）：右栏头部的标题 / 计数 / 副说明直接压在壁纸上，有壁纸时套玻璃底板
 		SPanel right = Ui.V(12.0, WallSafe.Plate(head, 8.0, 12.0), _groupsHost, _empty);
@@ -461,6 +462,7 @@ public sealed class LibraryPage : PageBase
 		};
 		icon.SetResourceReference(Border.BackgroundProperty, (object)"B.AccentSoft");
 		icon.Child = Ui.Glyph("\ue8b7", 14.0, "B.AccentText").Center<TextBlock>();
+		TipCL.ExtensionUi.InstanceIcons.Bind(icon, instName, info.Path);
 		SPanel tail = Ui.H(6.0);
 		tail.VerticalAlignment = VerticalAlignment.Center;
 		if (instName == _defaultInstance)
@@ -820,6 +822,7 @@ public sealed class LibraryPage : PageBase
 			Cursor = Cursors.Hand,
 			Child = g
 		};
+		TipCL.Presentation.SimpleLayoutHost.Bind(row, "library.version", mid, tail);
 		row.MouseEnter += delegate
 		{
 			row.SetResourceReference(Border.BackgroundProperty, (object)"B.RowHover");
@@ -929,11 +932,11 @@ public sealed class LibraryPage : PageBase
 	{
 		await InstancePage.SetDefaultAsync(inst);
 		_defaultInstance = inst;
-		if (Win?.GetPage("launch") is LaunchPage launchPage)
+		if (Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 		{
 			launchPage.PreferInstance(inst, ver);
 		}
-		Win?.Navigate("launch");
+		Win?.OpenOriginal("launch");
 	}
 
 	// 页内切换到实例详情：get_version_rows 只认当前默认实例，进入前把选中文件夹设为默认（与双击启动同模式），返回后不回滚
@@ -980,6 +983,7 @@ public sealed class LibraryPage : PageBase
 	private void FolderMenu(FrameworkElement anchor, string instance)
 	{
 		ContextMenu menu = new ContextMenu();
+		TipCL.ExtensionUi.InstanceIcons.AppendMenu(menu, instance, FolderPathFor(instance), work => Run(work));
 		Item(I18n.L("打开文件夹"), async delegate
 		{
 			await Api.CallAsync("open_instance_folder", new

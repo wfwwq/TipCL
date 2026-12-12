@@ -7,22 +7,41 @@ namespace TipCL.Core.Plugins;
 
 public sealed partial class PluginHost
 {
-    public PyDict ApproveAndEnable(string id, IList<string> grantedPermissions)
+    public PyDict ApproveAndEnable(string id, IList<string> grantedPermissions) =>
+        ApproveAndEnable(id, grantedPermissions, null);
+
+    // The same id, version and grant list can describe a *different* package
+    // by the time a user responds to the prompt. Bind it to the displayed receipt.
+    internal PyDict ApproveAndEnable(string id, IList<string> grantedPermissions, string expectedContentHash)
     {
         lock (PluginLifecycle.Gate)
         {
             _store.Load();
             var m = Info(id)?.Manifest ?? throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
             var approved = _store.Get(id);
+            PluginLifecycle.RejectForeign(approved);
+            if (expectedContentHash != null && expectedContentHash != (approved?.ContentHash ?? ""))
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            if (m.IsDeclarative) ProviderManifest.CheckPackage(_dirs.PluginDir(id));
+            if (m.HasProviders && (approved?.Managed != true || approved.Source == "dev" || approved.ContentHash.Length != 64))
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             if (approved?.Source == "dev") AdvancedExtensions.RequireDevTools();
             if ((approved?.Managed == true && (approved.Version != m.Version
                     || approved.ManifestHash != PluginLifecycle.ManifestHash(m)))
                 || grantedPermissions == null || !new HashSet<string>(m.Permissions).SetEquals(grantedPermissions))
                 throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            if (approved?.ContentHash.Length > 0 && approved.ContentHash != PluginLifecycle.ContentHash(_dirs.PluginDir(id)))
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             foreach (var dependency in m.Dependencies)
                 if (_store.Get(dependency.Key)?.Enabled != true || !IsRunning(dependency.Key)
                     || !SemVer.Satisfies(_store.Get(dependency.Key).Version, dependency.Value))
                     throw new ValueError(I18nCore.Tr("请先启用依赖：") + dependency.Key);
+            if (m.HasProviders)
+            {
+                var preview = PluginRecord.FromDict(id, approved.ToDict());
+                preview.GrantedPermissions = grantedPermissions.ToList();
+                Runtime.Providers.Preflight(m, preview);
+            }
             _store.Update(id, r =>
             {
                 r.Managed = true;

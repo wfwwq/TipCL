@@ -192,6 +192,7 @@ public sealed class VersionManagePage : PageBase
 			["instance"] = _defaultInstance
 		});
 		Grid val6 = Ui.Section(I18n.L("版本选择"), I18n.L("双击版本直接启动；卡片右侧：收藏 / 卸载 / 设置"), (UIElement?)(object)Ui.H(8.0, (UIElement)pluginActions, (UIElement)_count.VCenter<TextBlock>(), (UIElement)_search.VCenter<TextBox>(), (UIElement)val5));
+		TipCL.Presentation.SimpleLayoutHost.Bind(val6, "instance.header");
 		_empty.Show<SPanel>(shown: false);
 		SPanel el2 = Ui.V(12.0, (UIElement)val6, (UIElement)_groupsHost, (UIElement)_empty);
 		// 左右两栏之间留 18px 间距（与其他页面卡片间距一致），两栏都顶对齐
@@ -873,11 +874,11 @@ public sealed class VersionManagePage : PageBase
 	{
 		await InstancePage.SetDefaultAsync(inst);
 		_defaultInstance = inst;
-		if (PageBase.Win?.GetPage("launch") is LaunchPage launchPage)
+		if (PageBase.Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 		{
 			launchPage.PreferInstance(inst, ver);
 		}
-		PageBase.Win?.Navigate("launch");
+		PageBase.Win?.OpenOriginal("launch");
 	}
 
 	private async Task UninstallAsync(string inst, string ver)

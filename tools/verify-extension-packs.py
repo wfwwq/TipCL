@@ -16,7 +16,8 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 IDS = {"tipcl." + name for name in (
-    "devtools", "layout", "mcp", "phone-sync", "timemachine", "wallpaper"
+    "devtools", "layout", "mcp", "phone-sync", "timemachine", "wallpaper",
+    "simple-layout", "instance-icons", "timed-wallpaper"
 )}
 
 

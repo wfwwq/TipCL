@@ -75,10 +75,18 @@ public sealed partial class PluginsPage : PageBase
     private readonly PluginDirs _dirs;
     private readonly PluginStateStore _store;
 
-    public PluginsPage() : base("plugins", I18nCore.Tr("扩展系统"))
+    private ExtensionPackStore InstalledStore { get; }
+
+    public PluginsPage() : this(PluginRuntime.Host.Dirs, PluginRuntime.Host.StateStore, ExtensionPacks.Store) { }
+
+    // Both inventories must describe the same profile. Use the launcher's live
+    // session in the app, not a new store that loses pending-restart state.
+    internal PluginsPage(PluginDirs dirs, PluginStateStore state, ExtensionPackStore inventory)
+        : base("plugins", I18nCore.Tr("扩展系统"))
     {
-        _dirs = PluginRuntime.Host.Dirs;
-        _store = PluginRuntime.Host.StateStore;
+        _dirs = dirs;
+        _store = state;
+        InstalledStore = inventory;
         _tInstalled = TabBtn(I18nCore.Tr("已安装"), Tab.Installed);
         _tMarket = TabBtn(I18nCore.Tr("扩展市场"), Tab.Market);
         var more = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
@@ -109,6 +117,7 @@ public sealed partial class PluginsPage : PageBase
             }
         };
         var head = U.G(null, "*,Auto");
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "extensions.tabs", _tMarket, _tInstalled);
         head.Margin = new Thickness(22, 16, 22, 12);
         head.Add(new Border
         {
@@ -198,7 +207,7 @@ public sealed partial class PluginsPage : PageBase
         switch (tab)
         {
             case Tab.Installed:
-                _installedView ??= new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                _installedView ??= new ScrollViewer { Content = InstalledContent(), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
                 _body.Content = _installedView;
                 _ = LoadInstalledAsync();
                 break;
@@ -266,7 +275,8 @@ public sealed partial class PluginsPage : PageBase
     {
         var note = U.V(4,
             U.Section(I18nCore.Tr("第三方扩展")),
-            U.Small(I18nCore.Tr("仅支持 Node 扩展。它们可访问文件、网络和本机程序，请只安装可信来源。旧版 WPF 扩展仅限 Windows 桌面版。")).Wrap());
+            U.Small(I18nCore.Tr("声明式扩展只提供视图或内置选项，不运行代码。旧版 WPF 扩展仅限 Windows 桌面版。")).Wrap(),
+            U.Small(I18nCore.Tr("Node 扩展启用后可以读写文件、联网和运行程序。请只安装你信任的扩展。")).Wrap());
         var card = U.Card(note, 12);
         card.Margin = new Thickness(15, 8, 15, 4);
         return card;

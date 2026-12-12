@@ -32,7 +32,16 @@ public sealed class ExtensionMarket
     public string CatalogFile => "catalog-" + ExtensionPack.Target + ".json";
     public string? BuildUrl { get; }
     public bool Available => _catalog != null;
+    // Even a stale selection must block a silent fallback to the network.
     public bool Connected => File.Exists(_sourceFile);
+    public bool OfflineReady
+    {
+        get
+        {
+            try { return Connected && Directory.Exists(SelectedDirectory()); }
+            catch (InvalidDataException) { return false; }
+        }
+    }
     public bool OnlineSource => _tag.Length > 0 || _preview;
     public string Publisher => Repository;
     public IReadOnlyList<ExtensionPack> Listings => _store.Catalog;
@@ -59,30 +68,40 @@ public sealed class ExtensionMarket
         });
         if (data == null || data.Length > MaxCatalog) return; // Ordinary developer build.
         // Parse ONLY the embedded file, never a selected file or a community index.
-        using var doc = JsonDocument.Parse(data);
-        var root = doc.RootElement;
-        if (root.GetProperty("schema").GetInt32() != 1 || root.GetProperty("repository").GetString() != Repository ||
-            root.GetProperty("target").GetString() != ExtensionPack.Target) return;
-        foreach (var item in root.GetProperty("packs").EnumerateArray())
+        try
         {
-            var pack = Listings.SingleOrDefault(p => p.Id == item.GetProperty("id").GetString());
-            int size = item.GetProperty("size").GetInt32();
-            if (pack == null || _sizes.ContainsKey(pack.Id) || size <= 0 || size > VerifiedPack.MaxBytes ||
-                pack.Sha256.Length != 64 || pack.Sha256 != item.GetProperty("sha256").GetString() ||
-                pack.FileName != item.GetProperty("file").GetString() || pack.Version != item.GetProperty("version").GetString() ||
-                pack.HostApi != item.GetProperty("hostApi").GetInt32()) return;
-            _sizes.Add(pack.Id, size);
+            using var doc = JsonDocument.Parse(data);
+            var root = doc.RootElement;
+            if (root.GetProperty("schema").GetInt32() != 1 || root.GetProperty("repository").GetString() != Repository ||
+                root.GetProperty("target").GetString() != ExtensionPack.Target) return;
+            foreach (var item in root.GetProperty("packs").EnumerateArray())
+            {
+                var pack = Listings.SingleOrDefault(p => p.Id == item.GetProperty("id").GetString());
+                int size = item.GetProperty("size").GetInt32();
+                if (pack == null || _sizes.ContainsKey(pack.Id) || size <= 0 || size > VerifiedPack.MaxBytes ||
+                    pack.Sha256.Length != 64 || pack.Sha256 != item.GetProperty("sha256").GetString() ||
+                    pack.FileName != item.GetProperty("file").GetString() || pack.Version != item.GetProperty("version").GetString() ||
+                    pack.HostApi != item.GetProperty("hostApi").GetInt32()) return;
+                _sizes.Add(pack.Id, size);
+            }
+            if (_sizes.Count == 0 || _sizes.Count != Listings.Count) return;
+            string tag = root.GetProperty("releaseTag").GetString() ?? "";
+            bool preview = root.GetProperty("preview").GetBoolean();
+            if (tag.Length != 0 && (preview || tag != "v" + AppInfo.APP_VERSION)) return;
+            string run = root.GetProperty("runId").GetString() ?? "";
+            if (Regex.IsMatch(run, @"\A[1-9][0-9]{0,19}\z"))
+                BuildUrl = "https://github.com/" + Repository + "/actions/runs/" + run;
+            _catalog = data;
+            _preview = preview;
+            _tag = tag;
         }
-        if (_sizes.Count == 0 || _sizes.Count != Listings.Count) return;
-        string tag = root.GetProperty("releaseTag").GetString() ?? "";
-        bool preview = root.GetProperty("preview").GetBoolean();
-        if (tag.Length != 0 && (preview || !Regex.IsMatch(tag, @"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\z"))) return;
-        string run = root.GetProperty("runId").GetString() ?? "";
-        if (Regex.IsMatch(run, @"\A[1-9][0-9]{0,19}\z"))
-            BuildUrl = "https://github.com/" + Repository + "/actions/runs/" + run;
-        _catalog = data;
-        _preview = preview;
-        _tag = tag;
+        catch (Exception ex) when (ex is JsonException || ex is KeyNotFoundException ||
+                                  ex is InvalidOperationException || ex is FormatException)
+        {
+            // An incomplete embedded index leaves the offline inventory usable. Never derive
+            // identity, origins or hashes from a connected catalog to fill in gaps.
+            _sizes.Clear();
+        }
     }
 
     public IEnumerable<ExtensionPack> Search(string query)
@@ -105,6 +124,21 @@ public sealed class ExtensionMarket
         using var reader = new BinaryReader(file);
         if (!reader.ReadBytes(_catalog.Length).SequenceEqual(_catalog)) throw Mismatch();
         return Path.GetDirectoryName(path)!;
+    }
+
+    private string SelectedDirectory()
+    {
+        try
+        {
+            if ((File.GetAttributes(_sourceFile) & FileAttributes.ReparsePoint) != 0 ||
+                new FileInfo(_sourceFile).Length > 32768) throw Mismatch();
+            return CheckedDirectory(File.ReadAllText(_sourceFile));
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                                  ex is UriFormatException || ex is ArgumentException || ex is NotSupportedException)
+        {
+            throw new InvalidDataException(I18nCore.Tr("扩展目录不可用。请重新连接离线目录或断开后再试。"));
+        }
     }
 
     public void Connect(string path)
@@ -146,8 +180,7 @@ public sealed class ExtensionMarket
         string? local;
         if (Connected)
         {
-            if (new FileInfo(_sourceFile).Length > 32768) throw Mismatch();
-            string directory = CheckedDirectory(File.ReadAllText(_sourceFile));
+            string directory = SelectedDirectory();
             local = Path.Combine(directory, pack.FileName);
         }
         else local = Adjacent(pack);
@@ -155,13 +188,22 @@ public sealed class ExtensionMarket
         {
             // A corrupt or incomplete local source never falls back to an unexpected download.
             if (!File.Exists(local) || (File.GetAttributes(local) & FileAttributes.ReparsePoint) != 0) throw Mismatch();
-            return _store.Install(local, id);
+            var verified = VerifiedPack.Read(local, Listings, id);
+            token.ThrowIfCancellationRequested();
+            return _store.InstallVerified(verified);
         }
         if (!allowDownload) throw Mismatch(); // A disappearing local file cannot authorize a download.
         var url = DownloadUri(pack) ?? throw new InvalidOperationException(I18nCore.Tr("选择同一次构建的官方目录文件。"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
-        var bytes = await FetchAsync(url, _sizes[id], timeout.Token).ConfigureAwait(false);
+        byte[] bytes;
+        try { bytes = await FetchAsync(url, _sizes[id], timeout.Token).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException || ex is IOException ||
+                                  ex is OperationCanceledException || ex is ObjectDisposedException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new InvalidDataException(I18nCore.Tr("下载官方扩展失败，请检查网络连接或使用匹配的离线目录。"));
+        }
         token.ThrowIfCancellationRequested();
         return _store.InstallVerified(VerifiedPack.Check(bytes, Listings, id));
     }

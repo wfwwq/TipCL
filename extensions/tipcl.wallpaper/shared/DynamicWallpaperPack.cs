@@ -181,6 +181,24 @@ public sealed class DynamicWallpaperPack
 
 	// ————— 读 / 写 pack.json —————
 
+	// Both a folder import and a directly placed scene must stay within that scene.
+	internal static bool IsSceneFile(string root, string relative, bool image = true)
+	{
+		if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains(":")) return false;
+		if (image && Path.GetExtension(relative).ToLowerInvariant() is not
+			(".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif")) return false;
+		if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return false;
+		string path = root;
+		foreach (string part in relative.Split('/', '\\'))
+		{
+			if (part.Length == 0 || part == "." || part == "..") return false;
+			path = Path.Combine(path, part);
+			if ((!Directory.Exists(path) && !File.Exists(path)) ||
+				(File.GetAttributes(path) & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0) return false;
+		}
+		return File.Exists(path) && new FileInfo(path).Length <= (image ? 32 * 1024 * 1024 : 256 * 1024);
+	}
+
 	/// <summary>读一个壁纸包文件夹;格式不对 / 少于 1 张可用图返回 null,error 给出原因。</summary>
 	public static DynamicWallpaperPack? Load(string dir, out string error)
 	{
@@ -193,6 +211,11 @@ public sealed class DynamicWallpaperPack
 		}
 		try
 		{
+			if (!IsSceneFile(dir, ManifestName, image: false))
+			{
+				error = "pack.json";
+				return null;
+			}
 			DynamicWallpaperPack? p = Parse(File.ReadAllText(manifest, Encoding.UTF8), out error);
 			if (p == null)
 			{
@@ -205,7 +228,9 @@ public sealed class DynamicWallpaperPack
 			}
 			foreach (DynamicWallpaperSlot s in p.Slots)
 			{
-				s.Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, s.Image));
+				s.Image = s.Image.Replace('\\', Path.DirectorySeparatorChar);
+				if (IsSceneFile(dir, s.Image))
+					s.Path = Path.GetFullPath(Path.Combine(dir, s.Image));
 			}
 			p.Slots.RemoveAll((DynamicWallpaperSlot s) => !File.Exists(s.Path));
 			if (p.Slots.Count == 0)

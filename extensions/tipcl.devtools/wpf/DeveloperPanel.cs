@@ -9,7 +9,7 @@ using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
 
-// 开发者标签：本地安装 / 链接开发文件夹（热重载）、Node 运行时与 WebView2 状态、模型供应商、扩展日志。
+// 开发者标签：本地安装 / 链接开发文件夹（只提醒文件变更）、Node 运行时与 WebView2 状态、模型供应商、扩展日志。
 internal sealed class DeveloperPanel : IDeveloperPanel
 {
 	private readonly PluginsPage _page;
@@ -54,13 +54,13 @@ internal sealed class DeveloperPanel : IDeveloperPanel
 		Button link = Ui.Btn(I18n.L("链接开发文件夹"), BtnKind.Primary, null, "\ue71b");
 		link.Click += delegate
 		{
-			string path3 = Dlg.PickFolder(I18n.L("选择扩展开发文件夹（不复制，改了自动重载）"));
+			string path3 = Dlg.PickFolder(I18n.L("选择扩展开发文件夹（只链接，不自动重载）"));
 			if (path3 != null)
 			{
 				PageBase.Run(() => _page.InstallForDevAsync(path3, dev: true, link), I18n.L("链接失败"));
 			}
 		};
-		Border local = Ui.Card(Ui.V(8.0, Ui.Section(I18n.L("本地安装"), I18n.L("zip / 文件夹会复制进 TipCL；开发文件夹只链接，文件一改就自动重载")), Ui.H(8.0, zip, folder, link), Ui.Small(I18n.L("也可以直接把扩展 zip 或文件夹拖进这个页面。"))));
+		Border local = Ui.Card(Ui.V(8.0, Ui.Section(I18n.L("本地安装"), I18n.L("zip / 文件夹会复制进 TipCL；开发文件夹只链接，文件变更后需重新检查")), Ui.H(8.0, zip, folder, link), Ui.Small(I18n.L("也可以直接把扩展 zip 或文件夹拖进这个页面。"))));
 		Button runtimeRefresh = Ui.Btn(I18n.L("刷新"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(LoadRuntimeAsync, I18n.L("读取失败"));

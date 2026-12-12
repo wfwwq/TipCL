@@ -239,13 +239,23 @@ public sealed partial class SettingsPage
             c.IsCheckedChanged += (_, _) => QueueSave();
         foreach (var c in new[] { _bg, _src, _comm, _inst, _iso, _gc, _win, _vis, _home, _lang, _aiMode, _aiModel })
             c.SelectionChanged += (_, _) => QueueSave();
-        _aiModel.LostFocus += (_, _) => QueueSave();
         foreach (var s in new[] { _flyDur, _threads, _segs, _mem, _bgInterval, _bgBlur, _bgDim })
             s.PropertyChanged += (_, e) => { if (e.Property.Name == nameof(Slider.Value)) QueueSave(); };
         // 文本框打字时不存，离开输入框（或回车）再存，免得存进半截路径
         foreach (var t in new[] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiMaxTokens, _aiFallback, _cfKey, _bgPath, _bgFolder })
         {
-            t.LostFocus += (_, _) => QueueSave();
+            // Keyboard focus can come from search. Only a real edit should queue a save.
+            bool edited = false;
+            t.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TextBox.TextProperty && !_sync && t.IsKeyboardFocusWithin) edited = true;
+            };
+            t.LostFocus += (_, _) =>
+            {
+                if (!edited) return;
+                edited = false;
+                QueueSave();
+            };
             t.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) QueueSave(); };
         }
     }
