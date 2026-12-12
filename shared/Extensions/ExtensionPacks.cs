@@ -9,7 +9,7 @@ namespace TipCL.Core.Plugins;
 
 /// <summary>
 /// Only explicitly enabled, pinned packs participate in a session. Loading is lazy; updates
-/// apply at restart so no UI callback or background worker sees a partially unloaded plugin.
+/// require new consent; a reversible host adapter may refresh resources from the same pinned bytes.
 /// </summary>
 public static class ExtensionPacks
 {
@@ -19,6 +19,16 @@ public static class ExtensionPacks
     public const string DevTools = "tipcl.devtools";
     public const string Mcp = "tipcl.mcp";
     public const string PhoneSync = "tipcl.phone-sync";
+
+    public const string TimedWallpaper = "tipcl.timed-wallpaper";
+    public const string InstanceIcons = "tipcl.instance-icons";
+    public const string SimpleLayout = "tipcl.simple-layout";
+
+    public static IDisposable RegisterRefresh(string id, Action callback, bool liveActivation = true, Action? validate = null)
+        => Store.RegisterRefresh(id, callback, liveActivation, validate);
+    public static bool CanApplyLive(string id) => Store.CanApplyLive(id);
+    public static bool CanRefresh(string id) => Store.CanRefresh(id);
+    public static void Refresh(string id) => Store.Refresh(id);
 
     private static readonly Lazy<ExtensionPackStore> Session = new Lazy<ExtensionPackStore>(
         () => new ExtensionPackStore(new PluginDirs(), ExtensionPack.Catalog()));

@@ -34,6 +34,7 @@ public partial class TitleBar : UserControl
     public TitleBar()
     {
         InitializeComponent();
+        TipCL.Presentation.SimpleLayoutHost.Bind(LayoutModeSlot, "mode-switch", BrandName);
         // R32-LINMORE:内置页签的**顺序 / 显隐 / 文案**改由 LayoutStoreV2 的 shell.tabs 决定
         //(纯逻辑在 Pages/Layout/ShellTabs,逐项等价 Windows ShellTabs/BuiltinKeys);
         // 默认文档下仍是 启动/实例库/下载/插件/设置 五项、顺序不变 ⇒ 默认渲染零变化。

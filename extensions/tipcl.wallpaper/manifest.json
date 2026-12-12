@@ -2,8 +2,8 @@
   "id": "tipcl.wallpaper",
   "name": "壁纸与个性化",
   "nameEn": "Wallpapers",
-  "description": "选择背景与壁纸，管理桌面外观。",
-  "descriptionEn": "Choose backgrounds and customize the launcher’s appearance.",
+  "description": "四套动态场景，按本机时间渐变。可调整时段、固定画面或导入自制场景。",
+  "descriptionEn": "Four dynamic scenes with local-time transitions. Adjust times, lock a frame or import a custom scene.",
   "version": "1.0.0",
   "hostApi": 1,
   "engines": {

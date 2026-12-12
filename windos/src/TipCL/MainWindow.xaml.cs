@@ -322,6 +322,8 @@ public partial class MainWindow : Window
 			base.Dispatcher.Invoke(SyncTasks);
 		};
 		LoadUiPrefs();
+		TipCL.Presentation.SimpleLayoutHost.Connect(this);
+		TipCL.Presentation.SimpleLayoutHost.Bind(LayoutModeSlot, "mode-switch", BrandName);
 		BuildDock();
 		Navigate("launch", instant: true);
 		base.Loaded += delegate

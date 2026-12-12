@@ -46,6 +46,10 @@ public sealed class JavaPage : PageBase
 
 	public override string Title => "Java";
 
+	internal ComboBox DefaultJavaEditor => _java;
+	internal ComboBox JavaVendorEditor => _vendor;
+	internal TextBox JavaPathEditor => _manual;
+
 	public JavaPage()
 	{
 		Button button = Ui.Btn(I18n.L("扫描系统 Java"), BtnKind.Soft, null, "\ue721");

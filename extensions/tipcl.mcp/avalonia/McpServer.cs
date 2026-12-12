@@ -112,6 +112,7 @@ public sealed class McpHttpServer : IDisposable
 
     private void Handle(TcpClient client)
     {
+        using var activity = TipCL.Core.Plugins.ServiceLifetime.Mcp.Enter();
         using (client)
         {
             try

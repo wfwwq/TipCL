@@ -218,6 +218,10 @@ internal sealed class JavaView : SettingsSubView
     private List<string> _vendors = new();
     private bool _sync;
 
+    internal ComboBox DefaultJavaEditor => _java;
+    internal ComboBox JavaVendorEditor => _vendor;
+    internal TextBox JavaPathEditor => _manual;
+
     public JavaView() : base("settings:java", "Java", "游戏按版本挑 Java:26.1+ 要 25,1.20.5+ 要 21,1.18+ 要 17,老版本用 8")
     {
         var scan = U.Btn(I18nCore.Tr("扫描系统 Java"), BtnKind.Soft, (_, _) => Run(() => ReloadListAsync(scan: true), I18nCore.Tr("扫描失败")), "Search");

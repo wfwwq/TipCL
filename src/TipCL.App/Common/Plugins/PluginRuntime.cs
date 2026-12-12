@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using TipCL.Core;
 using CorePlugins = TipCL.Core.Plugins;
 using PyDict = TipCL.Core.PyDict;
@@ -95,6 +96,12 @@ public static class PluginRuntime
 
     /// <summary>重读落盘状态;正在跑的扩展会卸载后重新加载。</summary>
     public static PyDict Reload(string id) => Host.Reload(id);
+    public static bool CanReload(string id) => Host.CanReload(id);
+    public static Task ReloadReviewedAsync(string id) => Task.Run(() =>
+    {
+        var result = Host.Reload(id);
+        if (!Py.Truthy(result.Get("ok"))) throw new InvalidOperationException(Py.S(result.Get("error")));
+    });
 
     /// <summary>扩展在 Linux 上跑不起来的原因;返回空串表示能跑(Node 扩展现在能跑,.NET/WPF 不能)。</summary>
     public static string NoRuntimeReason(CorePlugins.PluginManifest? m) => CorePlugins.PluginHost.NoRuntimeReason(m!);

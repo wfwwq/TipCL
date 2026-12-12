@@ -8,6 +8,7 @@ internal interface IDynamicWallpaper
 {
     Control Background();
     Control Settings();
+    void ValidateRefresh();
 }
 
 internal static class WallpaperExtension

@@ -19,10 +19,15 @@ namespace TipCL.App.Pages.Settings;
 
 public sealed class PhoneSyncSettings : Border
 {
-    public PhoneSyncSettings() => Child = BuildPhoneSyncCard();
+    public PhoneSyncSettings()
+    {
+        TipCL.Core.Plugins.ServiceLifetime.Phone.Connected = () => PhoneLink.Current != null;
+        Child = BuildPhoneSyncCard();
+    }
 
     private static async void Run(Func<Task> work, string title)
     {
+        using var activity = TipCL.Core.Plugins.ServiceLifetime.Phone.Enter();
         try { await work(); }
         catch (Exception ex) { ToastHost.Show(title, ex.Message, ToastKind.Warning); }
     }

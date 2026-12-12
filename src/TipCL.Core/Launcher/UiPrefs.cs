@@ -109,6 +109,31 @@ public sealed class UiPrefs
 		_node[LAYOUT_AUTO_PACK_KEY] = on;
 	}
 
+	public bool? SimpleLayout
+	{
+		get => _node.Get("simple_layout") as bool?;
+		set
+		{
+			if (value == null) _node.Remove("simple_layout");
+			else _node["simple_layout"] = value.Value;
+		}
+	}
+
+	/// <summary>首页内置卡片按 id 记顺序，前缀 - 表示隐藏。与布局扩展的文档无关。</summary>
+	public List<string> GetHomeCards()
+	{
+		var ids = new List<string>();
+		foreach (object item in Py.ListOr(_node.Get("home_cards")))
+			if (item is string id) ids.Add(id);
+		return ids;
+	}
+
+	public void SetHomeCards(List<string> ids)
+	{
+		if (ids.Count == 0) _node.Remove("home_cards");
+		else _node["home_cards"] = ids.ConvertAll(id => (object)id);
+	}
+
 	// ———————————————————————— 分组折叠态 ————————————————————————
 
 	/// <summary>读折叠态;没记过或值不是布尔(手改坏 JSON)→ 用默认值。</summary>

@@ -43,6 +43,9 @@
     <ProjectReference Include="../../../extensions/tipcl.layout/wpf/TipCL.Layout.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <ProjectReference Include="../../../extensions/tipcl.timemachine/wpf/TipCL.TimeMachine.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <ProjectReference Include="../../../extensions/tipcl.wallpaper/wpf/TipCL.Wallpaper.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.timed-wallpaper/wpf/TipCL.TimedWallpaper.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.instance-icons/wpf/TipCL.InstanceIcons.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.simple-layout/wpf/TipCL.SimpleLayout.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <Compile Include="../../../tests/TipCL.Tests/Core/McpReaderTests.cs" Link="McpReaderTests.cs" />
     <ProjectReference Include="../../../extensions/tipcl.mcp/wpf/TipCL.Mcp.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <ProjectReference Include="../../../extensions/tipcl.phone-sync/wpf/TipCL.PhoneSync.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />

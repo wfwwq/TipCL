@@ -23,6 +23,9 @@ public partial class App : Application
         // --smoke 走 SetupWithoutStarting(),此时没有 classic desktop lifetime,
         // 放进 if 里就覆盖不到无头截图路径,本项修复也就无法自证)。
         TipCL.Core.Launcher.I18nCore.InitLanguage();
+        TipCL.App.Common.TimedWallpaper.EnsureRegistered();
+        TipCL.ExtensionUi.InstanceIcons.EnsureRegistered();
+        TipCL.ExtensionUi.ServiceSlot.EnsureRegistered();
 
         // R32-LINT:接线部件内容工厂(自建块 custom:<widgetId> / 插件块 plugin:...)。
         // 对齐 Windows 真源 windos/src/TipCL/App.xaml.cs:94 —— 在 I18n.Init 之后、

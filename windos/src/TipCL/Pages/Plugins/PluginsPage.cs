@@ -70,6 +70,7 @@ public sealed partial class PluginsPage : PageBase
 			menu.IsOpen = true;
 		};
 		Grid head = Ui.G(null, "*,Auto");
+		TipCL.Presentation.SimpleLayoutHost.Bind(head, "extensions.tabs", _tMarket, _tInstalled);
 		head.Margin = new Thickness(22.0, 16.0, 22.0, 12.0);
 		head.Add(new Border
 		{
@@ -114,7 +115,7 @@ public sealed partial class PluginsPage : PageBase
 			Columns = 3,
 			Margin = new Thickness(15.0, 0.0, 15.0, 16.0)
 		};
-		_installedView = Ui.Scroll(_installedHost);
+		_installedView = Ui.Scroll(InstalledContent());
 		_marketHost = Ui.V(10.0);
 		BuildMarketChrome();
 		if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) BuildDev();
@@ -182,6 +183,7 @@ public sealed partial class PluginsPage : PageBase
 		{
 		case Tab.Installed:
 			_body.Content = _installedView;
+			RenderInstalled();
 			break;
 		case Tab.Market:
 			_body.Content = _marketView;

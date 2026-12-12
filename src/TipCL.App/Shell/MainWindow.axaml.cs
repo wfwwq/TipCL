@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        TipCL.Presentation.SimpleLayoutHost.Connect(this);
         // 全局快捷键（对齐 Windows MainWindow.PreviewKeyDown += OnShortcut，
         // windos/src/TipCL/MainWindow.xaml.cs:279）。挂 Tunnel 阶段 = WinForms 的 PreviewKeyDown：
         // 页面里的输入框/按钮也监听 KeyDown，冒泡阶段再抢就晚了。

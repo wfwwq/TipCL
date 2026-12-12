@@ -73,7 +73,7 @@ public sealed partial class PluginsPage
                 Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? I18nCore.Tr("开发文件夹不存在：") + rec.DevPath : I18nCore.Tr("扩展目录缺失"),
             });
         }
-        _installed = list;
+        _installed = LegacyRows(list);
         ApplyMarketBadges();
         await Dispatcher.UIThread.InvokeAsync(RenderInstalled);
         // 已经读过市场索引就顺带标上「有更新」;没读过就后台读一次(失败静默,不影响已安装列表)
@@ -199,24 +199,6 @@ public sealed partial class PluginsPage
         }
     }
 
-    private void RenderInstalled()
-    {
-        _installedHost.Children.Clear();
-        // R32-LINSPLIT:分栏(设计 §2.3 第 10 处)已安装网格列数进布局文档 pages["plugins"].cols
-        // (只在页面声明 mode=grid 时生效;现状 3 列保持不变,写入方是 L2/L5 的网格编辑)。
-        // 与 Windows `PluginsPage.Installed.cs:43` 同一口径、同一回落值。
-        _installedHost.Columns = (_installed.Count == 0) ? 1 : SplitRatioStore.PageColumns("plugins", 3, 1, 6);
-        if (_installed.Count == 0)
-        {
-            _installedHost.Children.Add(U.Empty("◇", I18nCore.Tr("还没有安装扩展"), I18nCore.Tr("去扩展市场看看，或者把扩展 zip 拖进这个页面。")));
-            return;
-        }
-        foreach (PluginInfo p in _installed.OrderBy(x => x.DisplayName, StringComparer.CurrentCulture))
-        {
-            _installedHost.Children.Add(InstalledCard(p));
-        }
-    }
-
     private static Border StateBadge(PluginInfo p)
     {
         if (!p.Enabled && p.State != "restart_required")
@@ -227,7 +209,7 @@ public sealed partial class PluginsPage
         {
             "running" => U.Tag(I18nCore.Tr("运行中"), "B.Ok", "B.AccentSoft"),
             "error" => U.Tag(I18nCore.Tr("出错"), "B.Danger", "B.DangerSoft"),
-            "restart_required" => U.Tag(I18nCore.Tr("重启后生效"), "B.Warn", "B.WarnSoft"),
+            "restart_required" => U.Tag(I18nCore.Tr("需重启"), "B.Warn", "B.WarnSoft"),
             "loading" => U.Tag(I18nCore.Tr("加载中"), "B.Info", "B.InfoSoft"),
             "stopped" => U.Tag(I18nCore.Tr("已停止")),
             _ => U.Tag(p.State.Length > 0 ? p.State : I18nCore.Tr("未知")),
@@ -387,6 +369,12 @@ public sealed partial class PluginsPage
             p.Runtime == "dotnet" ? U.Tag(".NET") : null).VCenter(), 0);
         foot.Add(moreBtn.VCenter(), 0, 1);
         var body = U.V(0, top, desc, foot);
+        if (p.Enabled && p.State == "running" && p.Runtime == "node" && p.Error.Length == 0)
+        {
+            var reload = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            AddReloadControl(reload, p.Id, p.DisplayName, official: false);
+            body.Children.Add(reload);
+        }
         if (p.Error.Length > 0)
         {
             body.Children.Add(U.Txt(p.Error, 12, bold: false, "B.Danger").Wrap().Mk(0, 6, 0, 0));
@@ -396,6 +384,7 @@ public sealed partial class PluginsPage
         // UniformGrid 单元格会把子元素拉满整格高度；卡片要按内容自适应（贴效果图）
         card.VerticalAlignment = VerticalAlignment.Top;
         card.Margin = new Thickness(7);
+        TipCL.Presentation.SimpleLayoutHost.Bind(card, "extensions.card", desc);
         return card;
     }
 

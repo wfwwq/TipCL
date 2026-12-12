@@ -116,7 +116,7 @@ public sealed partial class PluginsPage
 		RenderMarket();
 	}
 
-	private Button InstallButton(MarketItem m)
+	private Button InstallButton(MarketItem m, bool fromCard = false)
 	{
 		if (m.Installed && !m.Updatable)
 		{
@@ -124,7 +124,7 @@ public sealed partial class PluginsPage
 			done.IsEnabled = false;
 			return done;
 		}
-		Button b = Ui.Btn(m.Updatable ? I18n.L("更新") : I18n.L("安装"), m.Updatable ? BtnKind.Soft : BtnKind.Primary, null, "\ue896");
+		Button b = Ui.Btn(m.Updatable ? I18n.L("更新") : I18n.L("安装"), m.Updatable ? BtnKind.Soft : BtnKind.Primary, null, fromCard ? null : "\ue896");
 		b.IsEnabled = !_taskPlugin.ContainsValue(m.Id);
 		b.Click += delegate
 		{
@@ -132,7 +132,11 @@ public sealed partial class PluginsPage
 			b.IsEnabled = false;
 			PageBase.Run(async () =>
 			{
-				try { await InstallFromMarketAsync(m, b); }
+				try
+				{
+					if (fromCard && (m.Verified || _allowUnverified) && !await ConfirmCardDownloadAsync(m)) return;
+					await InstallFromMarketAsync(m, b);
+				}
 				finally { b.IsEnabled = !_taskPlugin.ContainsValue(m.Id); }
 			}, m.Updatable ? I18n.L("更新失败") : I18n.L("安装失败"));
 		};

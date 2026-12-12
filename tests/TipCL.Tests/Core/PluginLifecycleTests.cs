@@ -51,6 +51,91 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.Throws<ValueError>(() => _manager.Execute(plan));
     }
 
+    private sealed class InMemoryTasks : IPluginTaskBackend
+    {
+        public void Start(string plugin, string taskId, string title, string detail, bool indeterminate, long total) { }
+        public void Progress(string plugin, string taskId, double? progress, long? done, long? total, string detail) { }
+        public void Finish(string plugin, string taskId, bool success, string message) { }
+        public void Cancelled(string plugin, string taskId) { }
+        public void CancelPending(string plugin, string taskId) { }
+    }
+
+    [Fact]
+    public void FileChangesAfterReviewRejectActivationWithoutSpawning()
+    {
+        Install(Source("1.0.0"));
+        Assert.False(_host.CanReload("sample"));
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        string script = Path.Combine(_host.Dirs.PluginDir("sample"), "main.js");
+        File.AppendAllText(script, "// changed after install");
+        var m = _host.Info("sample").Manifest;
+        Assert.Throws<ValueError>(() => _host.ApproveAndEnable("sample", m.Permissions));
+        Assert.True(_host.StateStore.Get("sample").RequiresConsent);
+        Assert.False(_host.Runtime.HostRunning);
+    }
+
+    [Theory]
+    [InlineData("isolated")]
+    [InlineData("shared")]
+    public void ReloadReviewedNodeReplacesOnlyAnIdleMatchingProcessAndRefreshesItsUi(string mode)
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return; // CI supplies Node 22+.
+        var source = Source("1.0.0");
+        File.WriteAllText(Path.Combine(source, "main.js"), """
+            module.exports = {
+              apply(ctx) {
+                ctx.ui.page({ id: 'panel', label: 'Panel ' + process.pid, view: 'panel.html' });
+                ctx.effect(() => () => ctx.logger.info('unmounted'), 'page');
+              }
+            };
+            """);
+        Install(source);
+        _manager.SetHostMode("sample", mode);
+        var m = _host.Info("sample").Manifest;
+        var started = _host.ApproveAndEnable("sample", m.Permissions);
+        Assert.True(_host.IsRunning("sample"), PyJson.Dumps(started));
+        string Label() => Py.S(((PyDict)Assert.Single(_host.UiContributions()).Get("spec")).Get("label"));
+        var old = _host.Runtime.CurrentHost("sample");
+        var label = Label();
+        // SDK notifications arrive on the host RPC queue. Only replace a genuinely idle
+        // instance, not one which is still dispatching its startup callbacks.
+        void WaitForIdle() => Assert.True(SpinWait.SpinUntil(() => _host.CanReload("sample"), TimeSpan.FromSeconds(3)));
+        WaitForIdle();
+
+        var tasks = _host.Runtime.Api.Tasks;
+        tasks.Backend = new InMemoryTasks();
+        var task = tasks.Start(m, PyDict.Of("title", "active task"));
+        Assert.False(_host.CanReload("sample"));
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        task["success"] = true;
+        tasks.Finish("sample", task);
+        Assert.Same(old, _host.Runtime.CurrentHost("sample"));
+
+        string script = Path.Combine(_host.Dirs.PluginDir("sample"), "main.js");
+        byte[] original = File.ReadAllBytes(script);
+        File.AppendAllText(script, "// file changed without review");
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        Assert.Equal(label, Label());
+        Assert.Same(old, _host.Runtime.CurrentHost("sample"));
+        File.WriteAllBytes(script, original);
+
+        Assert.True(Py.Truthy(_host.Reload("sample").Get("ok")));
+        Assert.False(old.Running);
+        Assert.True(old.ConfirmedStopped);
+        Assert.NotSame(old, _host.Runtime.CurrentHost("sample"));
+        Assert.NotEqual(label, Label());
+        Assert.Single(_host.Runtime.LoadedIds());
+        Assert.Single(_host.UiContributions());
+        WaitForIdle();
+        Assert.True(Py.Truthy(_host.Reload("sample").Get("ok")));
+        Assert.Single(_host.UiContributions());
+        _host.SetEnabled("sample", false);
+        Assert.False(_host.CanReload("sample"));
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        Assert.False(_host.IsRunning("sample"));
+        Assert.Empty(_host.UiContributions());
+    }
+
     [Fact]
     public void InstallationIsInertAndApprovalMustMatchReviewedVersionAndRights()
     {

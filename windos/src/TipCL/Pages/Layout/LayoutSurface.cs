@@ -149,6 +149,7 @@ internal sealed class DefaultLayout : ILayoutSurface
                 if (blocks[id].Content is { } content) list.Children.Add(content);
             scroll.Content = list;
         }
+        TipCL.Presentation.SimpleLayoutHost.Bind((FrameworkElement)scroll.Content!, "blocks:" + pageId);
     }
 
     public bool ScrollBy(int delta)

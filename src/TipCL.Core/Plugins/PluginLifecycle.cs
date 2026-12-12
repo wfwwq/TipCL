@@ -50,7 +50,7 @@ public sealed class PluginLifecycle
     internal static void ValidateId(string id)
     {
         if (!PluginManifest.IsValidId(id) || id.EndsWith('.') || id.Any(char.IsControl)
-            || ExtensionPack.Catalog().Any(p => p.Id == id))
+            || ExtensionPack.Catalog().Any(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)))
             throw new ValueError("Invalid or reserved extension id: " + id);
     }
 
@@ -59,6 +59,7 @@ public sealed class PluginLifecycle
         r.Enabled = false;
         r.Managed = r.RequiresConsent = true;
         r.ManifestHash = ManifestHash(m);
+        r.ContentHash = "";
         r.GrantedPermissions.Clear();
     }
 
@@ -80,6 +81,12 @@ public sealed class PluginLifecycle
             using var input = File.OpenRead(path);
             return Convert.ToHexString(SHA256.HashData(input));
         }
+        return ContentHash(path, token);
+    }
+
+    // Installed program files (including locked dependencies), not user data or secrets.
+    internal static string ContentHash(string path, CancellationToken token = default)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         static IEnumerable<string> Files(string dir, int depth)
         {
@@ -450,7 +457,7 @@ public sealed class PluginLifecycle
         }
     }
 
-    private IDisposable Acquire()
+    internal IDisposable Acquire()
     {
         Directory.CreateDirectory(_dirs.PluginsRoot);
         try { return new FileStream(Path.Combine(_dirs.PluginsRoot, ".management.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
@@ -584,7 +591,11 @@ public sealed class PluginLifecycle
                 var restored = PluginRecord.FromDict(id, record);
                 var manifest = PluginManifest.LoadDir(_dirs.PluginDir(id));
                 if (manifest.Id != id || manifest.Version != restored.Version) throw new ValueError("Invalid snapshot metadata.");
+                var content = ContentHash(_dirs.PluginDir(id));
+                if (restored.ContentHash.Length > 0 && restored.ContentHash != content)
+                    throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
                 RequireApproval(restored, manifest);
+                restored.ContentHash = content;
                 restored.PinnedVersion = "";
                 restored.HostMode = _store.Get(id)?.HostMode ?? "shared";
                 record = restored.ToDict();

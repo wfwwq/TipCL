@@ -129,8 +129,11 @@
         <TextBlock Text="T" Foreground="{DynamicResource B.OnLogo}" FontSize="12" FontWeight="ExtraBold"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
-      <TextBlock Text="TipCL" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"
+      <Grid>
+        <TextBlock x:Name="BrandName" Text="TipCL" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"
                  Foreground="{DynamicResource B.Ink}" />
+        <Border x:Name="LayoutModeSlot" />
+      </Grid>
     </StackPanel>
 
     <!-- 顶部 5 页签 -->

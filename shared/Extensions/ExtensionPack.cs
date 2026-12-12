@@ -112,6 +112,8 @@ internal sealed class VerifiedPack
     {
         // Bound input before allocating. Never parse an unrecognized zip, resolve a user-supplied
         // assembly path, or re-open the archive after validation (including on process restart).
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException(I18nCore.Tr("扩展包不能是链接。"));
         using var stream = File.OpenRead(path);
         if (stream.Length > MaxBytes) throw new InvalidDataException(I18nCore.Tr("扩展包超过 64 MiB。"));
         using var reader = new BinaryReader(stream);

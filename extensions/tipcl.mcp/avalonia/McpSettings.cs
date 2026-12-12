@@ -15,6 +15,7 @@ public sealed class McpSettings : Border
 {
     public McpSettings()
     {
+        TipCL.Core.Plugins.ServiceLifetime.Mcp.Connected = () => McpServer.Running;
         TipCL.App.Common.Ai.McpServerHost.Init();
         Child = UiClass.Card(UiClass.V(8,
             UiClass.Field("127.0.0.1", BuildMcpRow(), McpReader.Label(
@@ -89,6 +90,7 @@ public sealed class McpSettings : Border
         read.Name = "McpReaderButton";
         read.Click += async (_, _) =>
         {
+            using var activity = TipCL.Core.Plugins.ServiceLifetime.Mcp.Enter();
             read.IsEnabled = false;
             try
             {

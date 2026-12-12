@@ -96,6 +96,7 @@ public sealed class PluginInstaller
 
 		Directory.CreateDirectory(_dirs.StagingRoot);
 		string staging = Path.Combine(_dirs.StagingRoot, m.Id + "-" + Guid.NewGuid().ToString("N"));
+        string content;
 		TryDeleteDir(staging);
 		try
 		{
@@ -121,6 +122,7 @@ public sealed class PluginInstaller
                 NodeRuntime.InstallLockedDependencies(staging, inner.NpmRegistry, log, cancellation);
             }
             cancellation.ThrowIfCancellationRequested();
+            content = PluginLifecycle.ContentHash(staging, cancellation);
             // Persist the disabled state before exposing new code to a second launcher.
             _store.Update(m.Id, r => PluginLifecycle.RequireApproval(r, inner));
 
@@ -139,6 +141,7 @@ public sealed class PluginInstaller
 			r.Market = market ?? "";
 			r.DevPath = "";
 			PluginLifecycle.RequireApproval(r, m);
+            r.ContentHash = content;
 			r.Version = m.Version;
 			r.InstalledAt = NowText();
 		});

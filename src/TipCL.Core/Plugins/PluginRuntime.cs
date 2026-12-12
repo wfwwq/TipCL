@@ -17,7 +17,7 @@ namespace TipCL.Core.Plugins;
 /// Node 扩展运行时：共享宿主和可选的单扩展进程。
 /// 线程安全；回调都在别的线程上触发，订阅方自行调度。
 /// </summary>
-public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
+public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 {
 	/// <summary>宿主进程没有在 30 秒内完成 host.hello 就判死（Node 冷启动 + 杀软扫描的真实上界）。</summary>
 	public static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(30.0);
@@ -118,6 +118,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
         _isolated.Loaded = id => {
             var m = RequireManifest(id);
             lock (_lock) { _loaded.Add(id); _perms[id] = GrantedOf(m); }
+            RememberReceipt(id);
             RegisterManifestPresets(m);
             OnState(id, "running", "");
         };
@@ -209,6 +210,11 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	/// <summary>加载并启动一个 Node 扩展；host 没起来就先起（必要时下载便携版 Node）。</summary>
 	public PyDict Start(string id)
+    {
+        lock (_transition) return StartCore(id);
+    }
+
+    private PyDict StartCore(string id)
 	{
 		if (_disposed)
 		{
@@ -285,6 +291,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 				_wanted.Add(id);
 				_perms[id] = GrantedOf(m);
 			}
+            RememberReceipt(id);
 			RegisterManifestPresets(m);
 			OnState(id, "running", "");
 			return PyDict.Of("ok", true, "state", "running");
@@ -298,6 +305,11 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	/// <summary>卸载一个扩展（宿主不在跑就直接当已停）。</summary>
 	public PyDict Stop(string id)
+    {
+        lock (_transition) return StopCore(id);
+    }
+
+    private PyDict StopCore(string id)
 	{
         bool isolated = _isolated.Contains(id);
         _isolated.Stop(id);
@@ -307,6 +319,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			_wanted.Remove(id);
 			wasLoaded = _loaded.Remove(id);
+            _receipts.Remove(id);
 			_subs.Remove(id);
 			_perms.Remove(id);
 			h = _host;
@@ -698,6 +711,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			return OnHostHello(host, prm);
 		}
 		string plugin = Py.S(prm.Get("plugin"));
+        using var call = plugin.Length == 0 ? null : new Use(this, plugin, host, method != "log" && method != "host.ping");
         if (plugin.Length != 0 && (_isolated.Contains(plugin) || (!IsLoaded(plugin) && _store.Get(plugin)?.HostMode == "isolated"))
             && !ReferenceEquals(host, _isolated.For(plugin)))
             throw new PluginRpcException("permission_denied", "Wrong extension host.");
@@ -818,7 +832,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
         var record = _store.Get(m.Id);
         if (record?.Managed != true) return;
         if (!record.Enabled || record.RequiresConsent || m.Version != record.Version ||
-            PluginLifecycle.ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions))
+            PluginLifecycle.ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions)
+            || (record.ContentHash.Length != 0 && record.ContentHash != PluginLifecycle.ContentHash(_dirs.PluginDir(m.Id))))
             throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
         foreach (var dep in m.Dependencies)
             if (_store.Get(dep.Key)?.Enabled != true || !IsLoaded(dep.Key)
@@ -1102,9 +1117,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	PyDict IPluginHostApiHost.ReloadPlugin(string plugin)
 	{
-		// 真实重载 = unload + load（Stop 会清订阅/权限，Start 重新登记）
-		Stop(plugin);
-		return Start(plugin);
+        if (ReviewedReload == null) throw new ValueError(I18nCore.Tr("当前扩展无法重载。请确认启用状态或重启启动器。"));
+        return ReviewedReload(plugin);
 	}
 
 	void IPluginHostApiHost.LogPlugin(string plugin, string level, string text)
@@ -1130,6 +1144,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	{
 		return delegate(PyDict prm, CancellationToken ct)
 		{
+            using var operation = new Use(this, plugin);
 			NodeHostProcess h = CurrentHost(plugin) ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展工具无法执行"); // i18n:ignore(回给扩展的错误)
 			string callId = Py.S(prm.Get("callId"));
 			// 先通知宿主 abort、再取消这次 RPC:直接挂在同一个 token 上会撞顺序 ——
@@ -1174,6 +1189,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	{
 		return delegate(PyDict data, CancellationToken ct)
 		{
+            using var operation = new Use(this, plugin);
 			NodeHostProcess h = CurrentHost(plugin) ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展钩子无法执行"); // i18n:ignore(回给扩展的错误)
 			return h.Peer.Request("hook.invoke", PyDict.Of("plugin", plugin, "hook", hook, "data", data), PluginHooks.Timeout, ct);
 		};

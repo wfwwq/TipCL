@@ -91,6 +91,7 @@ public sealed class DownloadPage : PageBase
 		top.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.DownloadToolbar), task).VCenter(), 0, 1);
 		_shell.Add(top, 0);
 		_shell.Add(_host, 1);
+		TipCL.Presentation.SimpleLayoutHost.Bind(_shell, "download.sources", top, rail, segRail, _host, (FrameworkElement)top.Children[1]);
 		// R35 真机修复(win-fix2):编辑「下载」页时,编辑条要在**内容区顶部**(效果图 layout3.html .bodyA > .ebar),
 		// 不能夹在分类标签行和列表中间。编辑的只是「原版」这一栏的区块,编辑期间把分类标签行收起,完成后恢复。
 		_vanillaTop = top;
@@ -120,6 +121,7 @@ public sealed class DownloadPage : PageBase
 		Border card = Ui.Card(_list, 0.0);
 		card.Padding = new Thickness(0.0, 4.0, 0.0, 4.0);
 		card.Margin = new Thickness(22.0, 0.0, 22.0, 16.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(bar, "download.filters", _search, fs, card);
 		// 布局自定义：页边距仍由 bar/card 自管，宿主边距传 0 防叠加
 		_vanillaHost = new BlockHost("download", new List<BlockSpec>
 		{

@@ -180,6 +180,7 @@ public sealed partial class LaunchPage : PageBase
 		Visibility = Visibility.Collapsed
 	};
 
+	private bool _timedWallpaperVisible;
 	private readonly Grid _bgShade = new Grid
 	{
 		IsHitTestVisible = false,
@@ -476,6 +477,7 @@ public sealed partial class LaunchPage : PageBase
 		// 主区域(英雄区)也是组件区里的一项(LaunchZone.HeroType):内容 / 事件原样复用,
 		// 位置 / 尺寸 / 显示与否由组件区排版决定;进可视树的第一站还是页面根,加载后由 ZoneFill 搬进它的卡片
 		_hero = Ui.V(0.0, kicker, _titleRow, _chipRow, launchRow, statusRow);
+		TipCL.Presentation.SimpleLayoutHost.Bind(_hero, "home.hero", kicker, _titleRow, _chipRow, launchRow, statusRow);
 		_hero.HorizontalAlignment = HorizontalAlignment.Left;
 		_hero.VerticalAlignment = VerticalAlignment.Center;
 		_hero.Margin = new Thickness(0.0);
@@ -515,6 +517,12 @@ public sealed partial class LaunchPage : PageBase
 		root.ClipToBounds = true;
 		root.Background = Brushes.Transparent; // 没截图时英雄区空白处也要能接到右键
 		root.Children.Add(_bgImage);
+		root.Children.Add(TimedWallpaper.Background(visible =>
+		{
+			if (visible == _timedWallpaperVisible) return;
+			_timedWallpaperVisible = visible;
+			if (IsLoaded) ApplyHeroTone(_bgImage.Source != null);
+		}));
 		root.Children.Add(_bgShade);
 		root.Children.Add(_hero);
 		root.Children.Add(_newsCard);
@@ -618,8 +626,9 @@ public sealed partial class LaunchPage : PageBase
 
 	private void ApplyHeroTone(bool onImage)
 	{
+		Visibility v = (onImage && !_timedWallpaperVisible ? Visibility.Visible : Visibility.Collapsed);
+		onImage |= _timedWallpaperVisible;
 		_onImage = onImage;
-		Visibility v = (onImage ? Visibility.Visible : Visibility.Collapsed);
 		_bgImage.Visibility = v;
 		// 壁纸下可读性（需求 1.2 审计）：用户设了壁纸时主区文字原来走深色（B.Ink）直接压在壁纸上，
 		// 浅色/花哨壁纸下看不清。现在有壁纸也按「在图上」处理：白字 + 标题阴影 + 左侧/底部渐变遮罩。
@@ -659,7 +668,7 @@ public sealed partial class LaunchPage : PageBase
 		_launchGlow.Opacity = (onImage ? 0.45 : 0.3);
 		ZoneToneAll();
 #if IMMERSIVE || PREMIUM
-		SyncImmersive(onImage);
+		SyncImmersive(onImage && !_timedWallpaperVisible);
 #endif
 	}
 
@@ -701,7 +710,7 @@ public sealed partial class LaunchPage : PageBase
 				root.Children.Remove(_bgImage);
 				root.Children.Remove(_bgShade);
 				root.Children.Insert(0, _bgImage);
-				root.Children.Insert(1, _bgShade);
+				root.Children.Insert(2, _bgShade); // Timed wallpaper is between the screenshot and shade.
 				win.PageWash.Opacity = 1.0;
 				GlassTopBar(win.TopBar, on: false);
 			}

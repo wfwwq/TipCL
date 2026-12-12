@@ -47,8 +47,11 @@ public sealed partial class ExtensionPackTests : IDisposable
     public void CleanHomeHasNoActivePackOrStateEvenIfLegacyPluginUsesSameId()
     {
         var catalog = ExtensionPack.Catalog();
-        Assert.Equal(6, catalog.Count);
-        Assert.Equal(6, catalog.Select(x => x.Id).Distinct().Count());
+        var ids = new[] {
+            ExtensionPacks.TimeMachine, ExtensionPacks.Layout, ExtensionPacks.Wallpaper, ExtensionPacks.DevTools,
+            ExtensionPacks.Mcp, ExtensionPacks.PhoneSync, ExtensionPacks.SimpleLayout, ExtensionPacks.TimedWallpaper, ExtensionPacks.InstanceIcons
+        };
+        Assert.Equal(ids.OrderBy(v => v), catalog.Select(x => x.Id).OrderBy(v => v));
         var dirs = new PluginDirs(_home);
         File.WriteAllText(dirs.StateFile, "{\"plugins\":{\"tipcl.wallpaper\":{\"enabled\":true}}}");
         var store = new ExtensionPackStore(dirs, catalog);

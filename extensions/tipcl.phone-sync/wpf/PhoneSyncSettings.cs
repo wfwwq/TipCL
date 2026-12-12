@@ -9,7 +9,11 @@ namespace TipCL.Pages;
 
 public sealed class PhoneSyncSettings : Border
 {
-	public PhoneSyncSettings() => Child = BuildPhoneSyncCard();
+	public PhoneSyncSettings()
+    {
+        TipCL.Core.Plugins.ServiceLifetime.Phone.Connected = () => PhoneLink.Current != null;
+        Child = BuildPhoneSyncCard();
+    }
 
 	/// <summary>设置页「手机同步」卡片：填手机地址（或 USB）、输入配对码连接，然后打开同步面板。</summary>
 	private Border BuildPhoneSyncCard()
@@ -28,6 +32,7 @@ public sealed class PhoneSyncSettings : Border
 		}
 		async Task Connect(Func<PhoneClient.Info> f)
 		{
+			using var activity = TipCL.Core.Plugins.ServiceLifetime.Phone.Enter();
 			if (code.Password.Trim().Length == 0)
 			{
 				Refresh(I18n.L("请输入手机上显示的 6 位配对码"));

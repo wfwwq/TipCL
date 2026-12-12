@@ -426,6 +426,13 @@ public static class LaunchZone
 	/// (界面传页面能看见的行数,组件区不受它限制:要更多行就加高 + 滚动)。
 	/// </summary>
 	public static ZonePack Pack(IReadOnlyList<ZoneItem> list, int cols, int rows, int fillRows)
+		=> Pack(list, cols, rows, fillRows, ordered: false);
+
+	/// <summary>基础排列：不让后面的小卡片回填到前面大卡片之前的空位，拖拽布局仍按原算法。</summary>
+	public static ZonePack PackHome(IReadOnlyList<ZoneItem> list, int cols, int fillRows)
+		=> Pack(list, cols, MaxFitRows, fillRows, ordered: true);
+
+	private static ZonePack Pack(IReadOnlyList<ZoneItem> list, int cols, int rows, int fillRows, bool ordered)
 	{
 		ZonePack pack = new ZonePack();
 		bool[] used = new bool[Math.Max(1, cols * rows)];
@@ -459,6 +466,7 @@ public static class LaunchZone
 				pack.Over.Add(it.Id);
 			}
 		}
+		int firstRow = 0;
 		// 2) 没有坐标的项:按顺序找首个能放下的位置(先行后列)
 		foreach (ZoneItem it in list)
 		{
@@ -470,13 +478,14 @@ public static class LaunchZone
 			int w = ItemCols(it, eff, cols);
 			int h = Math.Min(ItemRows(it, eff, fillRows), Math.Max(1, rows));
 			bool ok = false;
-			for (int y = 0; y <= rows - h && !ok; y++)
+			for (int y = firstRow; y <= rows - h && !ok; y++)
 			{
 				for (int x = 0; x <= cols - w && !ok; x++)
 				{
 					if (Fits(used, cols, x, y, w, h))
 					{
 						Mark(used, cols, x, y, w, h);
+						if (ordered) firstRow = y;
 						pack.Out[it.Id] = new ZoneRect { X = x, Y = y, W = w, H = h, Eff = eff };
 						ok = true;
 					}
@@ -589,6 +598,20 @@ public static class LaunchZone
 		int y = Math.Max(0, it.Y ?? 0);
 		string eff = (it.Type == HeroType) ? HeroSize(it.Size) : EffFromDims(w, h);
 		return new ZoneRect { X = x, Y = y, W = w, H = h, Eff = eff };
+	}
+
+	public static List<ZoneItem> HomeCards(IEnumerable<string>? saved)
+	{
+		var defaults = Defaults();
+		var cards = new HomeCardOptions(defaults.Skip(1).Select(i => (i.Type, i.Type, true)), saved);
+		var items = new List<ZoneItem> { defaults[0] };
+		foreach (var card in cards.Cards)
+		{
+			var item = defaults.Single(i => i.Type == card.Id);
+			item.Hidden = !card.Visible;
+			items.Add(item);
+		}
+		return items;
 	}
 
 	/// <summary>效果图默认:主区域(宽)+ 本周游戏时长 4×2 + 服务器 2×1 + 快捷入口 2×1。</summary>

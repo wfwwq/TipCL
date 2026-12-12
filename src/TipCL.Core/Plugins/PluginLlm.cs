@@ -24,6 +24,8 @@ public sealed class PluginLlm
 	/// <summary>正在跑的请求数（诊断/测试用）。</summary>
 	public int ActiveCount => _active.Count;
 
+    internal bool Busy(string id) => _active.Keys.Any(k => k.StartsWith(id + "\n", StringComparison.Ordinal));
+
 	public static string DefaultProviderId => "tipcl";
 
 	/// <summary>providers 列表：只有 tipcl（Linux 侧没有额外供应商注册表）。不含任何密钥字段。</summary>

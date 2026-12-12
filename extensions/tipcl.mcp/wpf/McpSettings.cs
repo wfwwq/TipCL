@@ -12,6 +12,7 @@ public sealed class McpSettings : Border
 
 	public McpSettings()
 	{
+		TipCL.Core.Plugins.ServiceLifetime.Mcp.Connected = () => McpServer.Running;
 		McpServer.Backend = BridgeHost.LocalBackend;
 		if (!_initialized)
 		{
@@ -65,6 +66,7 @@ public sealed class McpSettings : Border
 		read.Name = "McpReaderButton";
 		read.Click += async (_, _) =>
 		{
+			using var activity = TipCL.Core.Plugins.ServiceLifetime.Mcp.Enter();
 			read.IsEnabled = false;
 			try
 			{

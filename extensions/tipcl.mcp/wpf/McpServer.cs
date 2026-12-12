@@ -150,6 +150,7 @@ public static class McpServer
 
 	private static void Handle(TcpClient client)
 	{
+		using var activity = TipCL.Core.Plugins.ServiceLifetime.Mcp.Enter();
 		using (client)
 		{
 			try

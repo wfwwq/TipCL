@@ -140,7 +140,7 @@ public sealed partial class PluginsPage
         });
     }
 
-    private Button InstallButton(MarketItem m)
+    private Button InstallButton(MarketItem m, bool fromCard = false)
     {
         if (m.Installed && (!m.Updatable || !string.IsNullOrEmpty(_store.Get(m.Id)?.PinnedVersion)))
         {
@@ -153,7 +153,11 @@ public sealed partial class PluginsPage
         {
             if (!b.IsEnabled) return;
             b.IsEnabled = false;
-            try { await InstallFromMarketAsync(m, owner: TopLevel.GetTopLevel(b) as Window); }
+            try
+            {
+                if (fromCard && (m.Verified || PluginMarket.AllowUnverified()) && !await ConfirmCardDownloadAsync(m)) return;
+                await InstallFromMarketAsync(m, owner: TopLevel.GetTopLevel(b) as Window);
+            }
             finally { b.IsEnabled = true; }
         };
         if (m.Updatable && m.InstalledVersion.Length > 0)

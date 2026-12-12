@@ -131,6 +131,7 @@ public sealed class DownloadPage : PageBase
         var card = UiClass.Card(_list, 0);
         card.Padding = new Thickness(0, 4, 0, 4);
         card.Margin = new Thickness(22, 0, 22, 16);
+        TipCL.Presentation.SimpleLayoutHost.Bind(bar, "download.filters", _search, fs, card);
         // [R32-LINMORE] 规格 §2.1-1:原版分段的「筛选行 + 列表卡」改成区块宿主 BlockHost("download")。
         // contentMargin 传 0:bar.Margin=(22,0,22,2)、card.Margin=(22,0,22,16) 已自管页边距,
         // 传默认 pad 会双倍留白(Windows DownloadPage:111/115 注释同一理由)。
@@ -144,6 +145,7 @@ public sealed class DownloadPage : PageBase
         _shell = UiClass.G("Auto,*");
         _shell.Add(top, 0);
         _shell.Add(_host, 1);
+        TipCL.Presentation.SimpleLayoutHost.Bind(_shell, "download.sources", top, rail, segRail, _host, top.Children[1]);
         Body = _shell;
 
         TaskStore.Added += _ => Dispatcher.UIThread.Post(SyncTasks);

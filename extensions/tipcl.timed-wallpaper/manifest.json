@@ -1,0 +1,19 @@
+{
+  "id": "tipcl.timed-wallpaper",
+  "name": "分时壁纸",
+  "nameEn": "Timed wallpaper",
+  "description": "按本机时间切换白天和夜间的启动页壁纸，可自选本地图片。",
+  "descriptionEn": "Switch launch backgrounds by local time with your own day and night images.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.4.0 <2.0.0"
+  },
+  "platforms": ["windows", "linux", "macos"],
+  "assembly": "TipCL.TimedWallpaper",
+  "capabilities": ["ui.appearance"],
+  "entryPoints": {
+    "avalonia": ["TipCL.Extensions.TimedWallpaperFeature"],
+    "wpf": ["TipCL.Extensions.TimedWallpaperFeature"]
+  }
+}

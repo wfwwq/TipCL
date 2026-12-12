@@ -78,7 +78,7 @@ def preview_push(env):
     return (env.get("GITHUB_ACTIONS") == "true"
             and env.get("GITHUB_REPOSITORY") == "wfwwq/TipCL"
             and env.get("GITHUB_EVENT_NAME") == "push"
-            and env.get("GITHUB_REF") == "refs/heads/refactor/optional-extensions"
+            and env.get("GITHUB_REF") == "refs/heads/refactor/desktop-ui-followups"
             and re.fullmatch("[0-9a-f]{40}", env.get("GITHUB_SHA", "")) is not None
             and re.fullmatch("[1-9][0-9]{0,19}", env.get("GITHUB_RUN_ID", "")) is not None)
 
@@ -100,8 +100,8 @@ def main():
     product = ElementTree.parse(ROOT / "src/TipCL.App/TipCL.App.csproj").findtext("PropertyGroup/Version")
     if args.release_tag and args.release_tag != "v" + product:
         parser.error("Release tag does not match the launcher version")
-    # Never point a new product version at the archived 1.3 preview distribution.
-    preview = args.preview or (product == "1.3.0" and not args.release_tag and preview_push(os.environ))
+    # Only opt in for this reviewed post-1.4 preview. A tag or another branch cannot opt in implicitly.
+    preview = args.preview or (product == "1.4.0" and not args.release_tag and preview_push(os.environ))
     host = (ROOT / "windos/src/TipCL/TipCL.csproj" if target == "wpf"
             else ROOT / "src/TipCL.App/TipCL.App.csproj")
     core = host.parent if target == "wpf" else ROOT / "src/TipCL.Core"

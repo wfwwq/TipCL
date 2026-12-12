@@ -131,6 +131,9 @@ public partial class App : Application
 		}
 		InitPlatform();
 		I18n.Init(e.Args);
+		TipCL.Services.TimedWallpaper.EnsureRegistered();
+		TipCL.ExtensionUi.InstanceIcons.EnsureRegistered();
+		TipCL.ExtensionUi.ServiceSlot.EnsureRegistered();
 		// L6:注册自建区块 / 插件区块的内容工厂(显式调用,不用 ModuleInitializer)
 		TipCL.Pages.Layout.LayoutExtension.Open()?.RegisterWidgets();
 		// P1:把 v1 写通(<数据目录>/ui_page_layouts.json)的注入缝装配给 Core 的 LayoutStoreV2 ——

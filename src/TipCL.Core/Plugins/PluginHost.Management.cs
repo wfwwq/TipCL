@@ -19,6 +19,8 @@ public sealed partial class PluginHost
                     || approved.ManifestHash != PluginLifecycle.ManifestHash(m)))
                 || grantedPermissions == null || !new HashSet<string>(m.Permissions).SetEquals(grantedPermissions))
                 throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            if (approved?.ContentHash.Length > 0 && approved.ContentHash != PluginLifecycle.ContentHash(_dirs.PluginDir(id)))
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             foreach (var dependency in m.Dependencies)
                 if (_store.Get(dependency.Key)?.Enabled != true || !IsRunning(dependency.Key)
                     || !SemVer.Satisfies(_store.Get(dependency.Key).Version, dependency.Value))

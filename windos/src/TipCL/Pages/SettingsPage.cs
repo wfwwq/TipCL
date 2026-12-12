@@ -522,14 +522,6 @@ public sealed partial class SettingsPage : PageBase
 		};
 		_aiKey.Tag = "sk-…";
 		_aiBase.Tag = "https://api.openai.com/v1";
-		_aiBase.LostFocus += delegate
-		{
-			AutoFetchAiModels();
-		};
-		_aiKey.LostFocus += delegate
-		{
-			AutoFetchAiModels();
-		};
 		_cfReset = Ui.Btn(I18n.L("恢复内置"), BtnKind.Chip, delegate
 		{
 			_cfClear = true;
@@ -602,7 +594,7 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(RecommendAsync, I18n.L("检测失败"));
 		}, "\ue945");
-		Border border = Ui.Card(Rows(Ui.Field(I18n.L("深色模式"), _dark, I18n.L("立即生效")), Ui.Field(I18n.L("主题色"), _swatches, I18n.L("点一下就换")), Ui.Field(I18n.L("界面背景"), _bg, I18n.L("预设色调，立即生效")), Ui.Field(I18n.L("界面动画"), _motion, I18n.L("换页、进度条、悬浮动效")), Ui.Field(I18n.L("下载飞入动画"), _fly, I18n.L("安装时飞入底部任务条")), Ui.Field(I18n.L("飞入动画时长"), SliderRow(_flyDur, _flyDurLbl), I18n.L("毫秒，建议 400–800"))));
+		Border border = Ui.Card(Rows(SearchField(SearchLabel.Tr("深色模式", "dark mode night 深色主题 暗色 夜间 黑色"), _dark, I18n.L("立即生效")), SearchField(SearchLabel.Tr("主题色", "accent color colour 配色"), _swatches, I18n.L("点一下就换")), SearchField(SearchLabel.Tr("界面背景"), _bg, I18n.L("预设色调，立即生效")), SearchField(SearchLabel.Tr("界面动画", "motion animations 动效"), _motion, I18n.L("换页、进度条、悬浮动效")), SearchField(SearchLabel.Tr("下载飞入动画"), _fly, I18n.L("安装时飞入底部任务条")), SearchField(SearchLabel.Tr("飞入动画时长"), SliderRow(_flyDur, _flyDurLbl), I18n.L("毫秒，建议 400–800"))));
 		_bgInterval.ValueChanged += delegate(object _, RoutedPropertyChangedEventArgs<double> e)
 		{
 			_bgIntervalLbl.Text = I18n.L("{0} 分钟", (int)e.NewValue);
@@ -716,8 +708,8 @@ public sealed partial class SettingsPage : PageBase
 			};
 			bgThumbs.Children.Add(thumb);
 		}
-		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), Rows(Wallpaper.Dynamic?.Settings(_bgInfo) ?? new Grid { Visibility = Visibility.Collapsed }, Ui.Field(I18n.L("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), Ui.Field(I18n.L("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), Ui.Field(I18n.L("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), Ui.Field(I18n.L("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), Ui.Field(I18n.L("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), Ui.Field(I18n.L("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), Ui.Field(I18n.L("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
-		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(Ui.Field(I18n.L("已保存"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
+		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), TrackSearchPanel(SearchLabel.Tr("分时壁纸", "timed wallpaper"), TimedWallpaper.Settings()), Rows(Wallpaper.Dynamic?.Settings(_bgInfo) ?? new Grid { Visibility = Visibility.Collapsed }, SearchField(SearchLabel.Tr("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), SearchField(SearchLabel.Tr("壁纸文件", "图片 视频 background image wallpaper"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), SearchField(SearchLabel.Tr("轮播文件夹", "slideshow directory 壁纸目录"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), SearchField(SearchLabel.Tr("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), SearchField(SearchLabel.Tr("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), SearchField(SearchLabel.Tr("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), SearchField(SearchLabel.Tr("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
+		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(SearchField(SearchLabel.Tr("已保存", "保存为主题包 导入 导出 load import export"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
 		{
 			PageBase.Run(SaveThemeAsync, I18n.L("保存失败"));
 		}, "\ue74e"), Ui.Btn(I18n.L("加载"), BtnKind.Chip, delegate
@@ -733,14 +725,14 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(ExportThemeAsync, I18n.L("导出失败"));
 		}, "\uede1")))), _themeInfo));
-		Border border4 = Ui.Card(Rows(Ui.Field(I18n.L("下载并发线程数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), Ui.Field(I18n.L("单文件分片数"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), Ui.Field(I18n.L("文件下载源"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), Ui.Field(I18n.L("社区资源源"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), Ui.Field(I18n.L("跟随系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), Ui.Field(I18n.L("下载限速 (KB/s)"), _limit.Left(), I18n.L("0 表示不限制")), Ui.Field("CurseForge Key", SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
+		Border border4 = Ui.Card(Rows(SearchField(SearchLabel.Tr("下载并发线程数", "threads parallel concurrent downloads 并行 并发数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), SearchField(SearchLabel.Tr("单文件分片数", "segments chunks 分段"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), SearchField(SearchLabel.Tr("文件下载源", "source mirror BMCLAPI 镜像"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), SearchField(SearchLabel.Tr("社区资源源", "community MCIM mods 模组 整合包 资源镜像"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), SearchField(SearchLabel.Tr("跟随系统代理", "network proxy http 系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), SearchField(SearchLabel.Tr("下载限速 (KB/s)", "speed limit bandwidth 下载速度 带宽"), _limit.Left(), I18n.L("0 表示不限制")), SearchField(SearchLabel.Tr("CurseForge Key", "curseforge api key cf key 密钥"), SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
 		// 需求 3：启动的游戏默认中文（GameLang，键 game_default_lang_auto，默认开）
 		CheckBox gameLangSw = Ui.Switch(TipCL.Core.Launcher.GameLang.Enabled);
 		gameLangSw.Click += delegate
 		{
 			SaveLocalBool(TipCL.Core.Launcher.GameLang.ConfigKey, gameLangSw.IsChecked == true);
 		};
-		Grid gameLangRow = Ui.Field(I18n.L("游戏默认中文"), gameLangSw, I18n.L("启动时游戏还没选过语言就自动设为简体中文，不用再进游戏设置；已选过的语言不会被改"));
+		Grid gameLangRow = SearchField(SearchLabel.Tr("游戏默认中文"), gameLangSw, I18n.L("启动时游戏还没选过语言就自动设为简体中文，不用再进游戏设置；已选过的语言不会被改"));
 		// 需求 9：时光机 AI 识别与命名的镜像开关（与存档管理顶部那颗读写同一个键 timemachine.ai_naming）
 		var timeline = TipCL.Core.Launcher.PlayerPack.Timeline;
 		CheckBox tmAiSw = Ui.Switch(timeline?.AiNaming == true);
@@ -748,24 +740,24 @@ public sealed partial class SettingsPage : PageBase
 		{
 			SaveLocalBool("timemachine.ai_naming", tmAiSw.IsChecked == true);
 		};
-		Grid tmAiRow = Ui.Field(I18n.L("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
+		Grid tmAiRow = SearchField(SearchLabel.Tr("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
 		if (timeline == null) tmAiRow.Visibility = Visibility.Collapsed;
-		Border border5 = Ui.Card(Rows(gameLangRow, Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
-		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", Ui.Field(I18n.L("应用数据"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
-		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
-		Grid aiKeyRow = Ui.Field("API Key", SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
-		Grid aiModelRow = Ui.Field(I18n.L("模型"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
-		Grid aiCtxRow = Ui.Field(I18n.L("上下文窗口(token)"), Ui.H(8.0, _aiCtx, _aiCtxNote.VCenter()), I18n.L("窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改"));
-		Grid aiFallbackRow = Ui.Field(I18n.L("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
-		Grid aiMaxTokRow = Ui.Field(I18n.L("输出上限(token)"), _aiMaxTok, I18n.L("默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048"));
+		Border border5 = Ui.Card(Rows(gameLangRow, SearchField(SearchLabel.Tr("游戏目录", "game directory minecraft folder 路径 实例目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), SearchField(SearchLabel.Tr("默认内存", "ram memory heap xmx 分配内存 JVM"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), SearchField(SearchLabel.Tr("默认分辨率", "screen resolution width height 宽度 高度"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), SearchField(SearchLabel.Tr("默认实例", "default instance"), _inst, I18n.L("安装与启动缺省使用的实例")), SearchField(SearchLabel.Tr("新版本默认隔离", "isolation 版本隔离 存档隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), SearchField(SearchLabel.Tr("内存回收器", "gc g1 zgc garbage collector 垃圾回收"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), SearchField(SearchLabel.Tr("默认游戏窗口", "window fullscreen 全屏"), _win, I18n.L("可被版本设置覆盖")), SearchField(SearchLabel.Tr("默认 JVM 参数", "jvm args arguments java 虚拟机参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), SearchField(SearchLabel.Tr("允许多开", "multi instance multiple games 多窗口"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
+		Border border6 = Ui.Card(Rows(SearchField(SearchLabel.Tr("共享 libraries", "libraries shared 依赖库"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), SearchField(SearchLabel.Tr("共享 assets 资源", "assets shared 资源文件"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), SearchField(SearchLabel.Tr("空间清理", "disk cleanup disk space 扫描"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", SearchField(SearchLabel.Tr("应用数据", "cache logs temporary 缓存 日志 临时文件"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
+		Grid aiBaseRow = SearchField(SearchLabel.Tr("端点地址", "api endpoint base url OpenAI 接口地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
+		Grid aiKeyRow = SearchField(SearchLabel.Tr("API Key", "token api key 密钥 令牌"), SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
+		Grid aiModelRow = SearchField(SearchLabel.Tr("模型", "model"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
+		Grid aiCtxRow = SearchField(SearchLabel.Tr("上下文窗口(token)"), Ui.H(8.0, _aiCtx, _aiCtxNote.VCenter()), I18n.L("窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改"));
+		Grid aiFallbackRow = SearchField(SearchLabel.Tr("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
+		Grid aiMaxTokRow = SearchField(SearchLabel.Tr("输出上限(token)"), _aiMaxTok, I18n.L("默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048"));
 		// 窗口行两种模式都显示(内置模式只读),输出上限行只在自定义模式暴露
 		_aiCustomRows.AddRange(new UIElement[5] { aiBaseRow, aiKeyRow, aiModelRow, aiMaxTokRow, aiFallbackRow });
 		// 内置线路只读状态行:两条内置线(国际出口走 CF、大陆出口走直连)按出口 IP 自动择优,
 		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
-		Grid aiLineRow = Ui.Field(I18n.L("内置网关"), _aiLine, I18n.L("自动"));
+		Grid aiLineRow = SearchField(SearchLabel.Tr("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
-		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(SearchField(SearchLabel.Tr("接入方式", "AI provider custom OpenAI 自定义 模式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, SearchField(SearchLabel.Tr("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
+		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性", "hide minimize 隐藏 最小化 启动后"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), SearchField(SearchLabel.Tr("启动页主页", "home page homepage 新闻"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页", "html 本地路径"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新", "auto update 检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言", "language locale english 中文 英文"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
 		}, "\ue7c1").Left(), I18n.L("目录、下载源、内存、隔离会再问一遍，最后一步还会指一遍容易错过的功能"))));
@@ -783,15 +775,28 @@ public sealed partial class SettingsPage : PageBase
 			new BlockSpec { Id = "ai", Title = I18n.L("AI 助手"), Content = Ui.V(10.0, Gt(I18n.L("AI 助手")), border7) },
 			new BlockSpec { Id = "memory", Title = I18n.L("记忆"), Content = Ui.V(10.0, Gt(I18n.L("记忆")), BuildMemoryCard()) },
 		};
-		if (AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.Mcp, "TipCL.Pages.McpSettings") is { } mcp)
-			generalBlocks.Add(new BlockSpec { Id = "mcp", Title = "MCP Server", Content = Ui.V(10.0, Gt("MCP Server"), mcp) });
-		if (AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.PhoneSync, "TipCL.Pages.PhoneSyncSettings") is { } phone)
-			generalBlocks.Add(new BlockSpec { Id = "phoneSync", Title = I18n.L("手机同步"), Content = Ui.V(10.0, Gt(I18n.L("手机同步")), phone) });
+		generalBlocks.Add(new BlockSpec
+		{
+		    Id = "mcp", Title = "MCP Server",
+		    Content = TrackSearchPanel(SearchLabel.Tr("MCP Server", "mcp https loopback"),
+		        new TipCL.ExtensionUi.ServiceSlot(ExtensionPacks.Mcp, () =>
+		            AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.Mcp, "TipCL.Pages.McpSettings") is { } view
+		                ? Ui.V(10.0, Gt("MCP Server"), view) : null))
+		});
+		generalBlocks.Add(new BlockSpec
+		{
+		    Id = "phoneSync", Title = I18n.L("手机同步"),
+		    Content = TrackSearchPanel(SearchLabel.Tr("手机同步", "phone sync usb adb"),
+		        new TipCL.ExtensionUi.ServiceSlot(ExtensionPacks.PhoneSync, () =>
+		            AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.PhoneSync, "TipCL.Pages.PhoneSyncSettings") is { } view
+		                ? Ui.V(10.0, Gt(I18n.L("手机同步")), view) : null))
+		});
 		_views[0] = new BlockHost("settings:general", generalBlocks).Root;
-		_views[3] = new BlockHost("settings:network", new List<BlockSpec>
+		var networkBlocks = new List<BlockSpec>
 		{
 			new BlockSpec { Id = "network", Title = I18n.L("下载与网络"), Content = Ui.V(10.0, PTitle(I18n.L("下载与网络")), Gt(I18n.L("下载")), border4) }
-		}).Root;
+		};
+		_views[3] = new BlockHost("settings:network", networkBlocks).Root;
 		// 反馈与关于视图顶层是 Grid 双行（上标题卡 + 下反馈页），不是纵向流：结构保持不动，
 		// 只把纵向可分的标题卡包成区块；边距仍由内部自管，宿主边距传 0 防叠加
 		Grid about = Ui.G("Auto,*");
@@ -834,8 +839,9 @@ public sealed partial class SettingsPage : PageBase
 		PageLayoutHost root = new PageLayoutHost("settings", "nav", new GridLength(168.0), new GridLength(1.0, GridUnitType.Star));
 		_view.Margin = new Thickness(-18.0, 0.0, 0.0, 0.0);
 		root.SetLeft(navPlate);
+		TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState);
 		root.SetRight(_view);
-		base.Content = root;
+		base.Content = WithSettingsSearch(root, generalBlocks, networkBlocks);
 		Select(0);
 		// dev-only:设置页导航只认 "settings",--shot 拍不到第 8 个视图「布局」;
 		// 环境变量恰好等于视图号时才生效,正常启动零影响(与 L1 的 TIPCL_DEV_LAYOUT_EDIT 同一套路)
@@ -896,6 +902,7 @@ public sealed partial class SettingsPage : PageBase
 	internal void Select(int i)
 	{
 		if (i == LayoutView && _layoutSettings == null) return;
+		ResetSearch(false);
 		_current = i;
 		for (int k = 0; k < _nav.Length; k++)
 		{
@@ -1114,7 +1121,7 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(() => RefreshAsync(force: false));
 		};
-		return Ui.Field(I18n.L("识图"), Ui.H(8.0, mode, detect.VCenter(), status.VCenter()), I18n.L("自动检测：先查公开模型能力库，查不到就发张小图实测；也可以手动指定"));
+		return SearchField(SearchLabel.Tr("识图"), Ui.H(8.0, mode, detect.VCenter(), status.VCenter()), I18n.L("自动检测：先查公开模型能力库，查不到就发张小图实测；也可以手动指定"));
 	}
 
 	/// <summary>设置 → AI 助手 → 记忆：列出 ai_memory.md 的全部条目，可编辑、删除、清空。</summary>
@@ -1619,7 +1626,16 @@ public sealed partial class SettingsPage : PageBase
 		{
 			item2.SelectionChanged += delegate { QueueSave(); };
 		}
-		_aiModel.LostFocus += delegate { QueueSave(); };
+		// Focusing a search result must not submit the model or trigger a network request.
+		bool modelEdited = false;
+		_aiModel.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+			new TextChangedEventHandler((_, _) => { if (!_sync && _aiModel.IsKeyboardFocusWithin) modelEdited = true; }));
+		_aiModel.LostFocus += delegate
+		{
+			if (!modelEdited) return;
+			modelEdited = false;
+			QueueSave();
+		};
 		foreach (Slider item3 in new Slider[7] { _flyDur, _threads, _segs, _mem, _bgInterval, _bgBlur, _bgDim })
 		{
 			item3.ValueChanged += delegate { QueueSave(); };
@@ -1627,7 +1643,15 @@ public sealed partial class SettingsPage : PageBase
 		// 文本框打字时不存，离开输入框（或回车）再存，免得存进半截路径
 		foreach (TextBox item4 in new TextBox[14] { _limit, _w, _h, _jvm, _homePath, _gameDir, _aiBase, _aiKey, _aiCtx, _aiMaxTok, _aiFallback, _cfKey, _bgPath, _bgFolder })
 		{
-			item4.LostFocus += delegate { QueueSave(); };
+			bool edited = false;
+			item4.TextChanged += delegate { if (!_sync && item4.IsKeyboardFocusWithin) edited = true; };
+			item4.LostFocus += delegate
+			{
+				if (!edited) return;
+				edited = false;
+				if (item4 == _aiBase || item4 == _aiKey) AutoFetchAiModels();
+				QueueSave();
+			};
 			item4.KeyDown += delegate(object _, System.Windows.Input.KeyEventArgs e)
 			{
 				if (e.Key == System.Windows.Input.Key.Return)

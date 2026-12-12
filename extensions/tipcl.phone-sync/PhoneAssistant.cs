@@ -23,6 +23,7 @@ internal sealed partial class PhoneAssistant : IPhoneAssistant
 
     public async Task<string> ReadAsync(CancellationToken ct)
     {
+        using var activity = ServiceLifetime.Phone.Enter();
         const string refused = "permission_denied";
         var client = PhoneLink.Current;
         if (!Paired || ct.IsCancellationRequested || client == null || Interlocked.Exchange(ref _request, 1) != 0)

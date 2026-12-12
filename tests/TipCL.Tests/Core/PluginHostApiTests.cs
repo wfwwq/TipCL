@@ -826,7 +826,13 @@ public class PluginHostApiTests
 		PluginRuntime rt = host.Runtime;
 		try
 		{
-			PyDict started = host.Start(id);
+            // The self-reload test exercises the same reviewed install and grants as production.
+            var maintenance = host.Management();
+            maintenance.Entries = () => new List<PyDict>();
+            using var plan = maintenance.PrepareLocal(env.Dirs.PluginDir(id));
+            maintenance.Execute(plan);
+            var activation = host.ApproveAndEnable(id, host.Info(id).Manifest.Permissions);
+            PyDict started = PyDict.Of("ok", host.IsRunning(id), "error", activation.Get("error"));
 			_out.WriteLine("start = " + PyJson.Dumps(started));
 			Assert.True(Py.Truthy(started.Get("ok")), Py.S(started.Get("error")));
 

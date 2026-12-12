@@ -109,6 +109,7 @@ public sealed partial class PluginsPage : PageBase
             }
         };
         var head = U.G(null, "*,Auto");
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "extensions.tabs", _tMarket, _tInstalled);
         head.Margin = new Thickness(22, 16, 22, 12);
         head.Add(new Border
         {
@@ -198,7 +199,7 @@ public sealed partial class PluginsPage : PageBase
         switch (tab)
         {
             case Tab.Installed:
-                _installedView ??= new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                _installedView ??= new ScrollViewer { Content = InstalledContent(), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
                 _body.Content = _installedView;
                 _ = LoadInstalledAsync();
                 break;
