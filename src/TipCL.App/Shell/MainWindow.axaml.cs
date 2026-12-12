@@ -5,7 +5,6 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
 using TipCL.App.Pages;
 using TipCL.App.Pages.Launch;
@@ -49,6 +48,9 @@ public partial class MainWindow : Window
         }
         catch { }
         SetDark(savedDark);
+        TipCL.App.Common.ThemeService.Apply(
+            TipCL.Core.Py.S(Config.CONFIG.Get("theme_color", TipCL.App.Common.ThemeService.DefaultAccent)),
+            TipCL.Core.Py.S(Config.CONFIG.Get("ui_bg_preset", "default")));
         Navigate("launch", instant: true);
         // 帧率角标(FPS,默认关):配置里 ui_show_fps 开着才可见;开关埋在设置页左导航栏底部。
         // 关着的时候只塞一个 IsVisible=false 的小 Border,不注册渲染回调、不参与布局 ⇒ 零开销。
@@ -528,11 +530,6 @@ public partial class MainWindow : Window
         // Ui.Res 都是 Application.Current 锚定的,**不挂这一层它们一律解析为 null**
         // (症状:启动按钮不变绿、绿点/下拉箭头不可见、卡片无底色)。
         TipCL.App.Ui.Ui.ApplyTheme(dark);
-        var merged = Resources.MergedDictionaries;
-        merged.Clear();
-        merged.Add(new ResourceInclude((Uri?)null) { Source = new Uri(dark
-            ? "avares://TipCL.App/Themes/Palette.Dark.axaml"
-            : "avares://TipCL.App/Themes/Palette.Light.axaml") });
         TitleBarHost.SyncThemeIndicator(dark);
     }
 

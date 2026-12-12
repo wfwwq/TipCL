@@ -6,7 +6,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
-using UiFacade = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Common;
 
@@ -42,13 +41,13 @@ public static class ToastHost
         Dispatcher.UIThread.Post(() => ShowCore(host, title, body, kind));
     }
 
-    private static IBrush KindBrush(ToastKind kind)
+    private static string KindBrushKey(ToastKind kind)
         => kind switch
         {
-            ToastKind.Success => UiFacade.Brush("B.Ok") ?? Brushes.Green,
-            ToastKind.Warning => UiFacade.Brush("B.Warn") ?? Brushes.Orange,
-            ToastKind.Error => UiFacade.Brush("B.Danger") ?? Brushes.Red,
-            _ => UiFacade.Brush("B.Accent") ?? Brushes.DodgerBlue,
+            ToastKind.Success => "B.Ok",
+            ToastKind.Warning => "B.Warn",
+            ToastKind.Error => "B.Danger",
+            _ => "B.Accent",
         };
 
     private static void ShowCore(TopLevel host, string title, string body, ToastKind kind)
@@ -58,7 +57,7 @@ public static class ToastHost
 
         var bar = new Border
         {
-            Background = KindBrush(kind),
+            [!Border.BackgroundProperty] = Res.Bind(KindBrushKey(kind)),
             CornerRadius = new CornerRadius(6),
             Width = 4,
             Margin = new Thickness(0, 0, 6, 0),
@@ -69,7 +68,7 @@ public static class ToastHost
             Text = title,
             FontWeight = FontWeight.Bold,
             FontSize = 13,
-            [!TextBlock.ForegroundProperty] = Res.Bind("B.OnAccentStrong"),
+            [!TextBlock.ForegroundProperty] = Res.Bind("B.Ink"),
         });
         if (!string.IsNullOrEmpty(body))
         {
@@ -80,7 +79,7 @@ public static class ToastHost
                 TextWrapping = TextWrapping.Wrap,
                 MaxWidth = 300,
                 Opacity = 0.85,
-                [!TextBlock.ForegroundProperty] = Res.Bind("B.OnAccentStrong"),
+                [!TextBlock.ForegroundProperty] = Res.Bind("B.InkSoft"),
             });
         }
         var card = new Border

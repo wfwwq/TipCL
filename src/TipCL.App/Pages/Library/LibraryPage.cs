@@ -140,29 +140,28 @@ public sealed class LibraryPage : PageBase
         var saves = U.Btn(I18nCore.Tr("存档管理"), BtnKind.Chip, (_, _) => Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_folder, ""), I18nCore.Tr("打开失败")));
         saves.Name = "OpenSaveManager";
         _search.TextChanged += (_, _) => RenderGroups();
-        var head = UiClass.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto,Auto");
+        // 右栏只有页面宽度的约 2/3：固定 Auto 列相加会把最后一个按钮挤出视口。
+        // 标题与操作分行；操作自然换行，保留按钮的完整点击区域和原主题。
+        var heading = new WrapPanel { Orientation = Orientation.Horizontal };
+        h2.VerticalAlignment = VerticalAlignment.Center;
+        _count.Margin = new Thickness(10, 0, 0, 0);
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        heading.Children.Add(h2);
+        heading.Children.Add(_count);
+
+        var toolbar = new WrapPanel { Name = "LibraryToolbar", Orientation = Orientation.Horizontal };
+        var libSlot = new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LibraryToolbar,
+            () => TipCL.Core.PyDict.Of("instance", _folder ?? ""));
+        foreach (Control control in new Control[] { _search, saves, detail, refresh, libSlot })
+        {
+            control.Margin = new Thickness(0, 0, 8, 6);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            toolbar.Children.Add(control);
+        }
         var subHead = UiClass.Txt(I18nCore.Tr("双击版本直接启动；行尾可收藏/删除/设置"), 12.5, fg: "B.InkMuted");
         subHead.TextWrapping = TextWrapping.Wrap;
-        head.Add(h2, 0, 0).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
-        _count.Margin = new Thickness(10, 0, 10, 0);
-        head.Add(_count, 0, 1);
-        // PLUGIN-UI-EXT：library.toolbar 挂载点占原来空着的 * 列，靠右贴着搜索框
-        var libSlot = new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LibraryToolbar, () => TipCL.Core.PyDict.Of("instance", _folder ?? "")) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 0) };
-        head.Add(libSlot, 0, 2);
-        head.Add(_search, 0, 3);
-        saves.Margin = new Thickness(8, 0, 0, 0);
-        detail.Margin = new Thickness(8, 0, 0, 0);   // 照 Windows:动作簇之间留 8
-        refresh.Margin = new Thickness(8, 0, 0, 0);
-        head.Add(saves, 0, 4);
-        head.Add(detail, 0, 5);
-        head.Add(refresh, 0, 6);
-        head.Add(subHead, 1, 0);
-        Grid.SetColumnSpan(subHead, 7);
-        saves.VerticalAlignment = VerticalAlignment.Center;
-        _count.VerticalAlignment = VerticalAlignment.Center;
-        _search.VerticalAlignment = VerticalAlignment.Center;
-        detail.VerticalAlignment = VerticalAlignment.Center;
-        refresh.VerticalAlignment = VerticalAlignment.Center;
+        var head = UiClass.V(4, heading, toolbar, subHead);
+        head.Name = "LibraryHeader";
         _empty.IsVisible = false;
 
         _rightCol = UiClass.V(12, head, _groupsHost, _empty);

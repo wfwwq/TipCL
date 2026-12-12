@@ -285,7 +285,7 @@
       <ControlTemplate>
         <Panel Width="40" Height="22">
           <Border Name="Tr" CornerRadius="11" Background="{DynamicResource B.Line}" />
-          <Border Name="TrOn" CornerRadius="11" Background="{DynamicResource B.Accent}" Opacity="0" />
+          <Border Name="TrOn" CornerRadius="11" Background="{DynamicResource B.AccentStrong}" Opacity="0" />
           <Border Name="Kn" Width="16" Height="16" CornerRadius="8" Background="#FFFFFFFF" HorizontalAlignment="Left" Margin="3,0,0,0" BoxShadow="0 1 3 0 #40000000" />
         </Panel>
       </ControlTemplate>
@@ -311,7 +311,8 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="{StaticResource CR.Ctl}" />
     <Setter Property="CaretBrush" Value="{DynamicResource B.Accent}" />
-    <Setter Property="SelectionBrush" Value="{DynamicResource B.Accent}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource B.AccentStrong}" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource B.OnAccentStrong}" />
     <Setter Property="Padding" Value="10,7" />
     <!-- 45 是 Windows 版输入框的实际渲染高度(库页/下载页实测);它的样式也写 32,但 WPF 文本宿主会再撑高约 13px -->
     <Setter Property="MinHeight" Value="45" />
@@ -331,6 +332,7 @@
                              PasswordChar="{TemplateBinding PasswordChar}"
                              RevealPassword="{TemplateBinding RevealPassword}"
                              SelectionBrush="{TemplateBinding SelectionBrush}"
+                             SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
                              CaretBrush="{TemplateBinding CaretBrush}"
                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />

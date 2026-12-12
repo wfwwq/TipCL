@@ -181,7 +181,7 @@ public sealed class InstallPage : UserControl
 
         // ── 底部固定栏 ──
         _go = UiClass.Btn("", BtnKind.Primary, (_, _) => _ = InstallAsync());
-        _go.Content = UiClass.H(8, IconLib.Make("Download", "B.OnAccent", 14), UiClass.Txt(I18nCore.Tr("开始安装"), 13, bold: true).Dyn(TextBlock.ForegroundProperty, "B.OnAccent"));
+        _go.Content = UiClass.H(8, IconLib.Make("Download", "B.OnAccentStrong", 14), UiClass.Txt(I18nCore.Tr("开始安装"), 13, bold: true).Dyn(TextBlock.ForegroundProperty, "B.OnAccentStrong"));
         _go.Height = 38;
         _go.Padding = new Thickness(20, 0, 20, 0);
         ToolTip.SetTip(_size, I18nCore.Tr("估算值，不含首次下载的共享资源文件"));

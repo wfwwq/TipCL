@@ -62,6 +62,7 @@ public static class Ui
             EnsureMountedLocked();
             var app = Application.Current;
             if (app == null) return;
+            app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
             string wanted = $"avares://TipCL.App/Themes/{(dark ? "Palette.Dark.axaml" : "Palette.Light.axaml")}";
             var dicts = app.Resources.MergedDictionaries;
             int slot = -1;
@@ -81,10 +82,12 @@ public static class Ui
             if (slot >= 0)
             {
                 dicts[slot] = include;
+                Common.ThemeService.Replay();
                 ThemeChanged?.Invoke();
                 return;
             }
             dicts.Add(include);
+            Common.ThemeService.Replay();
             ThemeChanged?.Invoke();
         }
     }

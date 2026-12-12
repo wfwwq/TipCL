@@ -2,22 +2,22 @@
   <!-- TipCL Linux 设计令牌 · 浅色。键名与 Windows 版 src/TipCL/Themes/Palette.Light.xaml 一一对应，色值照抄。 -->
   <Color x:Key="C.Accent">#2E9B6B</Color>
   <Color x:Key="C.AccentStrong">#1F7A52</Color>
-  <Color x:Key="C.AccentText">#1F7A52</Color>
-  <Color x:Key="C.AccentDeep">#1F7A52</Color>
+  <Color x:Key="C.AccentText">#1F774F</Color>
+  <Color x:Key="C.AccentDeep">#1F774F</Color>
   <Color x:Key="C.AccentLite">#4FBE8B</Color>
   <Color x:Key="C.Canvas">#F5F5F5</Color>
   <Color x:Key="C.Paper">#FFFFFF</Color>
   <SolidColorBrush x:Key="B.Accent" Color="#2E9B6B" />
   <SolidColorBrush x:Key="B.AccentStrong" Color="#1F7A52" />
   <SolidColorBrush x:Key="B.OnAccentStrong" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="B.AccentText" Color="#1F7A52" />
+  <SolidColorBrush x:Key="B.AccentText" Color="#1F774F" />
   <SolidColorBrush x:Key="B.AccentTint" Color="#F3F9F6" />
-  <SolidColorBrush x:Key="B.AccentDeep" Color="#1F7A52" />
+  <SolidColorBrush x:Key="B.AccentDeep" Color="#1F774F" />
   <SolidColorBrush x:Key="B.AccentLite" Color="#4FBE8B" />
   <SolidColorBrush x:Key="B.AccentSoft" Color="#E7F5EE" />
   <SolidColorBrush x:Key="B.AccentSoft2" Color="#D7EEE2" />
   <SolidColorBrush x:Key="B.AccentBorder" Color="#BFE3D2" />
-  <SolidColorBrush x:Key="B.OnAccent" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="B.OnAccent" Color="#000000" />
   <SolidColorBrush x:Key="B.Canvas" Color="#F5F5F5" />
   <SolidColorBrush x:Key="B.Paper" Color="#FFFFFF" />
   <SolidColorBrush x:Key="B.Paper2" Color="#FAFAFA" />
@@ -30,7 +30,7 @@
   <SolidColorBrush x:Key="B.InkSoft" Color="#565656" />
   <SolidColorBrush x:Key="B.InkMuted" Color="#666666" />
   <SolidColorBrush x:Key="B.InkFaint" Color="#6B6B6B" />
-  <SolidColorBrush x:Key="B.Danger" Color="#D64545" />
+  <SolidColorBrush x:Key="B.Danger" Color="#C73737" />
   <SolidColorBrush x:Key="B.DangerSoft" Color="#FCEBEA" />
   <SolidColorBrush x:Key="B.Warn" Color="#D68A17" />
   <SolidColorBrush x:Key="B.WarnSoft" Color="#FDF3E2" />
