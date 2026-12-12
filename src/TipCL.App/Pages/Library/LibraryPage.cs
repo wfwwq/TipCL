@@ -129,6 +129,7 @@ public sealed class LibraryPage : PageBase
         var h = UiClass.Txt(I18nCore.Tr("文件夹列表"), 18, bold: true);
         h.FontWeight = FontWeight.ExtraBold;
         var left = UiClass.Card(UiClass.V(10, h, _folderPath, _folders, UiClass.Sep(), UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, external, pack, create, migrate), 14);
+        TipCL.Presentation.SimpleLayoutHost.Bind(left, "library.import", add, external, migrate);
         // [layout-fix] 规格 §3-问题1:去掉 MaxWidth,宽度完全由 4/12 列决定(对齐 Windows 冻结件的同款改动)
         left.HorizontalAlignment = HorizontalAlignment.Stretch;
         left.VerticalAlignment = VerticalAlignment.Top;

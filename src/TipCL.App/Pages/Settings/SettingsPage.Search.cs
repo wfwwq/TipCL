@@ -88,6 +88,7 @@ public sealed partial class SettingsPage
         internal string GroupTerms = "";
         internal Element? Row;
         internal Element? Editor;
+        internal Panel? GroupPanel;
         internal Func<JavaSettings, Element>? JavaEditor;
         internal string Caption => Group.Length == 0 ? Label.Text : Group + "  ›  " + Label.Text;
     }
@@ -150,6 +151,9 @@ public sealed partial class SettingsPage
         foreach (BlockSpec block in specs)
         {
             if (block.Content == null) continue;
+            var groupPanel = block.Content as Panel;
+            if (groupPanel != null && block.Id is "wallpaper" or "themePack" or "storage" or "memory")
+                TipCL.Presentation.SimpleLayoutHost.Bind(groupPanel, "settings.group");
             string terms = block.Id switch
             {
                 "appearance" => SearchLabel.Tr("外观", "theme appearance").Terms,
@@ -166,7 +170,7 @@ public sealed partial class SettingsPage
             };
             _searchTargets.Add(new SearchTarget
             {
-                Tab = tab, Label = SearchLabel.Tr(block.Title, terms), Row = block.Content
+                Tab = tab, Label = SearchLabel.Tr(block.Title, terms), Row = block.Content, GroupPanel = groupPanel
             });
             foreach (var field in _searchFields)
             {
@@ -174,7 +178,7 @@ public sealed partial class SettingsPage
                 _searchTargets.Add(new SearchTarget
                 {
                     Tab = tab, Label = field.Label, Group = block.Title, GroupTerms = terms,
-                    Editor = field.Editor, Row = field.Row
+                    Editor = field.Editor, Row = field.Row, GroupPanel = groupPanel
                 });
             }
         }
@@ -216,7 +220,8 @@ public sealed partial class SettingsPage
 #endif
         var root = UiFactory.G("Auto,Auto,*");
         var bar = UiFactory.G(null, "*,Auto");
-        bar.Margin = new Thickness(12, 6, 12, 6);
+        // This grid is the right pane. The splitter already supplies its leading inset.
+        bar.Margin = new Thickness(0, 12, 18, 6);
         _settingsSearch.Name = "SettingsSearch";
         _settingsSearch.MaxLength = 128;
         AutomationProperties.SetName(_settingsSearch, SearchLabel.Tr("Settings.Search.Placeholder").Text);
@@ -226,7 +231,7 @@ public sealed partial class SettingsPage
         AutomationProperties.SetName(_clearSearch, SearchLabel.Tr("Settings.Search.Clear").Text);
         _searchResults.Name = "SettingsSearchResults";
         _searchResults.MaxHeight = 176;
-        _searchResults.Margin = new Thickness(12, 0, 12, 6);
+        _searchResults.Margin = new Thickness(0, 0, 18, 6);
         _searchResults.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         _searchResults.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         _searchResults.Content = _searchList;
@@ -361,6 +366,9 @@ public sealed partial class SettingsPage
                 editor = target.JavaEditor(java);
             var row = target.Row ?? editor ?? _views[target.Tab];
             if (row == null) return;
+            // Expand only the selected result, not every candidate as the user types.
+            if (target.GroupPanel is { } panel && panel.Children.Count == 1 && panel.Children[0] is Expander fold)
+                fold.IsExpanded = true;
             UpdateLayout();
             var focus = EditorIn(editor);
             if (focus == null)

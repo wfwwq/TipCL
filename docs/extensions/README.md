@@ -92,6 +92,8 @@ python3 tools/package-extensions.py wpf
 ### 官方分发边界
 
 - 默认构建只查本地文件。对照 `catalog-<target>.json` 校验版本、宿主与目标信息；内置目录和引导程序内的哈希必须一致。外部目录必须逐字节等于内置目录，且不能添加新来源或下载地址。第三方索引继续使用原有的 schema 1 和扩展 ZIP，不接受它提供的同 ID 官方包。
-- 正式打包流程通过对应的发行版标签传入 `--release-tag <tag>`。对应主程序只会从 `https://github.com/wfwwq/TipCL/releases/download/<tag>/<file>` 获取该版本的包，最多跟随一次 HTTPS 跳转至 GitHub 资产域名。普通分支推送不会创建发布或上传发行版资产。
+- 正式打包流程通过对应的发行版标签传入 `--release-tag <tag>`。主程序优先从 `https://github.com/wfwwq/TipCL/releases/download/<tag>/<file>` 获取该版本的包，最多跟随一次 HTTPS 跳转至 GitHub 资产域名。普通分支推送不会创建发布或上传发行版资产。
+- **扩展系统 → 更多（⋯）→ 扩展设置 → 加速镜像**：正式版可单独开启 TipCL-market 的 GitHub raw 或 CNB 备用源，默认均关闭。CNB 不是通用 GitHub 代理；须先同步 `wfwwq/TipCL-market` 的 `official/` 目录到公开 CNB 仓库的 `main` 分支，启用时填写 `组织/仓库`。两种源均读取 `official/<tag>/<file>`（1.4.0 的旧版 1.0.0 包在 `official/v1.4.0/legacy/`）。只有下载中断、超时、HTTP 404/408/429 或服务端错误才按设置次序尝试备用源；不接受镜像重定向，包大小和 SHA-256 必须与主程序内置值一致，校验失败即停止。
+- 旧的 ZIP 镜像只代理官方 GitHub 索引已给出 SHA-256 的 TipCL-market 公开社区扩展 ZIP，不再提供索引或校验依据。自定义市场、离线目录、预览包、启动器更新和游戏资源不使用上述备用源。
 - 预览分发使用与发行版标签互斥的编译选项 `--preview`。只有 `wfwwq/TipCL` 的 `refactor/desktop-ui-followups` 分支 1.4.0 预览推送构建自动选择该渠道；主分支、PR、标签、手动触发和普通本地构建不自动启用。维护者需把同次构建的原始归档按 SHA-256 命名，放在 `wfwwq/TipCL-market` 的 `extension-previews` 分支 `sha256/<sha256>.tipclx`。仅从该仓库固定的 HTTPS raw 地址读取，不接收自定义域名或跳转。构建脚本本身不会上传任何文件或修改市场索引。未部署时请使用离线目录。
 - `python3 tools/verify-extension-packs.py avalonia` 或 `python tools/verify-extension-packs.py wpf` 在对应平台验证九个包、目录、篡改拒绝、从市场按 ID 安装、独立授权和卸载保留数据。跨平台编译 WPF 时可加 `--artifacts-only` 仅检查文件，不代表原生运行通过。

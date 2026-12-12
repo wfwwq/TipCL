@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -72,7 +73,9 @@ public sealed class DownloadPage : PageBase
     private int _seg;
     private readonly TipCL.Presentation.DesktopSlot _sourceSlot;
 
-    private int _filter;
+    private int _filter = -1;
+    private Task? _load;
+    private VersionRow? _newestRelease;
 
     private bool _loaded;
 
@@ -121,7 +124,7 @@ public sealed class DownloadPage : PageBase
             var txt = UiClass.Txt(FilterNames[i], 13);
             _filterTexts[i] = txt;
             _filters[i] = new Button { Theme = UiClass.Theme("Btn.Ghost"), Content = txt };
-            _filters[i].Click += (_, _) => { _filter = k; Apply(); };
+            _filters[i].Click += (_, _) => SelectFilter(k);
             fs.Children.Add(_filters[i]);
         }
         bar.Add(_search, 0);
@@ -130,9 +133,23 @@ public sealed class DownloadPage : PageBase
         // 旧筛选行下间距 12 = 区块间距 10 + 行自留下边距 2（Windows 版注释原话）
         bar.Margin = new Thickness(22, 0, 22, 2);
         _list = new ListBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+        // A generated element owns a specific row's install handler. Recreate
+        // it for a different row rather than reusing a stale click closure.
+        _list.ItemTemplate = new FuncDataTemplate<VersionRow>((r, _) => r == null ? null :
+            RowUi(r, _list.Items.Count > 0 && ReferenceEquals(_list.Items[0], r)), supportsRecycling: false);
         var card = UiClass.Card(_list, 0);
         card.Padding = new Thickness(0, 4, 0, 4);
         card.Margin = new Thickness(22, 0, 22, 16);
+        // The outer layout may measure blocks at infinite height. Cap the card
+        // before the first measure as well as on resize, so only visible rows
+        // are realized and the search/filter bar stays above the list.
+        void FitList() => card.MaxHeight = Math.Max(96, _host.Bounds.Height
+            - bar.Bounds.Height - bar.Margin.Top - bar.Margin.Bottom - LayoutSchema.GapDefault
+            - card.Margin.Top - card.Margin.Bottom);
+        FitList();
+        _host.SizeChanged += (_, _) => FitList();
+        bar.SizeChanged += (_, _) => FitList();
+        SelectFilter(0);
         TipCL.Presentation.SimpleLayoutHost.Bind(bar, "download.filters", _search, fs, card);
         // [R32-LINMORE] 规格 §2.1-1:原版分段的「筛选行 + 列表卡」改成区块宿主 BlockHost("download")。
         // contentMargin 传 0:bar.Margin=(22,0,22,2)、card.Margin=(22,0,22,16) 已自管页边距,
@@ -212,7 +229,7 @@ public sealed class DownloadPage : PageBase
         ver.VerticalAlignment = VerticalAlignment.Center;
         ver.TextTrimming = TextTrimming.CharacterEllipsis;
         g.Add(ver, 0);
-        bool hot = r.Type == "snapshot" || (_all.Count > 0 && r == _all.FirstOrDefault(x => x.Type == "release"));
+        bool hot = r.Type == "snapshot" || ReferenceEquals(r, _newestRelease);
         g.Add(hot ? UiClass.Tag(r.TypeLabel, "B.AccentText", "B.AccentSoft") : UiClass.Tag(r.TypeLabel), 0, 1);
         var date = UiClass.Txt(r.Date, 12.5).Dyn(TextBlock.ForegroundProperty, "B.InkFaint");
         date.VerticalAlignment = VerticalAlignment.Center;
@@ -241,13 +258,23 @@ public sealed class DownloadPage : PageBase
         return row;
     }
 
-    private void Apply()
+    private void SelectFilter(int filter)
     {
+        if (filter == _filter) return;
+        _filter = filter;
         for (int i = 0; i < 3; i++)
         {
             _filters[i].Theme = UiClass.Theme(i == _filter ? "Btn.Soft" : "Btn.Ghost");
             _filterTexts[i].FontWeight = i == _filter ? FontWeight.SemiBold : FontWeight.Normal;
         }
+        Apply();
+        // Do not carry a deep snapshot offset over to another category.
+        if (_list.Items.Count > 0) _list.ScrollIntoView(0);
+    }
+
+    private void Apply()
+    {
+        _newestRelease = _all.FirstOrDefault(r => r.Type == "release");
         string q = _search.Text?.Trim() ?? "";
         IEnumerable<VersionRow> rows = _filter switch
         {
@@ -257,11 +284,7 @@ public sealed class DownloadPage : PageBase
         };
         if (q.Length > 0)
             rows = rows.Where(r => r.Version.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
-        var list = rows.ToList();
-        var controls = new List<Control>(list.Count);
-        for (int i = 0; i < list.Count; i++)
-            controls.Add(RowUi(list[i], isFirst: i == 0));
-        _list.ItemsSource = controls;
+        _list.ItemsSource = rows.ToList();
     }
 
     public void OpenInstall(VersionRow row)
@@ -270,22 +293,17 @@ public sealed class DownloadPage : PageBase
         {
             _install = null;
             Content = _shell;
+            Apply(); // a refresh may have completed behind the install page
         });
         Content = _install;
     }
 
     // ───────────────────────────── 数据 ─────────────────────────────
 
-    protected override async void OnCreate()
-    {
-        SyncTasks();
-        await LoadVersionsAsync(force: false);
-    }
-
     protected override void OnActivate()
     {
         SyncTasks();
-        if (!_loaded) _ = LoadVersionsAsync(force: false);
+        if (!_loaded && _load?.IsCompleted != false) _load = LoadVersionsAsync();
         // 回到下载页时把激活通知转给当前目录分段(照 Windows OnShown)
         if (_seg >= 1 && _seg < _subs.Length) _subs[_seg]?.ShellAttach(null);
     }
@@ -301,13 +319,13 @@ public sealed class DownloadPage : PageBase
     }
 
     /// <summary>两段式加载：先本地缓存清单立即渲染，再远程刷新覆盖（超时 9s）。</summary>
-    private async Task LoadVersionsAsync(bool force)
+    private async Task LoadVersionsAsync()
     {
         try
         {
             var local = await Api.TryCallAsync<object?>("get_version_list", null);
             var rows = ParseVersionRows(local);
-            if (rows.Count > 0 && !force)
+            if (rows.Count > 0)
             {
                 _all = rows;
                 _loaded = true;
@@ -315,7 +333,6 @@ public sealed class DownloadPage : PageBase
             }
         }
         catch (Exception) { /* 本地缓存坏档按空处理 */ }
-        if (force) return;
         try
         {
             // core 侧每个镜像自带连接/读超时(4s/15s)并会换镜像重试,这里只做 UI 兜底:

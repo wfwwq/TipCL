@@ -189,27 +189,15 @@
       <ContentPresenter Name="Cp" Margin="{TemplateBinding Control.Padding}" HorizontalAlignment="{TemplateBinding Control.HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding Control.VerticalContentAlignment}" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Control.Foreground}" TextElement.FontFamily="{TemplateBinding Control.FontFamily}" TextElement.FontSize="{TemplateBinding Control.FontSize}" TextElement.FontWeight="{TemplateBinding Control.FontWeight}" />
     </Grid>
     <ControlTemplate.Triggers>
+      <!-- Hover and press share an overlay, not a held animation clock. Release
+           immediately restores hover (or transparent) regardless of modal focus. -->
       <Trigger Property="UIElement.IsMouseOver" Value="True">
-        <TriggerBase.EnterActions>
-          <BeginStoryboard>
-            <Storyboard>
-              <DoubleAnimation Storyboard.TargetName="Ov" Storyboard.TargetProperty="Opacity" To="0.07" Duration="{StaticResource D.Fast}" />
-            </Storyboard>
-          </BeginStoryboard>
-        </TriggerBase.EnterActions>
-        <TriggerBase.ExitActions>
-          <BeginStoryboard>
-            <Storyboard>
-              <DoubleAnimation Storyboard.TargetName="Ov" Storyboard.TargetProperty="Opacity" To="0" Duration="{StaticResource D.Fast}" />
-            </Storyboard>
-          </BeginStoryboard>
-        </TriggerBase.ExitActions>
+        <Setter TargetName="Ov" Property="UIElement.Opacity" Value="0.07" />
       </Trigger>
       <Trigger Property="ButtonBase.IsPressed" Value="True">
         <TriggerBase.EnterActions>
           <BeginStoryboard>
             <Storyboard>
-              <DoubleAnimation Storyboard.TargetName="Ov" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.06" />
               <DoubleAnimation Storyboard.TargetName="Sc" Storyboard.TargetProperty="ScaleX" To="0.972" Duration="0:0:0.08" />
               <DoubleAnimation Storyboard.TargetName="Sc" Storyboard.TargetProperty="ScaleY" To="0.972" Duration="0:0:0.08" />
             </Storyboard>
@@ -223,6 +211,7 @@
             </Storyboard>
           </BeginStoryboard>
         </TriggerBase.ExitActions>
+        <Setter TargetName="Ov" Property="UIElement.Opacity" Value="0.14" />
       </Trigger>
       <Trigger Property="UIElement.IsKeyboardFocused" Value="True">
         <Setter TargetName="Kf" Property="UIElement.Opacity" Value="0.9" />

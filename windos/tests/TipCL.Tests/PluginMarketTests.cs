@@ -7,9 +7,9 @@ using Xunit;
 public class PluginMarketTests
 {
 	[Fact]
-	public void DefaultIndexUrls_AllHttpsDistinctAndOfficialPresent()
+	public void DefaultIndexUrls_OnlyOfficialGitHubIssuesHashes()
 	{
-		Assert.Equal(6, PluginMarket.DefaultIndexUrls.Length);
+		Assert.Single(PluginMarket.DefaultIndexUrls);
 		Assert.Equal(PluginMarket.DefaultIndexUrls.Length, PluginMarket.DefaultIndexUrls.Distinct().Count());
 		Assert.All(PluginMarket.DefaultIndexUrls, u => Assert.StartsWith("https://", u));
 		Assert.All(PluginMarket.DefaultIndexUrls, u => Assert.EndsWith("/index.json", u));
@@ -29,18 +29,13 @@ public class PluginMarketTests
 	{
 		const string url = "https://github.com/wfwwq/TipCL-market/releases/download/x/y.zip";
 		const string path = "/wfwwq/TipCL-market/releases/download/x/y.zip";
-		// 默认镜像列表：候选按 priority 1..6（gitproxy → ghproxy.vip → 官方 → gh-proxy → v6 → cdn），
-		// 官方源也是普通条目（前缀 + 相对路径）
-		var list = PluginMarket.DownloadCandidates(url, PluginMarket.DefaultMirrors());
-		Assert.Equal(new[]
-		{
-			"https://gitproxy.mrhjx.cn/https://github.com" + path,
-			"https://ghproxy.vip/https://github.com" + path,
-			"https://github.com" + path,
-			"https://gh-proxy.com/https://github.com" + path,
-			"https://v6.gh-proxy.org/https://github.com" + path,
-			"https://cdn.gh-proxy.com/https://github.com" + path,
-		}, list);
+		var mirrors = PluginMarket.DefaultMirrors();
+		Assert.Equal(new[] { url }, PluginMarket.DownloadCandidates(url, mirrors));
+		var backup = mirrors.Single(m => m.Id == "gh-proxy");
+		backup.Enabled = true;
+		backup.Priority = 0;
+		Assert.Equal(new[] { url, "https://gh-proxy.com/https://github.com" + path },
+			PluginMarket.DownloadCandidates(url, mirrors));
 	}
 
 	[Fact]
@@ -61,15 +56,12 @@ public class PluginMarketTests
 	public void EnabledMirrors_NullConfig_FallsBackToDefaults()
 	{
 		var list = PluginMarket.EnabledMirrors(null);
-		Assert.Equal(6, list.Count);
-		Assert.Equal(new[] { "gitproxy-mrhjx", "ghproxy-vip", "github", "gh-proxy", "v6-gh-proxy", "cdn-gh-proxy" }, list.Select(m => m.Id));
-		Assert.All(list, m => Assert.True(m.Enabled));
+		Assert.Equal("github", Assert.Single(list).Id);
 	}
 
 	[Fact]
-	public void EnabledMirrors_EmptyConfig_ParsesToEmpty_FallbackInConfigOverload()
+	public void EnabledMirrors_EmptyConfig_StaysEmpty()
 	{
-		// 纯函数语义：空列表解析出空（「空→回落默认」在读取配置的 EnabledMirrors() 路径上处理）
 		Assert.Empty(PluginMarket.EnabledMirrors(new List<object>()));
 	}
 
@@ -91,14 +83,32 @@ public class PluginMarketTests
 
 public class PluginMarketMirrorExtraTests
 {
-	[Fact]
-	public void IndexUrls_BuiltFromRawPrefixAndRepoPath()
+	[Theory]
+	[InlineData("false")]
+	[InlineData("true")]
+	[InlineData(1)]
+	[InlineData(false)]
+	public void StoredPackMirrorsRequireBooleanOptIn(object value)
 	{
-		var urls = PluginMarket.DefaultMirrors().Select(m => m.RawPrefix + PluginMarket.IndexRepoPath).ToList();
-		Assert.Equal(6, urls.Count);
-		Assert.All(urls, u => Assert.EndsWith("/wfwwq/TipCL-market/main/index.json", u));
-		Assert.Contains("https://gitproxy.mrhjx.cn/https://raw.githubusercontent.com/wfwwq/TipCL-market/main/index.json", urls);
-		Assert.Contains("https://raw.githubusercontent.com/wfwwq/TipCL-market/main/index.json", urls);
+		var stored = new List<object>
+		{
+			PyDict.Of("id", PluginMarket.PackGitHub, "raw_prefix", "https://example.org", "download_prefix", "https://example.org", "enabled", value),
+			PyDict.Of("id", PluginMarket.PackCnb, "raw_prefix", "https://cnb.cool/team/repo", "download_prefix", "https://cnb.cool", "enabled", value)
+		};
+		Assert.Empty(PluginMarket.EnabledMirrors(stored));
+		Assert.All(PluginMarket.SettingsMirrors(stored).Where(m => m.Id != "github"), m => Assert.False(m.Enabled));
+	}
+
+	[Fact]
+	public void OlderSettingsGainOnlyDisabledPackMirrorsAndRetainPriority()
+	{
+		var rows = PluginMarket.SettingsMirrors(new List<object>
+		{
+			PyDict.Of("id", "b", "raw_prefix", "https://b.example", "download_prefix", "https://b.example", "enabled", false, "priority", 22L),
+			PyDict.Of("id", "a", "raw_prefix", "https://a.example", "download_prefix", "https://a.example", "enabled", true, "priority", 4L),
+		});
+		Assert.Equal(new[] { "github", "a", "b", PluginMarket.PackGitHub, PluginMarket.PackCnb }, rows.Select(m => m.Id));
+		Assert.Equal(new[] { true, true, false, false, false }, rows.Select(m => m.Enabled));
 	}
 
 	[Fact]
@@ -109,12 +119,11 @@ public class PluginMarketMirrorExtraTests
 			new() { Id = "custom-x", Label = "我的镜像", RawPrefix = "https://gh.example.com/https://raw.githubusercontent.com", DownloadPrefix = "https://gh.example.com/https://github.com", Enabled = true, Priority = 1 },
 			new() { Id = "github", Label = "GitHub 官方源", RawPrefix = "https://raw.githubusercontent.com", DownloadPrefix = "https://github.com", Enabled = true, Priority = 2 },
 		};
-		var list = PluginMarket.DownloadCandidates("https://github.com/a/b/releases/download/v/p.zip", mirrors);
-		Assert.Equal(new[]
-		{
-			"https://gh.example.com/https://github.com/a/b/releases/download/v/p.zip",
-			"https://github.com/a/b/releases/download/v/p.zip",
-		}, list);
+		const string url = "https://github.com/wfwwq/TipCL-market/releases/download/v/p.zip";
+		Assert.Equal(new[] { url, "https://gh.example.com/" + url }, PluginMarket.DownloadCandidates(url, mirrors));
+		foreach (var foreign in new[] { "https://github.com/a/b/releases/download/v/p.zip",
+			url + "?private=1", url + "#token", "https://raw.githubusercontent.com/wfwwq/TipCL-market/main/index.json" })
+			Assert.Equal(new[] { foreign }, PluginMarket.DownloadCandidates(foreign, mirrors));
 	}
 
 	[Fact]

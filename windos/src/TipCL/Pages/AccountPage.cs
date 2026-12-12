@@ -71,6 +71,7 @@ public sealed class AccountPage : PageBase
 			PageBase.Run(LoadAsync);
 		});
 		Grid grid = Ui.Section(I18n.L("账号"), I18n.L("启动游戏时使用标记为「当前」的账号"), Ui.H(8.0, _count.VCenter(), button5, button4, button3, button2, button));
+		TipCL.Presentation.SimpleLayoutHost.Bind(grid, "account.methods", button4, button3);
 		Grid grid2 = Ui.G(null, "Auto,*");
 		grid2.Add(_heroAvatar, 0);
 		grid2.Add(Ui.V(2.0, _heroName, _heroKind).VCenter().M(10.0, 0.0, 0.0, 0.0), 0, 1);

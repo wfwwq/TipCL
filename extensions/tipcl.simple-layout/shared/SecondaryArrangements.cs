@@ -1,10 +1,13 @@
 using System;
+using System.Linq;
 #if NETFRAMEWORK
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Element = System.Windows.FrameworkElement;
 #else
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -42,11 +45,55 @@ internal sealed partial class SimpleLayoutFeature
         stack.Children.Insert(index, line);
     }
 
+    private static void Hint(Changes change, Element anchor, string? text)
+    {
+        change.Set(AutomationProperties.GetHelpText(anchor), text, v => AutomationProperties.SetHelpText(anchor, v));
+#if NETFRAMEWORK
+        change.Set(anchor.ToolTip, (object?)text, v => anchor.ToolTip = v);
+#else
+        change.Set(ToolTip.GetTip(anchor), (object?)text, v => ToolTip.SetTip(anchor, v));
+#endif
+    }
+
     private static void CompactHeader(Changes change, Grid header)
     {
         if (header.Children.Count > 0 && header.Children[0] is Panel labels &&
-            labels.Children.Count == 2 && labels.Children[0] is TextBlock && labels.Children[1] is TextBlock)
+            labels.Children.Count == 2 && labels.Children[0] is TextBlock title && labels.Children[1] is TextBlock note)
+        {
             Pair(change, labels, 0, "SimpleListHeader");
+            Hint(change, title, note.Text);
+            change.Hide(note);
+        }
+    }
+
+    private static void AccountMethods(Changes change, Grid header, Element[] secondary)
+    {
+        if (secondary[0].Parent is not Panel commands || commands.Parent != header || header.RowDefinitions.Count != 0) return;
+        // Wrap long localized provider names instead of clipping them on small screens.
+        var actions = new WrapPanel();
+        var buttons = commands.Children.Cast<Element>().ToArray();
+        var first = new RowDefinition { Height = GridLength.Auto };
+        var second = new RowDefinition { Height = GridLength.Auto };
+        change.OnUndo(() =>
+        {
+            header.Children.Remove(actions);
+            header.RowDefinitions.Remove(first);
+            header.RowDefinitions.Remove(second);
+            actions.Children.Clear();
+            foreach (var button in buttons) commands.Children.Add(button);
+        });
+        header.RowDefinitions.Add(first);
+        header.RowDefinitions.Add(second);
+        Grid.SetRow(actions, 1);
+        Grid.SetColumnSpan(actions, 2);
+        header.Children.Add(actions);
+        commands.Children.Clear();
+        foreach (var button in buttons)
+        {
+            change.Margin(button, new Thickness(0, 4, 8, 4));
+            actions.Children.Add(button);
+        }
+        Disclosure(change, actions, "SimpleAccountMethods", Tr("更多"), secondary);
     }
 
     private static void Identity(Changes change, Border card, Element preview)
@@ -132,11 +179,13 @@ internal sealed partial class SimpleLayoutFeature
         change.Set(examples.Width, double.NaN, v => examples.Width = v);
         change.Set(examples.MaxWidth, 620, v => examples.MaxWidth = v);
         change.Set(examples.HorizontalAlignment, HorizontalAlignment.Stretch, v => examples.HorizontalAlignment = v);
+        Disclosure(change, (Panel)welcome, "SimpleSuggestions", Tr("常见问题"), new[] { parts[2], examples });
 #else
         if (parts[0] is not Panel banner || banner.Children.Count != 3) return;
         change.Hide(banner.Children[0]);
         change.Margin(banner, new Thickness(0, 6, 0, 6));
         Pair(change, banner, 1, "SimpleAssistantWelcome");
+        Disclosure(change, (Panel)welcome, "SimpleSuggestions", Tr("常见问题"), new[] { parts[1], ((Grid)banner.Children[1]).Children[1] });
 #endif
     }
 }

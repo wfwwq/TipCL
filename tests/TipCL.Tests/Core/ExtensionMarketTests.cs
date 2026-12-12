@@ -157,6 +157,142 @@ public sealed partial class ExtensionPackTests
         Assert.False(market.Connected);
     }
 
+    [Fact]
+    public async Task PinnedReleaseUsesOptedInGitHubThenConfiguredCnbOnlyAfterOutage()
+    {
+        var (pack, path) = Fixture(version: "1.0.1");
+        byte[] bytes = File.ReadAllBytes(path);
+        var calls = new List<Uri>();
+        var rows = PluginMarket.DefaultMirrors();
+        Assert.Empty(PluginMarket.PackMirrors("v1.4.0", pack, rows));
+        var github = rows.Single(x => x.Id == PluginMarket.PackGitHub);
+        github.Enabled = true;
+        github.RawPrefix = "https://wrong.invalid/";
+        var cnb = rows.Single(x => x.Id == PluginMarket.PackCnb);
+        cnb.Enabled = true;
+        cnb.RawPrefix = "https://cnb.cool/public-org/TipCL-market";
+        var store = Open(pack);
+        var market = new ExtensionMarket(store, Index(pack, bytes.Length, "v" + AppInfo.APP_VERSION), () =>
+            new FakeSource(url =>
+            {
+                calls.Add(url);
+                return calls.Count == 1 ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : calls.Count == 2 ? throw new HttpRequestException("connection unavailable")
+                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            }), () => rows);
+
+        await market.InstallAsync(pack.Id);
+        string tag = "v" + AppInfo.APP_VERSION + "/";
+        Assert.Equal(new[]
+        {
+            "https://github.com/wfwwq/TipCL/releases/download/" + tag + pack.FileName,
+            "https://raw.githubusercontent.com/wfwwq/TipCL-market/main/official/" + tag + pack.FileName,
+            "https://cnb.cool/public-org/TipCL-market/-/git/raw/main/official/" + tag + pack.FileName
+        }, calls.Select(u => u.AbsoluteUri));
+        Assert.True(store.Status(pack.Id).Installed);
+        Assert.False(store.Status(pack.Id).Enabled);
+    }
+
+    [Fact]
+    public void LegacyV140PacksUseThePublishedLegacyFolderOnlyForThatVersion()
+    {
+        var (pack, _) = Fixture(version: "1.0.0");
+        var rows = PluginMarket.DefaultMirrors();
+        rows.Single(x => x.Id == PluginMarket.PackGitHub).Enabled = true;
+        string prefix = "https://raw.githubusercontent.com/wfwwq/TipCL-market/main/official/";
+        Assert.Equal(prefix + "v1.4.0/legacy/" + pack.FileName,
+            Assert.Single(PluginMarket.PackMirrors("v1.4.0", pack, rows)).AbsoluteUri);
+        Assert.Equal(prefix + "v1.5.0/" + pack.FileName,
+            Assert.Single(PluginMarket.PackMirrors("v1.5.0", pack, rows)).AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("https://cnb.cool/user/project?secret")]
+    [InlineData("https://cnb.cool/user/..")]
+    [InlineData("https://cnb.cool.evil.invalid/a/b")]
+    [InlineData("https://user@cnb.cool/a/b")]
+    [InlineData("https://cnb.cool/user/project%2Fprivate")]
+    [InlineData("https://cnb.cool/")]
+    public void CnbIsOnlyAPublicProjectNotACustomUrl(string value)
+    {
+        var (pack, _) = Fixture();
+        var invalid = new PluginMarket.GhMirror { Id = PluginMarket.PackCnb, Enabled = true, RawPrefix = value };
+        Assert.Empty(PluginMarket.PackMirrors("v1.4.0", pack, new[] { invalid }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PackMirrorCannotRedirectOrSupplyUnpinnedBytes(bool redirect)
+    {
+        var (pack, path) = Fixture(version: "1.0.1");
+        var store = Open(pack);
+        byte[] bytes = File.ReadAllBytes(path);
+        bytes[0] ^= 1;
+        var rows = PluginMarket.DefaultMirrors();
+        rows.Single(x => x.Id == PluginMarket.PackGitHub).Enabled = true;
+        var cnb = rows.Single(x => x.Id == PluginMarket.PackCnb);
+        cnb.Enabled = true;
+        cnb.RawPrefix = "https://cnb.cool/public-org/market";
+        int calls = 0;
+        var market = new ExtensionMarket(store, Index(pack, bytes.Length, "v" + AppInfo.APP_VERSION), () =>
+            new FakeSource(_ =>
+            {
+                if (++calls == 1) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return redirect ? new HttpResponseMessage(HttpStatusCode.Found)
+                    { Headers = { Location = new Uri("https://objects.githubusercontent.com/not-a-release") } }
+                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            }), () => rows);
+        await Assert.ThrowsAsync<InvalidDataException>(() => market.InstallAsync(pack.Id));
+        Assert.Equal(2, calls);
+        Assert.False(store.Status(pack.Id).Installed);
+    }
+
+    [Fact]
+    public async Task PackOutagesOnlyReportSourceHostsAndStatusCodes()
+    {
+        var (pack, path) = Fixture(version: "1.0.1");
+        var store = Open(pack);
+        var rows = PluginMarket.DefaultMirrors();
+        rows.Single(x => x.Id == PluginMarket.PackGitHub).Enabled = true;
+        var index = Index(pack, new FileInfo(path).Length, "v" + AppInfo.APP_VERSION);
+        var market = new ExtensionMarket(store, index, () => new FakeSource(url =>
+            url.IdnHost == "github.com" ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : throw new HttpRequestException("https://private.invalid/path?token=secret")), () => rows);
+
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => market.InstallAsync(pack.Id));
+        Assert.Contains("github.com: HTTP 404", failure.Message);
+        Assert.Contains("raw.githubusercontent.com:", failure.Message);
+        Assert.DoesNotContain("private", failure.Message);
+        Assert.DoesNotContain("secret", failure.Message);
+        Assert.DoesNotContain(pack.FileName, failure.Message);
+        Assert.False(store.Status(pack.Id).Installed);
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(200)]
+    public async Task AuthorizationOrIntegrityFailureDoesNotSwitchProviders(int status)
+    {
+        var (pack, path) = Fixture();
+        var store = Open(pack);
+        var bytes = File.ReadAllBytes(path);
+        bytes[0] ^= 1;
+        int requests = 0;
+        var rows = PluginMarket.DefaultMirrors();
+        rows.Single(x => x.Id == PluginMarket.PackGitHub).Enabled = true;
+        var market = new ExtensionMarket(store, Index(pack, bytes.Length, "v" + AppInfo.APP_VERSION), () =>
+            new FakeSource(_ =>
+            {
+                requests++;
+                return new HttpResponseMessage((HttpStatusCode)status) { Content = new ByteArrayContent(bytes) };
+            }), () => rows);
+        await Assert.ThrowsAsync<InvalidDataException>(() => market.InstallAsync(pack.Id));
+        Assert.Equal(1, requests);
+        Assert.False(store.Status(pack.Id).Installed);
+    }
+
     private sealed class FakeSource : HttpMessageHandler
     {
         private readonly Func<Uri, HttpResponseMessage> _response;

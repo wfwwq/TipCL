@@ -59,7 +59,10 @@ public sealed class FeedbackPage : PageBase
 		{
 			PageBase.Run(AttachAsync, I18n.L("附件没能上传"));
 		}, "\ue8b5");
-		Border border = Ui.Card(Ui.V(10.0, Ui.Section(I18n.L("提交反馈"), I18n.L("会发到开发者的反馈服务，不含账号密码")), Ui.Field(I18n.L("类型"), _cat, null, 74.0), Ui.Field(I18n.L("标题"), _title, null, 74.0), _body, Ui.Field(I18n.L("联系方式"), _contact, null, 74.0), _sys, _attachList, Ui.H(8.0, button, button3, button2)));
+		var actions = new WrapPanel();
+		foreach (var action in new[] { button, button3, button2 })
+			actions.Children.Add(action.M(0, 0, 8, 4));
+		Border border = Ui.Card(Ui.V(10.0, Ui.Section(I18n.L("提交反馈"), I18n.L("会发到开发者的反馈服务，不含账号密码")), Ui.Field(I18n.L("类型"), _cat, null, 74.0), Ui.Field(I18n.L("标题"), _title, null, 74.0), _body, Ui.Field(I18n.L("联系方式"), _contact, null, 74.0), _sys, _attachList, actions));
 		Border border2 = Ui.Card(Ui.V(10.0, Ui.Section(I18n.L("我提交过的")), _history));
 		_search.TextChanged += delegate
 		{
@@ -72,11 +75,29 @@ public sealed class FeedbackPage : PageBase
 		PageLayoutHost grid = new PageLayoutHost("feedback", "side", new GridLength(1.0, GridUnitType.Star), new GridLength(346.0));
 		grid.SetLeft(Ui.V(14.0, border, border2));
 		grid.SetRight(el.VTop());
-		// 页面布局自定义（WP-U3）：左右双栏 Grid 保持一整块（纵向流会拆散两侧布局），默认与旧 ScrollBody 等价
+		// 右侧视口不够容纳表单和 360px 帮助栏时，帮助卡接在表单下方。
+		// 仅移动该卡；保留反馈草稿、帮助搜索及用户保存的分栏比例。
+		var content = Ui.V(14, grid);
+		content.SizeChanged += (_, e) =>
+		{
+			if (!e.WidthChanged) return;
+			if (e.NewSize.Width < 780 && el.Parent == grid)
+			{
+				grid.SetRight(null);
+				grid.SetRightVisible(false);
+				content.Children.Add(el);
+			}
+			else if (e.NewSize.Width >= 780 && el.Parent == content)
+			{
+				content.Children.Remove(el);
+				grid.SetRightVisible(true);
+				grid.SetRight(el);
+			}
+		};
 		base.Content = new BlockHost("feedback", new List<BlockSpec>
 		{
 			new BlockSpec { Id = "header", Title = I18n.L("说明"), Content = Ui.Section(I18n.L("反馈与帮助"), I18n.L("遇到问题先看帮助，解决不了再提反馈")) },
-			new BlockSpec { Id = "content", Title = I18n.L("反馈与帮助"), Content = grid }
+			new BlockSpec { Id = "content", Title = I18n.L("反馈与帮助"), Content = content }
 		}).Root;
 	}
 

@@ -55,38 +55,11 @@ public static class PluginSettingsCard
         Config.CONFIG.Save();
     }
 
-    public static List<PluginMarket.GhMirror> LoadMirrors()
-    {
-        // 三态语义与 Core.PluginMarket.EnabledMirrors 一致：配置缺失 = 内置默认全开
-        object sentinel = new object();
-        object v = Config.CONFIG.Get(PluginMarket.SettingMirrors, sentinel);
-        if (ReferenceEquals(v, sentinel)) return PluginMarket.DefaultMirrors();
-        var parsed = ParseMirrors(v);
-        return parsed.Count > 0 ? parsed : PluginMarket.DefaultMirrors();
-    }
+    public static List<PluginMarket.GhMirror> LoadMirrors() =>
+        PluginMarket.SettingsMirrors(Config.CONFIG.Get(PluginMarket.SettingMirrors));
 
-    public static List<PluginMarket.GhMirror> ParseMirrors(object? v)
-    {
-        var list = new List<PluginMarket.GhMirror>();
-        foreach (object item in Py.ListOr(v!).OfType<object>())
-        {
-            if (item is not PyDict x) continue;
-            string id = Py.S(x.Get("id")).Trim();
-            string raw = Py.S(x.Get("raw_prefix"));
-            string dl = Py.S(x.Get("download_prefix"));
-            if (id.Length == 0 || !raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !dl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
-            list.Add(new PluginMarket.GhMirror
-            {
-                Id = id,
-                Label = Py.S(Py.Or(x.Get("name"), id)),
-                RawPrefix = raw,
-                DownloadPrefix = dl,
-                Enabled = Py.Truthy(x.Get("enabled", true)),
-                Priority = (int)Py.Int(Py.Or(x.Get("priority"), 999L)),
-            });
-        }
-        return list;
-    }
+    public static List<PluginMarket.GhMirror> ParseMirrors(object? v) =>
+        PluginMarket.StoredMirrors(v);
 
     public static PyDict MirrorDict(PluginMarket.GhMirror m)
     {
@@ -124,15 +97,36 @@ public static class PluginSettingsCard
                 bool on = m.Enabled;
                 var sw = U.Switch(on);
                 var label = U.Txt(m.Label, 12.5, bold: true);
-                var sub = U.Muted("Raw: " + m.RawPrefix);
+                var sub = U.Muted(m.Id switch
+                {
+                    "github" => I18nCore.Tr("主下载源"),
+                    PluginMarket.PackGitHub => I18nCore.Tr("官方扩展备用源"),
+                    PluginMarket.PackCnb => m.CnbProject.Length > 0 ? m.CnbProject : I18nCore.Tr("需要已同步的 CNB 公开仓库"),
+                    _ => I18nCore.Tr("社区扩展 ZIP 镜像")
+                }).Wrap();
                 var up = U.IconBtn("↑", I18nCore.Tr("上移"));
                 var down = U.IconBtn("↓", I18nCore.Tr("下移"));
                 int index = mirrors.IndexOf(m);
-                up.IsEnabled = index > 0;
-                down.IsEnabled = index < mirrors.Count - 1;
-                sw.IsCheckedChanged += delegate
+                sw.IsEnabled = index > 0;
+                up.IsEnabled = index > 1;
+                down.IsEnabled = index > 0 && index < mirrors.Count - 1;
+                sw.IsCheckedChanged += async delegate
                 {
                     if (mirrorSyncing) return;
+                    if (m.Id == PluginMarket.PackCnb && sw.IsChecked == true)
+                    {
+                        var box = U.Input("owner/repository", m.CnbProject);
+                        var body = U.V(8, U.Muted(I18nCore.Tr("仅填写组织/仓库。请先把 TipCL-market 的 official 目录同步到该公开仓库的 main 分支。")).Wrap(), box);
+                        if (!await Dlg.Ask(I18nCore.Tr("CNB 公开仓库"), body)) { RenderMirrors(); return; }
+                        string project = box.Text?.Trim() ?? "";
+                        if (!PluginMarket.IsCnbProject(project))
+                        {
+                            ToastHost.Show(I18nCore.Tr("填得不对"), I18nCore.Tr("请填写组织/仓库，不要输入网址或凭据。"), ToastKind.Warning);
+                            RenderMirrors();
+                            return;
+                        }
+                        m.RawPrefix = PluginMarket.CnbRoot + project;
+                    }
                     m.Enabled = sw.IsChecked == true;
                     SaveMirrors();
                     RenderMirrors();
@@ -179,19 +173,16 @@ public static class PluginSettingsCard
         var mirrorAdd = U.Btn(I18nCore.Tr("添加自定义镜像"), BtnKind.Soft, async delegate
         {
             var nameBox = U.Input(I18nCore.Tr("我的镜像"));
-            var rawBox = U.Input("https://example.com/https://raw.githubusercontent.com");
             var dlBox = U.Input("https://example.com/https://github.com");
             var body = U.V(8,
                 U.Field(I18nCore.Tr("名称"), nameBox),
-                U.Field(I18nCore.Tr("Raw 前缀"), rawBox, I18nCore.Tr("完整前缀，含 https://raw.githubusercontent.com")),
                 U.Field(I18nCore.Tr("下载前缀"), dlBox, I18nCore.Tr("完整前缀，含 https://github.com")));
             if (!await Dlg.Ask(I18nCore.Tr("添加自定义镜像"), body)) return;
             string name = nameBox.Text!.Trim();
-            string rawPrefix = rawBox.Text!.Trim().TrimEnd('/');
             string dlPrefix = dlBox.Text!.Trim().TrimEnd('/');
-            if (name.Length == 0 || !rawPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !dlPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            if (name.Length == 0 || !PluginMarket.IsZipPrefix(dlPrefix))
             {
-                ToastHost.Show(I18nCore.Tr("填得不对"), I18nCore.Tr("名称必填；两个前缀都要以 https:// 开头"), ToastKind.Warning);
+                ToastHost.Show(I18nCore.Tr("填得不对"), I18nCore.Tr("填写名称和公开 HTTPS 下载前缀，不要输入凭据。"), ToastKind.Warning);
                 return;
             }
             int maxPriority = mirrors.Count > 0 ? mirrors.Max(m => m.Priority) : 0;
@@ -199,7 +190,7 @@ public static class PluginSettingsCard
             {
                 Id = PluginMarket.CustomMirrorPrefix + Guid.NewGuid().ToString("N").Substring(0, 8),
                 Label = name,
-                RawPrefix = rawPrefix,
+                RawPrefix = "https://raw.githubusercontent.com",
                 DownloadPrefix = dlPrefix,
                 Enabled = true,
                 Priority = maxPriority + 1
@@ -243,7 +234,7 @@ public static class PluginSettingsCard
             U.Field(I18nCore.Tr("扩展市场地址"), U.H(10, edit, summary.VCenter()), I18nCore.Tr("填写扩展市场的索引地址，可以填多个")),
             U.Field("", U.V(6,
                 U.Txt(I18nCore.Tr("加速镜像"), 13, bold: true),
-                U.Small(I18nCore.Tr("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。")).Mk(0, 0, 0, 0),
+                U.Small(I18nCore.Tr("GitHub 官方源优先。备用源仅下载已锁定校验值的官方扩展；ZIP 镜像仅用于官方索引中的社区扩展。")).Wrap(),
                 mirrorHost,
                 U.H(6, mirrorAdd, mirrorReset))),
             U.Field(I18nCore.Tr("允许安装未审核扩展"), unverified, I18nCore.Tr("关着时，市场里未审核的扩展要先打开这里才能安装")),

@@ -85,8 +85,7 @@ public static class FileDrop
         {
             foreach (string pack in paths.Where(IsOfficialExtension))
             {
-                var installed = await Task.Run(() => ExtensionPacks.Store.Install(pack));
-                ToastHost.Show(I18nCore.Tr("扩展已安装"), installed.Id, ToastKind.Success);
+                if (!await PluginsPage.InstallOfficialFileAsync(pack, TopLevel.GetTopLevel(owner) as Window)) continue;
                 if (owner is TipCL.App.Pages.Plugins.PluginsPage page) page.ShowTab("packs");
             }
             var verdicts = await Task.Run(() => paths.Where(p => !IsOfficialExtension(p))

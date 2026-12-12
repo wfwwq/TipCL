@@ -47,6 +47,55 @@ public class ExtensionPageTests
     }
 
     [Fact]
+    public void FailedMarketIndexShowsOnlyOrdinalAndOrigin()
+    {
+        string url = "https://example:password@mirror.invalid:8443/private/key?token=secret#part";
+        var indexes = new[] { "https://mirror.invalid:8443/other", url, "/private/index.json" };
+        Assert.Equal("#2 mirror.invalid:8443", PluginsPage.FailedSource(url, indexes));
+        Assert.Equal("#3 " + I18nCore.Tr("本地索引"), PluginsPage.FailedSource(indexes[2], indexes));
+    }
+
+    [Fact]
+    public void EnabledLayoutOpensTheEditorFromBlankPageSpace() => TestApp.RunWithLayout(() =>
+    {
+        using var profile = new LayoutStoreDir("right-click");
+        using var offline = TestNetworkIsolation.Fake(_ =>
+            new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        LayoutShellHooks.Detach();
+        var window = new TipCL.App.Shell.MainWindow();
+        ContextMenu? menu = null;
+        using var opened = MenuBase.OpenedEvent.AddClassHandler<ContextMenu>((m, _) => menu = m);
+        try
+        {
+            window.Show();
+            var host = window.PageHostControl!;
+            var blocks = new BlockHost("launch", new[]
+            {
+                new BlockSpec { Id = "hero", Content = new TextBlock { Text = "Launch" } },
+                new BlockSpec { Id = "more", Content = new TextBlock { Text = "More" } }
+            });
+            host.Content = blocks;
+            window.UpdateLayout();
+            Assert.True(blocks.OffersLayoutMenu);
+            var point = host.TranslatePoint(new Point(8, host.Bounds.Height - 20), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            PumpUntil(() => menu?.IsOpen == true);
+            var edit = Assert.Single(menu!.Items.OfType<MenuItem>(),
+                item => (string?)item.Header == I18nCore.Tr("自定义布局..."));
+            edit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(blocks.Editor.IsEditing);
+        }
+        finally
+        {
+            menu?.Close();
+            window.Close();
+            LayoutShellHooks.Detach();
+        }
+    });
+
+    [Fact]
     public void OfflineCatalogSurvivesBlockedDevLinksAndLegacyPackRoutes() => TestApp.Run(() =>
     {
         using var context = new MarketplaceUiContext();
@@ -81,7 +130,7 @@ public class ExtensionPageTests
             {
                 window.UpdateLayout();
                 return page.GetVisualDescendants().OfType<TextBlock>()
-                    .Any(t => t.Text == "1 个市场地址读取失败");
+                    .Any(t => t.Text == "1 个市场地址读取失败 · #1 本地索引");
             });
             AssertCards();
             page.ShowTab("installed");
@@ -248,6 +297,11 @@ public class ExtensionPageTests
             ClickAt(sample);
             PumpUntil(() => Labels().Contains("返回"));
             labels = Labels();
+            var back = Action("返回");
+            var header = Assert.IsType<Grid>(back.Parent);
+            Assert.Equal(0, Grid.GetColumn(back));
+            Assert.Equal(1, Grid.GetColumn(header.Children[1]));
+            Assert.Equal(0, Grid.GetRow(header));
             Assert.Contains("Sample summary", labels);
             Assert.Contains("Sample description", labels);
             Assert.Contains("<b>Plain text</b>", labels);
@@ -424,7 +478,7 @@ public class ExtensionPageTests
                 window.UpdateLayout();
                 return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             }
-            PumpUntil(() => Labels().Contains("1 个市场地址读取失败"));
+            PumpUntil(() => Labels().Contains("1 个市场地址读取失败 · #1 本地索引"));
             page.ShowTab("installed");
             PumpUntil(() => Labels().Contains("还没有安装扩展"));
             Assert.DoesNotContain("官方", Labels());

@@ -29,6 +29,7 @@ public sealed partial class PluginsPage
     private TextBox? _installedQuery;
 #if NETFRAMEWORK
     private ExtensionPackStore InstalledStore => ExtensionPacks.Store;
+    private ExtensionMarket OfficialMarket => ExtensionPacks.Market;
 #else
     private Control? _legacyNotice;
 #endif
@@ -136,7 +137,7 @@ public sealed partial class PluginsPage
 
     private Border InstalledPackCard(ExtensionPackStatus status)
     {
-        var row = new Listing(status.Manifest);
+        var row = new Listing(status);
         var body = U.V(10);
         if (TrustedInstalled(status))
             body.Children.Add(MarketIdentity(row, detail: false));
@@ -160,18 +161,25 @@ public sealed partial class PluginsPage
             body.Children.Add(state);
 
             var actions = new WrapPanel();
-            string label = status.UpgradeAvailable ? Tr("更新") : status.Problem.Length > 0 ? Tr("修复") : Tr("管理");
-            var manage = U.Btn(label, BtnKind.Chip, delegate { ShowMarketDetail(row); });
+            bool busy = _installingPacks.Contains(row.Id);
+            string label = busy ? Tr("正在更新…") : status.UpgradeAvailable ? UpdateLabel(row.Pack!) :
+                status.Problem.Length > 0 ? Tr("修复") : Tr("管理");
+            var manage = U.Btn(label, BtnKind.Chip, async delegate
+            {
+                if (status.UpgradeAvailable) await InstallMarketPackAsync(row);
+                else ShowMarketDetail(row);
+            });
+            manage.IsEnabled = !busy;
             AutomationProperties.SetName(manage, label + " · " + row.Name);
             AddAction(actions, manage);
-            if (!_installingPacks.Contains(row.Id) && (status.Enabled || TrustedInstalled(status)))
+            if (!busy && (status.Enabled || TrustedInstalled(status)))
             {
                 var toggle = U.Btn(status.Enabled ? Tr("禁用") : Tr("启用"), BtnKind.Soft);
                 toggle.Click += async delegate
                 {
                     if (!toggle.IsEnabled) return;
                     toggle.IsEnabled = false;
-                    try { await ChangePackAsync(() => ExtensionPacks.Store.SetEnabled(row.Id, !status.Enabled)); }
+                    try { await ChangePackAsync(() => InstalledStore.SetEnabled(row.Id, !status.Enabled)); }
                     finally { toggle.IsEnabled = true; }
                 };
                 AddAction(actions, toggle);
@@ -245,16 +253,16 @@ public sealed partial class PluginsPage
     private void AddReloadControl(Panel container, string id, string name, bool official = true)
     {
         bool busy = _reloading.Contains(id);
-        string waiting = official ? ExtensionPacks.Store.BusyReason(id) : "";
+        string waiting = official ? InstalledStore.BusyReason(id) : "";
         if (!busy && waiting.Length > 0)
         {
             container.Children.Add(U.Tag(Tr("使用中")).Tip(waiting));
             return;
         }
 #if NETFRAMEWORK
-        bool supported = official ? ExtensionPacks.CanRefresh(id) : PluginManager.Instance?.Providers.Bound(id) == true;
+        bool supported = official ? InstalledStore.CanRefresh(id) : PluginManager.Instance?.Providers.Bound(id) == true;
 #else
-        bool supported = official ? ExtensionPacks.CanRefresh(id) : PluginRuntime.CanReload(id);
+        bool supported = official ? InstalledStore.CanRefresh(id) : PluginRuntime.CanReload(id);
 #endif
         if (!busy && !supported)
         {
@@ -275,7 +283,7 @@ public sealed partial class PluginsPage
             {
                 // Both operations revalidate their approval receipts and current
                 // state. Never replace a native assembly or launch a new host here.
-                if (official) ExtensionPacks.Refresh(id);
+                if (official) InstalledStore.Refresh(id);
 #if NETFRAMEWORK
                 else PluginManager.Instance.ReloadView(id);
                 PageBase.Toast(Tr("已重新加载"), name, ToastKind.Success);

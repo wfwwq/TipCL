@@ -14,6 +14,12 @@ public sealed class HomeCardTests
     [InlineData(1920, 1080)]
     public void ReadingOrderAndWriteIsolationSurviveResizeAndRestart(int width, int height)
     {
+        CheckLayout(width, height);
+        CheckLayout(width, height - (48 - LaunchZone.MarginTop)); // transient edit toolbar
+    }
+
+    private static void CheckLayout(int width, double height)
+    {
         var prefs = new UiPrefs { SimpleLayout = false, Notes = "unchanged", LaunchZone = "previous-layout" };
         prefs.SetHomeCards(new() { "server", "play", "short", "-server", "missing", "-hero" });
         var reloaded = JsonSerializer.Deserialize<UiPrefs>(JsonSerializer.Serialize(prefs))!;
@@ -21,9 +27,9 @@ public sealed class HomeCardTests
         Assert.Equal("server", reloaded.GetHomeCards().FirstOrDefault());
         var items = LaunchZone.HomeCards(reloaded.GetHomeCards());
         Assert.Equal("server", items[1].Type);
-        double scale = LaunchZone.ScaleFor(width, height - 24);
+        double scale = LaunchZone.ScaleFor(width, height);
         int cols = LaunchZone.ColsFor(width, scale);
-        var pack = LaunchZone.PackHome(items, cols, LaunchZone.RowsFor(height - 24, scale));
+        var pack = LaunchZone.PackHome(items, cols, LaunchZone.RowsFor(height, scale));
         Assert.Empty(pack.Over);
         Assert.Equal(new[] { "hero", "server", "play", "short" }, items
             .OrderBy(i => pack.Out[i.Id].Y).ThenBy(i => pack.Out[i.Id].X).Select(i => i.Type));
@@ -35,13 +41,16 @@ public sealed class HomeCardTests
         {
             var order = new[] { first, next, cards.Single(c => c != first && c != next) };
             var arranged = LaunchZone.HomeCards(order);
-            var cells = LaunchZone.PackHome(arranged, cols, LaunchZone.RowsFor(height - 24, scale));
+            var cells = LaunchZone.PackHome(arranged, cols, LaunchZone.RowsFor(height, scale));
             Assert.Equal(order.Prepend("hero"), arranged
                 .OrderBy(i => cells.Out[i.Id].Y).ThenBy(i => cells.Out[i.Id].X).Select(i => i.Type));
         }
 
         reloaded.SetHomeCards(new() { "-play", "-server", "-short" });
         Assert.Equal("hero", Assert.Single(LaunchZone.PackHome(LaunchZone.HomeCards(reloaded.GetHomeCards()), cols, 4).Out).Key);
+        reloaded.SetHomeCards(new() { "-server", "play", "-short" });
+        Assert.Equal(new[] { "hero", "play" }, LaunchZone.HomeCards(reloaded.GetHomeCards())
+            .Where(i => !i.Hidden).Select(i => i.Type));
         reloaded.SetHomeCards(new());
         Assert.Equal(LaunchZone.Defaults().Select(i => i.Type), LaunchZone.HomeCards(reloaded.GetHomeCards()).Select(i => i.Type));
         Assert.Equal("previous-layout", reloaded.LaunchZone);

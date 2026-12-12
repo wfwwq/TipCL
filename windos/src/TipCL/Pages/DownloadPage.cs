@@ -49,7 +49,9 @@ public sealed class DownloadPage : PageBase
 	private int _seg;
 	private readonly TipCL.Presentation.DesktopSlot _sourceSlot;
 
-	private int _filter;
+	private int _filter = -1;
+	private VersionRow? _newestRelease;
+	private int _segmentGeneration;
 
 	public override string Title => I18n.L("下载");
 
@@ -108,11 +110,7 @@ public sealed class DownloadPage : PageBase
 		for (int i = 0; i < 3; i++)
 		{
 			int k = i;
-			_filters[i] = Ui.Btn(fl[i], BtnKind.Ghost, delegate
-			{
-				_filter = k;
-				Apply();
-			});
+			_filters[i] = Ui.Btn(fl[i], BtnKind.Ghost, (_, _) => SelectFilter(k));
 			fs.Children.Add(_filters[i]);
 		}
 		bar.Add(_search, 0);
@@ -123,6 +121,15 @@ public sealed class DownloadPage : PageBase
 		Border card = Ui.Card(_list, 0.0);
 		card.Padding = new Thickness(0.0, 4.0, 0.0, 4.0);
 		card.Margin = new Thickness(22.0, 0.0, 22.0, 16.0);
+		// PlainList already recycles containers, but the outer scrolling block
+		// would otherwise measure the whole manifest at unbounded height.
+		void FitList() => card.MaxHeight = Math.Max(96, _host.ActualHeight
+			- bar.ActualHeight - bar.Margin.Top - bar.Margin.Bottom - Core.Launcher.Layout.LayoutSchema.GapDefault
+			- card.Margin.Top - card.Margin.Bottom);
+		FitList();
+		_host.SizeChanged += (_, _) => FitList();
+		bar.SizeChanged += (_, _) => FitList();
+		SelectFilter(0);
 		TipCL.Presentation.SimpleLayoutHost.Bind(bar, "download.filters", _search, fs, card);
 		// 布局自定义：页边距仍由 bar/card 自管，宿主边距传 0 防叠加
 		_vanillaHost = new BlockHost("download", new List<BlockSpec>
@@ -168,6 +175,7 @@ public sealed class DownloadPage : PageBase
 
 	private void ShowSeg(int k)
 	{
+		int generation = ++_segmentGeneration;
 		_subs[_seg]?.OnHidden();
 		_seg = k;
 		_sourceSlot.SyncSelection();
@@ -185,7 +193,8 @@ public sealed class DownloadPage : PageBase
 		Run(async delegate
 		{
 			await p.EnsureLoadedAsync();
-			p.OnShown();
+			if (generation == _segmentGeneration && IsLoaded && ReferenceEquals(_host.Content, p))
+				p.OnShown();
 		});
 	}
 
@@ -203,7 +212,7 @@ public sealed class DownloadPage : PageBase
 		{
 			OpenInstall(r);
 		}, "\ue896");
-		bool hot = r.Type == "snapshot" || (_all.Count > 0 && r == _all.FirstOrDefault((VersionRow x) => x.Type == "release"));
+		bool hot = r.Type == "snapshot" || ReferenceEquals(r, _newestRelease);
 		Grid g = Ui.G(null, "130,*,110,Auto");
 		g.Add(Ui.Txt(r.Version, 13.5, bold: true).Trim().VCenter(), 0);
 		g.Add(hot ? Ui.Tag(r.TypeLabel, "B.AccentText", "B.AccentSoft").Left() : Ui.Tag(r.TypeLabel).Left(), 0, 1);
@@ -231,13 +240,23 @@ public sealed class DownloadPage : PageBase
 		return row;
 	}
 
-	private void Apply()
+	private void SelectFilter(int filter)
 	{
+		if (_filter == filter) return;
+		_filter = filter;
 		for (int i = 0; i < 3; i++)
 		{
 			_filters[i].Style = Ui.S((i == _filter) ? "Btn.Soft" : "Btn.Ghost");
 			_filters[i].FontWeight = (i == _filter) ? FontWeights.Bold : FontWeights.Normal;
 		}
+		Apply();
+		// Do not carry a deep snapshot offset over to another category.
+		if (_list.Items.Count > 0) _list.ScrollIntoView(_list.Items[0]);
+	}
+
+	private void Apply()
+	{
+		_newestRelease = _all.FirstOrDefault(r => r.Type == "release");
 		string q = _search.Text?.Trim() ?? "";
 		_list.ItemsSource = _all.Where((VersionRow r) => (_filter == 0) ? (r.Type == "release") : ((_filter == 1) ? (r.Type == "snapshot") : r.Type.StartsWith("old_", StringComparison.Ordinal))).Where((VersionRow r) => q.Length == 0 || r.Version.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
 	}
@@ -279,6 +298,7 @@ public sealed class DownloadPage : PageBase
 
 	public override void OnHidden()
 	{
+		++_segmentGeneration;
 		_subs[_seg]?.OnHidden();
 	}
 

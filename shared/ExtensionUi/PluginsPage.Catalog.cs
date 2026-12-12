@@ -47,10 +47,11 @@ public sealed partial class PluginsPage
         public string Description => Pack != null ? (English ? Pack.DescriptionEn : Pack.Description) : Community!.Description;
         public string Summary => !string.IsNullOrWhiteSpace(Community?.Summary) ? Community!.Summary : Description;
 
-        public Listing(ExtensionPack pack)
+        public Listing(ExtensionPackStatus status)
         {
-            Pack = pack;
-            Tags = new[] { pack.Id switch
+            PackStatus = status;
+            Pack = status.Manifest;
+            Tags = new[] { Pack.Id switch
             {
                 ExtensionPacks.Layout or ExtensionPacks.Wallpaper or ExtensionPacks.TimedWallpaper
                     or ExtensionPacks.InstanceIcons or ExtensionPacks.SimpleLayout => Tr("个性化"),
@@ -91,9 +92,7 @@ public sealed partial class PluginsPage
             return terms.Any(s => s.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        // Read once per render, never again inside a comparison or a measure pass.
-        private ExtensionPackStatus? _packStatus;
-        public ExtensionPackStatus PackStatus => _packStatus ??= ExtensionPacks.Store.Status(Pack!.Id);
+        public ExtensionPackStatus PackStatus { get; } = null!;
         public bool Installed => Pack != null ? PackStatus.Installed : Community!.Installed;
         public string State => !Compatible ? Tr("不兼容") :
             Pack != null ? (PackStatus.RestartRequired && PackStatus.Installed ? Tr("需重启") : PackState(PackStatus)) :
@@ -194,7 +193,7 @@ public sealed partial class PluginsPage
             I18nCore.Tr("官方", "zh_CN"), I18nCore.Tr("官方扩展", "zh_CN"), I18nCore.Tr("第三方扩展", "zh_CN"),
             I18nCore.Tr("官方", "en"), I18nCore.Tr("官方扩展", "en"), I18nCore.Tr("第三方扩展", "en"), Tr("全部")
         };
-        var all = ExtensionPacks.Market.Listings.Select(p => new Listing(p))
+        var all = OfficialMarket.Listings.Select(p => new Listing(InstalledStore.Status(p.Id)))
             .Concat(_market.Select(m => new Listing(m, reserved))).ToList();
         var query = (_search.Text ?? "").Trim();
         var matches = all.Where(r => (_compatibleOnly.IsChecked != true || r.Compatible) && r.Matches(query)).ToList();
@@ -202,7 +201,7 @@ public sealed partial class PluginsPage
         var rows = matches.Where(r => _tag.Length == 0 || r.Tags.Contains(_tag, StringComparer.OrdinalIgnoreCase))
             .OrderByDescending(x => _marketOrder.SelectedIndex switch
             {
-                0 => x.Community?.Updatable == true,
+                0 => x.Community?.Updatable ?? x.PackStatus.UpgradeAvailable,
                 2 => x.Installed,
                 _ => false
             })
@@ -283,7 +282,8 @@ public sealed partial class PluginsPage
         var tags = string.Join("  ·  ", row.Tags.Take(2));
         var state = row.State;
         Button? install = null;
-        if (row.Compatible && !row.Installed && (row.Pack == null || !row.PackStatus.RestartRequired))
+        if (_installingPacks.Contains(row.Id)) state = row.Installed ? Tr("正在更新…") : Tr("正在安装…");
+        else if (row.Compatible && !row.Installed && (row.Pack == null || !row.PackStatus.RestartRequired))
         {
             if (row.Community != null)
             {
@@ -292,8 +292,7 @@ public sealed partial class PluginsPage
                 install = InstallButton(row.Community, fromCard: true);
             }
             else if (!PackAvailable(row.Pack!)) state = Tr("未就绪");
-            else if (_installingPacks.Contains(row.Id)) state = Tr("正在安装…");
-            else install = U.Btn(Tr("安装"), BtnKind.Primary, async delegate { await InstallCardPackAsync(row); });
+            else install = U.Btn(Tr("安装"), BtnKind.Primary, async delegate { await InstallMarketPackAsync(row); });
         }
         data.Add(U.Small(tags).Trim().VCenter(), 0);
         if (install == null)
@@ -342,8 +341,12 @@ public sealed partial class PluginsPage
     {
         var back = U.Btn(Tr("返回"), BtnKind.Chip, delegate { ReturnToMarket(); });
         back.HorizontalAlignment = HorizontalAlignment.Left;
-        back.Margin = new Thickness(0, 0, 0, 12);
-        var content = U.V(14, MarketIdentity(row, detail: true));
+        back.VerticalAlignment = VerticalAlignment.Top;
+        back.Margin = new Thickness(0, 0, 12, 0);
+        var header = U.G(null, "Auto,*");
+        header.Add(back, 0);
+        header.Add(MarketIdentity(row, detail: true), 0, 1);
+        var content = U.V(14);
         if (!string.IsNullOrWhiteSpace(row.Summary)) content.Children.Add(U.Txt(row.Summary).Wrap());
         if (row.Pack != null) FillPackDetail(content, row);
         else FillCommunityDetail(content, row);
@@ -356,7 +359,8 @@ public sealed partial class PluginsPage
         };
         var panel = U.G("Auto,*");
         panel.Margin = new Thickness(18, 4, 18, 16);
-        panel.Add(back, 0);
+        header.Margin = new Thickness(0, 0, 0, 12);
+        panel.Add(header, 0);
         panel.Add(scroll, 1);
         panel.KeyDown += (_, e) =>
         {
@@ -455,8 +459,21 @@ public sealed partial class PluginsPage
         return U.V(8, strip, U.Card(content, 16));
     }
 
-    private static string CommunitySource(MarketItem m) =>
-        Uri.TryCreate(m.Market, UriKind.Absolute, out var url) &&
+    // The index ordinal distinguishes multiple URLs on one host without disclosing
+    // credentials, paths, query strings, local filenames or transport exceptions.
+    internal static string FailedSource(string source, IList<string> indexes)
+    {
+        int ordinal = indexes.IndexOf(source);
+        return (ordinal >= 0 ? "#" + (ordinal + 1) + " " : "") + SourceName(source);
+    }
+
+    private static string FailedSources(List<string> sources) => sources.Count == 0 ? "" :
+        string.Format(Tr("{0} 个市场地址读取失败"), sources.Count) + " · " + string.Join(" · ", sources);
+
+    private static string CommunitySource(MarketItem m) => SourceName(m.Market);
+
+    private static string SourceName(string source) =>
+        Uri.TryCreate(source, UriKind.Absolute, out var url) &&
         (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
             ? url.Authority : Tr("本地索引");
 

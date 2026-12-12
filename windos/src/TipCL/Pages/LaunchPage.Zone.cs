@@ -111,6 +111,7 @@ public sealed partial class LaunchPage
 	// Optional hooks, not an editor: no input, history, file writes, or controls
 	// when the layout pack is absent.
 	private ILaunchZoneEditor? _zoneEditor;
+	private HomeCardEditor? _homeEditor;
 	private int _zMode => _zoneEditor?.Mode ?? 0;
 	public bool ZoneEditing => _zMode != 0;
 	public void ZoneBeginEdit() => _zoneEditor?.ZoneBeginEdit();
@@ -154,7 +155,7 @@ public sealed partial class LaunchPage
 		HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
 		VerticalAlignment = VerticalAlignment.Stretch,
 		HorizontalAlignment = HorizontalAlignment.Stretch,
-		Margin = new Thickness(LaunchZone.MarginLeft, HomeCardOptions.HeaderHeight, LaunchZone.MarginRight, LaunchZone.MarginBottom),
+		Margin = new Thickness(LaunchZone.MarginLeft, LaunchZone.MarginTop, LaunchZone.MarginRight, LaunchZone.MarginBottom),
 		Background = Brushes.Transparent
 	};
 
@@ -222,29 +223,34 @@ public sealed partial class LaunchPage
 		_zFoot.Children.Add(_zOver);
 		if (Wallpaper.Dynamic is { } dynamicWallpaper) _zFoot.Children.Add(dynamicWallpaper.Button(this));
 		_zoneEditor = LayoutExtension.Open()?.LaunchEditor(this, root, _zHost, _zFoot);
-		var adjust = HomeCardOptions.AdjustButton();
-		adjust.Click += async delegate
+		if (_zoneEditor != null)
 		{
-			if (_zoneEditor != null)
+			HomeCardHold.Watch(root, () => ZoneEditing, ZoneBeginEdit);
+		}
+		else
+		{
+			HomeCardOptions Draft() => new(LaunchZone.Defaults().Skip(1).Select(i =>
+				(i.Type, i.Type == "play" ? I18n.L("本周游戏时长") : ZName(i), true)),
+				AppServices.Window?.Prefs.GetHomeCards());
+			_homeEditor = new HomeCardEditor(root, Draft, options =>
 			{
-				ZoneBeginEdit();
-				return;
-			}
-			if (AppServices.Window is not { } window) return;
-			var options = new HomeCardOptions(LaunchZone.Defaults().Skip(1).Select(i =>
-				(i.Type, i.Type == "play" ? I18n.L("本周游戏时长") : ZName(i), true)), window.Prefs.GetHomeCards());
-			if (await options.ShowAsync())
+				_zItems = LaunchZone.HomeCards(options.Preference());
+				ZoneLayout(_zItems, null);
+			}, options =>
 			{
+				if (AppServices.Window is not { } window) return;
 				window.Prefs.SetHomeCards(options.Preference());
 				window.SaveUiPrefs();
-				_zItems = LaunchZone.HomeCards(window.Prefs.GetHomeCards());
-				ZoneLayout(_zItems, null);
-			}
-			await Dispatcher.InvokeAsync(() => adjust.Focus());
-		};
-		ZoneEditingChanged += editing => adjust.Visibility = editing ? Visibility.Hidden : Visibility.Visible;
-		root.Children.Add(adjust);
-		Panel.SetZIndex(adjust, 4);
+			}, editing =>
+			{
+				if (_newsCard != null) _newsCard.IsEnabled = _newsCard.IsHitTestVisible = !editing;
+				_zFoot.IsEnabled = _zFoot.IsHitTestVisible = !editing;
+				_zScroll.Margin = new Thickness(LaunchZone.MarginLeft,
+					editing ? HomeCardOptions.HeaderHeight : LaunchZone.MarginTop,
+					LaunchZone.MarginRight, LaunchZone.MarginBottom);
+				if (_zLoaded) ZoneMeasure(root.ActualWidth, root.ActualHeight, force: true);
+			});
+		}
 		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zToast = new Border
 		{
@@ -303,7 +309,7 @@ public sealed partial class LaunchPage
 	/// <summary>存档被别处改了(设置 → 布局「恢复默认」):丢掉当前组件重新读。</summary>
 	public void ZoneReload()
 	{
-		if (_zMode != 0)
+		if (_zMode != 0 || _homeEditor?.Editing == true)
 		{
 			return;
 		}
@@ -349,7 +355,7 @@ public sealed partial class LaunchPage
 		}
 		// 全屏自适配:先整体放大网格(格子 + 卡片内容),放大后还有余量才加列。拖动 / 改尺寸用的是
 		// e.GetPosition(_zCanvas),坐标已经在缩放前的格子空间里,不用另算。
-		height -= HomeCardOptions.HeaderHeight - LaunchZone.MarginTop;
+		height -= _zScroll.Margin.Top - LaunchZone.MarginTop;
 		double scale = LaunchZone.ScaleFor(width, height);
 		int cols = LaunchZone.ColsFor(width, scale);
 		int rowsFit = LaunchZone.RowsFor(height, scale);
@@ -389,6 +395,7 @@ public sealed partial class LaunchPage
 			if (!_zEls.TryGetValue(it.Id, out var card))
 			{
 				card = ZoneMakeCard(it.Id);
+				_homeEditor?.Register(it.Type, card.Root, card.Glass);
 				_zEls[it.Id] = card;
 			}
 			if (!p.Out.TryGetValue(it.Id, out var r))

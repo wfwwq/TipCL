@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Linq;
 using TipCL.Core;
 using TipCL.Core.Plugins;
+using TipCL.Core.Launcher;
 using Xunit;
 
 namespace TipCL.Tests.Core;
@@ -251,6 +252,36 @@ public class PluginInstallerTests : IDisposable
     }
 
     // ───────────────────────── 市场安装的前置校验 ─────────────────────────
+
+    [Fact]
+    public void ZipMirrorsRequireTheIndependentOfficialEntryAndHash()
+    {
+        object? previous = Config.CONFIG.Get(PluginMarket.SettingMirrors);
+        try
+        {
+            Config.CONFIG.Set(PluginMarket.SettingMirrors, new List<object>
+            {
+                PyDict.Of("id", "custom-test", "raw_prefix", "https://ignored.invalid", "enabled", true,
+                    "download_prefix", "https://proxy.example/https://github.com")
+            });
+            const string url = "https://github.com/wfwwq/TipCL-market/releases/download/v1/plugin.zip";
+            var download = PyDict.Of("url", url, "sha256", new string('a', 64));
+            var row = PyDict.Of("id", "hello-plugin", "version", "1.0.0", "market", PluginMarket.OfficialIndexUrl, "download", download);
+            var index = PyDict.Of("plugins", new object[] { row });
+            var custom = Assert.Single(PluginMarket.MergeIndexes(new[] { ("https://custom.example/index.json", index) }));
+            Assert.Equal(new[] { url }, PluginMarket.DownloadCandidates(custom, download));
+
+            var official = Assert.Single(PluginMarket.MergeIndexes(new[] { (PluginMarket.OfficialIndexUrl, index) }));
+            Assert.Equal(new[] { url, "https://proxy.example/" + url }, PluginMarket.DownloadCandidates(official, download));
+            download["sha256"] = new string('z', 64);
+            Assert.Equal(new[] { url }, PluginMarket.DownloadCandidates(official, download));
+        }
+        finally
+        {
+            if (previous == null) Config.CONFIG.data.Remove(PluginMarket.SettingMirrors);
+            else Config.CONFIG.Set(PluginMarket.SettingMirrors, previous);
+        }
+    }
 
     [Fact]
     public void InstallFromMarket_RequiresDownloadUrlAndSha()

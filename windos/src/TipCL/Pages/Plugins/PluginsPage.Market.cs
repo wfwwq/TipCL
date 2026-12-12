@@ -91,28 +91,27 @@ public sealed partial class PluginsPage
 		{
 			r = await PageBase.Api.CallAsync("plugins_market", new { refresh });
 		}
-		catch (Exception ex)
+		catch (Exception)
 		{
 			_marketLoaded = true;
 			_market.Clear();
 			RenderMarket();
 			_marketInfo.Text = I18n.L("扩展市场打不开");
-			_marketInfo.ToolTip = ex.Message;
+			_marketInfo.ToolTip = null;
 			return;
 		}
 		_marketLoaded = true;
 		_market = J.Items(r).Select(MarketItem.From).Where((MarketItem m) => m.Id.Length > 0 && !IsOfficialId(m.Id)).ToList();
-		// 合并结果里可能带每个索引的错误：{plugins:[...], errors:[{url, message}]}
+		var indexes = J.StrList(r, "indexes");
 		List<string> errors = new List<string>();
 		if (r.ValueKind == JsonValueKind.Object && J.TryGet(r, "errors", out JsonElement errs) && errs.ValueKind == JsonValueKind.Array)
 		{
 			foreach (JsonElement e in errs.EnumerateArray())
 			{
-				errors.Add((e.ValueKind == JsonValueKind.String) ? (e.GetString() ?? "") : (J.Str(e, "url") + ": " + J.Str(e, "message")));
+				errors.Add(FailedSource(J.Str(e, "market", J.Str(e, "url")), indexes));
 			}
 		}
-		_marketInfo.Text = (errors.Count > 0) ? I18n.L("{0} 个市场地址读取失败", errors.Count) : "";
-		_marketInfo.ToolTip = (errors.Count > 0) ? string.Join("\n", errors) : null;
+		_marketInfo.Text = FailedSources(errors);
 		RenderMarket();
 	}
 

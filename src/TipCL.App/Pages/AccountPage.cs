@@ -76,6 +76,7 @@ public sealed class AccountPage : PageBase
 
         var header = UiClass.Section(I18nCore.Tr("账号"), I18nCore.Tr("启动游戏时使用标记为「当前」的账号"),
             UiClass.H(8, _count.VCenter(), refresh, nide8, authlib, msLogin, addOffline));
+        TipCL.Presentation.SimpleLayoutHost.Bind(header, "account.methods", nide8, authlib);
 
         _heroBody.IsVisible = false;
         var heroCard = UiClass.Card(UiClass.V(10, _heroBody,

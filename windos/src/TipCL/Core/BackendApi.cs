@@ -4453,14 +4453,12 @@ public partial class BackendApi
 		pyDict["ui_nav_groups"] = _nav_groups(G("ui_nav_groups"));
 		pyDict["ui_section_members"] = _nav_members(G("ui_section_members"));
 		pyDict["ui_sidebar_width"] = Py.Int(Py.Or(G("ui_sidebar_width"), 0L));
-		// 插件市场（DESIGN §9）：未配置时下发内置默认索引（官方 + 加速镜像）
+		// 插件市场（DESIGN §9）：未配置时只使用官方索引
 		List<string> marketIndexes = Py.ListOr(G("plugin_market_indexes")).Select(Py.S).Where((string u) => u.Trim().Length > 0).ToList();
 		pyDict["plugin_market_indexes"] = (marketIndexes.Count > 0) ? marketIndexes.Cast<object>().ToList() : Plugins.PluginMarket.DefaultIndexUrls.Cast<object>().ToList();
-		// 加速镜像：未配置时下发内置默认（全部启用），已配置时下发存储的完整镜像列表；UI 与内核默认保持一致
+		// Preserve disabled rows so a user can opt in or restore an older preference.
 		{
-			object mirrorSentinel = new object();
-			object mirrorValue = c.Get(Plugins.PluginMarket.SettingMirrors, mirrorSentinel);
-			List<Plugins.PluginMarket.GhMirror> mirrorsOut = ((ReferenceEquals(mirrorValue, mirrorSentinel) || Plugins.PluginMarket.EnabledMirrors(mirrorValue).Count == 0) ? Plugins.PluginMarket.DefaultMirrors() : Plugins.PluginMarket.EnabledMirrors(mirrorValue));
+			var mirrorsOut = Plugins.PluginMarket.SettingsMirrors(c.Get(Plugins.PluginMarket.SettingMirrors));
 			pyDict["plugin_mirrors"] = mirrorsOut.Select((Plugins.PluginMarket.GhMirror m) => (object)PyDict.Of(
 				"id", m.Id,
 				"name", m.Label,
@@ -4885,7 +4883,7 @@ public partial class BackendApi
 		{
 			pyDict["plugin_allow_unverified"] = Py.Truthy(G("plugin_allow_unverified"));
 		}
-		// 加速镜像：整份镜像对象列表（id/name/raw_prefix/download_prefix/enabled/priority），照 MaiBot git_mirrors 的结构持久化
+		// 加速镜像：整份镜像对象列表（id/name/raw_prefix/download_prefix/enabled/priority）
 		if (Has("plugin_mirrors"))
 		{
 			List<object> mirrors = new List<object>();
@@ -4917,7 +4915,7 @@ public partial class BackendApi
 					"name", Py.Or(m.Get("name"), mid),
 					"raw_prefix", rawPrefix,
 					"download_prefix", dlPrefix,
-					"enabled", Py.Truthy(m.Get("enabled", true)),
+					"enabled", m.Get("enabled") is true,
 					"priority", priority));
 			}
 			pyDict["plugin_mirrors"] = mirrors;

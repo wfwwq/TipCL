@@ -163,10 +163,10 @@ public class LaunchWholePageHostTests
         TestApp.RunWithLayout(() =>
         {
             var page = new LaunchPage();
-            // All six layers share one grid cell. Both reversible wallpaper slots must
+            // All five layers share one grid cell. Both reversible wallpaper slots must
             // stay behind the single content host and never intercept pointer events.
             var root = Assert.IsAssignableFrom<Panel>(page.Content);
-            Assert.Equal(6, root.Children.Count);
+            Assert.Equal(5, root.Children.Count);
             Assert.IsType<Image>(root.Children[0]);
             var dynamicSlot = Assert.IsType<Border>(root.Children[1]);
             Assert.IsType<Border>(dynamicSlot.Child);
@@ -178,7 +178,7 @@ public class LaunchWholePageHostTests
                 Assert.Equal(0, Grid.GetRow(layer));
                 Assert.Equal(0, Grid.GetColumn(layer));
             });
-            Assert.Equal("AdjustHomeCards", Assert.IsType<Button>(root.Children[5]).Name);
+            Assert.DoesNotContain(root.Children, c => c.Name == "AdjustHomeCards");
             BlockHost host = Assert.IsType<BlockHost>(root.Children[4]);
             Assert.Same(page.Blocks, host);
             Assert.Equal(0, Grid.GetRow(host));

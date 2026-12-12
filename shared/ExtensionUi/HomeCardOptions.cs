@@ -25,7 +25,7 @@ namespace TipCL.App.Pages.Launch;
 /// are deliberately outside this list. The dialog edits a draft until Apply.</summary>
 internal sealed class HomeCardOptions
 {
-    private static string Tr(string key) =>
+    internal static string Tr(string key) =>
 #if NETFRAMEWORK
         I18n.L(key);
 #else
@@ -58,25 +58,19 @@ internal sealed class HomeCardOptions
     internal List<string> Preference() => _cards.SequenceEqual(_defaults)
         ? new List<string>() : _cards.Select(c => c.Visible ? c.Id : "-" + c.Id).ToList();
 
-    internal const double HeaderHeight = 42;
+    internal const double HeaderHeight = 48;
 
-    internal static Button AdjustButton()
+    internal HomeCardOptions Copy() => new(_defaults, Preference());
+
+    internal bool Hide(string id)
     {
-        var button = Kit.Btn(Tr("调整"), BtnKind.Normal);
-        button.Name = "AdjustHomeCards";
-        button.Focusable = true;
-        button.FontSize = 12;
-        button.Height = 30;
-        button.MinWidth = 62;
-        button.Padding = new Thickness(12, 3, 12, 3);
-        button.Margin = new Thickness(0, 6, 24, 6);
-        button.HorizontalAlignment = HorizontalAlignment.Right;
-        button.VerticalAlignment = VerticalAlignment.Top;
-        Describe(button, Tr("调整首页卡片"));
-        return button;
+        int i = _cards.FindIndex(c => c.Id == id && c.Visible);
+        if (i < 0) return false;
+        _cards[i] = (id, _cards[i].Title, false);
+        return true;
     }
 
-    private static void Describe(Button button, string description)
+    internal static void Describe(Button button, string description)
     {
         AutomationProperties.SetName(button, description);
 #if NETFRAMEWORK

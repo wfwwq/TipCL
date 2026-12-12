@@ -84,7 +84,7 @@ public static class PluginSettingsCard
 		TextBlock summary = Ui.Small("");
 		List<string> indexes = new List<string>();
 		CheckBox unverified = Ui.Switch();
-		// —— 加速镜像（照 MaiBot git_mirror_service 语义）：每行 = 一个镜像对象（enabled + priority 数字），
+		// —— 加速镜像（官方源优先）：每行 = 一个镜像对象（enabled + priority 数字），
 		//    ↑↓ 交换相邻镜像的 priority，整份列表持久化到 plugin_mirrors ——
 		SPanel mirrorHost = Ui.V(8.0);
 		List<PluginMarket.GhMirror> mirrors = PluginMarket.DefaultMirrors();
@@ -108,25 +108,22 @@ public static class PluginSettingsCard
 		async Task AddMirrorDialogAsync()
 		{
 			TextBox nameBox = Ui.Input("我的镜像");
-			TextBox rawBox = Ui.Input("https://example.com/https://raw.githubusercontent.com");
 			TextBox dlBox = Ui.Input("https://example.com/https://github.com");
 			SPanel body = Ui.V(8.0,
 				Ui.Field(I18n.L("名称"), nameBox),
-				Ui.Field(I18n.L("Raw 前缀"), rawBox, I18n.L("完整前缀，含 https://raw.githubusercontent.com")),
 				Ui.Field(I18n.L("下载前缀"), dlBox, I18n.L("完整前缀，含 https://github.com")));
 			Dictionary<string, object>? r = await Dlg.Form<Dictionary<string, object>?>(I18n.L("添加自定义镜像"), body, delegate
 			{
 				string name = nameBox.Text.Trim();
-				string rawPrefix = rawBox.Text.Trim().TrimEnd('/');
 				string dlPrefix = dlBox.Text.Trim().TrimEnd('/');
-				if (name.Length == 0 || !rawPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !dlPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+				if (name.Length == 0 || !PluginMarket.IsZipPrefix(dlPrefix))
 				{
-					throw new ArgumentException(I18n.L("名称必填；两个前缀都要以 https:// 开头"));
+					throw new ArgumentException(I18n.L("填写名称和公开 HTTPS 下载前缀，不要输入凭据。"));
 				}
 				return new Dictionary<string, object>
 				{
 					["name"] = name,
-					["raw_prefix"] = rawPrefix,
+					["raw_prefix"] = "https://raw.githubusercontent.com",
 					["download_prefix"] = dlPrefix
 				};
 			});
@@ -156,17 +153,38 @@ public static class PluginSettingsCard
 				bool on = m.Enabled;
 				CheckBox sw = Ui.Switch(on);
 				TextBlock label = Ui.Txt(m.Label, 12.5, bold: true);
-				TextBlock sub = Ui.Muted("Raw: " + m.RawPrefix);
+				var sub = Ui.Muted(m.Id switch
+				{
+					"github" => I18n.L("主下载源"),
+					PluginMarket.PackGitHub => I18n.L("官方扩展备用源"),
+					PluginMarket.PackCnb => m.CnbProject.Length > 0 ? m.CnbProject : I18n.L("需要已同步的 CNB 公开仓库"),
+					_ => I18n.L("社区扩展 ZIP 镜像")
+				}).Wrap();
 				Button up = Ui.IconBtn("\ue70e", I18n.L("上移"));
 				Button down = Ui.IconBtn("\ue70d", I18n.L("下移"));
 				int index = mirrors.IndexOf(m);
-				up.IsEnabled = index > 0;
-				down.IsEnabled = index < mirrors.Count - 1;
-				sw.Click += delegate
+				sw.IsEnabled = index > 0;
+				up.IsEnabled = index > 1;
+				down.IsEnabled = index > 0 && index < mirrors.Count - 1;
+				sw.Click += async delegate
 				{
 					if (mirrorSyncing)
 					{
 						return;
+					}
+					if (m.Id == PluginMarket.PackCnb && sw.IsChecked == true)
+					{
+						var box = Ui.Input("owner/repository", m.CnbProject);
+						var body = Ui.V(8, Ui.Muted(I18n.L("仅填写组织/仓库。请先把 TipCL-market 的 official 目录同步到该公开仓库的 main 分支。")).Wrap(), box);
+						string? project = await Dlg.Form<string>(I18n.L("CNB 公开仓库"), body, delegate
+						{
+							string value = box.Text.Trim();
+							if (!PluginMarket.IsCnbProject(value))
+								throw new ArgumentException(I18n.L("请填写组织/仓库，不要输入网址或凭据。"));
+							return value;
+						});
+						if (project == null) { RenderMirrors(); return; }
+						m.RawPrefix = PluginMarket.CnbRoot + project;
 					}
 					m.Enabled = (sw.IsChecked == true);
 					PageBase.Run(SaveMirrorsAsync, I18n.L("设置保存失败"));
@@ -266,7 +284,7 @@ public static class PluginSettingsCard
 				(win.GetPage("plugins") as PluginsPage)?.ShowTab("dev");
 			}
 		}, "\ue99a");
-		Border card = Ui.Card(Ui.V(2.0, Ui.Section(I18n.L("扩展系统"), I18n.L("扩展市场、加速镜像、未审核扩展")), Ui.Field(I18n.L("扩展市场地址"), Ui.H(10.0, edit, summary.VCenter()), I18n.L("填写扩展市场的索引地址，可以填多个")), Ui.Field("", Ui.V(6.0, Ui.Txt(I18n.L("加速镜像"), 13.0, bold: true), Ui.Small(I18n.L("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。Raw 前缀用于市场索引，下载前缀用于扩展包")).Wrap(), mirrorHost, Ui.H(6.0, mirrorAdd, mirrorReset))), Ui.Field(I18n.L("允许安装未审核扩展"), unverified, I18n.L("关着时，市场里未审核的扩展要先打开这里才能安装")), Ui.Field("", Ui.H(8.0, manage, ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? providers : null))));
+		Border card = Ui.Card(Ui.V(2.0, Ui.Section(I18n.L("扩展系统"), I18n.L("扩展市场、加速镜像、未审核扩展")), Ui.Field(I18n.L("扩展市场地址"), Ui.H(10.0, edit, summary.VCenter()), I18n.L("填写扩展市场的索引地址，可以填多个")), Ui.Field("", Ui.V(6.0, Ui.Txt(I18n.L("加速镜像"), 13.0, bold: true), Ui.Small(I18n.L("GitHub 官方源优先。备用源仅下载已锁定校验值的官方扩展；ZIP 镜像仅用于官方索引中的社区扩展。")).Wrap(), mirrorHost, Ui.H(6.0, mirrorAdd, mirrorReset))), Ui.Field(I18n.L("允许安装未审核扩展"), unverified, I18n.L("关着时，市场里未审核的扩展要先打开这里才能安装")), Ui.Field("", Ui.H(8.0, manage, ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? providers : null))));
 		card.Loaded += delegate
 		{
 			if (!AppServices.Ready)
@@ -278,7 +296,7 @@ public static class PluginSettingsCard
 				Dictionary<string, JsonElement> s = (await AppServices.Client.TryCallAsync<Dictionary<string, JsonElement>>("get_settings")) ?? new Dictionary<string, JsonElement>();
 				indexes = ParseIndexes(s.TryGetValue("plugin_market_indexes", out JsonElement ix) ? ix : default(JsonElement));
 				mirrorSyncing = true;
-				// get_settings 已回显默认（未配置 = 内置默认全开）；解析完整镜像对象
+				// get_settings 已回显默认（未配置 = 仅 GitHub）；解析完整镜像对象
 				mirrors = (s.TryGetValue("plugin_mirrors", out JsonElement mr) && mr.ValueKind == JsonValueKind.Array)
 					? mr.EnumerateArray().Where((JsonElement x) => x.ValueKind == JsonValueKind.Object).Select((JsonElement x) => new PluginMarket.GhMirror
 					{

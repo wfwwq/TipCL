@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using TipCL.App.Pages.Plugins;
 using TipCL.Core.Plugins;
 using Xunit;
 
@@ -128,6 +129,41 @@ public sealed partial class ExtensionPackTests : IDisposable
     }
 
     [Fact]
+    public void InstallOfferUsesThePinnedUiCapabilitiesAndPreviousChoice()
+    {
+        var ui = Fixture(version: "1.0.1").Pack;
+        var status = new ExtensionPackStatus { Manifest = ui };
+        Assert.True(PluginsPage.OfferPackEnable(status));
+        // A mismatched capability set cannot opt even a known official ID in.
+        Assert.False(PluginsPage.OfferPackEnable(new() { Manifest = Fixture(id: ExtensionPacks.Layout).Pack }));
+        Assert.False(PluginsPage.OfferPackEnable(new() { Manifest = Fixture(id: ExtensionPacks.Mcp).Pack }));
+        Assert.False(PluginsPage.OfferPackEnable(new() { Manifest = Fixture(api: 2).Pack }));
+        status.Installed = true;
+        status.Problem = "damaged";
+        Assert.False(PluginsPage.OfferPackEnable(status));
+        status.InstalledVersion = "1.0.0";
+        status.UpgradeAvailable = true;
+        Assert.False(PluginsPage.OfferPackEnable(status));
+        status.PreviouslyEnabled = true;
+        Assert.True(PluginsPage.OfferPackEnable(status));
+        Assert.False(status.Enabled); // Offering is not authorization.
+    }
+
+    [Fact]
+    public void ReviewedInstallCannotOverrideAnotherInstallationWhileDownloading()
+    {
+        var (pack, path) = Fixture();
+        var store = Open(pack);
+        var reviewed = store.Status(Id);
+        var verified = VerifiedPack.Read(path, store.Catalog);
+        store.Install(path);
+        Assert.Throws<InvalidOperationException>(() => store.InstallVerified(verified, reviewed));
+        Assert.True(store.Status(Id).Installed);
+        Assert.False(store.Status(Id).Enabled);
+        Assert.False(store.Status(Id).Active);
+    }
+
+    [Fact]
     public void UpgradeDoesNotInheritConsentAcrossBuildsOrDeleteTheOldPackage()
     {
         var old = Fixture();
@@ -137,6 +173,7 @@ public sealed partial class ExtensionPackTests : IDisposable
         store.SetEnabled(Id, true);
         var updated = Open(next.Pack);
         Assert.NotEmpty(updated.Status(Id).Problem);
+        Assert.False(updated.Status(Id).PreviouslyEnabled);
         Assert.False(updated.Status(Id).Active);
         Assert.True(Open(old.Pack).Status(Id).Active);
         updated.Install(next.Path);

@@ -14,6 +14,8 @@ public sealed class ExtensionPackStatus
     public bool Installed { get; internal set; }
     public string InstalledVersion { get; internal set; } = "";
     public bool UpgradeAvailable { get; internal set; }
+    // A known older grant is a preference for the confirmation dialog, never an activation token.
+    internal bool PreviouslyEnabled { get; set; }
     public bool Enabled { get; internal set; }
     public bool HasSavedData { get; internal set; }
     public bool Active { get; internal set; }
@@ -57,10 +59,11 @@ public sealed partial class ExtensionPackStore
         ?? throw new ArgumentException(I18nCore.Tr("未知的官方扩展。"), nameof(id));
     private string Archive(ExtensionPack pack) => Path.Combine(_directory, pack.Id + ".tipclx");
     private string Marker(ExtensionPack pack) => Path.Combine(_directory, pack.Id + ".enabled");
-    private bool WantsEnabled(ExtensionPack pack) => pack.Sha256.Length == 64 &&
+    private bool WantsEnabled(ExtensionPack pack) => HasGrant(pack, pack.Sha256);
+    private bool HasGrant(ExtensionPack pack, string hash) => hash.Length == 64 &&
         File.Exists(Marker(pack)) && new FileInfo(Marker(pack)).Length == 64 &&
         (File.GetAttributes(Marker(pack)) & FileAttributes.ReparsePoint) == 0 &&
-        File.ReadAllText(Marker(pack)) == pack.Sha256;
+        File.ReadAllText(Marker(pack)) == hash;
     internal VerifiedPack? Active(string id)
     {
         lock (_gate) return _active.TryGetValue(id, out var result) ? result : null;
@@ -124,6 +127,12 @@ public sealed partial class ExtensionPackStore
                 status.InstalledVersion = PreviousPackBuild.Version(pack.Id, hash);
                 status.UpgradeAvailable = status.InstalledVersion.Length > 0 && pack.Compatible &&
                     pack.Sha256.Length == 64 && pack.Sha256 != hash;
+                if (status.UpgradeAvailable)
+                {
+                    try { status.PreviouslyEnabled = HasGrant(pack, hash); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
             return status;
         }
@@ -152,7 +161,7 @@ public sealed partial class ExtensionPackStore
     public ExtensionPack Install(string path, string? expectedId = null)
         => InstallVerified(VerifiedPack.Read(path, Catalog, expectedId));
 
-    internal ExtensionPack InstallVerified(VerifiedPack package)
+    internal ExtensionPack InstallVerified(VerifiedPack package, ExtensionPackStatus? reviewed = null)
     {
         lock (_gate)
         {
@@ -160,6 +169,13 @@ public sealed partial class ExtensionPackStore
             if (!Catalog.Contains(pack)) throw new InvalidDataException("Unknown package.");
             RequireIdle(pack.Id);
             string previous = LocalHash(Archive(pack));
+            // A slow download must not undo a disable, uninstall or another
+            // installation since the user reviewed this particular upgrade.
+            if (reviewed != null && (reviewed.Manifest != pack ||
+                reviewed.Installed != File.Exists(Archive(pack)) ||
+                (reviewed.UpgradeAvailable && (reviewed.InstalledVersion != PreviousPackBuild.Version(pack.Id, previous)
+                    || reviewed.PreviouslyEnabled != HasGrant(pack, previous)))))
+                throw new InvalidOperationException(I18nCore.Tr("扩展正在切换状态，请稍后重试。"));
             if (previous != pack.Sha256)
             {
                 // Never revive a stale grant after repairing a corrupt file, even when

@@ -82,6 +82,10 @@ public sealed class SettingsSearchTests
             window.Show();
             Until(() => page.IsEnabled && Get<bool>("_loaded"));
             Tick();
+            var rail = page.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "SettingsNavigation");
+            var normalBounds = rail.Bounds;
+            Assert.Equal(page.Bounds.Height, normalBounds.Height, 1);
+            Assert.True(search.TranslatePoint(default, page)!.Value.X >= normalBounds.Right);
             string? Snapshot() => File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null;
             var before = Snapshot();
             bool? proxyBefore = Get<CheckBox>("_proxy").IsChecked;
@@ -91,6 +95,9 @@ public sealed class SettingsSearchTests
             Query("opaque-unsubmitted-input");
             Assert.Empty(results);
             Assert.True(list.IsVisible);
+            Assert.Equal(normalBounds, rail.Bounds);
+            Assert.True(list.TranslatePoint(default, page)!.Value.X >= normalBounds.Right);
+            Assert.True(list.TranslatePoint(default, page)!.Value.Y >= search.TranslatePoint(default, page)!.Value.Y + search.Bounds.Height);
             Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(), b => b.Text == I18nCore.Tr("Settings.Search.Empty"));
             KeyDown(search, Key.Escape);
             Assert.False(list.IsVisible);
@@ -165,6 +172,35 @@ public sealed class SettingsSearchTests
             Assert.True(java.JavaPathEditor.IsKeyboardFocusWithin);
             Assert.Equal(before, Snapshot());
             Assert.Equal(0, requests);
+
+            // Use the platform input path, including focus transitions, not a direct Click handler.
+            void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPressQwerty(key, modifiers);
+                window.KeyReleaseQwerty(key, modifiers);
+                Tick();
+            }
+            Press(PhysicalKey.F, RawInputModifiers.Control);
+            Assert.True(search.IsKeyboardFocusWithin);
+            window.KeyTextInput("about");
+            Tick();
+            Assert.Equal(normalBounds, rail.Bounds);
+            Press(PhysicalKey.ArrowDown);
+            Assert.True(results[0].IsKeyboardFocusWithin);
+            Press(PhysicalKey.Enter);
+            var feedback = Assert.IsType<TipCL.App.Pages.Feedback.FeedbackView>(page._view.Content);
+            Assert.False(list.IsVisible);
+            Assert.Equal(normalBounds, rail.Bounds);
+            var viewers = feedback.GetVisualDescendants().OfType<ScrollViewer>();
+            var surface = Assert.Single(viewers, v => v.Viewport.Height > 200 && v.Extent.Height > v.Viewport.Height);
+            // The first 18px are the resizable divider's hit area, not the content.
+            var pos = surface.TranslatePoint(new Point(84, 84), window)!.Value;
+            window.MouseMove(pos, RawInputModifiers.None);
+            Tick();
+            window.MouseWheel(pos, new Vector(0, -3), RawInputModifiers.None);
+            Tick();
+            Assert.True(surface.Offset.Y > 0);
+            Assert.Equal(normalBounds, rail.Bounds);
         }
         finally
         {

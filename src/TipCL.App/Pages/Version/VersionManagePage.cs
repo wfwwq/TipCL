@@ -135,6 +135,7 @@ public sealed class VersionManagePage : PageBase
             UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, pack, create, migrate), 14);
         folderCard.VerticalAlignment = VerticalAlignment.Top;
         folderCard.MaxWidth = 272;
+        TipCL.Presentation.SimpleLayoutHost.Bind(folderCard, "library.import", add, migrate);
 
         // ── 右栏:版本选择 ──
         var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) => Run(LoadAsync), "Refresh");

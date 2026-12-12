@@ -49,7 +49,6 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 	private readonly ConditionalWeakTable<ZoneCard, Adornments> _adornments = new();
 	private Adornments Tools(ZoneCard card) => _adornments.GetValue(card, _ => new Adornments());
 
-	private const string IcoPencil = "M10.5 2.5 L13.5 5.5 L5.5 13.5 H2.5 V10.5 Z";
 
 	private string _zSavedJson = "";
 
@@ -72,7 +71,6 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 		IsHitTestVisible = false
 	};
 
-	private Border? _zEditBtn;
 
 	private FrameworkElement? _zBar;
 
@@ -141,31 +139,6 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 		host.Children.Insert(0, _zCells);
 		_page.ZoneCanvas.Children.Add(_zPh);
 		Panel.SetZIndex(_zPh, 0);
-		_zEditBtn = new Border
-		{
-			Height = 28.0,
-			CornerRadius = new CornerRadius(8.0),
-			Padding = new Thickness(10.0, 0.0, 10.0, 0.0),
-			BorderThickness = new Thickness(1.0),
-			Opacity = 0.7,
-			Cursor = Cursors.Hand,
-			Child = ZRow(6.0, ZIcon(IcoPencil, 13.0), ZText(I18n.L("编辑组件"), 12.0))
-		};
-		_page.ZGlass(_zEditBtn, 31, 51, 56);
-		_zEditBtn.MouseEnter += delegate
-		{
-			_zEditBtn.Opacity = 1.0;
-		};
-		_zEditBtn.MouseLeave += delegate
-		{
-			_zEditBtn.Opacity = 0.7;
-		};
-		_zEditBtn.MouseLeftButtonUp += delegate(object _, MouseButtonEventArgs e)
-		{
-			e.Handled = true;
-			ZoneBeginEdit();
-		};
-		foot.Children.Add(_zEditBtn);
 		_zDim = new Border { Background = ZDim, IsHitTestVisible = false, Opacity = 0.0, Visibility = Visibility.Collapsed };
 		_zBar = BuildZoneBar();
 		_zBar.HorizontalAlignment = HorizontalAlignment.Left;
@@ -186,7 +159,7 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 				_zMenu.Visibility = Visibility.Collapsed;
 			}
 		};
-		// 右键:常态「编辑组件」,编辑态「完成」(右下角按钮之外的第二个入口)
+		// 右键:常态「编辑组件」,编辑态「完成」(长按卡片 / F2 以外的入口)
 		ContextMenu cm = new ContextMenu();
 		root.ContextMenu = cm;
 		root.ContextMenuOpening += delegate(object _, ContextMenuEventArgs e)
@@ -953,7 +926,7 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 
 	// ————— 状态切换(效果图 setMode) —————
 
-	/// <summary>右下「编辑组件」/ 右键 / 设置 → 布局「编辑」/ DevShot --edit 共用的入口。</summary>
+	/// <summary>长按卡片 / F2 / 右键 / 设置 → 布局「编辑」/ DevShot --edit 共用的入口。</summary>
 	public void ZoneBeginEdit()
 	{
 		_page.ZoneEnsureLoaded();
@@ -1023,10 +996,6 @@ internal sealed class LaunchZoneEditor : ILaunchZoneEditor
 			}
 		}
 		_zCells.Visibility = edit ? Visibility.Visible : Visibility.Collapsed;
-		if (_zEditBtn != null)
-		{
-			_zEditBtn.Visibility = edit ? Visibility.Collapsed : Visibility.Visible;
-		}
 		if (_zBar != null)
 		{
 			_zBar.Visibility = (m == 1) ? Visibility.Visible : Visibility.Collapsed;

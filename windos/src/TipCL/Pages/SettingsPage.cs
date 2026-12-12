@@ -799,15 +799,12 @@ public sealed partial class SettingsPage : PageBase
 			new BlockSpec { Id = "network", Title = I18n.L("下载与网络"), Content = Ui.V(10.0, PTitle(I18n.L("下载与网络")), Gt(I18n.L("下载")), border4) }
 		};
 		_views[3] = new BlockHost("settings:network", networkBlocks).Root;
-		// 反馈与关于视图顶层是 Grid 双行（上标题卡 + 下反馈页），不是纵向流：结构保持不动，
-		// 只把纵向可分的标题卡包成区块；边距仍由内部自管，宿主边距传 0 防叠加
-		Grid about = Ui.G("Auto,*");
-		about.Add(new BlockHost("settings:about", new List<BlockSpec>
+		// 保留两个独立的布局文档；纵向流让它们按内容测量，只有外层视口滚动。
+		var about = new BlockHost("settings:about", new List<BlockSpec>
 		{
 			new BlockSpec { Id = "about", Title = I18n.L("反馈与关于"), Content = Ui.V(10.0, PTitle(I18n.L("反馈与关于")), BuildAboutCard(), button.Right()).M(18.0, 14.0, 18.0, 0.0) }
-		}, new Thickness(0.0)).Root, 0);
-		about.Add(_feedback, 1);
-		_views[6] = about;
+		}, new Thickness(0.0)).Root;
+		_views[6] = Ui.Scroll(Ui.V(0, about, _feedback));
 		// L5:「布局」是第 8 个视图(自带 18px 左留白,见 SettingsLayoutPage.cs 的 BuildLayoutView)
 		_layoutSettings = LayoutExtension.Open()?.Settings(this);
 		_views[LayoutView] = _layoutSettings?.BuildLayoutView();
@@ -840,10 +837,12 @@ public sealed partial class SettingsPage : PageBase
 		// 比例存 v2 splits["settings"]["nav"];双击分隔条复位。L5 新增的「布局」视图同样需要自带 18px 左留白。
 		PageLayoutHost root = new PageLayoutHost("settings", "nav", new GridLength(168.0), new GridLength(1.0, GridUnitType.Star));
 		_view.Margin = new Thickness(-18.0, 0.0, 0.0, 0.0);
-		root.SetLeft(navPlate);
+		var navigation = Ui.Scroll(navPlate);
+		navigation.Name = "SettingsNavigation";
+		root.SetLeft(navigation);
 		TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState);
-		root.SetRight(_view);
-		base.Content = WithSettingsSearch(root, generalBlocks, networkBlocks);
+		root.SetRight(WithSettingsSearch(_view, generalBlocks, networkBlocks));
+		base.Content = root;
 		Select(0);
 		// dev-only:设置页导航只认 "settings",--shot 拍不到第 8 个视图「布局」;
 		// 环境变量恰好等于视图号时才生效,正常启动零影响(与 L1 的 TIPCL_DEV_LAYOUT_EDIT 同一套路)

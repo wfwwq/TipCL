@@ -201,6 +201,16 @@ public sealed class GridCanvasPanel : Decorator
 	// 否则 Measure(无限) 与 Arrange(有限) 的 limit 永远对不上,两边互相 InvalidateMeasure ⇒ Avalonia 报 Layout cycle。
 	private double _softFillViewport = -1.0;
 
+	// Auto scrolling can arrange at the old extent after the viewport shrinks.
+	// Forget only excess soft-fill space, not the minimum size of live content.
+	internal void LimitSoftFill(double viewport)
+	{
+		double height = viewport - Margin.Top - Margin.Bottom;
+		if (!FillSoft || height <= 0 || _softFillViewport <= height + 0.5) return;
+		_softFillViewport = height;
+		InvalidateMeasure();
+	}
+
 	/// <summary>[layout-fix 第三批] 吃满视口块的最小高度(视口太矮时宁可整体被裁,也不把对话区压没)。</summary>
 	public const double MinFillHeight = 120.0;
 

@@ -310,7 +310,7 @@ public sealed class PluginLifecycle
         if (sha.Length != 64 || sha.Any(c => !Uri.IsHexDigit(c))) throw new ValueError(I18nCore.Tr("扩展缺少有效 SHA-256：") + id);
         string zip = Path.Combine(plan.Directory, Guid.NewGuid().ToString("N") + ".zip");
         Exception failure = null;
-        foreach (string url in PluginMarket.DownloadCandidates(Py.S(dl.Get("url"))))
+        foreach (string url in PluginMarket.DownloadCandidates(e, dl))
         {
             try
             {

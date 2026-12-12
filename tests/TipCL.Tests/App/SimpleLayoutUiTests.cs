@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -66,8 +67,8 @@ public sealed class SimpleLayoutUiTests
             var launch = Assert.IsType<LaunchPage>(window.CurrentPage);
             var hero = Assert.IsType<StackPanel>(launch.Hero);
             var normal = hero.Children.ToArray();
-            var adjust = Named<Button>(window, "AdjustHomeCards");
-            Assert.NotNull(adjust);
+            Assert.Null(Named<Button>(window, "AdjustHomeCards"));
+            Assert.True(Assert.IsType<Grid>(launch.Content).Focusable);
 
             using var withPack = ExtensionScope.Use(typeof(global::TipCL.Extensions.SimpleLayoutFeature).Assembly);
             SimpleLayoutHost.Refresh(window);
@@ -92,14 +93,33 @@ public sealed class SimpleLayoutUiTests
                 Assert.Equal(route, window.CurrentPageId);
                 return window.CurrentPage!;
             }
+            void Press(Control control, PhysicalKey key = PhysicalKey.Space)
+            {
+                Assert.True(control.IsEffectivelyVisible && control.Focus());
+                window.KeyPressQwerty(key, RawInputModifiers.None);
+                window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                Tick();
+            }
+            void CheckDisclosure(Control page, string name, Control detail)
+            {
+                var button = Named<Button>(page, name)!;
+                Assert.False(detail.IsEffectivelyVisible);
+                Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)));
+                Press(button);
+                Assert.True(detail.IsEffectivelyVisible);
+                Press(button);
+                Assert.False(detail.IsEffectivelyVisible);
+            }
+            CheckDisclosure(launch, "SimpleLaunchDetails", normal[2]);
 
             Assert.Same(normal[3], hero.Children[1]);
-            Assert.Same(adjust, Named<Button>(window, "AdjustHomeCards"));
+            Assert.Null(Named<Button>(window, "AdjustHomeCards"));
             Toggle();
             Assert.Equal(normal, hero.Children.Take(normal.Length));
             Toggle();
 
             var library = Go("library");
+            CheckDisclosure(library, "SimpleImports", Named<Button>(library, "OpenLauncherImport")!);
             var toolbar = Named<WrapPanel>(library, "LibraryToolbar")!;
             var count = Field<TextBlock>(library, "_count");
             Assert.Contains(count, toolbar.Children);
@@ -119,6 +139,13 @@ public sealed class SimpleLayoutUiTests
             window.Width = 720;
             Tick();
             Assert.Equal(0, Grid.GetColumn(content));
+            var filters = Field<Button[]>(downloads, "_filters");
+            var filter = Named<Button>(downloads, "SimpleVersionFilter")!;
+            Assert.All(filters, b => Assert.False(b.IsEffectivelyVisible));
+            Press(filter);
+            Press(filters[1]);
+            Press(filter);
+            Assert.Contains(I18nCore.Tr("快照"), AutomationProperties.GetName(filter));
             window.Width = 1080;
             Tick();
             Assert.Equal(1, Grid.GetColumn(content));
@@ -138,11 +165,25 @@ public sealed class SimpleLayoutUiTests
             var watch = Stopwatch.StartNew();
             while (!settings.IsEnabled && watch.Elapsed < TimeSpan.FromSeconds(5)) { Tick(); Thread.Sleep(10); }
             var query = Named<TextBox>(settings, "SettingsSearch")!;
+            Expander[] Groups() => settings.GetVisualDescendants().OfType<Expander>()
+                .Where(x => x.Name == "SimpleSettingsGroup").ToArray();
+            Assert.Equal(4, Groups().Length);
+            Assert.All(Groups(), g => Assert.False(g.IsExpanded));
+            var wallpaper = Field<TextBox>(settings, "_bgPath");
+            query.Focus();
+            window.KeyTextInput("壁纸文件");
+            Tick();
+            Assert.All(Groups(), g => Assert.False(g.IsExpanded));
+            Press(query, PhysicalKey.Enter);
+            Assert.True(wallpaper.IsKeyboardFocusWithin);
+            Assert.Single(Groups(), g => g.IsExpanded);
             query.Text = "Java";
             Tick();
             Assert.NotNull(Named<Grid>(settings, "SimpleSettingsQuick"));
             Toggle();
             Assert.Null(Named<Grid>(settings, "SimpleSettingsQuick"));
+            Assert.Empty(Groups());
+            Assert.Same(wallpaper, Field<TextBox>(settings, "_bgPath"));
             Assert.Equal("Java", query.Text);
             Toggle();
             query.Focus();
@@ -184,11 +225,19 @@ public sealed class SimpleLayoutUiTests
             {
                 var secondary = Go(route);
                 Assert.NotNull(Named<Grid>(secondary, name));
+                if (route == "multiplayer")
+                    CheckDisclosure(secondary, "SimpleNetworkHelp", Field<TextBlock>(secondary, "_lan"));
+                else Assert.False(Named<Grid>(secondary, name)!.Children[1].IsVisible);
                 Toggle();
                 Assert.Null(Named<Grid>(secondary, name));
                 Toggle();
             }
             var account = Go("account");
+            var methods = Named<Button>(account, "SimpleAccountMethods")!;
+            var choices = Assert.IsType<WrapPanel>(methods.Parent);
+            Assert.Equal(2, choices.Children.Count(c => !c.IsVisible));
+            Press(methods);
+            Assert.All(choices.Children, c => Assert.True(c.IsVisible));
             var preview = Field<Image>(account, "_heroBody");
             var identity = Assert.IsType<StackPanel>(preview.Parent);
             Assert.Same(preview, identity.Children[1]);
@@ -197,6 +246,8 @@ public sealed class SimpleLayoutUiTests
             Toggle();
             window.Width = 720;
             var assistant = Go("ai");
+            var sample = assistant.GetVisualDescendants().OfType<Button>().First(b => b.Name == "AiSuggestion");
+            CheckDisclosure(assistant, "SimpleSuggestions", sample);
             var status = Named<WrapPanel>(assistant, "SimpleAssistantStatus")!;
             Assert.NotNull(status);
             Assert.True(status.IsEffectivelyVisible);

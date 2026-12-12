@@ -108,6 +108,8 @@ internal sealed class DefaultLayout : ILayoutSurface
             {
                 grid.FillId = visible.FirstOrDefault(id => LayoutFill.GetFillsBody(blocks[id].Content));
                 grid.FillSoft = grid.FillId != null;
+                if (grid.FillSoft)
+                    scroll.SizeChanged += (_, e) => grid.LimitSoftFill(e.NewSize.Height);
             }
             foreach (var id in visible)
                 grid.Children.Add(new Border { Tag = id, Child = blocks[id].Content });

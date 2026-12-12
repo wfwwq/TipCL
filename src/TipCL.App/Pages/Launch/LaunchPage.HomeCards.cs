@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using TipCL.App.Pages.Layout;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Layout;
@@ -12,13 +13,13 @@ public sealed partial class LaunchPage
 {
     private void AttachHomeCards(Grid root, List<BlockSpec> specs)
     {
-        var adjust = HomeCardOptions.AdjustButton();
         HomeCardOptions Draft() => new(specs.Skip(1).Select(s => (s.Id, s.Title, s.DefaultVisible)),
             UiPrefs.Load().GetHomeCards());
 
+        HomeCardEditor? editor = null;
         void Mount(HomeCardOptions? options)
         {
-            // Reuse the live controls (notes, progress and launch state). Only the
+            // Reuse live controls (notes, progress and launch state). Only the
             // base grid is replaced; never detach content from an advanced editor.
             if (_blocks != null)
             {
@@ -41,29 +42,35 @@ public sealed partial class LaunchPage
                     });
             }
             _blocks = new BlockHost(LayoutEngine.LaunchHeroPageId, specs, new Thickness(56, 0, 24, 18), page);
-            _blocks.EditingChanged += editing => adjust.IsVisible = !editing;
-            _blocks.Margin = new Thickness(0, HomeCardOptions.HeaderHeight, 0, 0);
-            root.Children.Insert(root.Children.Contains(adjust) ? root.Children.IndexOf(adjust) : root.Children.Count, _blocks);
+            Reserve(editor?.Editing == true);
+            root.Children.Add(_blocks);
         }
 
-        Mount(PlayerPack.LayoutAvailable ? null : Draft());
-        adjust.Click += async delegate
+        void Reserve(bool editing) =>
+            _blocks!.Margin = new Thickness(0, editing ? HomeCardOptions.HeaderHeight : 0, 0, 0);
+
+        if (PlayerPack.LayoutAvailable)
         {
-            if (_blocks!.OffersLayoutMenu)
-            {
-                _blocks.EnterEdit();
-                return;
-            }
-            var draft = Draft();
-            if (await draft.ShowAsync())
-            {
-                var prefs = UiPrefs.Load();
-                prefs.SetHomeCards(draft.Preference());
-                prefs.Save();
-                Mount(draft);
-            }
-            adjust.Focus();
-        };
-        root.Children.Add(adjust);
+            Mount(null);
+            HomeCardHold.Watch(root, () => _blocks!.IsEditing, () => _blocks!.EnterEdit());
+            return;
+        }
+
+        editor = new HomeCardEditor(root, Draft, Mount, draft =>
+        {
+            var prefs = UiPrefs.Load();
+            prefs.SetHomeCards(draft.Preference());
+            prefs.Save();
+        }, Reserve);
+        foreach (var spec in specs)
+        {
+            var body = new Border { Child = spec.Content };
+            var frame = new Grid { Children = { body } };
+            if (spec.Id == "news") frame.HorizontalAlignment = HorizontalAlignment.Left;
+            if (spec.Id == LayoutEngine.LaunchHeroBlockId) LayoutFill.SetFillsBody(frame, true);
+            editor.Register(spec.Id, frame, body);
+            spec.Content = frame;
+        }
+        Mount(Draft());
     }
 }

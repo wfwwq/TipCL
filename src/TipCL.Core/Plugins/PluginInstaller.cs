@@ -59,7 +59,7 @@ public sealed class PluginInstaller
 		try
 		{
 			log?.Invoke(I18nCore.Tr("下载扩展包"));
-			DownloadAny(url, zip, log);
+			DownloadAny(PluginMarket.DownloadCandidates(entry, dl), zip, log);
 			if (!PluginMarket.Sha256Matches(zip, sha))
 			{
 				throw new ValueError(I18nCore.Tr("扩展包校验失败（sha256 不符），已拒绝安装"));
@@ -274,11 +274,11 @@ public sealed class PluginInstaller
 	}
 
 	/// <summary>按镜像优先级逐个候选下载;全失败时抛最后一个错。</summary>
-	private void DownloadAny(string url, string dest, Action<string> log)
+	private void DownloadAny(List<string> candidates, string dest, Action<string> log)
 	{
 		Exception last = null;
 		bool ok = false;
-		foreach (string candidate in PluginMarket.DownloadCandidates(url))
+		foreach (string candidate in candidates)
 		{
 			try
 			{

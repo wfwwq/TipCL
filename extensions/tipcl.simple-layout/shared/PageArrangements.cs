@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 #if NETFRAMEWORK
 using System.Windows;
 using System.Windows.Automation;
@@ -37,6 +38,7 @@ internal sealed partial class SimpleLayoutFeature
         }
         change.Margin(p[2], new Thickness(0, 10, 0, 2));
         change.Margin(p[4], new Thickness(0, 8, 0, 0));
+        Disclosure(change, hero, "SimpleLaunchDetails", Tr("详情"), new[] { p[0], p[2] });
     }
 
     // The toolbar becomes the list header. Keep its count, every importer,
@@ -127,12 +129,37 @@ internal sealed partial class SimpleLayoutFeature
 #endif
     }
 
-    // The grid reflow chooses the row count separately. Keep descriptions,
-    // permission warnings, status, review and install/remove as live siblings.
+    // The original three filter commands remain responsible for querying. Show
+    // the active filter even while the alternatives are tucked away.
+    private static void Filters(Changes change, Panel choices)
+    {
+        var buttons = choices.Children.OfType<Button>().ToArray();
+        if (buttons.Length != 3) return;
+        string Summary()
+        {
+#if NETFRAMEWORK
+            var current = buttons.FirstOrDefault(b => b.FontWeight == FontWeights.Bold) ?? buttons[0];
+            string? label = current.Content as string;
+#else
+            var current = buttons.FirstOrDefault(b => b.Content is TextBlock t && t.FontWeight == FontWeight.SemiBold) ?? buttons[0];
+            string? label = (current.Content as TextBlock)?.Text;
+#endif
+            return string.IsNullOrEmpty(label) ? Tr("筛选") : Tr("筛选") + " · " + label;
+        }
+        Disclosure(change, choices, "SimpleVersionFilter", Tr("筛选"), buttons, Summary);
+    }
+
+    // One line per description. Keep warnings, review and install/remove visible.
     private static void ExtensionRow(Changes change, Element row, Element[] p)
     {
         change.Margin(row, new Thickness(4));
-        if (p.Length != 0) change.Margin(p[0], new Thickness(0, 3, 0, 3));
+        if (p.Length != 0 && p[0] is TextBlock description)
+        {
+            change.Margin(description, new Thickness(0, 3, 0, 3));
+            change.Set(description.Height, double.NaN, v => description.Height = v);
+            change.Set(description.TextWrapping, TextWrapping.NoWrap, v => description.TextWrapping = v);
+            Hint(change, description, description.Text);
+        }
         if (p.Length > 1 && p[1] is Button detail)
         {
             change.Set(detail.MinHeight, 106, v => detail.MinHeight = v);
@@ -142,6 +169,36 @@ internal sealed partial class SimpleLayoutFeature
         {
             change.Set(card.Padding, new Thickness(10, 8, 10, 8), v => card.Padding = v);
         }
+    }
+
+    // Preserve the same settings editors and labels. Their logical parent chain
+    // remains searchable even when the native Expander is closed.
+    private static void SettingsGroup(Changes change, Panel group)
+    {
+        if (group.Children.Count != 2 || group.Children[0] is not TextBlock title
+            || group.Children[1] is not Border card) return;
+        var fold = new Expander
+        {
+            Name = "SimpleSettingsGroup",
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = card.IsKeyboardFocusWithin,
+#if !NETFRAMEWORK
+            ContentTransition = null,
+#endif
+        };
+        AutomationProperties.SetName(fold, title.Text);
+        change.OnUndo(() =>
+        {
+            group.Children.Remove(fold);
+            fold.Content = fold.Header = null;
+            group.Children.Add(title);
+            group.Children.Add(card);
+        });
+        group.Children.Clear();
+        fold.Header = title;
+        fold.Content = card;
+        group.Children.Add(fold);
     }
 
     // Keep the search and inline matches at the top of the page. Bring save

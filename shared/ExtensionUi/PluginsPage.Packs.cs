@@ -51,19 +51,51 @@ public sealed partial class PluginsPage
         _ => ""
     };
 
-    private static string PackNotice(ExtensionPack pack) => ExtensionPacks.CanApplyLive(pack.Id)
-        ? Tr("此扩展支持即时刷新，安装后默认关闭。")
-        : Tr("使用同一版本发布的 .tipclx 文件。安装后默认关闭，启用或停用后请重启。卸载不会删除配置和存档。");
+    private static string UpdateLabel(ExtensionPack pack) => string.Format(Tr("更新到 {0}"), pack.Version);
 
-    private static bool PackAvailable(ExtensionPack pack) =>
-        ExtensionPacks.Market.Available && pack.Compatible && pack.Sha256.Length == 64;
+    // A new UI-only pack can offer one explicit install-and-enable action.
+    // Don't infer this from an ID alone or apply it to repairs and reinstalls.
+    internal static bool OfferPackEnable(ExtensionPackStatus status)
+    {
+        var pack = status.Manifest;
+        if (!pack.Compatible || pack.Sha256.Length != 64) return false;
+        if (status.Installed) return status.UpgradeAvailable && status.PreviouslyEnabled;
+        if (status.RestartRequired) return false;
+        return pack.Id switch
+        {
+            ExtensionPacks.Layout => pack.Capabilities.SequenceEqual(new[] { "ui.layout", "ui.widgets" }),
+            ExtensionPacks.Wallpaper or ExtensionPacks.TimedWallpaper => pack.Capabilities.SequenceEqual(new[] { "ui.appearance" }),
+            ExtensionPacks.SimpleLayout => pack.Capabilities.SequenceEqual(new[] { "ui.simple-layout" }),
+            ExtensionPacks.InstanceIcons => pack.Capabilities.SequenceEqual(new[] { "ui.instance-icons" }),
+            _ => false
+        };
+    }
+
+    private static string PackNotice(ExtensionPackStore store, ExtensionPackStatus status)
+    {
+        if (status.UpgradeAvailable && !status.PreviouslyEnabled) return Tr("更新后保持禁用。");
+        if (status.Installed && !status.UpgradeAvailable) return status.RestartRequired ? Tr("重启后生效") : "";
+        if (!OfferPackEnable(status)) return Tr("安装后默认关闭，请在已安装中手动启用。");
+        return (status.UpgradeAvailable ? Tr("旧版已启用，确认后将启用新版。") : Tr("确认安装后将启用此扩展。"))
+            + (store.CanApplyLive(status.Manifest.Id) ? "" : " " + Tr("重启后生效"));
+    }
+
+    private bool PackAvailable(ExtensionPack pack) =>
+        OfficialMarket.Available && pack.Compatible && pack.Sha256.Length == 64;
+
+    private Window? DialogOwner =>
+#if NETFRAMEWORK
+        Window.GetWindow(this);
+#else
+        TopLevel.GetTopLevel(this) as Window;
+#endif
 
     private Task<bool> ConfirmPackageAction(string title, Panel body, string action, bool danger = false)
     {
 #if NETFRAMEWORK
         return Dlg.Ask(title, body, action, danger: danger);
 #else
-        return Dlg.Ask(title, body, action, danger: danger, owner: TopLevel.GetTopLevel(this) as Window);
+        return Dlg.Ask(title, body, action, danger: danger, owner: DialogOwner);
 #endif
     }
 
@@ -79,32 +111,84 @@ public sealed partial class PluginsPage
             && _market.Contains(item);
     }
 
-    private async Task InstallCardPackAsync(Listing row)
+    private async Task InstallMarketPackAsync(Listing row)
     {
         var pack = row.Pack!;
-        var market = ExtensionPacks.Market;
-        if (!PackAvailable(pack) || _installingPacks.Contains(pack.Id)) return;
-        bool local = market.Connected || market.Adjacent(pack) != null;
-        var download = local ? null : market.DownloadUri(pack);
+        if (!PackAvailable(pack)) return;
+        bool local = OfficialMarket.Connected || OfficialMarket.Adjacent(pack) != null;
+        var download = local ? null : OfficialMarket.DownloadUri(pack);
         if (!local && download == null)
         {
-            // Catalog-only builds need a user-selected matching source first.
             ShowMarketDetail(row);
             return;
         }
 
-        string action = local ? Tr("安装") : Tr("下载并安装");
-        var body = U.V(10, MarketIdentity(row, detail: true),
-            U.Small("v" + pack.Version + "  ·  " + (download?.AbsoluteUri ?? pack.FileName)).Wrap(),
-            U.Txt(PackNotice(pack)).Wrap());
-        if (await ConfirmPackageAction(action, body, action) && !ExtensionPacks.Store.Status(pack.Id).Installed)
-            await InstallMarketPackAsync(pack, remote: !local);
+        if (!_installingPacks.Add(pack.Id)) return;
+        try
+        {
+            var status = InstalledStore.Status(pack.Id);
+            if (status.Installed && !status.UpgradeAvailable && status.Problem.Length == 0) return;
+            if (!await ReviewPackAsync(InstalledStore, status, download, DialogOwner)) return;
+            RefreshPackCards();
+            await Task.Run(() => OfficialMarket.InstallReviewedAsync(pack.Id, status, allowDownload: !local));
+            await FinishInstallAsync(InstalledStore, status);
+        }
+        catch (Exception ex) { await Dlg.Alert(row.PackStatus.UpgradeAvailable ? Tr("更新失败") : Tr("安装失败"), ex.Message); }
+        finally
+        {
+            _installingPacks.Remove(pack.Id);
+            RefreshPackCards();
+        }
+    }
+
+    private static Task<bool> ReviewPackAsync(ExtensionPackStore store, ExtensionPackStatus status,
+        Uri? download, Window? owner)
+    {
+        var pack = status.Manifest;
+        bool enable = OfferPackEnable(status);
+        string action = status.UpgradeAvailable ? (enable ? Tr("更新并启用") : UpdateLabel(pack)) :
+            enable ? Tr("安装并启用") : download == null ? Tr("安装") : Tr("下载并安装");
+        var body = U.V(10, MarketIdentity(new Listing(status), detail: true),
+            U.Small((status.UpgradeAvailable ? "v" + status.InstalledVersion + " → " : "") +
+                "v" + pack.Version + "  ·  " + (download?.AbsoluteUri ?? pack.FileName)).Wrap(),
+            U.Small(string.Join(" · ", pack.Capabilities)).Wrap(),
+            U.Txt(PackNotice(store, status)).Wrap());
+#if NETFRAMEWORK
+        return Dlg.Ask(action, body, action);
+#else
+        return Dlg.Ask(action, body, action, owner: owner);
+#endif
+    }
+
+    // Run only after the pinned package was installed. SetEnabled revalidates
+    // the new bytes and runs reversible bindings on the UI thread.
+    private static async Task FinishInstallAsync(ExtensionPackStore store, ExtensionPackStatus before)
+    {
+        var pack = before.Manifest;
+        string title = before.UpgradeAvailable ? Tr("已更新") : Tr("已安装");
+        if (OfferPackEnable(before))
+        {
+            try { store.SetEnabled(pack.Id, true); }
+            catch (Exception ex)
+            {
+                await Dlg.Alert(title + " · " + Tr("启用失败"), PackState(store.Status(pack.Id)) + "\n" + ex.Message);
+                return;
+            }
+        }
+        var status = store.Status(pack.Id);
+        string message = (English ? pack.NameEn : pack.Name) + " v" + pack.Version + " · " + PackState(status);
+        if (status.RestartRequired) message += " · " + Tr("重启后生效");
+#if NETFRAMEWORK
+        PageBase.Toast(title, message, ToastKind.Success);
+#else
+        ToastHost.Show(title, message, ToastKind.Success);
+#endif
     }
 
     private void FillPackDetail(Panel body, Listing row)
     {
         var pack = row.Pack!;
-        var market = ExtensionPacks.Market;
+        var market = OfficialMarket;
         var status = row.PackStatus;
         string name = row.Name;
         bool available = PackAvailable(pack);
@@ -117,12 +201,13 @@ public sealed partial class PluginsPage
         bool installing = !status.Installed ? !status.RestartRequired : status.UpgradeAvailable || status.Problem.Length > 0;
         if (installing)
         {
-            var label = busy ? Tr("正在安装…") : remote ? Tr("下载并安装") : needsCatalog ? Tr("连接离线目录") :
-                status.UpgradeAvailable ? Tr("更新") : status.Installed ? Tr("重新安装") : Tr("安装");
+            var label = busy ? (status.UpgradeAvailable ? Tr("正在更新…") : Tr("正在安装…")) :
+                needsCatalog ? Tr("连接离线目录") : status.UpgradeAvailable ? UpdateLabel(pack) :
+                status.Installed ? Tr("重新安装") : remote ? Tr("下载并安装") : Tr("安装");
             var install = U.Btn(label, BtnKind.Primary, async delegate
             {
                 if (needsCatalog) await ConnectCatalogAsync();
-                else await InstallMarketPackAsync(pack, remote);
+                else await InstallMarketPackAsync(row);
             });
             install.IsEnabled = available && !busy;
             AddAction(actions, install);
@@ -132,7 +217,7 @@ public sealed partial class PluginsPage
             if (status.Enabled || (available && status.Problem.Length == 0))
                 AddAction(actions, U.Btn(status.Enabled ? Tr("禁用") : Tr("启用"), BtnKind.Soft, async delegate
                 {
-                    await ChangePackAsync(() => ExtensionPacks.Store.SetEnabled(pack.Id, !status.Enabled));
+                    await ChangePackAsync(() => InstalledStore.SetEnabled(pack.Id, !status.Enabled));
                 }));
             if (status.Enabled && status.Active && !status.RestartRequired && TrustedInstalled(status))
                 AddReloadControl(actions, pack.Id, name);
@@ -140,7 +225,7 @@ public sealed partial class PluginsPage
             {
                 if (await ConfirmPackageAction(string.Format(Tr("卸载「{0}」？"), name),
                     U.V(0, U.Txt(Tr("仅删除扩展包和缓存，保留设置与存档。")).Wrap()), Tr("卸载"), danger: true))
-                    await ChangePackAsync(() => ExtensionPacks.Store.Uninstall(pack.Id));
+                    await ChangePackAsync(() => InstalledStore.Uninstall(pack.Id));
             }));
         }
         body.Children.Add(actions);
@@ -153,7 +238,8 @@ public sealed partial class PluginsPage
         var overview = U.V(10);
         string guide = PackGuide(pack.Id);
         if (guide.Length > 0) overview.Children.Add(U.Txt(guide).Wrap());
-        overview.Children.Add(U.Muted(PackNotice(pack)).Wrap());
+        string notice = PackNotice(InstalledStore, status);
+        if (notice.Length > 0) overview.Children.Add(U.Muted(notice).Wrap());
 
         if (market.Available && !busy)
         {
@@ -193,7 +279,7 @@ public sealed partial class PluginsPage
 #else
         string? path = await Dlg.PickFile(Tr("选择同一次构建的官方目录文件。"), "*.json");
 #endif
-        if (!string.IsNullOrEmpty(path)) await ChangePackAsync(() => ExtensionPacks.Market.Connect(path), background: true);
+        if (!string.IsNullOrEmpty(path)) await ChangePackAsync(() => OfficialMarket.Connect(path), background: true);
     }
 
     private void RefreshPackCards()
@@ -203,27 +289,11 @@ public sealed partial class PluginsPage
         {
             if (ReferenceEquals(_body.Content, _marketDetail) && _marketDetail.Tag is string id && IsOfficialId(id))
             {
-                var status = ExtensionPacks.Store.Status(id);
-                if (status.Installed) ShowMarketDetail(new Listing(status.Manifest), focus: _marketDetail.IsKeyboardFocusWithin);
+                var status = InstalledStore.Status(id);
+                if (status.Installed) ShowMarketDetail(new Listing(status), focus: _marketDetail.IsKeyboardFocusWithin);
                 else ReturnToInstalled(id);
             }
             else RenderInstalled();
-        }
-    }
-
-    private async Task InstallMarketPackAsync(ExtensionPack pack, bool remote)
-    {
-        if (!_installingPacks.Add(pack.Id)) return;
-        try
-        {
-            RefreshPackCards();
-            await Task.Run(() => ExtensionPacks.Market.InstallAsync(pack.Id, allowDownload: remote));
-        }
-        catch (Exception ex) { await Dlg.Alert(Tr("操作失败"), ex.Message); }
-        finally
-        {
-            _installingPacks.Remove(pack.Id);
-            RefreshPackCards();
         }
     }
 
@@ -239,9 +309,23 @@ public sealed partial class PluginsPage
         catch (Exception ex) { await Dlg.Alert(Tr("操作失败"), ex.Message); }
     }
 
-    private async Task InstallPackAsync(string path, string? expectedId = null)
+    internal static async Task<bool> InstallOfficialFileAsync(string path, Window? owner)
     {
-        SelectTab(Tab.Market);
-        await ChangePackAsync(() => ExtensionPacks.Store.Install(path, expectedId), background: true);
+        var store = ExtensionPacks.Store;
+        var package = await Task.Run(() => VerifiedPack.Read(path, store.Catalog));
+        var before = store.Status(package.Manifest.Id);
+        if (!await ReviewPackAsync(store, before, null, owner)) return false;
+        await Task.Run(() => store.InstallVerified(package, before));
+        await FinishInstallAsync(store, before);
+        return true;
+    }
+
+    private async Task InstallPackAsync(string path)
+    {
+        try
+        {
+            if (await InstallOfficialFileAsync(path, DialogOwner)) SelectTab(Tab.Market);
+        }
+        catch (Exception ex) { await Dlg.Alert(Tr("安装失败"), ex.Message); }
     }
 }

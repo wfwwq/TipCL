@@ -108,14 +108,15 @@ public sealed partial class PluginsPage
                     }
                     catch { }
                 }
+                var indexes = Py.ListOr(rows.Get("indexes")).Select(Py.S).ToList();
                 foreach (PyDict e in Py.ListOr(rows.Get("errors")).OfType<PyDict>())
                 {
-                    errs.Add(Py.S(e.Get("market")) + ": " + Py.S(e.Get("error")));
+                    errs.Add(FailedSource(Py.S(e.Get("market")), indexes));
                 }
                 return (list, errs, ents);
             });
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             await Dispatcher.UIThread.InvokeAsync(delegate
             {
@@ -124,7 +125,7 @@ public sealed partial class PluginsPage
                 _entries.Clear();
                 RenderMarket();
                 _marketInfo.Text = I18nCore.Tr("扩展市场打不开");
-                ToolTip.SetTip(_marketInfo, ex.Message);
+                ToolTip.SetTip(_marketInfo, null);
             });
             return;
         }
@@ -134,8 +135,7 @@ public sealed partial class PluginsPage
             _market = items;
             _entries.Clear();
             foreach (var kv in entries) _entries[kv.Key] = kv.Value;
-            _marketInfo.Text = errors.Count > 0 ? string.Format(I18nCore.Tr("{0} 个市场地址读取失败"), errors.Count) : "";
-            ToolTip.SetTip(_marketInfo, errors.Count > 0 ? string.Join("\n", errors) : null);
+            _marketInfo.Text = FailedSources(errors);
             RenderMarket();
         });
     }

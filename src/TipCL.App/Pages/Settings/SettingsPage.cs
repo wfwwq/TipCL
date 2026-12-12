@@ -440,9 +440,15 @@ public sealed partial class SettingsPage : PageBase
         var fpsRow = UiClass.H(6, _fps, UiClass.Small(I18nCore.Tr("Settings.Search.FrameRate")).VCenter());
         fpsRow.Margin = new Thickness(12, 4, 8, 4);
         ToolTip.SetTip(_fps, "在窗口右下角显示界面帧率(排障用)");
-        var navColumn = UiClass.G("Auto,*,Auto");
-        navColumn.Add(nav, 0, 0);
-        navColumn.Add(fpsRow, 2, 0);
+        var navColumn = UiClass.G("*,Auto");
+        navColumn.Name = "SettingsNavigation";
+        navColumn.Add(new ScrollViewer
+        {
+            Content = nav,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        }, 0, 0);
+        navColumn.Add(fpsRow, 1, 0);
 
         // R32-LINSPLIT:左导航 168px(现状值)+ 18px 分隔条 + 视图。
         // 分隔条占住视图本来就有的 18px 左留白(_view 左移 18px 回到原位)⇒ 首屏逐像素不变。
@@ -458,8 +464,8 @@ public sealed partial class SettingsPage : PageBase
         _view.Margin = new Thickness(-18.0, 0.0, 0.0, 0.0);
         root.SetLeft(navColumn);
         TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState);
-        root.SetRight(_view);
-        Body = WithSettingsSearch(root, generalBlocks, networkBlocks);
+        root.SetRight(WithSettingsSearch(_view, generalBlocks, networkBlocks));
+        Body = root;
 
         WireAutoSave();
         Select(0);

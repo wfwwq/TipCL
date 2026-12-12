@@ -26,6 +26,7 @@ public sealed class ExtensionMarket
     private readonly byte[]? _catalog;
     private readonly string _sourceFile;
     private readonly Func<HttpMessageHandler> _transport;
+    private readonly Func<List<PluginMarket.GhMirror>> _mirrors;
     private readonly Dictionary<string, int> _sizes = new Dictionary<string, int>();
     private readonly string _tag = "";
     private readonly bool _preview;
@@ -58,9 +59,11 @@ public sealed class ExtensionMarket
         return new ExtensionMarket(store, data);
     }
 
-    internal ExtensionMarket(ExtensionPackStore store, byte[]? data, Func<HttpMessageHandler>? transport = null)
+    internal ExtensionMarket(ExtensionPackStore store, byte[]? data, Func<HttpMessageHandler>? transport = null,
+        Func<List<PluginMarket.GhMirror>>? mirrors = null)
     {
         _store = store;
+        _mirrors = mirrors ?? PluginMarket.EnabledMirrors;
         _sourceFile = Path.Combine(store.DirectoryPath, "market-source.txt");
         _transport = transport ?? (() => new HttpClientHandler
         {
@@ -172,7 +175,11 @@ public sealed class ExtensionMarket
         return File.Exists(file) ? file : null;
     }
 
-    public async Task<ExtensionPack> InstallAsync(string id, CancellationToken token = default, bool allowDownload = true)
+    public Task<ExtensionPack> InstallAsync(string id, CancellationToken token = default, bool allowDownload = true)
+        => InstallReviewedAsync(id, null, token, allowDownload);
+
+    internal async Task<ExtensionPack> InstallReviewedAsync(string id, ExtensionPackStatus? reviewed,
+        CancellationToken token = default, bool allowDownload = true)
     {
         var pack = Listings.SingleOrDefault(p => p.Id == id);
         if (pack == null || !Available || !pack.Compatible) throw Mismatch();
@@ -190,25 +197,46 @@ public sealed class ExtensionMarket
             if (!File.Exists(local) || (File.GetAttributes(local) & FileAttributes.ReparsePoint) != 0) throw Mismatch();
             var verified = VerifiedPack.Read(local, Listings, id);
             token.ThrowIfCancellationRequested();
-            return _store.InstallVerified(verified);
+            return _store.InstallVerified(verified, reviewed);
         }
         if (!allowDownload) throw Mismatch(); // A disappearing local file cannot authorize a download.
         var url = DownloadUri(pack) ?? throw new InvalidOperationException(I18nCore.Tr("选择同一次构建的官方目录文件。"));
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(90));
-        byte[] bytes;
-        try { bytes = await FetchAsync(url, _sizes[id], timeout.Token).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is HttpRequestException || ex is IOException ||
-                                  ex is OperationCanceledException || ex is ObjectDisposedException)
+        var sources = new List<Uri> { url };
+        if (_tag.Length > 0) sources.AddRange(PluginMarket.PackMirrors(_tag, pack, _mirrors()));
+
+        var failures = new List<string>();
+        foreach (var source in sources)
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(90.0 / sources.Count));
+            byte[]? bytes;
+            int status;
+            try { (bytes, status) = await FetchAsync(source, _sizes[id], timeout.Token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is HttpRequestException || ex is IOException ||
+                                      ex is OperationCanceledException || ex is ObjectDisposedException)
+            {
+                token.ThrowIfCancellationRequested();
+                // Do not display response bodies, signed redirects or exception URLs.
+                failures.Add(source.IdnHost + ": " + (timeout.IsCancellationRequested
+                    ? I18nCore.Tr("拉取超时") : I18nCore.Tr("下载失败")));
+                continue;
+            }
+            if (bytes == null)
+            {
+                token.ThrowIfCancellationRequested();
+                failures.Add(source.IdnHost + ": HTTP " + status);
+                if (status == 404 || status == 408 || status == 429 || status >= 500) continue;
+                break;
+            }
+            // A bad digest, malformed archive or consent failure is terminal, not an outage.
             token.ThrowIfCancellationRequested();
-            throw new InvalidDataException(I18nCore.Tr("下载官方扩展失败，请检查网络连接或使用匹配的离线目录。"));
+            return _store.InstallVerified(VerifiedPack.Check(bytes, Listings, id), reviewed);
         }
-        token.ThrowIfCancellationRequested();
-        return _store.InstallVerified(VerifiedPack.Check(bytes, Listings, id));
+        throw new InvalidDataException(I18nCore.Tr("下载官方扩展失败，请检查网络连接或使用匹配的离线目录。")
+            + Environment.NewLine + string.Join(Environment.NewLine, failures));
     }
 
-    private async Task<byte[]> FetchAsync(Uri url, int size, CancellationToken token)
+    private async Task<(byte[]? Bytes, int Status)> FetchAsync(Uri url, int size, CancellationToken token)
     {
         using var client = new HttpClient(_transport());
         for (int step = 0; step < 2; step++)
@@ -216,7 +244,7 @@ public sealed class ExtensionMarket
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token)
                 .ConfigureAwait(false);
             int code = (int)response.StatusCode;
-            if (step == 0 && _tag.Length > 0 && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308))
+            if (step == 0 && url.IdnHost == "github.com" && (code == 301 || code == 302 || code == 303 || code == 307 || code == 308))
             {
                 Uri? next = response.Headers.Location;
                 if (next == null || !next.IsAbsoluteUri || next.Scheme != Uri.UriSchemeHttps ||
@@ -226,8 +254,9 @@ public sealed class ExtensionMarket
                 url = next;
                 continue;
             }
+            if (code != 200) return (null, code);
             long? declared = response.Content.Headers.ContentLength;
-            if (code != 200 || (declared.HasValue && declared.Value != size)) throw Mismatch();
+            if (declared.HasValue && declared.Value != size) throw Mismatch();
             using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
             using var registration = token.Register(stream.Dispose);
             var bytes = new byte[size];
@@ -239,7 +268,7 @@ public sealed class ExtensionMarket
                 offset += count;
             }
             if (await stream.ReadAsync(new byte[1], 0, 1, token).ConfigureAwait(false) != 0) throw Mismatch();
-            return bytes;
+            return (bytes, code);
         }
         throw Mismatch();
     }

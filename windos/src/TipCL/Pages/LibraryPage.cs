@@ -165,6 +165,7 @@ public sealed class LibraryPage : PageBase
 		Border left = Ui.Card(Ui.V(10.0, h, _folderPath, _folders, Ui.Sep(), Ui.Txt(I18n.L("添加或导入"), 13.0, bold: true), add, pack, create, migrate,
 			// PLUGIN-UI-EXT：当前实例卡片挂载点（library.card），context.instance = 当前选中的实例
 			new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryCard, () => new Dictionary<string, object?> { ["instance"] = _folder })), 14.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(left, "library.import", add, migrate);
 		// 左栏随窗口比例伸缩，窄窗不挤右栏（2026-11-07 用户反馈：420 固定宽在窄窗占比过大）
 		// 宽度交给网格列(默认布局里 folders 占 4/12):不再写死 MinWidth/MaxWidth。
 		// 原来 300/380 的夹逼在窄窗或 150% 缩放下会让左栏被裁,文件夹行看起来"没闭合"。
@@ -185,11 +186,6 @@ public sealed class LibraryPage : PageBase
 		{
 			Run(OpenDetailAsync, I18n.L("打开失败"));
 		}, "\ue946");
-		// 全局「存档管理」入口（不加顶部页签）：定位到当前实例
-		Button saves = Ui.Btn(I18n.L("全部存档"), BtnKind.Chip, delegate
-		{
-			Run(() => SaveManagerDialog.ShowAsync(_folder, ""), I18n.L("打开失败"));
-		}, "\ue8f1");
 		Grid head = Ui.G("Auto,Auto", "Auto,Auto,*");
 		TextBlock subHead = Ui.Txt(I18n.L("双击版本直接启动；行尾可管理存档/收藏/删除/设置"), 12.5, bold: false, "B.InkMuted");
 		subHead.TextWrapping = TextWrapping.Wrap;
@@ -199,7 +195,7 @@ public sealed class LibraryPage : PageBase
 		TipCL.Pages.Plugins.PluginSlotHost libSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryToolbar, () => new Dictionary<string, object?> { ["instance"] = _folder });
 		// 窗口自适配：动作簇放进靠右可换行的 WrapPanel（原来一行 Grid 在默认窗口下会把「刷新」裁掉一半）。
 		// 头部宽度 < 760：按钮只留图标；< 560：搜索框缩窄；再放不下自动换到第二行。
-		WrapPanel headActions = UiResponsive.Bar(head, 760.0, libSlot, _search, saves, detail, refresh);
+		WrapPanel headActions = UiResponsive.Bar(head, 760.0, libSlot, _search, detail, refresh);
 		head.SizeChanged += delegate(object _, SizeChangedEventArgs e)
 		{
 			if (e.WidthChanged)

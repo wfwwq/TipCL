@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TipCL.Presentation;
 #if NETFRAMEWORK
 using System.Windows;
@@ -118,21 +119,32 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
             {
                 case "mode-switch": ModeSwitch(change, (Border)anchor, parts[0]); break;
                 case "home.hero": Home(change, (Panel)anchor, parts); break;
+                case "library.import":
+                    if (parts[0].Parent is Panel imports)
+                        Disclosure(change, imports, "SimpleImports", Tr("导入"), parts);
+                    break;
                 case "library.tools": Library(change, anchor, parts); break;
                 case "library.version": Version(change, (Border)anchor, parts); break;
                 case "download.sources": Downloads(change, (Grid)anchor, parts); break;
                 case "download.filters":
                     change.Margin(anchor, new Thickness(10, 0, 10, 0));
                     change.Margin(parts[2], new Thickness(10, 0, 10, 10));
+                    Filters(change, (Panel)parts[1]);
                     break;
                 case "extensions.tabs": change.Margin(anchor, new Thickness(12, 8, 12, 6)); break;
                 case "extensions.card": ExtensionRow(change, anchor, parts); break;
                 case "settings.nav": Settings(change, (Panel)anchor, parts[0]); break;
+                case "settings.group": SettingsGroup(change, (Panel)anchor); break;
                 case "tasks.header":
                 case "instance.header": CompactHeader(change, (Grid)anchor); break;
                 case "account.identity": Identity(change, (Border)anchor, parts[0]); break;
+                case "account.methods": AccountMethods(change, (Grid)anchor, parts); break;
                 case "tasks.progress": TaskProgress(change, (Border)anchor, parts[0]); break;
                 case "multiplayer.status": ConnectionStatus(change, (Border)anchor, parts); break;
+                case "multiplayer.help":
+                    if (parts[0] is Grid header && header.Children[0] is Panel labels && labels.Children.Count == 2)
+                        Disclosure(change, header, "SimpleNetworkHelp", Tr("说明"), new[] { (Element)labels.Children[1], parts[1] });
+                    break;
                 case "assistant.welcome": Assistant(change, anchor, parts); break;
 #if !NETFRAMEWORK
                 case "assistant.header": AssistantHeader(change, (Grid)anchor, parts[0]); break;
@@ -144,6 +156,40 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
             return change;
         }
         catch { change.Dispose(); throw; }
+    }
+
+    // Limit disclosure to static, explicitly contributed controls. Do not copy
+    // commands or hide anything whose visibility is owned by an async operation.
+    private static void Disclosure(Changes change, Panel owner, string name, string label,
+        Element[] details, Func<string>? summary = null)
+    {
+        var button = Kit.Btn("", BtnKind.Chip);
+        button.Name = name;
+        button.Focusable = true;
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        if (owner is Grid) Grid.SetColumn(button, 1);
+        Changes? folded = null;
+        void SetOpen(bool open)
+        {
+            folded?.Dispose();
+            folded = open ? null : new Changes();
+            if (folded != null)
+                foreach (var item in details) folded.Hide(item);
+            string title = open ? Tr("收起") : summary?.Invoke() ?? label;
+            button.Content = title + (open ? " ▴" : " ▾");
+            AutomationProperties.SetName(button, open ? title + " · " + label : title);
+        }
+        void Toggle(object? sender, RoutedEventArgs args) => SetOpen(folded != null);
+        change.OnUndo(() =>
+        {
+            button.Click -= Toggle;
+            owner.Children.Remove(button);
+            folded?.Dispose();
+        });
+        SetOpen(details.Any(d => d.IsKeyboardFocusWithin));
+        owner.Children.Add(button);
+        button.Click += Toggle;
     }
 
     // Record only properties owned by this contribution. Dynamic visibility,

@@ -177,6 +177,7 @@ public sealed class VersionManagePage : PageBase
 		val4.Stretch<Button>();
 		((FrameworkElement)_folderPath).SetResourceReference(TextBlock.ForegroundProperty, (object)"B.InkMuted");
 		Border el = Ui.Card((UIElement?)(object)Ui.V(10.0, (UIElement)Ui.H3(I18n.L("文件夹列表")), (UIElement)_folderPath, (UIElement)_folders, (UIElement)Ui.Sep(), (UIElement)Ui.Txt(I18n.L("添加或导入"), 13.0, bold: true), (UIElement)val, (UIElement)val2, (UIElement)val3, (UIElement)val4), 14.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(el, "library.import", val, val4);
 		Button val5 = Ui.Btn(I18n.L("刷新"), BtnKind.Chip, (RoutedEventHandler)delegate
 		{
 			PageBase.Run(LoadAsync);
