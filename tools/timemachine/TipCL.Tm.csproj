@@ -10,5 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TipCL.Core\TipCL.Core.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.timemachine/avalonia/TipCL.TimeMachine.csproj" />
   </ItemGroup>
 </Project>

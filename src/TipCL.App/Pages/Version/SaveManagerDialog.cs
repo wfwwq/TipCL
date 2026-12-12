@@ -19,11 +19,9 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using TipCL.App.Common;
 using TipCL.App.Pages.Layout;
-using TipCL.App.Pages.Version.TimeMachine;
 using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
-using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Plugins;
 using UiClass = TipCL.App.Ui.Ui;
 using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
@@ -127,7 +125,9 @@ public sealed class SaveManagerDialog
         var body = UiClass.G(null, "300,14,*");
         body.Add(left, 0, 0);
         body.Add(right, 0, 2);
-        return UiClass.V(10, toolbar, batch, body);
+        var timeline = TimelineUi.Open();
+        return timeline == null ? UiClass.V(10, toolbar, batch, body)
+            : UiClass.V(10, toolbar, timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }), batch, body);
 
         static ScrollViewer Scroll(Control inner) => new()
         {
@@ -309,65 +309,13 @@ public sealed class SaveManagerDialog
             UiClass.Field(I18nCore.Tr("所属"), UiClass.Small(g.Instance + " · " + g.Label).Trim(), null, 96),
             UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96)));
         _detail.Children.Add(UiClass.Sep());
-        _detail.Children.Add(TimeMachineCard(g, s));
-        _detail.Children.Add(UiClass.Sep());
+        if (TimelineUi.Open() is { } timeline)
+        {
+            _detail.Children.Add(timeline.Card(g, s, ShowDetailAsync, _owner));
+            _detail.Children.Add(UiClass.Sep());
+        }
         _detail.Children.Add(UiClass.Txt(I18nCore.Tr("操作"), 13, bold: true));
         _detail.Children.Add(Actions(g, s));
-    }
-
-    private Control TimeMachineCard(SaveGroup g, WorldSummary s)
-    {
-        var sw = UiClass.Switch(s.TimeMachineWorld);
-        sw.Name = "SaveTimeMachineSwitch";
-        sw.Click += (_, _) =>
-        {
-            bool on = sw.IsChecked == true;
-            _ = Run(async () =>
-            {
-                await Task.Run(() => SaveManager.SetTimeMachineEnabled(s.Path, on));
-                ToastHost.Show(on ? I18nCore.Tr("已开启这个世界的时光机") : I18nCore.Tr("已关闭这个世界的时光机"), s.DisplayName, ToastKind.Success);
-                await ShowDetailAsync();
-            }, I18nCore.Tr("保存失败"));
-        };
-        var title = UiClass.G(null, "*,Auto");
-        title.Add(UiClass.Txt(I18nCore.Tr("时光机"), 13, bold: true).VCenter(), 0, 0);
-        title.Add(UiClass.H(6, UiClass.Small(I18nCore.Tr("记录这个世界")).VCenter(), sw.VCenter()), 0, 1);
-
-        string support = s.Format.Support switch
-        {
-            TimeMachineSupport.Full => I18nCore.Tr("完整支持"),
-            TimeMachineSupport.Blocks => I18nCore.Tr("仅方块"),
-            _ => I18nCore.Tr("仅整档快照"),
-        };
-        var lines = UiClass.V(4);
-        if (!s.TimeMachineGlobal) lines.Children.Add(UiClass.Small(I18nCore.Tr("全局时光机已关闭（设置 → 时光机），这里的开关在全局开启后生效")).Wrap());
-        string snaps = s.SnapshotCount > 0
-            ? I18nCore.Tr("{n} 份快照 · 最近 {time}").Replace("{n}", s.SnapshotCount.ToString(CultureInfo.InvariantCulture)).Replace("{time}", FormatTime(s.LatestSnapshotAt * 1000))
-            : I18nCore.Tr("还没有快照；开着时光机启动一次游戏，或点「立即快照」");
-        lines.Children.Add(UiClass.H(6, UiClass.Tag(support), UiClass.Small(snaps).VCenter()));
-        if (s.Format.Note.Length > 0) lines.Children.Add(UiClass.Small(s.Format.Note).Wrap());
-
-        var open = UiClass.Btn(I18nCore.Tr("打开时间线"), BtnKind.Primary);
-        open.Name = "OpenTimeMachine";
-        open.IsEnabled = s.Format.Support != TimeMachineSupport.Snapshot || s.SnapshotCount > 0;
-        open.Click += (_, _) => _ = Run(() => TimeMachineDialog.ShowAsync(g.Instance, g.VersionId, s.Folder, _owner), I18nCore.Tr("时光机打开失败"));
-        var snap = UiClass.Btn(I18nCore.Tr("立即快照"), BtnKind.Chip);
-        snap.IsEnabled = !s.Locked;
-        snap.Click += (_, _) => _ = Run(async () =>
-        {
-            snap.IsEnabled = false;
-            try
-            {
-                string id = await Task.Run(() => SaveManager.SnapshotNow(g.GameDir, s.Folder));
-                ToastHost.Show(I18nCore.Tr("快照已保存"), id, ToastKind.Success);
-            }
-            finally
-            {
-                snap.IsEnabled = true;
-            }
-            await ShowDetailAsync();
-        }, I18nCore.Tr("快照失败"));
-        return UiClass.V(8, title, lines, UiClass.H(8, open, snap));
     }
 
     private Control Actions(SaveGroup g, WorldSummary s)
@@ -632,7 +580,7 @@ public sealed class SaveManagerDialog
         ToastHost.Show(title, I18nCore.Tr("{n} 个失败：").Replace("{n}", failed.Count.ToString(CultureInfo.InvariantCulture)) + string.Join(I18nCore.Tr("；"), failed.Take(3)), ToastKind.Error);
     }
 
-    private static string FormatTime(long unixMs)
+    internal static string FormatTime(long unixMs)
     {
         if (unixMs <= 0) return I18nCore.Tr("未知");
         try
@@ -676,7 +624,7 @@ public sealed class SaveManagerDialog
         return b;
     }
 
-    private static async Task Run(Func<Task> work, string? errTitle = null)
+    internal static async Task Run(Func<Task> work, string? errTitle = null)
     {
         try
         {

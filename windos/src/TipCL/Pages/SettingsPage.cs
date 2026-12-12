@@ -708,81 +708,7 @@ public sealed partial class SettingsPage : PageBase
 			};
 			bgThumbs.Children.Add(thumb);
 		}
-		// 动态壁纸(需求 3/4,D-27):内置 4 套随本机时间渐变;缩略图直接读程序资源(点了才释放到数据目录)
-		SPanel dynThumbs = Ui.H(8.0);
-		foreach (string dynId in DynamicWallpaper.BuiltinIds)
-		{
-			string id = dynId;
-			Border thumb = new Border
-			{
-				CornerRadius = new CornerRadius(6.0),
-				Margin = new Thickness(0.0, 0.0, 2.0, 0.0),
-				Cursor = Cursors.Hand,
-				ToolTip = I18n.L("随本机时间在 清晨 / 白天 / 黄昏 / 夜晚 之间渐变"),
-				Child = new Image
-				{
-					Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/TipCL;component/Resources/wallpapers/dynamic/" + id + "-dusk.jpg")) { DecodePixelWidth = 128 },
-					Width = 64.0,
-					Height = 40.0,
-					Stretch = Stretch.UniformToFill
-				}
-			};
-			thumb.MouseLeftButtonUp += delegate
-			{
-				PageBase.Run(async delegate
-				{
-					await DynamicWallpaper.EnableAsync(id);
-					_bgInfo.Text = Wallpaper.DynamicLabel();
-				}, I18n.L("壁纸没能应用"));
-			};
-			dynThumbs.Children.Add(thumb);
-		}
-		SPanel dynCtl = Ui.H(8.0, Ui.Btn(I18n.L("下一时段"), BtnKind.Chip, delegate
-		{
-			PageBase.Run(async delegate
-			{
-				await DynamicWallpaper.NextSlotAsync();
-				_bgInfo.Text = Wallpaper.DynamicLabel();
-			}, I18n.L("切换失败"));
-		}), Ui.Btn(I18n.L("跟随时间"), BtnKind.Chip, delegate
-		{
-			PageBase.Run(async delegate
-			{
-				await DynamicWallpaper.FollowTimeAsync();
-				_bgInfo.Text = Wallpaper.DynamicLabel();
-			}, I18n.L("切换失败"));
-		}), Ui.Btn(I18n.L("导入文件夹…"), BtnKind.Chip, delegate
-		{
-			string? folder = Dlg.PickFolder(I18n.L("选择放着各时段图片的文件夹"));
-			if (string.IsNullOrEmpty(folder))
-			{
-				return;
-			}
-			PageBase.Run(async delegate
-			{
-				string err = "";
-				string? newId = await Task.Run(() => DynamicWallpaper.ImportFolder(folder!, out err));
-				if (newId == null)
-				{
-					_bgInfo.Text = I18n.L("没能导入：") + err;
-					return;
-				}
-				await DynamicWallpaper.EnableAsync(newId);
-				_bgInfo.Text = Wallpaper.DynamicLabel();
-			}, I18n.L("导入失败"));
-		}), Ui.Btn(I18n.L("调整时段时间"), BtnKind.Chip, delegate
-		{
-			// 需求 4：按时间切换的壁纸可以改切换时间
-			PageBase.Run(async delegate
-			{
-				await DynWallTimeDialog.ShowCurrentAsync();
-				_bgInfo.Text = Wallpaper.DynamicLabel();
-			}, I18n.L("保存失败"));
-		}, "\ue823"), Ui.Btn(I18n.L("关闭"), BtnKind.Ghost, delegate
-		{
-			PageBase.Run(DynamicWallpaper.DisableAsync, I18n.L("切换失败"));
-		}));
-		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), Rows(Ui.Field(I18n.L("动态壁纸"), Ui.V(6.0, dynThumbs, dynCtl), I18n.L("按本机时间自动渐变；「下一时段」可手动切换，「跟随时间」恢复自动。自制：文件夹里放几张图，文件名带 晨/午/暮/夜 或 morning/noon/dusk/night")), Ui.Field(I18n.L("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), Ui.Field(I18n.L("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), Ui.Field(I18n.L("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), Ui.Field(I18n.L("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), Ui.Field(I18n.L("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), Ui.Field(I18n.L("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), Ui.Field(I18n.L("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
+		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), Rows(Wallpaper.Dynamic?.Settings(_bgInfo) ?? new Grid { Visibility = Visibility.Collapsed }, Ui.Field(I18n.L("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), Ui.Field(I18n.L("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), Ui.Field(I18n.L("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), Ui.Field(I18n.L("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), Ui.Field(I18n.L("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), Ui.Field(I18n.L("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), Ui.Field(I18n.L("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
 		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(Ui.Field(I18n.L("已保存"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
 		{
 			PageBase.Run(SaveThemeAsync, I18n.L("保存失败"));
@@ -808,12 +734,14 @@ public sealed partial class SettingsPage : PageBase
 		};
 		Grid gameLangRow = Ui.Field(I18n.L("游戏默认中文"), gameLangSw, I18n.L("启动时游戏还没选过语言就自动设为简体中文，不用再进游戏设置；已选过的语言不会被改"));
 		// 需求 9：时光机 AI 识别与命名的镜像开关（与存档管理顶部那颗读写同一个键 timemachine.ai_naming）
-		CheckBox tmAiSw = Ui.Switch(TipCL.Core.Launcher.Rollback.RollbackOptions.FromConfig().AiNaming);
+		var timeline = TipCL.Core.Launcher.PlayerPack.Timeline;
+		CheckBox tmAiSw = Ui.Switch(timeline?.AiNaming == true);
 		tmAiSw.Click += delegate
 		{
 			SaveLocalBool("timemachine.ai_naming", tmAiSw.IsChecked == true);
 		};
 		Grid tmAiRow = Ui.Field(I18n.L("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
+		if (timeline == null) tmAiRow.Visibility = Visibility.Collapsed;
 		Border border5 = Ui.Card(Rows(gameLangRow, Ui.Field(I18n.L("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), Ui.Field(I18n.L("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), Ui.Field(I18n.L("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), Ui.Field(I18n.L("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), Ui.Field(I18n.L("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), Ui.Field(I18n.L("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), Ui.Field(I18n.L("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), Ui.Field(I18n.L("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), Ui.Field(I18n.L("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
 		Border border6 = Ui.Card(Rows(Ui.Field(I18n.L("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), Ui.Field(I18n.L("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), Ui.Field(I18n.L("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", Ui.Field(I18n.L("应用数据"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
 		Grid aiBaseRow = Ui.Field(I18n.L("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
@@ -1976,7 +1904,7 @@ public sealed partial class SettingsPage : PageBase
 	{
 		await PageBase.Api.CallAsync<object>("save_settings", new
 		{
-			data = new Dictionary<string, object>
+			data = Wallpaper.StaticSelection(new Dictionary<string, object>
 			{
 				["ui_background"] = _bgPath.Text?.Trim() ?? "",
 				["ui_background_folder"] = _bgFolder.Text?.Trim() ?? "",
@@ -1984,9 +1912,7 @@ public sealed partial class SettingsPage : PageBase
 				["ui_background_interval"] = (int)_bgInterval.Value,
 				["ui_background_blur"] = (int)_bgBlur.Value,
 				["ui_background_dim"] = (int)_bgDim.Value,
-				// 手动选了单张 / 文件夹 / 关闭壁纸 → 退出动态壁纸
-				[DynamicWallpaper.KeyPack] = ""
-			}
+			})
 		});
 		await Wallpaper.ReloadAsync();
 		SyncWallpaperInfo();

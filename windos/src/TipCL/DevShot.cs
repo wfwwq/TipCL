@@ -200,17 +200,17 @@ public static class DevShot
 		}
 		// --tm：时光机对话框（dev-only）。真实时间线只有进过游戏才有，出图用假会话；
 		// 页面仍按 --shot 导航，对话框是窗口内浮层，RenderTargetBitmap 拍得到。
-		if (args?.Contains("--tm") == true)
+		if (args?.Contains("--tm") == true && TimelineUi.Open() is { } timeline)
 		{
-			TipCL.Pages.Version.TimeMachine.TimeMachineDialog tm = null;
+			Func<string> describe = null;
 			await win.Dispatcher.InvokeAsync(delegate
 			{
-				tm = TipCL.Pages.Version.TimeMachine.TimeMachineDialog.ShowDevShot(TipCL.Pages.Version.TimeMachine.TimeMachineShot.DemoSessions(), args.Contains("--tm-running"));
+				describe = timeline.ShowDemo(args.Contains("--tm-running"));
 			}, DispatcherPriority.ContextIdle);
 			await Task.Delay(1400);
 			await win.Dispatcher.InvokeAsync(delegate
 			{
-				Console.WriteLine("TM STATE: " + (tm?.DescribeShotState() ?? "null"));
+				Console.WriteLine("TM STATE: " + (describe?.Invoke() ?? "null"));
 			}, DispatcherPriority.ContextIdle);
 		}
 		// --pop <config|instances|news>：浮层打开态。Popup 是独立 HWND，RenderTargetBitmap 拍不到，

@@ -3331,10 +3331,10 @@ public partial class BackendApi
 		int tmWorlds = 0;
 		try
 		{
-			tmWorlds = TipCL.Core.Launcher.Rollback.RollbackService.BeginSession(inst, text5, delegate(string m, long d, long t)
+			tmWorlds = PlayerPack.Timeline?.BeginSession(inst, text5, delegate(string m, long d, long t)
 			{
 				ctx.Progress(d, t, I18nCore.Tr("时光机快照") + ": " + m);
-			});
+			}) ?? 0;
 			if (tmWorlds > 0)
 			{
 				action(I18nCore.Tr("时光机: 已为") + " " + tmWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
@@ -3433,32 +3433,9 @@ public partial class BackendApi
 		{
 			try
 			{
-				List<TipCL.Core.Launcher.Rollback.SessionRecord> sessions = TipCL.Core.Launcher.Rollback.RollbackService.EndSession(inst, gameDir, action);
-				bool ai = TipCL.Core.Launcher.Rollback.RollbackOptions.FromConfig().AiNaming;
-				foreach (TipCL.Core.Launcher.Rollback.SessionRecord s in sessions)
-				{
-					if (s.Operations.Count == 0)
-					{
-						continue;
-					}
-					if (ai)
-					{
-						try
-						{
-							int named = TipCL.Core.Launcher.Rollback.AiOperationNamer.ApplyAndSave(gameDir, s, _settings_full() as PyDict, action);
-							if (named > 0)
-							{
-								action(I18nCore.Tr("时光机: AI 已为") + " " + named + " " + I18nCore.Tr("个操作命名"));
-							}
-						}
-						catch (Exception exAi)
-						{
-							action("[时光机] AI 命名失败，保留本地名称：" + exAi.Message);
-						}
-					}
-					action(I18nCore.Tr("时光机:") + " " + s.WorldName + " " + s.Operations.Count + " " + I18nCore.Tr("个操作") + " (" + s.ChangeCount + " " + I18nCore.Tr("块") + ")");
-					Emit("timemachine_sessions", PyDict.Of("world", s.WorldName, "session", s.Id, "ops", (long)s.Operations.Count));
-				}
+				PlayerPack.Timeline?.EndSession(inst, gameDir, action, (world, id, count) =>
+					Emit("timemachine_sessions", PyDict.Of("world", world, "session", id, "ops", (long)count)),
+					() => _settings_full() as PyDict);
 			}
 			catch (Exception ex)
 			{

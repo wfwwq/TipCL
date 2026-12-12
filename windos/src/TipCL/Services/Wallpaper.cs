@@ -125,23 +125,18 @@ public static class Wallpaper
 		Visibility = Visibility.Collapsed
 	};
 
-	private static readonly DispatcherTimer _dynTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30.0) };
-
 	private static string _blendPath = "";
 
-	private static string _dynLock = TipCL.Core.Launcher.DynamicWallpaperPack.AutoSlot;
+	internal static IDynamicWallpaper? Dynamic => TipCL.Core.Launcher.PlayerPack.Open<IDynamicWallpaper>(
+		TipCL.Core.Plugins.ExtensionPacks.Wallpaper, "WallpaperFeature");
 
-	/// <summary>正在用的动态壁纸包(null = 没用动态壁纸)。</summary>
-	public static TipCL.Core.Launcher.DynamicWallpaperPack? DynamicPack { get; private set; }
-
-	/// <summary>当前显示的时段下标。</summary>
-	public static int DynamicIndex { get; private set; } = -1;
-
-	/// <summary>是否手动锁定了时段(false = 跟随本机时间)。</summary>
-	public static bool DynamicLocked { get; private set; }
-
-	/// <summary>动态壁纸状态变化(启用 / 关闭 / 换时段),启动页的切换钮据此刷新文字。</summary>
-	public static event Action? DynamicChanged;
+	// Explicitly changing a static wallpaper while the extension is absent must not erase
+	// a prior selection: the user may reinstall the extension after a launcher upgrade.
+	internal static Dictionary<string, object> StaticSelection(Dictionary<string, object> data)
+	{
+		if (Dynamic != null) data["ui_background_dynamic"] = "";
+		return data;
+	}
 
 	private static readonly Rectangle _dim = new Rectangle();
 
@@ -186,10 +181,6 @@ public static class Wallpaper
 		host.Children.Add(_blend);
 		host.Children.Add(_fade);
 		host.Children.Add(_dim);
-		_dynTimer.Tick += delegate
-		{
-			ApplyDynamic();
-		};
 		App.ThemeVisualsChanged -= OnThemeChanged;
 		App.ThemeVisualsChanged += OnThemeChanged;
 		_rotate.Tick += delegate
@@ -240,22 +231,16 @@ public static class Wallpaper
 				@default = 0
 			}, 0);
 			// 动态壁纸优先于文件夹轮播与单张壁纸(选单张 / 文件夹时各入口会把它清空)
-			(string dynId, string dynSlot) = await DynamicWallpaper.ReadAsync();
-			TipCL.Core.Launcher.DynamicWallpaperPack? pack = (dynId.Length > 0) ? (await Task.Run(() => DynamicWallpaper.Find(dynId))) : null;
-			if (pack != null)
+			var dynamicWallpaper = Dynamic;
+			if (dynamicWallpaper != null && await dynamicWallpaper.ReloadAsync())
 			{
 				_rotate.Stop();
-				DynamicPack = pack;
-				_dynLock = dynSlot;
 				SetEffects(blur, dim);
-				ApplyDynamic();
-				_dynTimer.Start();
 				Backdrop.Refresh(AppServices.Window);
 				ChromeInvalidated?.Invoke();
 				ActiveChanged?.Invoke();
 				return;
 			}
-			StopDynamic();
 			string source;
 			if (folder.Length > 0 && _playlist.SetFolder(folder, shuffle))
 			{
@@ -277,43 +262,8 @@ public static class Wallpaper
 		}
 	}
 
-	/// <summary>按本机时间(或手动锁定的时段)摆好底图与渐变层。每 30 秒调一次。</summary>
-	private static void ApplyDynamic()
-	{
-		TipCL.Core.Launcher.DynamicWallpaperPack? p = DynamicPack;
-		if (p == null || p.Slots.Count == 0)
-		{
-			return;
-		}
-		int locked = p.IndexOfSlot(_dynLock);
-		TipCL.Core.Launcher.DynamicWallpaperState st = (locked >= 0) ? new TipCL.Core.Launcher.DynamicWallpaperState(locked, locked, 0.0) : p.StateAt(DateTime.Now);
-		bool changed = st.Current != DynamicIndex || DynamicLocked != (locked >= 0);
-		DynamicIndex = st.Current;
-		DynamicLocked = locked >= 0;
-		SetSource(p.Slots[st.Current].Path);
-		SetBlend((st.Blend > 0.002 && st.Next != st.Current) ? p.Slots[st.Next].Path : "", st.Blend);
-		if (changed)
-		{
-			DynamicChanged?.Invoke();
-		}
-	}
-
-	private static void StopDynamic()
-	{
-		_dynTimer.Stop();
-		bool was = DynamicPack != null;
-		DynamicPack = null;
-		DynamicIndex = -1;
-		DynamicLocked = false;
-		SetBlend("", 0.0);
-		if (was)
-		{
-			DynamicChanged?.Invoke();
-		}
-	}
-
 	/// <summary>渐变层:下一时段的图以 opacity 盖在底图上(path 为空 = 收起)。同一张图只解码一次。</summary>
-	private static void SetBlend(string path, double opacity)
+	internal static void SetBlend(string path, double opacity)
 	{
 		if (path.Length == 0 || opacity <= 0.0)
 		{
@@ -335,17 +285,6 @@ public static class Wallpaper
 		}
 		_blend.Opacity = Math.Min(1.0, opacity);
 		_blend.Visibility = Visibility.Visible;
-	}
-
-	/// <summary>当前动态壁纸的一句话说明,如「樱花溪桥 · 黄昏（跟随时间）」;没用动态壁纸返回空串。</summary>
-	public static string DynamicLabel()
-	{
-		TipCL.Core.Launcher.DynamicWallpaperPack? p = DynamicPack;
-		if (p == null || DynamicIndex < 0 || DynamicIndex >= p.Slots.Count)
-		{
-			return "";
-		}
-		return p.DisplayName(DynamicWallpaper.English) + " · " + DynamicWallpaper.SlotLabel(p.Slots[DynamicIndex].Time) + (DynamicLocked ? I18n.L("（手动）") : I18n.L("（跟随时间）"));
 	}
 
 	private static void Advance()
@@ -609,7 +548,7 @@ public static class Wallpaper
 	public static void Shutdown()
 	{
 		_rotate.Stop();
-		_dynTimer.Stop();
+		Dynamic?.Stop();
 		StopVideo();
 	}
 }

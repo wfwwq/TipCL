@@ -194,16 +194,19 @@ public static class SaveManager
             s.Error = ex.Message;
         }
         try { s.Locked = SaveSync.IsLocked(dir); } catch (Exception) { s.Locked = false; }
-        s.Format = WorldFormat.Probe(dir);
-        if (s.VersionName.Length == 0) s.VersionName = s.Format.VersionName;
-        try { FillTimeMachine(gameDir, folder, s); } catch (Exception) { }
+        s.WorldId = Rollback.Companion.WorldId.TryRead(s.Path) ?? "";
+        try { PlayerPack.Timeline?.Describe(s); } catch (Exception) { }
         if (computeSize) s.Bytes = DirSize(dir);
         return s;
     }
 
     private static void ReadLevel(string dir, WorldSummary s)
     {
-        NbtCompound? data = WorldFormat.ReadLevelData(dir);
+        string path = System.IO.Path.Combine(dir, "level.dat");
+        if (!File.Exists(path)) return;
+        byte[] bytes = File.ReadAllBytes(path);
+        NbtTag root = bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B ? NbtIo.ReadGzip(bytes) : NbtIo.Read(bytes);
+        NbtCompound? data = (root as NbtCompound)?.GetCompound("Data");
         if (data == null) return;
         s.LevelDatOk = true;
         s.LevelName = data.GetString("LevelName", "");
@@ -314,6 +317,7 @@ public static class SaveManager
 
     public static void SetTimeMachineEnabled(string worldDir, bool enabled)
     {
+        if (PlayerPack.Timeline == null) throw new InvalidOperationException("tipcl.timemachine");
         if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + worldDir);
         string dir = System.IO.Path.Combine(worldDir, "tipcl");
         Directory.CreateDirectory(dir);
@@ -323,7 +327,7 @@ public static class SaveManager
     /// <summary>时间线仓库目录（按 world-id 的新目录 + 按世界名的老目录）。只算路径，不创建。</summary>
     public static List<string> TimelineRoots(string gameDir, string folder, string worldId)
     {
-        string root = RollbackService.TimeMachineRoot(gameDir);
+        string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
         List<string> roots = new List<string>();
         if (!string.IsNullOrEmpty(worldId)) roots.Add(System.IO.Path.Combine(root, SafeName(worldId)));
         string legacy = System.IO.Path.Combine(root, SafeName(folder));
@@ -331,39 +335,9 @@ public static class SaveManager
         return roots;
     }
 
-    private static void FillTimeMachine(string gameDir, string folder, WorldSummary s)
-    {
-        s.TimeMachineGlobal = RollbackOptions.FromConfig().Enabled;
-        s.TimeMachineWorld = IsTimeMachineEnabledFor(s.Path);
-        s.WorldId = Rollback.Companion.WorldId.TryRead(s.Path) ?? "";
-        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string root in TimelineRoots(gameDir, folder, s.WorldId))
-        {
-            string sessions = System.IO.Path.Combine(root, "sessions");
-            if (!Directory.Exists(sessions)) continue;
-            foreach (string f in Directory.EnumerateFiles(sessions, "*.json"))
-            {
-                if (!seen.Add(System.IO.Path.GetFileNameWithoutExtension(f))) continue;
-                s.SnapshotCount++;
-                long t = ToUnixSeconds(File.GetLastWriteTimeUtc(f));
-                if (t > s.LatestSnapshotAt) s.LatestSnapshotAt = t;
-            }
-        }
-    }
-
-    /// <summary>手动拍一份快照（与启动前基线同一套仓库，增量复制）。返回快照 id。</summary>
     public static string SnapshotNow(string gameDir, string folder, Action<string, long, long>? progress = null)
-    {
-        string worldDir = System.IO.Path.Combine(gameDir, "saves", folder);
-        if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + folder);
-        EnsureNotLocked(worldDir);
-        Rollback.Companion.WorldId.Ensure(worldDir);
-        SnapshotStore store = RollbackService.StoreFor(gameDir, folder);
-        _ = RollbackService.TableFor(store);
-        string id = "manual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        store.TakeSnapshot(store.WorldPath, id, store.Latest(), progress);
-        return id;
-    }
+        => (PlayerPack.Timeline ?? throw new InvalidOperationException("tipcl.timemachine"))
+            .SnapshotNow(gameDir, folder, progress);
 
     // ————— 改名 / 复制 / 导入 / 删除 —————
 
@@ -478,7 +452,7 @@ public static class SaveManager
         if (string.IsNullOrEmpty(worldId)) return;
         try
         {
-            string root = RollbackService.TimeMachineRoot(gameDir);
+            string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
             string legacy = System.IO.Path.Combine(root, SafeName(folder));
             string byId = System.IO.Path.Combine(root, SafeName(worldId));
             if (string.Equals(legacy, byId, PathCmp)) return;

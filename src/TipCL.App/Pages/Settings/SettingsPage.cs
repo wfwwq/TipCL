@@ -294,7 +294,7 @@ public sealed partial class SettingsPage : PageBase
             UiClass.Field(I18nCore.Tr("飞入动画时长"), SliderRow(_flyDur, _flyDurLbl), I18nCore.Tr("毫秒，建议 400–800"))));
         BuildSwatches();
 
-        var wallpaperCard = UiClass.Card(UiClass.V(4, UiClass.Small("图片或 mp4 动态壁纸（Linux 版 M2 只落设置项，渲染管线 M3 接入）").Wrap(),
+        var wallpaperCard = UiClass.Card(UiClass.V(4, WallpaperExtension.Open()?.Settings(),
             Rows(
                 UiClass.Field(I18nCore.Tr("壁纸文件"), _bgPath, "留空就不用壁纸"),
                 UiClass.Field(I18nCore.Tr("轮播文件夹"), _bgFolder, I18nCore.Tr("设了文件夹就按间隔换图，优先于上面那张单图")),

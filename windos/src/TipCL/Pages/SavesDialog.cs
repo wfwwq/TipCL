@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using TipCL.Models;
-using TipCL.Pages.Version.TimeMachine;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -86,9 +85,6 @@ public static class SavesDialog
 							AppServices.Toast(I18n.L("已导出"), dest, ToastKind.Success);
 						}
 					}, I18n.L("导出失败"));
-				}), Ui.Btn(I18n.L("时光机"), BtnKind.Chip, delegate
-				{
-					PageBase.Run(() => TimeMachineDialog.ShowAsync(instance, version, name));
 				}), Ui.Btn(I18n.L("打开"), BtnKind.Chip, delegate
 				{
 					PageBase.Run(() => api.CallAsync("open_save", new { instance, name, version }));
@@ -106,6 +102,9 @@ public static class SavesDialog
 						}
 					}, I18n.L("删除失败"));
 				}));
+				if (TimelineUi.Open() is { } timeline)
+					el2.Children.Insert(3, Ui.Btn(I18n.L("时光机"), BtnKind.Chip,
+						delegate { PageBase.Run(() => timeline.ShowAsync(instance, version, name)); }));
 				Grid grid2 = Ui.G(null, "*,Auto");
 				grid2.Add(el.VCenter(), 0);
 				grid2.Add(el2.VCenter(), 0, 1);

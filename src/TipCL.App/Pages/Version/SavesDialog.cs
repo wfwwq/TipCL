@@ -15,7 +15,6 @@ using Avalonia.Threading;
 using TipCL.App.Common;
 using TipCL.App.Pages.Download;
 using TipCL.App.Pages.Layout;
-using TipCL.App.Pages.Version.TimeMachine;
 using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Plugins;
@@ -75,11 +74,14 @@ public static class SavesDialog
                     UiClass.Small(JoinMeta(GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))), TimeText(Py.Int(d.Get("mtime"))))));
 
                 var acts = UiClass.H(6);
-                // 时光机入口（§13）：进 TimeMachineDialog，owner 取当前存档对话框，关闭后回到存档列表。
-                var timeMachine = UiClass.Btn(I18nCore.Tr("时光机"), BtnKind.Chip);
-                timeMachine.Name = "OpenTimeMachine";
-                timeMachine.Click += (_, _) => _ = Run(() => TimeMachineDialog.ShowAsync(instance, version, name, TopLevel.GetTopLevel(timeMachine) as Window), I18nCore.Tr("时光机打开失败"));
-                acts.Children.Add(timeMachine);
+                if (TimelineUi.Open() is { } timeline)
+                {
+                    // 时光机入口（§13）：进 TimeMachineDialog，owner 取当前存档对话框，关闭后回到存档列表。
+                    var timeMachine = UiClass.Btn(I18nCore.Tr("时光机"), BtnKind.Chip);
+                    timeMachine.Name = "OpenTimeMachine";
+                    timeMachine.Click += (_, _) => _ = Run(() => timeline.ShowAsync(instance, version, name, TopLevel.GetTopLevel(timeMachine) as Window), I18nCore.Tr("时光机打开失败"));
+                    acts.Children.Add(timeMachine);
+                }
                 // 插件动作槽按钮紧挨着「时光机」：顺序由 Core 按 order 排好，这里不再重排。
                 string worldDir = Py.S(d.Get("path"));
                 foreach (PyDict action in pluginActions)

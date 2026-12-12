@@ -380,6 +380,8 @@ public sealed partial class LaunchPage : PageBase
         var root = UiClass.G();
         root.ClipToBounds = true;
         root.Add(_bgImage, 0, 0);
+        if (WallpaperExtension.Open() is { } wallpaper)
+            root.Add(wallpaper.Background(), 0, 0);
         root.Add(_bgShade, 0, 0);
         root.Add(_blocks, 0, 0);
         Content = root;

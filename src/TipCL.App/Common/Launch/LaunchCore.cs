@@ -237,8 +237,8 @@ public static class LaunchCore
         var tmSessionWorlds = 0;
         try
         {
-            tmSessionWorlds = TipCL.Core.Launcher.Rollback.RollbackService.BeginSession(
-                inst, gameDir, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t));
+            tmSessionWorlds = PlayerPack.Timeline?.BeginSession(
+                inst, gameDir, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t)) ?? 0;
             if (tmSessionWorlds > 0) Log(I18nCore.Tr("时光机: 已为") + " " + tmSessionWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
         }
         catch (Exception exTm)
@@ -297,20 +297,12 @@ public static class LaunchCore
                 {
                     try
                     {
-                        var tmSessions = TipCL.Core.Launcher.Rollback.RollbackService.EndSession(inst, gameDir, l => api.RaiseEvent(new ApiEvent { Event = "log", Message = l }));
-                        foreach (var tmS in tmSessions)
-                        {
-                            if (tmS.Operations.Count == 0) continue;
-                            string msg = I18nCore.Tr("时光机:") + " " + tmS.WorldName + " " + tmS.Operations.Count + " " + I18nCore.Tr("个操作") + " (" + tmS.ChangeCount + " " + I18nCore.Tr("块") + ")";
-                            api.RaiseEvent(new ApiEvent { Event = "log", Message = msg });
-                            api.RaiseEvent(new ApiEvent
+                        PlayerPack.Timeline?.EndSession(inst, gameDir,
+                            l => api.RaiseEvent(new ApiEvent { Event = "log", Message = l }),
+                            (world, id, count) => api.RaiseEvent(new ApiEvent
                             {
-                                Event = "timemachine_sessions",
-                                Message = tmS.WorldName,
-                                Text = tmS.Id,
-                                Current = tmS.Operations.Count,
-                            });
-                        }
+                                Event = "timemachine_sessions", Message = world, Text = id, Current = count
+                            }), null);
                     }
                     catch (Exception exTm)
                     {

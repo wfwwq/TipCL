@@ -27,7 +27,7 @@ public sealed partial class LaunchPage
 		("preset-sakura", "樱粉")
 	};
 
-	private const string IcoImage = "M2 3 H14 V13 H2 Z M2 11 L6 7.5 L9 10 L11 8.5 L14 11 M10.2 5.6 A1 1 0 1 0 12.2 5.6 A1 1 0 1 0 10.2 5.6";
+	internal const string IcoImage = "M2 3 H14 V13 H2 Z M2 11 L6 7.5 L9 10 L11 8.5 L14 11 M10.2 5.6 A1 1 0 1 0 12.2 5.6 A1 1 0 1 0 10.2 5.6";
 
 	private readonly WrapPanel _zWpList = new WrapPanel();
 
@@ -115,7 +115,7 @@ public sealed partial class LaunchPage
 		head.Children.Add(close);
 		_zWpList.Margin = new Thickness(12.0, 0.0, 12.0, 12.0);
 		StackPanel lists = new StackPanel();
-		lists.Children.Add(BuildDynSection());
+		if (Wallpaper.Dynamic is { } dynamicWallpaper) lists.Children.Add(dynamicWallpaper.Section(this));
 		lists.Children.Add(_zWpList);
 		ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = lists };
 		Border import = ZBarBtn(I18n.L("导入壁纸"), IcoPlus, 1, ZoneImportWallpapers);
@@ -145,7 +145,7 @@ public sealed partial class LaunchPage
 		{
 			string folder = ((await AppServices.Client.TryCallAsync("get_setting", new { key = "ui_background_folder", @default = "" }, "")) ?? "").Trim();
 			// 用着动态壁纸时静态壁纸那栏不标「当前」
-			if (folder.Length > 0 || Wallpaper.DynamicPack != null)
+			if (folder.Length > 0 || Wallpaper.Dynamic?.Active == true)
 			{
 				return "";
 			}
@@ -157,7 +157,7 @@ public sealed partial class LaunchPage
 		}
 	}
 
-	private async void ZoneRenderWallpapers()
+	internal async void ZoneRenderWallpapers()
 	{
 		if (_zMode != 3)
 		{
@@ -169,7 +169,7 @@ public sealed partial class LaunchPage
 			return;
 		}
 		_zWpList.Children.Clear();
-		ZDynRender();
+		Wallpaper.Dynamic?.Refresh(this);
 		List<string> files = new List<string>();
 		string dir = WallpaperLibraryDir();
 		try
@@ -330,7 +330,7 @@ public sealed partial class LaunchPage
 		}
 	}
 
-	private static ImageSource? ZWpThumb(string pathOrPack)
+	internal static ImageSource? ZWpThumb(string pathOrPack)
 	{
 		try
 		{
@@ -406,12 +406,11 @@ public sealed partial class LaunchPage
 		// 单张壁纸:顺带关掉文件夹轮播(和拖文件进窗口的行为一致)
 		await AppServices.Client.CallAsync<object>("save_settings", new
 		{
-			data = new Dictionary<string, object>
+			data = Wallpaper.StaticSelection(new Dictionary<string, object>
 			{
 				["ui_background"] = path,
-				["ui_background_folder"] = "",
-				[DynamicWallpaper.KeyPack] = ""
-			}
+				["ui_background_folder"] = ""
+			})
 		});
 		await Wallpaper.ReloadAsync();
 	}

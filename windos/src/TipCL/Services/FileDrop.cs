@@ -258,12 +258,11 @@ public static class FileDrop
 		}
 		await AppServices.Client.CallAsync<object>("save_settings", new
 		{
-			data = new
+			data = Wallpaper.StaticSelection(new Dictionary<string, object>
 			{
-				ui_background = path,
-				ui_background_folder = "",
-				ui_background_dynamic = ""
-			}
+				["ui_background"] = path,
+				["ui_background_folder"] = ""
+			})
 		});
 		await Wallpaper.ReloadAsync();
 		string text = (FileKinds.IsVideo(path) ? I18n.L("动态壁纸") : I18n.L("背景图"));

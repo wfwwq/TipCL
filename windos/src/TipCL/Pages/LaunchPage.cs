@@ -346,7 +346,7 @@ public sealed partial class LaunchPage : PageBase
 		return b;
 	}
 
-	private static readonly SolidColorBrush W100 = White(byte.MaxValue);
+	internal static readonly SolidColorBrush W100 = White(byte.MaxValue);
 
 	private static readonly SolidColorBrush W80 = White(204);
 

@@ -55,29 +55,29 @@ public sealed partial class LaunchPage
 	}
 
 	// ————— 效果图里的固定色(编辑条 / 菜单 / 组件库是白底浮层,不随主题) —————
-	private static readonly SolidColorBrush ZInk = ZSc(255, 0x1F, 0x1F, 0x1F);
+	internal static readonly SolidColorBrush ZInk = ZSc(255, 0x1F, 0x1F, 0x1F);
 
-	private static readonly SolidColorBrush ZInk2 = ZSc(255, 0x5C, 0x5C, 0x5C);
+	internal static readonly SolidColorBrush ZInk2 = ZSc(255, 0x5C, 0x5C, 0x5C);
 
-	private static readonly SolidColorBrush ZInk3 = ZSc(255, 0x8A, 0x8A, 0x8A);
+	internal static readonly SolidColorBrush ZInk3 = ZSc(255, 0x8A, 0x8A, 0x8A);
 
-	private static readonly SolidColorBrush ZPaper2 = ZSc(255, 0xF3, 0xF3, 0xF3);
+	internal static readonly SolidColorBrush ZPaper2 = ZSc(255, 0xF3, 0xF3, 0xF3);
 
-	private static readonly SolidColorBrush ZPaperHover = ZSc(255, 0xE9, 0xE9, 0xE9);
+	internal static readonly SolidColorBrush ZPaperHover = ZSc(255, 0xE9, 0xE9, 0xE9);
 
-	private static readonly SolidColorBrush ZLine = ZSc(23, 0, 0, 0);
+	internal static readonly SolidColorBrush ZLine = ZSc(23, 0, 0, 0);
 
-	private static readonly SolidColorBrush ZWg = ZSc(122, 14, 18, 27);
+	internal static readonly SolidColorBrush ZWg = ZSc(122, 14, 18, 27);
 
-	private static readonly SolidColorBrush ZDim = ZSc(128, 8, 10, 16);
+	internal static readonly SolidColorBrush ZDim = ZSc(128, 8, 10, 16);
 
-	private static readonly SolidColorBrush ZToastBg = ZSc(235, 20, 22, 28);
+	internal static readonly SolidColorBrush ZToastBg = ZSc(235, 20, 22, 28);
 
-	private static readonly SolidColorBrush ZOverBg = ZSc(140, 10, 14, 22);
+	internal static readonly SolidColorBrush ZOverBg = ZSc(140, 10, 14, 22);
 
-	private static readonly SolidColorBrush ZOk = ZSc(255, 0x4A, 0xDE, 0x80);
+	internal static readonly SolidColorBrush ZOk = ZSc(255, 0x4A, 0xDE, 0x80);
 
-	private static readonly SolidColorBrush ZHeadLine = ZSc(230, 20, 24, 34);
+	internal static readonly SolidColorBrush ZHeadLine = ZSc(230, 20, 24, 34);
 
 	private static readonly FontFamily ZMono = new FontFamily("Consolas, Cascadia Mono, Courier New");
 
@@ -92,13 +92,13 @@ public sealed partial class LaunchPage
 
 	private const string IcoChevron = "M4.5 6.5 L8 10 L11.5 6.5";
 
-	private const string IcoArrow = "M6 4 L10 8 L6 12";
+	internal const string IcoArrow = "M6 4 L10 8 L6 12";
 
 	private const string IcoSpark = "M8 2 V14 M2.8 5 L13.2 11 M2.8 11 L13.2 5";
 
 	private const string IcoPencil = "M10.5 2.5 L13.5 5.5 L5.5 13.5 H2.5 V10.5 Z";
 
-	private const string IcoPlus = "M8 3 V13 M3 8 H13";
+	internal const string IcoPlus = "M8 3 V13 M3 8 H13";
 
 	private const string IcoClose = "M4 4 L12 12 M12 4 L4 12";
 
@@ -123,6 +123,8 @@ public sealed partial class LaunchPage
 
 	// 0 常态 / 1 编辑 / 2 组件库(编辑态 + 左侧抽屉)
 	private int _zMode;
+
+	internal bool WallpaperDrawerOpen => _zMode == 3;
 
 	private readonly List<string> _zHist = new List<string>();
 
@@ -316,7 +318,7 @@ public sealed partial class LaunchPage
 			ZoneBeginEdit();
 		};
 		_zFoot.Children.Add(_zOver);
-		_zFoot.Children.Add(BuildDynWallButton());
+		if (Wallpaper.Dynamic is { } dynamicWallpaper) _zFoot.Children.Add(dynamicWallpaper.Button(this));
 		_zFoot.Children.Add(_zEditBtn);
 		// 需求 7(2026-12-04,D-26):右下角「✳ AI」玻璃药丸与标题栏 AI 钮重复,删除;只保留标题栏 AI 钮(可拖拽,见 MainWindow.AiDock.cs)
 		_zDim = new Border { Background = ZDim, IsHitTestVisible = false, Opacity = 0.0, Visibility = Visibility.Collapsed };
@@ -1560,7 +1562,7 @@ public sealed partial class LaunchPage
 		_zDrawerT.BeginAnimation(TranslateTransform.XProperty, a);
 	}
 
-	private void ZToast(string msg)
+	internal void ZToast(string msg)
 	{
 		if (_zToast == null)
 		{
@@ -1685,7 +1687,7 @@ public sealed partial class LaunchPage
 	}
 
 	// .b:30 高、圆角 8、左右 12、13 号;kind 0 普通 / 1 soft(添加)/ 2 pri(完成)/ 3 ic(⋯ 30×30)
-	private Border ZBarBtn(string? text, string? icon, int kind, Action click)
+	internal Border ZBarBtn(string? text, string? icon, int kind, Action click)
 	{
 		StackPanel content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
 		if (icon != null)
@@ -2858,14 +2860,14 @@ public sealed partial class LaunchPage
 
 	// ————— 小工具 —————
 
-	private static SolidColorBrush ZSc(byte a, byte r, byte g, byte b)
+	internal static SolidColorBrush ZSc(byte a, byte r, byte g, byte b)
 	{
 		SolidColorBrush brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
 		brush.Freeze();
 		return brush;
 	}
 
-	private SolidColorBrush AccentA(byte a)
+	internal SolidColorBrush AccentA(byte a)
 	{
 		Color c = (TryFindResource("B.Accent") as SolidColorBrush)?.Color ?? Color.FromRgb(0xC9, 0x40, 0x3F);
 		SolidColorBrush b = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
@@ -2873,12 +2875,12 @@ public sealed partial class LaunchPage
 		return b;
 	}
 
-	private static TextBlock ZText(string text, double size, bool bold = false)
+	internal static TextBlock ZText(string text, double size, bool bold = false)
 	{
 		return new TextBlock { Text = text, FontSize = size, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
 	}
 
-	private static StackPanel ZRow(double gap, params FrameworkElement[] kids)
+	internal static StackPanel ZRow(double gap, params FrameworkElement[] kids)
 	{
 		StackPanel s = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 		foreach (FrameworkElement k in kids)
@@ -2908,7 +2910,7 @@ public sealed partial class LaunchPage
 	}
 
 	/// <summary>效果图里的线性图标:16×16 视框、描边 1.6、圆头圆角;颜色跟随继承的前景色。</summary>
-	private static FrameworkElement ZIcon(string? stroke, double size, string? fill = null, double sw = 1.6)
+	internal static FrameworkElement ZIcon(string? stroke, double size, string? fill = null, double sw = 1.6)
 	{
 		Canvas c = new Canvas { Width = 16.0, Height = 16.0 };
 		Binding fg = new Binding { Path = new PropertyPath(TextElement.ForegroundProperty), RelativeSource = RelativeSource.Self };
@@ -2935,7 +2937,7 @@ public sealed partial class LaunchPage
 	}
 
 	// 启动页上的半透明块(新闻条 / AI / 编辑组件):有背景图 = 白色 bg% 底 + line% 描边 + 白字;没有 = 主题纸色(同 Tone)
-	private void ZGlass(Border b, byte bg, byte line, byte hover)
+	internal void ZGlass(Border b, byte bg, byte line, byte hover)
 	{
 		_zGlass.Add(Tuple.Create(b, bg, line, hover));
 		b.MouseEnter += delegate
