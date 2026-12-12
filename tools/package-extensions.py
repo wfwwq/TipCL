@@ -100,8 +100,8 @@ def main():
     product = ElementTree.parse(ROOT / "src/TipCL.App/TipCL.App.csproj").findtext("PropertyGroup/Version")
     if args.release_tag and args.release_tag != "v" + product:
         parser.error("Release tag does not match the launcher version")
-    # Never point a new product version at the archived 1.3 preview distribution.
-    preview = args.preview or (product == "1.3.0" and not args.release_tag and preview_push(os.environ))
+    # Branch-only 1.4 preview rebuild. Main, tags, pull requests and release builds never opt in.
+    preview = args.preview or (product == "1.4.0" and not args.release_tag and preview_push(os.environ))
     host = (ROOT / "windos/src/TipCL/TipCL.csproj" if target == "wpf"
             else ROOT / "src/TipCL.App/TipCL.App.csproj")
     core = host.parent if target == "wpf" else ROOT / "src/TipCL.Core"
