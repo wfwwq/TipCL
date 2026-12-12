@@ -51,8 +51,6 @@ public sealed class TasksPage : PageBase
 
     private readonly TextBlock _summary = UiClass.Muted("");
 
-    private bool _wired;
-
     public TasksPage() : base("tasks", I18nCore.Tr("下载任务"))
     {
         var clear = UiClass.Btn(I18nCore.Tr("清除已完成"), BtnKind.Chip, (_, _) =>
@@ -67,20 +65,25 @@ public sealed class TasksPage : PageBase
             new() { Id = "header", Title = I18nCore.Tr("概览"), Content = header },
             new() { Id = "list", Title = I18nCore.Tr("任务列表"), Content = _list },
         }).Root;
-    }
 
-    protected override void OnCreate()
-    {
-        if (!_wired)
+        // 页面会被外壳缓存。静态事件只在页面挂到可视树时订阅，切走或关闭窗口都要解绑。
+        // 返回时从队列快照重建，补上离开期间的变化。TaskStore.Emit 已在 UI 线程派发。
+        AttachedToVisualTree += delegate
         {
-            _wired = true;
-            // TaskStore 的事件统一在 UI 线程派发(Emit),这里直接改控件
-            TaskStore.Added += _ => Rebuild();
+            TaskStore.Added += OnTaskAdded;
             TaskStore.Updated += Sync;
             TaskStore.Cleared += Rebuild;
-        }
-        Rebuild();
+            Rebuild();
+        };
+        DetachedFromVisualTree += delegate
+        {
+            TaskStore.Added -= OnTaskAdded;
+            TaskStore.Updated -= Sync;
+            TaskStore.Cleared -= Rebuild;
+        };
     }
+
+    private void OnTaskAdded(TaskRow _) => Rebuild();
 
     protected override void OnActivate() => Rebuild();
 
