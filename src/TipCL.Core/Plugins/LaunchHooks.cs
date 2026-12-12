@@ -1,5 +1,5 @@
-// i18n:ignore-file（启动链日志里的「[插件]」前缀；句子本身走 I18nCore.Tr）
-// 启动流程里的插件钩子（DESIGN §4 launch.before / launch.after / game.exit）。
+// i18n:ignore-file（启动链日志里的「[扩展]」前缀；句子本身走 I18nCore.Tr）
+// 启动流程里的扩展钩子（DESIGN §4 launch.before / launch.after / game.exit）。
 //
 // 时机与 Windows 版 LaunchHooks.cs 逐点对齐：
 //   · launch.before —— 启动命令组装完、进程拉起**之前**；可以改 javaPath / jvmArgs / gameArgs / env；
@@ -7,7 +7,7 @@
 //   · game.exit     —— 进程退出、崩溃分析完（带 crashed）。
 //
 // 启动命令是扁平列表 [java, jvm 参数..., 主类, 游戏参数...]，这里按主类拆成 jvmArgs / gameArgs
-// 交给钩子，插件改完再拼回去；找不到主类时 jvmArgs = 除 java 外全部、gameArgs 为空（与 Windows 同样处理）。
+// 交给钩子，扩展改完再拼回去；找不到主类时 jvmArgs = 除 java 外全部、gameArgs 为空（与 Windows 同样处理）。
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -58,8 +58,8 @@ public static class LaunchHooks
 	}
 
 	/// <summary>
-	/// 跑 launch.before。没有插件注册时原样返回 (cmd, null)。
-	/// 返回的 env 为 null 表示不改环境；否则是一份「当前进程环境 + 插件覆盖」的完整环境，
+	/// 跑 launch.before。没有扩展注册时原样返回 (cmd, null)。
+	/// 返回的 env 为 null 表示不改环境；否则是一份「当前进程环境 + 扩展覆盖」的完整环境，
 	/// 可直接交给 GameProcess（值为 null 的键表示删除）。
 	/// </summary>
 	public static (List<string> cmd, PyDict env) Before(IList<string> cmd, string mainClass, string instance, string version, PyDict account, Action<string> log = null)
@@ -98,11 +98,11 @@ public static class LaunchHooks
 					env[kv.Key] = Py.Str(kv.Value);
 				}
 			}
-			log?.Invoke("[插件] " + I18nCore.Tr("启动前钩子修改了环境变量：") + string.Join(", ", over.Keys));
+			log?.Invoke("[扩展] " + I18nCore.Tr("启动前钩子修改了环境变量：") + string.Join(", ", over.Keys));
 		}
 		if (!cmd2.SequenceEqual(cmd ?? new List<string>()))
 		{
-			log?.Invoke("[插件] " + I18nCore.Tr("启动前钩子修改了启动参数"));
+			log?.Invoke("[扩展] " + I18nCore.Tr("启动前钩子修改了启动参数"));
 		}
 		return (cmd2, env);
 	}

@@ -1,20 +1,20 @@
-// i18n:ignore-file（宿主↔插件的协议错误文案；界面文案一律走 Tr）
-// 插件驱动 AI 对话（Linux）：DESIGN §4 ai.chats.* / §5 并发规则。
+// i18n:ignore-file（宿主↔扩展的协议错误文案；界面文案一律走 Tr）
+// 扩展驱动 AI 对话（Linux）：DESIGN §4 ai.chats.* / §5 并发规则。
 //
 // 与界面的关系：
-//   · 对话存档只有一份：TipCL.Core.Launcher.Ai.Store（ai_chats.json），插件 create/list/state
+//   · 对话存档只有一份：TipCL.Core.Launcher.Ai.Store（ai_chats.json），扩展 create/list/state
 //     读写的都是用户界面里那份，不另存一套；
 //   · 回合引擎复用 Linux 的 AiAgent（工具循环 / 上下文压缩 / 会话事件日志都走同一条路径），
 //     App 通过 RunnerFactory 注入真实 ToolRunner（IApi 后端）；没有注入时用一个「工具不可用」的
 //     空后端，纯文本对话照常。
 //
-// 并发：同一时间只跑一个插件回合（与 Windows 版一致）。同一对话再发：
+// 并发：同一时间只跑一个扩展回合（与 Windows 版一致）。同一对话再发：
 //   · auto  —— Linux 的 AiAgent 没有「中途插话」，按 queue 处理（下一回合自动发出），如实返回 mode:"queue"；
 //   · queue —— 排队；
 //   · steer —— 返回 {ok:false, error:"unsupported"}（不假装能插话）。
 // 正在跑**别的**对话时一律 busy。
 //
-// 事件：每个对话一条递增 seq 的环形缓冲（2000 条），同时以 ai.event 推给订阅的插件。
+// 事件：每个对话一条递增 seq 的环形缓冲（2000 条），同时以 ai.event 推给订阅的扩展。
 // 事件名/载荷照 Windows 版 PluginAgentBridge：turn/start、user/message、assistant/delta、
 // assistant/reasoning、assistant/message、tool/start、tool/result、turn/end。
 using System;
@@ -28,7 +28,7 @@ using TipCL.Core.Launcher.Ai;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>插件侧 AI 会话服务。宿主 API 持有一个；App 通过 <see cref="RunnerFactory"/> 注入真实工具后端。</summary>
+/// <summary>扩展侧 AI 会话服务。宿主 API 持有一个；App 通过 <see cref="RunnerFactory"/> 注入真实工具后端。</summary>
 public sealed class PluginSessions
 {
 	public const int EventCapacity = 2000;
@@ -237,7 +237,7 @@ public sealed class PluginSessions
 		return PyDict.Of("ok", true, "mode", "start");
 	}
 
-	/// <summary>ai.chats.cancel：停当前回合（只停插件发起的；界面自己跑的回合这里看不见）。</summary>
+	/// <summary>ai.chats.cancel：停当前回合（只停扩展发起的；界面自己跑的回合这里看不见）。</summary>
 	public PyDict Cancel(string chatId)
 	{
 		if (string.IsNullOrEmpty(chatId))
@@ -461,7 +461,7 @@ public sealed class PluginSessions
 		}
 	}
 
-	/// <summary>插件给的图片：路径原样；att_xxx / {attachment:{id}} / {data,mediaType} 转成本地文件。</summary>
+	/// <summary>扩展给的图片：路径原样；att_xxx / {attachment:{id}} / {data,mediaType} 转成本地文件。</summary>
 	private List<object>? ToImagePaths(string plugin, object images)
 	{
 		List<object> list = Py.ListOr(images);
@@ -648,12 +648,12 @@ public sealed class PluginSessions
 		}
 	}
 
-	/// <summary>纯文本的空工具后端：任何内置工具调用都回「插件会话未接工具后端」，不会静默成功。</summary>
+	/// <summary>纯文本的空工具后端：任何内置工具调用都回「扩展会话未接工具后端」，不会静默成功。</summary>
 	private sealed class UnavailableBackend : ToolRunner.IBackend
 	{
 		public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)
 		{
-			throw new NotSupportedException("插件 AI 会话没有接入启动器工具后端（" + method + "）");
+			throw new NotSupportedException("扩展 AI 会话没有接入启动器工具后端（" + method + "）");
 		}
 	}
 

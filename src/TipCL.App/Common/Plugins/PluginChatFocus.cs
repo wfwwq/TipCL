@@ -8,7 +8,7 @@ using Avalonia.Threading;
 
 namespace TipCL.App.Common.Plugins;
 
-/// <summary>插件请求「在 AI 页打开某个对话」。</summary>
+/// <summary>扩展请求「在 AI 页打开某个对话」。</summary>
 public static class PluginChatFocus
 {
     /// <summary>在 UI 线程上触发：(chatId, view)。</summary>

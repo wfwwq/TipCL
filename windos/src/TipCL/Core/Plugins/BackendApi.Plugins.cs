@@ -8,7 +8,7 @@ using TipCL.Core.Plugins;
 namespace TipCL.Core;
 
 /// <summary>
-/// 插件系统的 BackendApi RPC（DESIGN §10）。WPF 界面经 BridgeClient 调用；方法名就是 RPC 名，不能重载。
+/// 扩展系统的 BackendApi RPC（DESIGN §10）。WPF 界面经 BridgeClient 调用；方法名就是 RPC 名，不能重载。
 /// </summary>
 public partial class BackendApi
 {
@@ -23,7 +23,7 @@ public partial class BackendApi
 	/// <summary>扩展间只读协作：只返回本次运行中已启用的官方扩展所提供的能力。</summary>
 	public object extension_capabilities() => ExtensionPacks.Capabilities();
 
-	/// <summary>已安装插件列表（DESIGN §10 plugins_list）。</summary>
+	/// <summary>已安装扩展列表（DESIGN §10 plugins_list）。</summary>
 	public object plugins_list()
 	{
 		PluginManager m = _pm();
@@ -56,7 +56,7 @@ public partial class BackendApi
 	{
 		string pid = Py.S(id);
 		PluginManager m = _pm();
-		string tid = StartTask(I18nCore.Tr("安装插件") + " " + pid, (TaskContext ctx) => m.Market.InstallFromMarket(ctx, pid));
+		string tid = StartTask(I18nCore.Tr("安装扩展") + " " + pid, (TaskContext ctx) => m.Market.InstallFromMarket(ctx, pid));
 		return PyDict.Of("task_id", tid);
 	}
 
@@ -67,7 +67,7 @@ public partial class BackendApi
 		bool isDev = Py.Truthy(dev);
 		if (isDev) AdvancedExtensions.RequireDevTools();
 		PluginManager m = _pm();
-		string tid = StartTask((isDev ? I18nCore.Tr("链接开发插件") : I18nCore.Tr("安装本地插件")) + " " + System.IO.Path.GetFileName(p.TrimEnd('/', '\\')), (TaskContext ctx) => m.Market.InstallPackage(ctx, p, new PluginMarket.InstallOptions
+		string tid = StartTask((isDev ? I18nCore.Tr("链接开发扩展") : I18nCore.Tr("安装本地扩展")) + " " + System.IO.Path.GetFileName(p.TrimEnd('/', '\\')), (TaskContext ctx) => m.Market.InstallPackage(ctx, p, new PluginMarket.InstallOptions
 		{
 			Source = (isDev ? "dev" : "local"),
 			Verified = false
@@ -135,7 +135,7 @@ public partial class BackendApi
 		return PyDict.Of("schema", p.Manifest?.Config ?? new PyDict(), "values", values, "secrets", secrets, "credentials", m.CredentialRows(p), "settingsUrl", (custom != null) ? m.ViewUrl(p.Id, Py.S(custom.Spec.Get("view"))) : "");
 	}
 
-	/// <summary>改一项配置（按 manifest 校验类型/范围），插件立即收到 config.changed。</summary>
+	/// <summary>改一项配置（按 manifest 校验类型/范围），扩展立即收到 config.changed。</summary>
 	public object plugins_set_config(object id, object key, object value)
 	{
 		_pm().SetConfig(Py.S(id), Py.S(key), value);
@@ -157,7 +157,7 @@ public partial class BackendApi
 	}
 
 	/// <summary>
-	/// 全部插件 UI 贡献：[{plugin, kind, id, key, label, icon, order, url, spec, native}]。
+	/// 全部扩展 UI 贡献：[{plugin, kind, id, key, label, icon, order, url, spec, native}]。
 	/// url 已带 pageToken（aiView 需要界面自己追加 &amp;props={"chatId":...}，URL 编码）；native=true 的去 TipCL.Plugins.PluginUiRegistry 拿控件。
 	/// </summary>
 	public object plugins_ui()
@@ -172,7 +172,7 @@ public partial class BackendApi
 	}
 
 	/// <summary>
-	/// 界面通知插件：页面打开/关闭、浮层被点击等（转成 Node 的 ui.event 通知）。
+	/// 界面通知扩展：页面打开/关闭、浮层被点击等（转成 Node 的 ui.event 通知）。
 	/// </summary>
 	public object plugins_ui_event(object plugin, object kind, object id, object @event, object data = null)
 	{
@@ -188,7 +188,7 @@ public partial class BackendApi
 		return PyDict.Of("ok", true);
 	}
 
-	/// <summary>点击插件注册的 action（where: instance / launch / tray / ai.input）。context 是界面给的上下文（如实例名、对话 id）。</summary>
+	/// <summary>点击扩展注册的 action（where: instance / launch / tray / ai.input）。context 是界面给的上下文（如实例名、对话 id）。</summary>
 	public object plugins_action(object plugin, object id, object context = null)
 	{
 		PluginManager m = _pm();
@@ -298,7 +298,7 @@ public partial class BackendApi
 		return PyDict.Of("ok", true);
 	}
 
-	/// <summary>读插件日志尾部（id 为 "host" 时读宿主日志）。</summary>
+	/// <summary>读扩展日志尾部（id 为 "host" 时读宿主日志）。</summary>
 	public object plugins_log(object id, [Def(200L)] object lines = null)
 	{
 		string pid = Py.S(id);

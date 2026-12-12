@@ -805,7 +805,7 @@ public sealed partial class SettingsPage : PageBase
 		_layoutSettings = LayoutExtension.Open()?.Settings(this);
 		_views[LayoutView] = _layoutSettings?.BuildLayoutView();
 		// PLUGIN-UI-EXT：「插件设置」导航（有运行中插件用 ctx.settings.section 注册了分组才出现）+ 设置页挂载点 settings.toolbar
-		var pluginNav = NavBtn(PluginSettingsView, I18n.L("插件设置"));
+		var pluginNav = NavBtn(PluginSettingsView, I18n.L("扩展设置"));
 		void SyncPluginNav()
 		{
 			bool has = TipCL.Pages.Plugins.PluginSettingsForm.HasSections();

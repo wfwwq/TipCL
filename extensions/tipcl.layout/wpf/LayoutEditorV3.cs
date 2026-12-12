@@ -121,9 +121,9 @@ public sealed partial class LayoutEditor
 		case "library:main":
 			return I18n.L("实例库");
 		case "plugins":
-			return I18n.L("插件");
+			return I18n.L("扩展");
 		case "plugins:market":
-			return I18n.L("插件市场");
+			return I18n.L("扩展市场");
 		default:
 			return "";
 		}
@@ -790,7 +790,7 @@ public sealed partial class LayoutEditor
 			Child = note
 		};
 		noteBox.SetResourceReference(Border.BackgroundProperty, "B.Paper2");
-		_v3DrawerPluginsLabel = SectionLabel(I18n.L("插件按钮"));
+		_v3DrawerPluginsLabel = SectionLabel(I18n.L("扩展按钮"));
 		SPanel list = Ui.V(0.0, SectionLabel(I18n.L("已隐藏的内容")), _v3DrawerHidden, SectionLabel(I18n.L("组件")), _v3DrawerWidgets, _v3DrawerPluginsLabel, _v3DrawerPlugins, noteBox);
 		list.Margin = new Thickness(16.0, 0.0, 16.0, 16.0);
 		SmoothScroll scroll = Ui.Scroll(list);
@@ -1047,7 +1047,7 @@ public sealed partial class LayoutEditor
 				}
 			});
 			add.IsEnabled = !taken;
-			_v3DrawerPlugins.Children.Add(DrawerItem(LayoutIcons.Block, title, I18n.L("插件：{0}", PluginUi.PluginName(c.Plugin)), add, null));
+			_v3DrawerPlugins.Children.Add(DrawerItem(LayoutIcons.Block, title, I18n.L("扩展：{0}", PluginUi.PluginName(c.Plugin)), add, null));
 		}
 		Visibility v = (_v3DrawerPlugins.Children.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
 		_v3DrawerPlugins.Visibility = v;

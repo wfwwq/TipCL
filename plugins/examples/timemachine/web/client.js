@@ -1,4 +1,4 @@
-// 时光机插件页面：会话列表 → 操作（按类别着色）→ 勾选 → 预览 → 回滚 → 撤销。
+// 时光机扩展页面：会话列表 → 操作（按类别着色）→ 勾选 → 预览 → 回滚 → 撤销。
 //
 // 页面只同源 fetch 自己的 /api/timemachine/*；没有第三方库、没有 CDN、没有远程字体。
 // 宿主提示用 tipcl.ui.toast，失败时退回到页脚状态行（宿主没有 UI 后端时也能看见结果）。
@@ -262,7 +262,7 @@ class TimeMachineView {
     if (!world) {
       this.mainEl.append(el('div', { class: 'tm-empty' },
         el('div', { class: 'tm-empty-title', text: '从存档管理里的世界行打开时光机' }),
-        el('div', { class: 'tm-empty-text', text: '在世界行点「时光机（插件）」，插件会登记世界目录并在这里列出快照会话。' }),
+        el('div', { class: 'tm-empty-text', text: '在世界行点「时光机（扩展）」，扩展会登记世界目录并在这里列出快照会话。' }),
         el('div', { class: 'tm-empty-text', text: `也可以直接调用 API：POST /api/timemachine/open  { "worldDir": "…" }` }),
       ));
       return;

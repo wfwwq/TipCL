@@ -1,5 +1,5 @@
-// i18n:ignore-file（宿主↔插件协议用的错误文案/日志，不是界面文案；界面文案一律走 Tr）
-// 插件宿主 API（DESIGN §4）：Node 宿主发来的请求在这里分发，按 manifest 权限逐项检查。
+// i18n:ignore-file（宿主↔扩展协议用的错误文案/日志，不是界面文案；界面文案一律走 Tr）
+// 扩展宿主 API（DESIGN §4）：Node 宿主发来的请求在这里分发，按 manifest 权限逐项检查。
 //
 // 这一层只做「协议 → 能力」的翻译与校验，具体能力由三方面提供：
 //   · <see cref="IPluginHostApiHost"/>：运行时（PluginRuntime）—— 清单/权限/订阅/重载/日志/宿主执行体；
@@ -49,7 +49,7 @@ public interface IPluginUiBackend
 
 	void OpenExternal(string plugin, string url);
 
-	/// <summary>打开本插件的页面贡献（找不到时抛 <see cref="PluginRpcException"/> invalid_args）。</summary>
+	/// <summary>打开本扩展的页面贡献（找不到时抛 <see cref="PluginRpcException"/> invalid_args）。</summary>
 	void OpenPage(string plugin, string page);
 
 	/// <summary>
@@ -76,7 +76,7 @@ public interface IPluginHostApiHost
 
 	void UnsubscribeTopic(string plugin, string topic);
 
-	/// <summary>把一条事件发给指定插件（宿主合成一条 event 通知）。</summary>
+	/// <summary>把一条事件发给指定扩展（宿主合成一条 event 通知）。</summary>
 	void EmitToPlugins(string topic, object data, IList<string> plugins);
 
 	/// <summary>按订阅表/权限广播一条事件（AI 会话事件走这条）。</summary>
@@ -181,7 +181,7 @@ public sealed class PluginHostApi
 
 	/// <summary>
 	/// 分发一个宿主 API 调用。<paramref name="plugin"/> 是发起方（空表示宿主自身，只有 log 走这条路）。
-	/// 抛 <see cref="PluginRpcException"/> 时宿主把 code / message 原样回给插件。
+	/// 抛 <see cref="PluginRpcException"/> 时宿主把 code / message 原样回给扩展。
 	/// </summary>
 	public object Handle(string plugin, string method, PyDict prm, Action<string, PyDict>? notify = null)
 	{
@@ -436,7 +436,7 @@ public sealed class PluginHostApi
 
 	// ───────────────────────────── credentials.* ─────────────────────────────
 
-	/// <remarks>PLUGIN-UI-EXT：插件设置的 password 字段也存这里（名字 settings:&lt;key&gt;），所以对 PluginRuntime 开放。</remarks>
+	/// <remarks>PLUGIN-UI-EXT：扩展设置的 password 字段也存这里（名字 settings:&lt;key&gt;），所以对 PluginRuntime 开放。</remarks>
 	internal SecretStore StoreFor(string plugin)
 	{
 		lock (_secrets)
@@ -553,7 +553,7 @@ public sealed class PluginHostApi
 		}
 		if (!IsLauncherMethod(method))
 		{
-			throw new PluginRpcException("unsupported_method", "插件不能调用启动器方法：" + method);
+			throw new PluginRpcException("unsupported_method", "扩展不能调用启动器方法：" + method);
 		}
 		IPluginLauncherBackend backend = Launcher;
 		if (backend == null || !backend.Supports(method))
@@ -747,7 +747,7 @@ public sealed class PluginHostApi
 
 	/// <summary>
 	/// ui.actions.register：{action:{id, slot, label?, icon?, order?}}。
-	/// manifest 已经声明过的 id 也算重复（同一个插件内动作 id 唯一，界面按 id 去重/打点）。
+	/// manifest 已经声明过的 id 也算重复（同一个扩展内动作 id 唯一，界面按 id 去重/打点）。
 	/// </summary>
 	private object ActionsRegister(string plugin, PyDict prm)
 	{
@@ -772,7 +772,7 @@ public sealed class PluginHostApi
 		}
 		if (PluginActions.Has(m.Id, id) || ManifestHasAction(m, id))
 		{
-			throw new PluginRpcException("conflict", "动作 id 在本插件里已存在：" + id);
+			throw new PluginRpcException("conflict", "动作 id 在本扩展里已存在：" + id);
 		}
 		PyDict normalized;
 		try
@@ -814,7 +814,7 @@ public sealed class PluginHostApi
 		return null;
 	}
 
-	/// <summary>ui.actions.unregister：{id}。只撤回运行时注册；manifest 静态声明随插件启停。</summary>
+	/// <summary>ui.actions.unregister：{id}。只撤回运行时注册；manifest 静态声明随扩展启停。</summary>
 	private object ActionsUnregister(string plugin, PyDict prm)
 	{
 		PluginManifest m = RequirePlugin(plugin, PluginPermissions.Ui);
@@ -885,9 +885,9 @@ public sealed class PluginHostApi
 		}
 		if (PluginHooks.IsAiHook(hook))
 		{
-			// AI 执行链（ai.tool.* / ai.turn.before）在 Linux 侧还没有插件钩子的调用点。
+			// AI 执行链（ai.tool.* / ai.turn.before）在 Linux 侧还没有扩展钩子的调用点。
 			// 接受注册却永远不触发就是假装成功，所以这里如实回 unsupported。
-			throw new PluginRpcException("unsupported", "Linux 版的 AI 执行链还没有接入插件钩子：" + hook);
+			throw new PluginRpcException("unsupported", "Linux 版的 AI 执行链还没有接入扩展钩子：" + hook);
 		}
 		PluginManifest m = RequirePlugin(plugin, PluginHooks.PermissionFor(hook));
 		long priority = Py.IntOr(prm.Get("priority"), 0L);
@@ -901,8 +901,8 @@ public sealed class PluginHostApi
 	private object PluginReload(string plugin)
 	{
 		PluginManifest m = _host.RequireManifest(plugin);
-		// 重载要发 plugin.unload / plugin.load 两个请求：不能在「插件正等这条回复」的栈上做，
-		// 否则插件自己的 dispose 会卡住这次 RPC。返回 null 表示「请求已接受」，真实结果看 plugin.info。
+		// 重载要发 plugin.unload / plugin.load 两个请求：不能在「扩展正等这条回复」的栈上做，
+		// 否则扩展自己的 dispose 会卡住这次 RPC。返回 null 表示「请求已接受」，真实结果看 plugin.info。
 		ThreadPool.QueueUserWorkItem(delegate
 		{
 			try

@@ -1,9 +1,9 @@
 {
   "id": "hello-plugin",
-  "name": "Hello 插件（示例）",
+  "name": "Hello 扩展（示例）",
   "version": "0.1.0",
   "author": "TipCL",
-  "description": "演示 Node 插件的全部能力：页面、AI 标签、浮层、首页卡片、设置与凭据、agent 预设与阻塞工具（带图片）、SSE 路由、llm.stream、启动钩子、跨插件服务。",
+  "description": "演示 Node 扩展的全部能力：页面、AI 标签、浮层、首页卡片、设置与凭据、agent 预设与阻塞工具（带图片）、SSE 路由、llm.stream、启动钩子、跨扩展服务。",
   "icon": "assets/icon.png",
   "homepage": "https://github.com/wfwwq/TipCL",
   "engines": { "tipcl": ">=1.0.13", "node": ">=22" },

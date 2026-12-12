@@ -72,7 +72,7 @@ export class WebServer {
     if (path.startsWith('/__tipcl')) throw new TypeError('/__tipcl is reserved');
     if (typeof spec.fetch !== 'function') throw new TypeError('route needs fetch()');
     if (!path.startsWith(`/api/${plugin.id}/`) && path !== `/api/${plugin.id}`) {
-      emitLog(plugin.id, 'warn', `route ${path} is outside /api/${plugin.id}/ — may collide with other plugins`);
+      emitLog(plugin.id, 'warn', `route ${path} is outside /api/${plugin.id}/ — may collide with other extensions`);
     }
     /** @type {Route} */
     const route = {
@@ -289,7 +289,7 @@ export class WebServer {
 
   async #static(req, res, pluginId, rawRest, head) {
     const plugin = this.host.plugins.get(pluginId);
-    if (!plugin) return send(res, 404, 'no such plugin');
+    if (!plugin) return send(res, 404, 'no such extension');
     let rel;
     try { rel = decodeURIComponent(rawRest); } catch { return send(res, 400, 'bad path'); }
     const segs = rel.split(/[\\/]+/).filter(Boolean);

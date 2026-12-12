@@ -17,8 +17,8 @@ using TipCL.Core.Plugins;
 namespace TipCL.App.Pages.Plugins;
 
 /// <summary>
-/// 设置页里的「插件」卡片：市场索引地址（plugin_market_indexes）、加速镜像（plugin_mirrors）、
-/// 允许未审核插件（plugin_allow_unverified）、管理插件 / 模型供应商入口。随改随存。
+/// 设置页里的「扩展」卡片：市场索引地址（plugin_market_indexes）、加速镜像（plugin_mirrors）、
+/// 允许未审核扩展（plugin_allow_unverified）、管理扩展 / 模型供应商入口。随改随存。
 /// </summary>
 public static class PluginSettingsCard
 {
@@ -213,7 +213,7 @@ public static class PluginSettingsCard
         {
             if (syncing) return;
             bool on = unverified.IsChecked == true;
-            if (on && !await Dlg.Confirm(I18nCore.Tr("允许安装未审核插件？"), I18nCore.Tr("未审核的扩展没人检查过来源和代码。扩展拥有完整的电脑权限，只安装你信任的作者发布的扩展。")))
+            if (on && !await Dlg.Confirm(I18nCore.Tr("允许安装未审核扩展？"), I18nCore.Tr("未审核的扩展没人检查过来源和代码。扩展拥有完整的电脑权限，只安装你信任的作者发布的扩展。")))
             {
                 syncing = true;
                 unverified.IsChecked = false;
@@ -233,20 +233,20 @@ public static class PluginSettingsCard
             }
         }, "✎");
 
-        var manage = U.Btn(I18nCore.Tr("管理插件"), BtnKind.Normal, delegate
+        var manage = U.Btn(I18nCore.Tr("管理扩展"), BtnKind.Normal, delegate
         {
             LayoutFx.Navigate("plugins");
         }, "⬒");
 
         var card = U.Card(U.V(2,
-            U.Section(I18nCore.Tr("扩展"), I18nCore.Tr("扩展市场、加速镜像、未审核扩展")),
-            U.Field(I18nCore.Tr("插件市场地址"), U.H(10, edit, summary.VCenter()), I18nCore.Tr("填写插件市场的索引地址，可以填多个")),
+            U.Section(I18nCore.Tr("扩展系统"), I18nCore.Tr("扩展市场、加速镜像、未审核扩展")),
+            U.Field(I18nCore.Tr("扩展市场地址"), U.H(10, edit, summary.VCenter()), I18nCore.Tr("填写扩展市场的索引地址，可以填多个")),
             U.Field("", U.V(6,
                 U.Txt(I18nCore.Tr("加速镜像"), 13, bold: true),
                 U.Small(I18nCore.Tr("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。")).Mk(0, 0, 0, 0),
                 mirrorHost,
                 U.H(6, mirrorAdd, mirrorReset))),
-            U.Field(I18nCore.Tr("允许安装未审核插件"), unverified, I18nCore.Tr("关着时，市场里未审核的插件要先打开这里才能安装")),
+            U.Field(I18nCore.Tr("允许安装未审核扩展"), unverified, I18nCore.Tr("关着时，市场里未审核的扩展要先打开这里才能安装")),
             U.Field("", U.H(8, manage))));
 
         Sync();
@@ -265,8 +265,8 @@ public static class PluginSettingsCard
     {
         var box = U.Multi("https://example.com/tipcl-plugins/index.json", string.Join("\n", current), 140);
         box.MinWidth = 480;
-        var body = U.V(8, U.Muted(I18nCore.Tr("一行一个插件市场索引地址（index.json）。多个市场按插件 id 合并，排在前面的优先。")).Wrap(), box);
-        if (!await Dlg.Ask(I18nCore.Tr("插件市场地址"), body)) return null;
+        var body = U.V(8, U.Muted(I18nCore.Tr("一行一个扩展市场索引地址（index.json）。多个市场按扩展 id 合并，排在前面的优先。")).Wrap(), box);
+        if (!await Dlg.Ask(I18nCore.Tr("扩展市场地址"), body)) return null;
         var raw = box.Text!.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
         var clean = Clean(raw);
         if (clean.Count != raw.Count)

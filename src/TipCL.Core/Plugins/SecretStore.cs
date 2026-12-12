@@ -1,9 +1,9 @@
-// i18n:ignore-file（宿主↔插件的密钥存储错误文案，不是界面文案；界面文案一律走 Tr）
-// 插件密钥存储（Linux 版 SecretStore）：DESIGN §2 credentials。
+// i18n:ignore-file（宿主↔扩展的密钥存储错误文案，不是界面文案；界面文案一律走 Tr）
+// 扩展密钥存储（Linux 版 SecretStore）：DESIGN §2 credentials。
 //
 // 两条后端，按可用性选择：
 //   1. secret-tool（libsecret，桌面环境里的 GNOME Keyring / KWallet）：优先。
-//      值只经 stdin 传进去，命令行参数里只有「服务名 / 插件 id / 凭据名」，不会有明文；
+//      值只经 stdin 传进去，命令行参数里只有「服务名 / 扩展 id / 凭据名」，不会有明文；
 //   2. 文件 <plugin-data>/<id>/secrets.json：没有 secret-tool、或某次 libsecret 操作失败时退回。
 //      文件权限 0600、目录 0700，写入走「同目录临时文件 → rename」的原子替换。
 //
@@ -26,7 +26,7 @@ public readonly record struct SecretToolResult(int Code, string StdOut, string S
 	public bool Ok => Code == 0;
 }
 
-/// <summary>name → value 的插件私有存储。线程安全；一个插件一个实例。</summary>
+/// <summary>name → value 的扩展私有存储。线程安全；一个扩展一个实例。</summary>
 public sealed class SecretStore
 {
 	public const string FileName = "secrets.json";
@@ -49,7 +49,7 @@ public sealed class SecretStore
 	private readonly object _lock = new object();
 
 	/// <param name="path">文件后端路径（通常 plugin-data/&lt;id&gt;/secrets.json）。</param>
-	/// <param name="plugin">插件 id，用作 libsecret 的区分属性。</param>
+	/// <param name="plugin">扩展 id，用作 libsecret 的区分属性。</param>
 	/// <param name="secretToolPath">null = 自动探测 PATH；显式路径用于测试或排障。</param>
 	/// <param name="runner">null = 真起进程；测试可换成假的。</param>
 	public SecretStore(string path, string plugin = "", string? secretToolPath = null, Func<string, IReadOnlyList<string>, string, SecretToolResult>? runner = null)
@@ -255,7 +255,7 @@ public sealed class SecretStore
 		List<string> args = new List<string>(verb);
 		if (verb[0] == "store")
 		{
-			// label 只含插件 id 与凭据名，不含值
+			// label 只含扩展 id 与凭据名，不含值
 			args.Add("--label=" + "TipCL " + _plugin + " " + name);
 		}
 		args.Add("service");

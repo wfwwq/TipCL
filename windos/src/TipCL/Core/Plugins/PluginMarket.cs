@@ -9,7 +9,7 @@ using TipCL.Core.Launcher;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 插件市场客户端 + 安装器（DESIGN §9）。
+/// 扩展市场客户端 + 安装器（DESIGN §9）。
 /// 安装流程：下载 → 校验 sha256 → 读 zip 里的清单（id/version 必须和索引一致）→ engines / 依赖检查 → 权限确认 →
 /// 解压到 plugins/.staging/&lt;id&gt; → 需要时 npm install → 原子替换 plugins/&lt;id&gt;（旧版本先挪到 .backup）→ 加载。任何一步失败都回滚。
 /// </summary>
@@ -166,7 +166,7 @@ public sealed class PluginMarket
 		return EnabledMirrors().Select((GhMirror m) => m.RawPrefix + IndexRepoPath).ToList();
 	}
 
-	/// <summary>插件包的下载候选地址：按启用镜像优先级（官方源 = 原始直链），仅对 GitHub 链接套前缀。纯函数版本供测试。</summary>
+	/// <summary>扩展包的下载候选地址：按启用镜像优先级（官方源 = 原始直链），仅对 GitHub 链接套前缀。纯函数版本供测试。</summary>
 	/// <summary>下载候选：GitHub raw / release 链接按镜像 priority 逐个换成「下载前缀 + 相对路径」；非 GitHub 直链原样一个候选。纯函数供测试。</summary>
 	public static List<string> DownloadCandidates(string url, IEnumerable<GhMirror> mirrors)
 	{
@@ -344,7 +344,7 @@ public sealed class PluginMarket
 		return PyDict.Of("plugins", rows, "errors", errs, "indexes", IndexUrls().Cast<object>().ToList(), "allowUnverified", AllowUnverified());
 	}
 
-	/// <summary>检查更新：给有新版本的插件标上 UpdateAvailable。</summary>
+	/// <summary>检查更新：给有新版本的扩展标上 UpdateAvailable。</summary>
 	public void CheckUpdates(bool refresh)
 	{
 		if (IndexUrls().Count == 0)
@@ -389,18 +389,18 @@ public sealed class PluginMarket
 	/// <summary>从市场安装/更新（在后台任务里调用）。</summary>
 	public string InstallFromMarket(TaskContext ctx, string id)
 	{
-		ctx?.Progress(0L, 5L, I18nCore.Tr("读取插件市场"));
-		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("插件市场里没有这个插件：") + id);
+		ctx?.Progress(0L, 5L, I18nCore.Tr("读取扩展市场"));
+		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展：") + id);
 		bool verified = Py.Truthy(e.Get("verified"));
 		if (!verified && !AllowUnverified())
 		{
-			throw new ValueError(I18nCore.Tr("这是未审核的插件。请先在设置里打开「允许安装未审核插件」。"));
+			throw new ValueError(I18nCore.Tr("这是未审核的扩展。请先在设置里打开「允许安装未审核扩展」。"));
 		}
 		PyDict dl = (PyDict)e["download"];
 		string sha = Py.S(dl.Get("sha256")).ToLowerInvariant();
 		string zip = Path.Combine(_mgr.Dirs.StagingRoot, id + "-" + Py.S(e.Get("version")) + ".zip");
 		Directory.CreateDirectory(_mgr.Dirs.StagingRoot);
-		ctx?.Progress(1L, 5L, I18nCore.Tr("下载插件"));
+		ctx?.Progress(1L, 5L, I18nCore.Tr("下载扩展"));
 		List<string> candidates = DownloadCandidates(Py.S(dl.Get("url")));
 		try
 		{
@@ -445,11 +445,11 @@ public sealed class PluginMarket
 			}
 			if (!downloaded)
 			{
-				throw lastErr ?? new ValueError(I18nCore.Tr("插件包下载失败"));
+				throw lastErr ?? new ValueError(I18nCore.Tr("扩展包下载失败"));
 			}
 			if (!Sha256Matches(zip, sha))
 			{
-				throw new ValueError(I18nCore.Tr("插件包校验失败（sha256 不符），已拒绝安装"));
+				throw new ValueError(I18nCore.Tr("扩展包校验失败（sha256 不符），已拒绝安装"));
 			}
 			return InstallPackage(ctx, zip, new InstallOptions
 			{
@@ -500,7 +500,7 @@ public sealed class PluginMarket
 			List<ZipArchiveEntry> cands = z.Entries.Where((ZipArchiveEntry x) => x.FullName.Replace('\\', '/').Count((char c) => c == '/') == 1 && x.FullName.Replace('\\', '/').EndsWith("/" + PluginManifest.FileName, StringComparison.Ordinal)).ToList();
 			if (cands.Count != 1)
 			{
-				throw new ValueError(I18nCore.Tr("插件包里没有 tipcl-plugin.json"));
+				throw new ValueError(I18nCore.Tr("扩展包里没有 tipcl-plugin.json"));
 			}
 			hit = cands[0];
 			prefix = hit.FullName.Replace('\\', '/').Substring(0, hit.FullName.Length - PluginManifest.FileName.Length);
@@ -518,11 +518,11 @@ public sealed class PluginMarket
 			PluginInstance p = _mgr.Get(d.Key);
 			if (p?.Manifest == null)
 			{
-				errs.Add("需要先安装插件 " + d.Key + "（" + d.Value + "）");
+				errs.Add("需要先安装扩展 " + d.Key + "（" + d.Value + "）");
 			}
 			else if (!SemVer.Satisfies(p.Manifest.Version, d.Value))
 			{
-				errs.Add("插件 " + d.Key + " 版本不符：需要 " + d.Value + "，已装 " + p.Manifest.Version);
+				errs.Add("扩展 " + d.Key + " 版本不符：需要 " + d.Value + "，已装 " + p.Manifest.Version);
 			}
 		}
 		return errs;
@@ -539,11 +539,11 @@ public sealed class PluginMarket
 		string prefix = isZip ? ReadZipManifest(package).prefix : "";
 		if (opt.ExpectId != null && m.Id != opt.ExpectId)
 		{
-			throw new ValueError("插件包的 id（" + m.Id + "）和市场里的（" + opt.ExpectId + "）不一致");
+			throw new ValueError("扩展包的 id（" + m.Id + "）和市场里的（" + opt.ExpectId + "）不一致");
 		}
 		if (opt.ExpectVersion != null && SemVer.Compare(m.Version, opt.ExpectVersion) != 0)
 		{
-			throw new ValueError("插件包的版本（" + m.Version + "）和市场里的（" + opt.ExpectVersion + "）不一致");
+			throw new ValueError("扩展包的版本（" + m.Version + "）和市场里的（" + opt.ExpectVersion + "）不一致");
 		}
 		if (!m.EngineOk(PluginManager.TipclVersion, out string engErr))
 		{
@@ -573,7 +573,7 @@ public sealed class PluginMarket
 		{
 			return LinkDev(package, m, granted);
 		}
-		ctx?.Progress(3L, 5L, I18nCore.Tr("解压插件"));
+		ctx?.Progress(3L, 5L, I18nCore.Tr("解压扩展"));
 		string staging = Path.Combine(_mgr.Dirs.StagingRoot, m.Id);
 		if (Directory.Exists(staging))
 		{
@@ -775,7 +775,7 @@ public sealed class PluginMarket
 		return (isUpdate ? I18nCore.Tr("已更新：") : I18nCore.Tr("已安装：")) + m.Name + " " + m.Version;
 	}
 
-	/// <summary>启动时：把 .pending 里等待替换的 .NET 插件换上去。</summary>
+	/// <summary>启动时：把 .pending 里等待替换的 .NET 扩展换上去。</summary>
 	public void ApplyPending()
 	{
 		string root = Path.Combine(_mgr.Dirs.PluginsRoot, ".pending");
@@ -807,7 +807,7 @@ public sealed class PluginMarket
 			}
 			catch (Exception ex)
 			{
-				_mgr.LogHost("替换待更新插件 " + id + " 失败：" + ex.Message);
+				_mgr.LogHost("替换待更新扩展 " + id + " 失败：" + ex.Message);
 			}
 		}
 	}
@@ -910,7 +910,7 @@ public sealed class PluginMarket
 			string full = Path.GetFullPath(Path.Combine(dest, rel.Replace('/', Path.DirectorySeparatorChar)));
 			if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar != root)
 			{
-				throw new ValueError("插件包含非法路径：" + name);
+				throw new ValueError("扩展包含非法路径：" + name);
 			}
 			if (((e.ExternalAttributes >> 16) & 0xF000) == 0xA000)
 			{

@@ -1,14 +1,14 @@
-// i18n:ignore-file（插件协议错误文案；界面文案由 App 侧 TaskStore 与 Tr 负责）
+// i18n:ignore-file（扩展协议错误文案；界面文案由 App 侧 TaskStore 与 Tr 负责）
 //
-// tasks.*（契约 §1.2）：插件把自己的长任务登记到启动器任务列表。
+// tasks.*（契约 §1.2）：扩展把自己的长任务登记到启动器任务列表。
 //
 // 这一层只做协议、权限、任务 id 与「谁的任务」的记账；真正的任务行在 App 的 TaskStore 里，
 // 通过 IPluginTaskBackend 接过来。这样 Core 的单测可以只给一个记账后端，不依赖界面。
 //
 // 几个口径（与契约一致）：
-//   · taskId 由宿主发：plugin:<插件id>:<n>，插件不能自己编；
-//   · 用户点取消 → App 后端调 CancelFromHost → 向插件发 tasks.cancel 通知（定向，不走订阅过滤）；
-//   · 插件卸载/崩溃 → FailPlugin 把它没结束的任务全部标失败，避免任务列表永远转圈。
+//   · taskId 由宿主发：plugin:<扩展id>:<n>，扩展不能自己编；
+//   · 用户点取消 → App 后端调 CancelFromHost → 向扩展发 tasks.cancel 通知（定向，不走订阅过滤）；
+//   · 扩展卸载/崩溃 → FailPlugin 把它没结束的任务全部标失败，避免任务列表永远转圈。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -22,19 +22,19 @@ namespace TipCL.Core.Plugins;
 /// </summary>
 public interface IPluginTaskBackend
 {
-	/// <summary>新建任务行；<paramref name="title"/> 已经带好插件名前缀。</summary>
+	/// <summary>新建任务行；<paramref name="title"/> 已经带好扩展名前缀。</summary>
 	void Start(string plugin, string taskId, string title, string detail, bool indeterminate, long total);
 
 	/// <summary>更新进度：<paramref name="progress"/> 为 0..1，或 <paramref name="done"/> + <paramref name="total"/> 二选一。</summary>
 	void Progress(string plugin, string taskId, double? progress, long? done, long? total, string detail);
 
-	/// <summary>任务结束（成功/失败/取消都由插件报）。</summary>
+	/// <summary>任务结束（成功/失败/取消都由扩展报）。</summary>
 	void Finish(string plugin, string taskId, bool success, string message);
 
-	/// <summary>插件自己调 tasks.cancel：宿主只把任务标成已取消，不杀任何东西。</summary>
+	/// <summary>扩展自己调 tasks.cancel：宿主只把任务标成已取消，不杀任何东西。</summary>
 	void Cancelled(string plugin, string taskId);
 
-	/// <summary>用户已在任务列表点了取消，等插件收尾；界面显示「取消中」。</summary>
+	/// <summary>用户已在任务列表点了取消，等扩展收尾；界面显示「取消中」。</summary>
 	void CancelPending(string plugin, string taskId);
 }
 
@@ -50,10 +50,10 @@ public sealed class PluginTasks
 
 	private readonly object _gate = new object();
 
-	/// <summary>还没结束的任务（taskId → 归属插件）。</summary>
+	/// <summary>还没结束的任务（taskId → 归属扩展）。</summary>
 	private readonly Dictionary<string, Entry> _active = new Dictionary<string, Entry>(StringComparer.Ordinal);
 
-	/// <summary>每个插件自己的序号：taskId 里的 n 从 1 开始，插件重启也继续往下发，避免同一 id 指向两个任务。</summary>
+	/// <summary>每个扩展自己的序号：taskId 里的 n 从 1 开始，扩展重启也继续往下发，避免同一 id 指向两个任务。</summary>
 	private readonly Dictionary<string, int> _seq = new Dictionary<string, int>(StringComparer.Ordinal);
 
 	public PluginTasks(IPluginHostApiHost host)
@@ -195,8 +195,8 @@ public sealed class PluginTasks
 	}
 
 	/// <summary>
-	/// 用户在任务列表点了取消：给插件发定向通知，任务仍留在活动表里——插件收到后应该尽快停，
-	/// 再自己调 tasks.finish 收尾（契约 §1.2）。插件不在跑就没有人收尾，直接标失败。
+	/// 用户在任务列表点了取消：给扩展发定向通知，任务仍留在活动表里——扩展收到后应该尽快停，
+	/// 再自己调 tasks.finish 收尾（契约 §1.2）。扩展不在跑就没有人收尾，直接标失败。
 	/// </summary>
 	public bool CancelFromHost(string plugin, string taskId)
 	{
@@ -211,7 +211,7 @@ public sealed class PluginTasks
 		}
 		if (!_host.IsRunning(plugin))
 		{
-			FailPlugin(plugin, I18nCore.Tr("插件已退出"));
+			FailPlugin(plugin, I18nCore.Tr("扩展已退出"));
 			return true;
 		}
 		try
@@ -220,13 +220,13 @@ public sealed class PluginTasks
 		}
 		catch (Exception)
 		{
-			// 界面状态更新失败不影响通知：插件收不到取消才是真的坏事。
+			// 界面状态更新失败不影响通知：扩展收不到取消才是真的坏事。
 		}
 		_host.EmitToPlugins("tasks.cancel", PyDict.Of("taskId", taskId), new List<string> { plugin });
 		return true;
 	}
 
-	/// <summary>插件卸载/崩溃：它没结束的任务全部标失败（失败文案通常是「插件已退出」）。</summary>
+	/// <summary>扩展卸载/崩溃：它没结束的任务全部标失败（失败文案通常是「扩展已退出」）。</summary>
 	public void FailPlugin(string plugin, string message)
 	{
 		List<string> ids = new List<string>();
@@ -262,7 +262,7 @@ public sealed class PluginTasks
 		}
 	}
 
-	/// <summary>属于这个插件的活动任务 id 快照（诊断/用例）。</summary>
+	/// <summary>属于这个扩展的活动任务 id 快照（诊断/用例）。</summary>
 	public List<string> ActiveIds(string plugin)
 	{
 		lock (_gate)
@@ -304,7 +304,7 @@ public sealed class PluginTasks
 				return;
 			}
 		}
-		throw new PluginRpcException("invalid_args", "任务不存在或不属于本插件：" + taskId);
+		throw new PluginRpcException("invalid_args", "任务不存在或不属于本扩展：" + taskId);
 	}
 
 	private string NextId(string plugin)

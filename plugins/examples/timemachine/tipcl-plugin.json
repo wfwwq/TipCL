@@ -19,7 +19,7 @@
       {
         "id": "open",
         "slot": "saves.world.row",
-        "label": "时光机（插件）",
+        "label": "时光机（扩展）",
         "icon": "history",
         "order": 100
       }

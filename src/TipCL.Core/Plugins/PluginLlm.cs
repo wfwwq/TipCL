@@ -1,5 +1,5 @@
-// i18n:ignore-file（宿主↔插件的协议错误文案；界面文案一律走 Tr）
-// 插件 LLM 服务（Linux）：DESIGN §6 llm.providers / llm.models / llm.stream / llm.abort。
+// i18n:ignore-file（宿主↔扩展的协议错误文案；界面文案一律走 Tr）
+// 扩展 LLM 服务（Linux）：DESIGN §6 llm.providers / llm.models / llm.stream / llm.abort。
 //
 // 供应商只有一个 tipcl = 用户当前的 AI 设置（Config.CONFIG 的 ai_mode / ai_base_url / ai_api_key /
 // ai_model），与启动器自己的 AI 回合共用同一份配置和同一个 Client.ChatStream 实现；不另造一套 HTTP。
@@ -16,7 +16,7 @@ using TipCL.Core.Launcher.Ai;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>一个插件的 LLM 调用服务。宿主 API 持有一个（全局共享，按 requestId 隔离）。</summary>
+/// <summary>一个扩展的 LLM 调用服务。宿主 API 持有一个（全局共享，按 requestId 隔离）。</summary>
 public sealed class PluginLlm
 {
 	private readonly ConcurrentDictionary<string, HttpCancel> _active = new ConcurrentDictionary<string, HttpCancel>(StringComparer.Ordinal);
@@ -127,7 +127,7 @@ public sealed class PluginLlm
 		return rows;
 	}
 
-	/// <summary>停掉某个插件所有在跑的请求（插件卸载 / 宿主退出时用）。</summary>
+	/// <summary>停掉某个扩展所有在跑的请求（扩展卸载 / 宿主退出时用）。</summary>
 	public void AbortAll(string plugin)
 	{
 		string prefix = (plugin ?? "") + "\n";

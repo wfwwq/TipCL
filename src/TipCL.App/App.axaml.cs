@@ -65,11 +65,11 @@ public partial class App : Application
                         {
                             var loaded = TipCL.App.Common.Plugins.PluginRuntime.LoadEnabled();
                             if (loaded.Count > 0)
-                                TipCL.App.Common.AppLog.Info("启动时加载插件:" + string.Join(",", loaded));
+                                TipCL.App.Common.AppLog.Info("启动时加载扩展:" + string.Join(",", loaded));
                         }
                         catch (Exception ex)
                         {
-                            TipCL.App.Common.AppLog.Warn("启动时加载插件失败: " + ex.Message);
+                            TipCL.App.Common.AppLog.Warn("启动时加载扩展失败: " + ex.Message);
                         }
                     });
                 // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
@@ -79,7 +79,7 @@ public partial class App : Application
             }
             desktop.Exit += (_, _) =>
             {
-                TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); // 收起插件宿主,别留 node 孤儿进程
+                TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); // 收起扩展宿主,别留 node 孤儿进程
             };
         }
 

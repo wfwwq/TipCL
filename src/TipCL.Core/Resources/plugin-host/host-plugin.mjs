@@ -163,7 +163,7 @@ export class LoadedPlugin {
   /** Import one entry (ESM via import(), CJS via require so reloads can clear the cache). */
   async importEntry(entry) {
     const file = resolvePath(this.dir, entry);
-    if (!file.startsWith(this.dir + sep) && file !== this.dir) throw new HostError('bad_manifest', `main outside plugin dir: ${entry}`);
+    if (!file.startsWith(this.dir + sep) && file !== this.dir) throw new HostError('bad_manifest', `main outside extension directory: ${entry}`);
     if (isCommonJs(file)) {
       const req = createRequire(file);
       for (const key of Object.keys(req.cache)) if (key.startsWith(this.dir + sep)) delete req.cache[key];
@@ -180,7 +180,7 @@ export class LoadedPlugin {
     if (this.unloaded) return;
     this.unloaded = true;
     await this.scope.dispose();
-    for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('plugin unloaded'));
+    for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('extension unloaded'));
     this.host.web.closePlugin(this.id);
   }
 
@@ -396,8 +396,8 @@ export function createContext(plugin, scope) {
     aiView: (spec) => uiRegister('aiView', spec),
     dashCard: (spec) => uiRegister('dashCard', spec),
     /**
-     * 页面区块(kind=`block`):块 id 的命名空间是 `plugin:<本插件>:<块 id>`(布局文档 pages[].blocks[] 里引用它)。
-     * 与 dashCard 同形状;插件被禁用/卸载后块**保留**,界面显示「不可用」。
+     * 页面区块(kind=`block`):块 id 的命名空间是 `plugin:<本扩展>:<块 id>`(布局文档 pages[].blocks[] 里引用它)。
+     * 与 dashCard 同形状;扩展被禁用/卸载后块**保留**,界面显示「不可用」。
      * @param {{ id: string, label?: string, view: string, group?: string }} spec
      */
     block: (spec) => uiRegister('block', spec),
@@ -415,9 +415,9 @@ export function createContext(plugin, scope) {
       return () => { plugin.actions.delete(spec.id); offAction?.(); off(); };
     },
     /**
-     * 运行时动作槽 / 按钮挂载点注册（v2 §1.1 + PLUGIN-UI-EXT，与 Windows 版同名同参；slot 表见 docs/plugins/插件界面扩展API.md）。
-     * 同一插件里 id 重复会被宿主拒成 conflict。register 可带 `onClick`（函数不会发给宿主）；
-     * 返回「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+     * 运行时动作槽 / 按钮挂载点注册（v2 §1.1 + PLUGIN-UI-EXT，与 Windows 版同名同参；slot 表见 docs/plugins/扩展界面API.md）。
+     * 同一扩展里 id 重复会被宿主拒成 conflict。register 可带 `onClick`（函数不会发给宿主）；
+     * 返回「可 await 的撤销函数」（带 dispose），扩展停用时自动撤销。
      * @param {{ id: string, slot: string, label?: string, icon?: string, tooltip?: string, order?: number, enabled?: boolean, visible?: boolean, badge?: string, onClick?: (context: any) => any }} spec
      */
     actions: {
@@ -445,7 +445,7 @@ export function createContext(plugin, scope) {
     /** `ui.actions.register` 的简写：`ui.button({ id, slot, label }, onClick)`。 */
     button(spec, onClick) { return ui.actions.register({ ...spec, ...(onClick ? { onClick } : {}) }); },
     /**
-     * 动作槽按钮被点击：宿主定向发 `ui.action` 通知（不等待插件返回）。
+     * 动作槽按钮被点击：宿主定向发 `ui.action` 通知（不等待扩展返回）。
      * @param {(e: { type: 'ui.action', action: string, slot: string, context: any }) => void} fn
      */
     onAction(fn) { return events.on('ui.action', fn); },
@@ -471,7 +471,7 @@ export function createContext(plugin, scope) {
   };
   const sessions = createSessionsService(plugin, track);
 
-  // tasks.*（契约 §1.2）：任务 id 由宿主发，插件只拿返回的 taskId 报进度/收尾。
+  // tasks.*（契约 §1.2）：任务 id 由宿主发，扩展只拿返回的 taskId 报进度/收尾。
   // onCancel 订阅的是宿主定向发来的 tasks.cancel（用户在任务列表点了取消）。
   const tasks = {
     /** @param {{title: string, detail?: string, indeterminate?: boolean, total?: number} | string} opts */
@@ -480,13 +480,13 @@ export function createContext(plugin, scope) {
     progress: (taskId, opts = {}) => plugin.request('tasks.progress', typeof taskId === 'object' ? taskId : { taskId, ...opts }),
     /** @param {string} taskId @param {{success: boolean, message?: string}} opts */
     finish: (taskId, opts = {}) => plugin.request('tasks.finish', typeof taskId === 'object' ? taskId : { taskId, ...opts }),
-    /** 插件自己取消（宿主只记状态）；用户在列表里取消走 onCancel。 */
+    /** 扩展自己取消（宿主只记状态）；用户在列表里取消走 onCancel。 */
     cancel: (taskId) => plugin.request('tasks.cancel', typeof taskId === 'object' ? taskId : { taskId }),
     /** @param {(taskId: string, data: any) => void} fn */
     onCancel(fn) { return events.on('tasks.cancel', (data) => fn(data?.taskId ?? '', data)); },
   };
 
-  // worlds.*（契约 §1.3）：路径、锁状态、是否在跑都由宿主算好，插件不用猜隔离目录。
+  // worlds.*（契约 §1.3）：路径、锁状态、是否在跑都由宿主算好，扩展不用猜隔离目录。
   const worlds = {
     /** @param {{instance: string, version?: string} | string} opts */
     list: (opts = {}) => plugin.request('worlds.list', typeof opts === 'string' ? { instance: opts } : opts),
@@ -658,12 +658,12 @@ function normalizeMessage(m) {
 
 /** Sessions service: synchronous mirror reads + async chat control (needs `ai.sessions`). */
 /**
- * PLUGIN-UI-EXT 插件设置（ctx.settings）：宿主原生渲染、宿主持久化。插件侧 API 与 Windows 版逐项一致：
- * - `section(spec)`：注入启动器设置页「插件设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
- * - `page(spec)`：插件卡片「⋯ → 插件设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
+ * PLUGIN-UI-EXT 扩展设置（ctx.settings）：宿主原生渲染、宿主持久化。扩展侧 API 与 Windows 版逐项一致：
+ * - `section(spec)`：注入启动器设置页「扩展设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
+ * - `page(spec)`：扩展卡片「⋯ → 扩展设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
  * - 字段 `{key, type, label?, description?, default?, ...}`，type 见 PluginSettingsSchema.Types；button 字段可带 `onClick`。
  * 本版的通知走定向事件 settings.changed / settings.button（PluginTopics.Targeted），不是 Windows 版的 plugin.settings* 通知。
- * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+ * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），扩展停用时自动撤销。
  */
 function createSettingsService(plugin, track, events) {
   plugin.settingsValues = plugin.settingsValues ?? {};
@@ -672,7 +672,7 @@ function createSettingsService(plugin, track, events) {
   /** @type {Set<Function>} */
   const listeners = new Set();
   let wired = false;
-  // 第一次需要时才订阅（订阅会触发 events.subscribe RPC）；插件停用时随 scope 一起撤销
+  // 第一次需要时才订阅（订阅会触发 events.subscribe RPC）；扩展停用时随 scope 一起撤销
   const wire = () => {
     if (wired) return;
     wired = true;
@@ -737,7 +737,7 @@ function createSettingsService(plugin, track, events) {
   return {
     section: (spec) => register('settingsSection', spec),
     page: (spec) => register('settingsPage', spec),
-    /** 读值：不给 key 返回全部（含默认值）。password 字段给插件自己的是明文。 */
+    /** 读值：不给 key 返回全部（含默认值）。password 字段给扩展自己的是明文。 */
     async get(key) {
       const v = await plugin.request('settings.get', key == null ? {} : { key: String(key) });
       if (key == null && v && typeof v === 'object') plugin.settingsValues = v;
@@ -753,7 +753,7 @@ function createSettingsService(plugin, track, events) {
       return v;
     },
     /**
-     * 值变化（设置界面保存或插件自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
+     * 值变化（设置界面保存或扩展自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
      * fn({ key?, value?, changes, values, source: 'ui' | 'plugin' })
      */
     onChange(a, b) {

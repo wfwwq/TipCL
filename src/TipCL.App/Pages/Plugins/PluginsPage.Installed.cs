@@ -143,7 +143,7 @@ public sealed partial class PluginsPage
                 DevPath = rec?.DevPath ?? "",
                 Permissions = m.Permissions,
                 Granted = rec?.GrantedPermissions ?? new List<string>(),
-                // 状态必须问宿主:此前这里写死 "stopped",插件真的在跑(或崩了)也一直显示「已停止」。
+                // 状态必须问宿主:此前这里写死 "stopped",扩展真的在跑(或崩了)也一直显示「已停止」。
                 State = LiveState(id),
                 Error = LiveError(id),
             };
@@ -199,7 +199,7 @@ public sealed partial class PluginsPage
         _installedHost.Columns = (_installed.Count == 0) ? 1 : SplitRatioStore.PageColumns("plugins", 3, 1, 6);
         if (_installed.Count == 0)
         {
-            _installedHost.Children.Add(U.Empty("◇", I18nCore.Tr("还没有安装插件"), I18nCore.Tr("去插件市场看看，或者把插件 zip 拖进这个页面。")));
+            _installedHost.Children.Add(U.Empty("◇", I18nCore.Tr("还没有安装扩展"), I18nCore.Tr("去扩展市场看看，或者把扩展 zip 拖进这个页面。")));
             return;
         }
         foreach (PluginInfo p in _installed.OrderBy(x => x.DisplayName, StringComparer.CurrentCulture))
@@ -263,7 +263,7 @@ public sealed partial class PluginsPage
                 var r = await Task.Run(() => PluginRuntime.SetEnabled(p.Id, on, need));
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
-                    // .NET(WPF)插件没有运行时:启用状态照落盘,但如实告诉用户它不会被执行
+                    // .NET(WPF)扩展没有运行时:启用状态照落盘,但如实告诉用户它不会被执行
                     ToastHost.Show(p.DisplayName, Py.S(r.Get("reason")), ToastKind.Warning);
                 }
                 else if (on && Py.S(r.Get("state")) == "error")
@@ -297,15 +297,15 @@ public sealed partial class PluginsPage
         desc.Margin = new Thickness(0, 10, 0, 12);
         var moreBtn = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
         var menu = new ContextMenu();
-        // PLUGIN-UI-EXT（与 Windows 版同一拍板，2026-12-05）：原「设置」打开的是 manifest config 自动表单 / 插件自己的设置视图，
-        // 改名「配置」，与宿主原生渲染的「插件设置」（ctx.settings.page 注册了才出现）区分；两项 ToolTip 写清区别，
-        // 哪项不可用就整项隐藏，不出现灰掉的空项。每次打开菜单现查（插件可能刚启停 / 刚注册）。
+        // PLUGIN-UI-EXT（与 Windows 版同一拍板，2026-12-05）：原「设置」打开的是 manifest config 自动表单 / 扩展自己的设置视图，
+        // 改名「配置」，与宿主原生渲染的「扩展设置」（ctx.settings.page 注册了才出现）区分；两项 ToolTip 写清区别，
+        // 哪项不可用就整项隐藏，不出现灰掉的空项。每次打开菜单现查（扩展可能刚启停 / 刚注册）。
         var configItem = new MenuItem { Header = U.H(6, U.Txt(SettingsGlyph, 13), U.Txt(I18nCore.Tr("配置"))) };
-        configItem.Tip(I18nCore.Tr("插件声明的配置项"));
+        configItem.Tip(I18nCore.Tr("扩展声明的配置项"));
         configItem.Click += delegate { ShowSettings(p); };
         menu.Items.Add(configItem);
-        var pluginSettingsItem = new MenuItem { Header = U.H(6, U.Txt("✦", 13), U.Txt(I18nCore.Tr("插件设置"))) };
-        pluginSettingsItem.Tip(I18nCore.Tr("插件提供的设置页面"));
+        var pluginSettingsItem = new MenuItem { Header = U.H(6, U.Txt("✦", 13), U.Txt(I18nCore.Tr("扩展设置"))) };
+        pluginSettingsItem.Tip(I18nCore.Tr("扩展提供的设置页面"));
         pluginSettingsItem.Click += delegate { _ = PluginSettingsForm.ShowWindowAsync(p.Id, p.DisplayName); };
         menu.Items.Add(pluginSettingsItem);
         menu.Opening += delegate
@@ -327,7 +327,7 @@ public sealed partial class PluginsPage
         }
         if (p.Homepage.Length > 0)
         {
-            AddItem(menu, I18nCore.Tr("插件主页"), "⌘", delegate { OpenUrl(p.Homepage); });
+            AddItem(menu, I18nCore.Tr("扩展主页"), "⌘", delegate { OpenUrl(p.Homepage); });
         }
         menu.Items.Add(new Separator());
         AddItem(menu, p.Source == "dev" ? I18nCore.Tr("取消链接") : I18nCore.Tr("卸载"), "✕", async delegate { await UninstallAsync(p); });
@@ -347,7 +347,7 @@ public sealed partial class PluginsPage
             }
             catch (Exception ex)
             {
-                AppLog.Warn("插件卡「更多」菜单打不开: " + ex.Message);
+                AppLog.Warn("扩展卡「更多」菜单打不开: " + ex.Message);
             }
         };
         var foot = U.G(null, "*,Auto");
@@ -376,7 +376,7 @@ public sealed partial class PluginsPage
     {
         var delData = new CheckBox { Content = U.Txt(I18nCore.Tr("同时删除数据（扩展数据目录）")), IsChecked = false };
         var body = U.V(10,
-            U.Muted(p.Source == "dev" ? I18nCore.Tr("取消链接后开发文件夹本身不会被删除。") : I18nCore.Tr("会删除插件文件；之后可以从市场重新安装。")).Wrap(),
+            U.Muted(p.Source == "dev" ? I18nCore.Tr("取消链接后开发文件夹本身不会被删除。") : I18nCore.Tr("会删除扩展文件；之后可以从市场重新安装。")).Wrap(),
             delData);
         body.MinWidth = 360;
         if (!await Dlg.Ask(p.Source == "dev" ? string.Format(I18nCore.Tr("取消链接「{0}」？"), p.DisplayName) : string.Format(I18nCore.Tr("卸载「{0}」？"), p.DisplayName), body)) return;
@@ -411,7 +411,7 @@ public sealed partial class PluginsPage
         try
         {
             // 走 Core 的 PluginInstaller:清单校验 → 暂存目录 → 原子替换(与市场安装同一条链)
-            await Task.Run(delegate { PluginRuntime.InstallLocal(path, dev, null, line => AppLog.Info("[插件安装] " + line)); });
+            await Task.Run(delegate { PluginRuntime.InstallLocal(path, dev, null, line => AppLog.Info("[扩展安装] " + line)); });
         }
         catch (Exception ex)
         {
@@ -422,7 +422,7 @@ public sealed partial class PluginsPage
             ToastHost.Show(I18nCore.Tr("安装失败"), err, ToastKind.Error);
             return;
         }
-        ToastHost.Show(dev ? I18nCore.Tr("已链接开发文件夹") : I18nCore.Tr("插件已安装"), label, ToastKind.Success);
+        ToastHost.Show(dev ? I18nCore.Tr("已链接开发文件夹") : I18nCore.Tr("扩展已安装"), label, ToastKind.Success);
         (TopLevel.GetTopLevel(this) as TipCL.App.Shell.MainWindow)?.RefreshPluginUi();
         await LoadInstalledAsync();
     }
@@ -449,7 +449,7 @@ public sealed partial class PluginsPage
 
     /// <summary>
     /// 启用前逐项确认权限(参考版由内核发 plugins.confirm,action="enable";Linux 没有 RPC 桥,走本地对话框)。
-    /// 用户点取消就不启用 —— 没有授权过的插件不该因为一个开关就拿到 launcher/system 这些能力。
+    /// 用户点取消就不启用 —— 没有授权过的扩展不该因为一个开关就拿到 launcher/system 这些能力。
     /// </summary>
     private static async Task<bool> ConfirmEnableAsync(PluginInfo p, List<string> missing)
     {
@@ -457,7 +457,7 @@ public sealed partial class PluginsPage
             U.H(8, U.Txt(p.DisplayName, 15, bold: true), p.Version.Length > 0 ? U.Tag("v" + p.Version) : null));
         if (missing.Contains(PluginPermissions.System))
         {
-            body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个插件会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
+            body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
         }
         body.Children.Add(U.Muted(I18nCore.Tr("启用后它会拿到这些权限：")));
         body.Children.Add(new ScrollViewer
@@ -467,7 +467,7 @@ public sealed partial class PluginsPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         });
         body.MinWidth = 420;
-        return await Dlg.Ask(I18nCore.Tr("启用插件"), body, I18nCore.Tr("允许并启用"), I18nCore.Tr("取消"), danger: missing.Contains(PluginPermissions.System), width: 560);
+        return await Dlg.Ask(I18nCore.Tr("启用扩展"), body, I18nCore.Tr("允许并启用"), I18nCore.Tr("取消"), danger: missing.Contains(PluginPermissions.System), width: 560);
     }
 
     /// <summary>权限面板(参考版是 plugins_permissions 的只读展示;Linux 侧读清单 + 落盘授权)。</summary>

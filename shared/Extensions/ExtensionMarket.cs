@@ -138,7 +138,7 @@ public sealed class ExtensionMarket
         return File.Exists(file) ? file : null;
     }
 
-    public async Task<ExtensionPack> InstallAsync(string id, CancellationToken token = default)
+    public async Task<ExtensionPack> InstallAsync(string id, CancellationToken token = default, bool allowDownload = true)
     {
         var pack = Listings.SingleOrDefault(p => p.Id == id);
         if (pack == null || !Available || !pack.Compatible) throw Mismatch();
@@ -157,6 +157,7 @@ public sealed class ExtensionMarket
             if (!File.Exists(local) || (File.GetAttributes(local) & FileAttributes.ReparsePoint) != 0) throw Mismatch();
             return _store.Install(local, id);
         }
+        if (!allowDownload) throw Mismatch(); // A disappearing local file cannot authorize a download.
         var url = DownloadUri(pack) ?? throw new InvalidOperationException(I18nCore.Tr("选择同一次构建的官方目录文件。"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));

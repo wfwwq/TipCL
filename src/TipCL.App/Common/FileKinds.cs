@@ -40,7 +40,7 @@ public static class FileKinds
         DataPack => I18nCore.Tr("数据包"),
         World => I18nCore.Tr("存档"),
         Skin => I18nCore.Tr("皮肤"),
-        Plugin => I18nCore.Tr("TipCL 插件"),
+        Plugin => I18nCore.Tr("TipCL 扩展"),
         _ => kind,
     };
 
@@ -53,7 +53,7 @@ public static class FileKinds
         DataPack => "装进实例的 datapacks/",
         World => "装进实例的 saves/",
         Skin => I18nCore.Tr("设为离线账号的皮肤"),
-        Plugin => "安装到 TipCL 插件目录",
+        Plugin => I18nCore.Tr("安装到 TipCL 扩展目录"),
         _ => "不知道放哪儿",
     };
 
@@ -148,7 +148,7 @@ public static class FileKinds
         {
             v.Kinds.Add(Plugin);
             v.Sure = true;
-            v.Detail = "带 tipcl-plugin.json 的插件文件夹";
+            v.Detail = I18nCore.Tr("带 tipcl-plugin.json 的扩展文件夹");
             return v;
         }
         if (File.Exists(Path.Combine(dir, "level.dat")))
@@ -168,7 +168,7 @@ public static class FileKinds
             return v;
         }
         v.Kinds.AddRange(new[] { Modpack, Plugin, World });
-        v.Detail = "文件夹里没有能认出来的标志(插件要 tipcl-plugin.json,存档要 level.dat,整合包要有 mods/ 或 versions/)。";
+        v.Detail = I18nCore.Tr("文件夹里没有能认出来的标志(扩展要 tipcl-plugin.json,存档要 level.dat,整合包要有 mods/ 或 versions/)。");
         return v;
     }
 
@@ -189,7 +189,7 @@ public static class FileKinds
         {
             v.Kinds.Add(Plugin);
             v.Sure = true;
-            v.Detail = "TipCL 插件包(tipcl-plugin.json)";
+            v.Detail = I18nCore.Tr("TipCL 扩展包(tipcl-plugin.json)");
             return v;
         }
         if (Has("modrinth.index.json"))

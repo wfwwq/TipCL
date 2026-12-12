@@ -1,9 +1,9 @@
-// 界面扩展演示插件（PLUGIN-UI-EXT，2026-12-05）。文档：docs/plugins/插件界面扩展API.md
+// 界面扩展示例（PLUGIN-UI-EXT，2026-12-05）。文档：docs/plugins/扩展界面API.md
 //
 // 同时用到三项能力：
 //   1. 按钮挂载点：运行时注册（launch.actions + titlebar）、update 改角标、layout 专用按钮、manifest 静态按钮；
-//   2. 设置页「插件设置」分区：ctx.settings.section()，值由宿主持久化，onChange 实时生效；
-//   3. 独立设置界面：ctx.settings.page()，插件卡片 ⋯ → 插件设置 打开（插件停用后该项自动隐藏）。
+//   2. 设置页「扩展设置」分区：ctx.settings.section()，值由宿主持久化，onChange 实时生效；
+//   3. 独立设置界面：ctx.settings.page()，扩展卡片 ⋯ → 扩展设置 打开（扩展停用后该项自动隐藏）。
 
 const DEFAULTS = { greeting: '你好', mode: 'toast', times: 1, showBadge: true, icon: '★', debug: false };
 
@@ -42,7 +42,7 @@ export async function apply(ctx) {
   ctx.settings.section({
     id: 'general',
     title: '界面扩展演示',
-    description: '改动会立即保存，并通过 onChange 通知插件',
+    description: '改动会立即保存，并通过 onChange 通知扩展',
     order: 100,
     fields: [
       { key: 'greeting', type: 'text', label: '问候语', default: DEFAULTS.greeting, maxLength: 40 },
@@ -118,7 +118,7 @@ export async function apply(ctx) {
     });
   }
 
-  // 只出现在布局编辑器「添加 → 插件按钮」里
+  // 只出现在布局编辑器「添加 → 扩展按钮」里
   ctx.ui.button({ id: 'layout-only', slot: 'layout', label: '布局按钮', icon: '◆', tooltip: '拖进自定义布局后才会出现' }, (context) =>
     say(`布局 ${context.page ?? ''}`),
   );

@@ -1,6 +1,6 @@
 # 审计与实现核对笔记(AUDIT-NOTES)
 
-> 本文件收纳原先放在仓库根 [`README.md`](../README.md) 里、只对开发者与 agent 有用的段落:**两版逐条核对、实现差异表、平台口径、目录与仓库结构、插件契约、开发者启动参数**。
+> 本文件收纳原先放在仓库根 [`README.md`](../README.md) 里、只对开发者与 agent 有用的段落:**两版逐条核对、实现差异表、平台口径、目录与仓库结构、扩展契约、开发者启动参数**。
 > 2026-11-28 由 README 原样搬入,**内容未删未改**;只把相对链接按本文件的新位置补齐了 `../`。
 > 相关文档:立项任务书 [`docs/dev/GOAL.md`](dev/GOAL.md)· 逐轮过程 [`docs/dev/PROGRESS.md`](dev/PROGRESS.md)· 技术决策 [`docs/DECISIONS.md`](DECISIONS.md)· 接手流程 [`docs/dev/交接必读.md`](dev/交接必读.md)· 与 Windows 版的对照矩阵 [`docs/PARITY.md`](PARITY.md)。
 
@@ -10,11 +10,11 @@
 
 > 原 README「✨ 功能」节的逐条核对说明,整段迁入。
 
-> **两条实现在这张表上的差异（2026-11-20 逐条核对）**：上表对 **Windows 桌面版**逐条成立；Linux / Avalonia 版（`src/`）除下面两处外也都已落地（启动链、Java 探测、模组/整合包、实例与存档、账号、Terracotta、AI 助手、MCP Server、插件市场与钩子、仪表盘、主题与双语）。MCP Server 自 2026-11-21 起两版都有，外部 agent 发起的写操作每次都会在启动器里弹确认（Windows 版自 v1.3 起与 Linux 对齐，见[README 的「🔗 MCP Server」节](../README.md#-mcp-server)）：
+> **两条实现在这张表上的差异（2026-11-20 逐条核对）**：上表对 **Windows 桌面版**逐条成立；Linux / Avalonia 版（`src/`）除下面两处外也都已落地（启动链、Java 探测、模组/整合包、实例与存档、账号、Terracotta、AI 助手、MCP Server、扩展市场与钩子、仪表盘、主题与双语）。MCP Server 自 2026-11-21 起两版都有，外部 agent 发起的写操作每次都会在启动器里弹确认（Windows 版自 v1.3 起与 Linux 对齐，见[README 的「🔗 MCP Server」节](../README.md#-mcp-server)）：
 >
 > | 能力 | Windows | Linux 树 | 事实 |
 > |---|---|---|---|
-> | **插件网页界面**（插件页签 / 浮层 / 网页区块） | ✅ WebView2 内嵌；Win7 / 8.1 上自动改用浏览器 | ⚠️ **无网页宿主**：按既有先例恒走「当前系统不能内嵌网页 + 在浏览器中打开」的兜底分支（`src/TipCL.App/Pages/Layout/Widgets/DangerousWidgets.cs`、`Pages/Layout/PluginBlocks.cs` 文件头降级说明） | 插件的**逻辑**（AI 工具 / 钩子 / 首页卡片数据）在 Linux 可用，网页形态的 UI 面会外开浏览器 |
+> | **扩展网页界面**（扩展页签 / 浮层 / 网页区块） | ✅ WebView2 内嵌；Win7 / 8.1 上自动改用浏览器 | ⚠️ **无网页宿主**：按既有先例恒走「当前系统不能内嵌网页 + 在浏览器中打开」的兜底分支（`src/TipCL.App/Pages/Layout/Widgets/DangerousWidgets.cs`、`Pages/Layout/PluginBlocks.cs` 文件头降级说明） | 扩展的**逻辑**（AI 工具 / 钩子 / 首页卡片数据）在 Linux 可用，网页形态的 UI 面会外开浏览器 |
 > | **手机同步** | ✅ 桌面端（`Core/Launcher/Sync/PhoneClient.cs`） | ✅ 桌面端（`src/TipCL.Core/Launcher/Sync/`、设置页 `PhoneSyncPanel.cs`） | **两端都只是「桌面半边」**：手机端服务端在 `TipCL-Android` 仓库里找不到对应实现（`X-PyMCL-Token` / `/api/ping` / `deviceTimeMs` 全库 **0 命中**）⇒ 别把它当"现在就能互传存档" |
 
 ---
@@ -54,16 +54,16 @@
 windos/src/TipCL/
 ├─ App.xaml / MainWindow.xaml   应用入口与主窗口
 ├─ Themes/                      浅色、深色调色板与控件样式
-├─ Pages/                       各功能页面（含 AI 页、插件页）
+├─ Pages/                       各功能页面（含 AI 页、扩展页）
 ├─ Services/                    动画、对话框、壁纸、WebView、输入法守卫等界面服务
 ├─ Models/                      界面数据模型
 ├─ Core/                        启动器内核：下载、安装、启动、账号、模组、联机
 │  ├─ Launcher/Ai/              AI 工具、记忆、看图、MCP Server
-│  └─ Plugins/                  插件系统：宿主、市场、会话、钩子、SDK
-└─ Resources/                   内置词表、AI 模型规则、图标字体、插件宿主脚本
+│  └─ Plugins/                  扩展系统：宿主、市场、会话、钩子、SDK
+└─ Resources/                   内置词表、AI 模型规则、图标字体、扩展宿主脚本
 windos/tests/TipCL.Tests/       单元测试（xUnit）
-windos/samples/                 示例插件（Node）与宿主测试
-windos/docs/plugins/DESIGN.md   插件系统接口契约文档
+windos/samples/                 示例扩展（Node）与宿主测试
+windos/docs/plugins/DESIGN.md   扩展系统接口契约文档
 windos/tools/iconfont/          内置图标字体的映射表与生成脚本
 ```
 
@@ -87,11 +87,11 @@ windos/tools/iconfont/          内置图标字体的映射表与生成脚本
 
 ---
 
-## 插件系统:给插件开发者
+## 扩展系统:给扩展开发者
 
-> 原 README「🔌 插件系统」节末行。
+> 原 README「🔌 扩展系统」节末行。
 
-对开发者：清单 `tipcl-plugin.json` + Node SDK，契约文档见 [windos/docs/plugins/DESIGN.md](../windos/docs/plugins/DESIGN.md)，示例插件和宿主测试在 [windos/samples/](../windos/samples/)。
+对开发者：清单 `tipcl-plugin.json` + Node SDK，契约文档见 [windos/docs/plugins/DESIGN.md](../windos/docs/plugins/DESIGN.md)，示例扩展和宿主测试在 [windos/samples/](../windos/samples/)。
 
 ---
 

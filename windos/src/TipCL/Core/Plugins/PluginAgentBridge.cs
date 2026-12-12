@@ -7,7 +7,7 @@ using TipCL.Core.Launcher.Ai;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 一次 AI 回合里插件相关的状态（Agent.RunAgent 创建，回合线程上可见）：对话 id、预设、流式片段拆分、已发出的消息。
+/// 一次 AI 回合里扩展相关的状态（Agent.RunAgent 创建，回合线程上可见）：对话 id、预设、流式片段拆分、已发出的消息。
 /// </summary>
 public sealed class PluginTurn
 {
@@ -25,7 +25,7 @@ public sealed class PluginTurn
 	/// <summary>本回合是否发过不带工具调用的 assistant/message。</summary>
 	public bool FinalMessageSent;
 
-	/// <summary>callId → 插件工具输出（图片要在工具结果后面作为视觉消息补给模型）。</summary>
+	/// <summary>callId → 扩展工具输出（图片要在工具结果后面作为视觉消息补给模型）。</summary>
 	public readonly ConcurrentDictionary<string, PluginToolOutput> Outputs = new ConcurrentDictionary<string, PluginToolOutput>();
 
 	/// <summary>已经发过 tool/result 事件的 callId。</summary>
@@ -38,7 +38,7 @@ public sealed class PluginTurn
 }
 
 /// <summary>
-/// Agent 和插件系统之间的桥（DESIGN §5）。都是静态方法，没有插件时几乎零开销。
+/// Agent 和扩展系统之间的桥（DESIGN §5）。都是静态方法，没有扩展时几乎零开销。
 /// </summary>
 public static class PluginAgentBridge
 {
@@ -154,10 +154,10 @@ public static class PluginAgentBridge
 		AssistantMessage(t, visible, null);
 	}
 
-	/// <summary>工具列表：按预设过滤内置工具，再加插件工具。</summary>
+	/// <summary>工具列表：按预设过滤内置工具，再加扩展工具。</summary>
 	public static List<object> Tools(PluginTurn t, List<object> builtinSelected)
 	{
-		// 子代理（t == null）不带插件工具
+		// 子代理（t == null）不带扩展工具
 		if (t == null)
 		{
 			return builtinSelected;
@@ -205,7 +205,7 @@ public static class PluginAgentBridge
 		if (Py.Truthy(r.Get("block")))
 		{
 			object b = r.Get("block");
-			return (b is string bs) ? bs : "插件拦截了这次调用";
+			return (b is string bs) ? bs : "扩展拦截了这次调用";
 		}
 		if (r.Get("args") is PyDict na)
 		{
@@ -214,7 +214,7 @@ public static class PluginAgentBridge
 		return null;
 	}
 
-	/// <summary>ai.tool.after：可以改 result（字符串；插件返回非字符串时序列化成 JSON）。</summary>
+	/// <summary>ai.tool.after：可以改 result（字符串；扩展返回非字符串时序列化成 JSON）。</summary>
 	public static string AfterTool(string chatId, string name, PyDict args, string result)
 	{
 		if (!PluginHooks.Any("ai.tool.after"))
@@ -230,10 +230,10 @@ public static class PluginAgentBridge
 		return (v is string s) ? s : PyJson.Dumps(v, null, ensureAscii: false);
 	}
 
-	/// <summary>执行插件工具（阻塞；用户停止时抛 ToolCancelled）。</summary>
+	/// <summary>执行扩展工具（阻塞；用户停止时抛 ToolCancelled）。</summary>
 	public static PluginToolOutput ExecuteTool(PluginTurn t, ToolCall call, Func<bool> cancelled)
 	{
-		PluginToolEntry e = PluginTools.Get(call.name) ?? throw new ValueError("插件工具已卸载：" + call.name);
+		PluginToolEntry e = PluginTools.Get(call.name) ?? throw new ValueError("扩展工具已卸载：" + call.name);
 		string msgText = "";
 		t?.MessageTextOf.TryGetValue(call.id, out msgText);
 		PluginToolOutput o = PluginTools.Execute(e, t?.ChatId, call.id, call.args, msgText ?? "", cancelled);
@@ -251,9 +251,9 @@ public static class PluginAgentBridge
 	}
 
 	/// <summary>
-	/// G 包:插件工具的结果要不要标「内容不可信」。声明了 network 的要(结果来自外部);
-	/// 没声明 sideEffect 的老插件也要(来源不明,按 §3 裁决 3 的方案 A 统一标记);
-	/// 声明了 none / read / write_local / delete / launch 的不标。不是插件工具一律 false
+	/// G 包:扩展工具的结果要不要标「内容不可信」。声明了 network 的要(结果来自外部);
+	/// 没声明 sideEffect 的老扩展也要(来源不明,按 §3 裁决 3 的方案 A 统一标记);
+	/// 声明了 none / read / write_local / delete / launch 的不标。不是扩展工具一律 false
 	/// (内置工具的来源标签由 <see cref="ToolMeta"/> 的 side_effect 决定)。
 	/// </summary>
 	public static bool IsUntrustedSource(string name)
@@ -267,7 +267,7 @@ public static class PluginAgentBridge
 	}
 
 	/// <summary>
-	/// G 包:检查点要快照的路径。插件工具用时 manifest 声明的 affectedPaths(声明了才快照);
+	/// G 包:检查点要快照的路径。扩展工具用时 manifest 声明的 affectedPaths(声明了才快照);
 	/// 内置工具照旧走 <see cref="TipCL.Core.Launcher.Ai.Tools.AffectedPaths"/>。
 	/// </summary>
 	public static List<string> AffectedPathsOf(BackendApi backend, string name, PyDict args)
@@ -285,7 +285,7 @@ public static class PluginAgentBridge
 		Emit(t, "tool/start", PyDict.Of("callId", callId, "name", name, "label", label ?? name));
 	}
 
-	/// <summary>tool/result（每个 callId 只发一次）。插件工具带原始 content（含图片引用），内置工具是文字。</summary>
+	/// <summary>tool/result（每个 callId 只发一次）。扩展工具带原始 content（含图片引用），内置工具是文字。</summary>
 	public static void ToolResult(PluginTurn t, string callId, string name, string text, bool isError)
 	{
 		if (t == null || !t.ResultSent.TryAdd(callId, true))

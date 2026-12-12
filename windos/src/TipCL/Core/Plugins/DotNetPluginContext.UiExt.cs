@@ -1,5 +1,5 @@
-// PLUGIN-UI-EXT：.NET 插件的按钮挂载点（IPluginUi.RegisterAction/UpdateAction）与插件设置（IPluginSettings）。
-// 全部经 PluginHostApi.Invoke 走与 Node 插件同一套实现；点击 / 值变化 / 设置按钮由 PluginManager.Publish(only=插件) 送到 Dispatch。
+// PLUGIN-UI-EXT：.NET 扩展的按钮挂载点（IPluginUi.RegisterAction/UpdateAction）与扩展设置（IPluginSettings）。
+// 全部经 PluginHostApi.Invoke 走与 Node 扩展同一套实现；点击 / 值变化 / 设置按钮由 PluginManager.Publish(only=扩展) 送到 Dispatch。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -63,7 +63,7 @@ internal sealed partial class DotNetPluginContext
 		Call("ui.actions.update", PyDict.Of("id", id ?? "", "patch", (patch == null) ? new PyDict() : (Py.Box(patch) as PyDict ?? new PyDict())));
 	}
 
-	// ── 插件设置 ──
+	// ── 扩展设置 ──
 
 	private static PyDict AsDict(object spec)
 	{

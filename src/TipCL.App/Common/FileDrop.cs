@@ -197,7 +197,7 @@ public static class FileDrop
                 foreach (string path in paths)
                 {
                     await Task.Run(() => PluginRuntime.InstallLocal(path, dev: false,
-                        null, line => AppLog.Info("[插件安装] " + line)));
+                        null, line => AppLog.Info("[扩展安装] " + line)));
                 }
                 window?.RefreshPluginUi();
                 string names = string.Join(I18nCore.Tr("、"), paths.Select(Path.GetFileName));

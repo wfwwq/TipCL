@@ -209,7 +209,7 @@ public static class SplitCatalog
 			PageId = "plugins",
 			SplitId = "cols",
 			Kind = SplitKind.GridCols,
-			Note = "插件页已安装网格 UniformGrid Columns(现状 3)进 pages[\"plugins\"].cols(只在页面声明 mode=grid 时生效,写入方是 L2/L5 的网格编辑) → 见 SplitRatioStore.PageColumns"
+			Note = "扩展页已安装网格 UniformGrid Columns(现状 3)进 pages[\"plugins\"].cols(只在页面声明 mode=grid 时生效,写入方是 L2/L5 的网格编辑) → 见 SplitRatioStore.PageColumns"
 		},
 		new SplitSite
 		{

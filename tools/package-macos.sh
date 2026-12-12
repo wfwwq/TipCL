@@ -76,7 +76,7 @@ write_plist() {
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-    <!-- 插件网页走 127.0.0.1 回环,ATS 默认会拦 http;只放开本地网络,不放开任意明文 -->
+    <!-- 扩展网页走 127.0.0.1 回环,ATS 默认会拦 http;只放开本地网络,不放开任意明文 -->
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key><true/>

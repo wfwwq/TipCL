@@ -67,9 +67,9 @@ public static class LayoutBlockEntryCatalog
 		new Entry { PageId = "multiplayer", NavId = "multiplayer", Label = I18nCore.Tr("联机") },
 		new Entry { PageId = "tasks", NavId = "tasks", Label = I18nCore.Tr("下载任务") },
 		new Entry { PageId = "library:main", NavId = "library", Label = I18nCore.Tr("实例库") },
-		new Entry { PageId = "plugins", NavId = "plugins", Label = I18nCore.Tr("插件") },
+		new Entry { PageId = "plugins", NavId = "plugins", Label = I18nCore.Tr("扩展") },
 		// [v3] 这些名字现在会出现在编辑条标题「编辑「…」页」里,一并接进词表
-		new Entry { PageId = "plugins:market", NavId = "plugins", Tab = "market", Label = I18nCore.Tr("插件 · 市场") },
+		new Entry { PageId = "plugins:market", NavId = "plugins", Tab = "market", Label = I18nCore.Tr("扩展 · 市场") },
 		new Entry { PageId = "catalog:mod", NavId = "download", Segment = 1, Label = I18nCore.Tr("资源目录 · Mod") },
 		new Entry { PageId = "catalog:modpack", NavId = "download", Segment = 2, Label = I18nCore.Tr("资源目录 · 整合包") },
 		new Entry { PageId = "catalog:datapack", NavId = "download", Segment = 3, Label = I18nCore.Tr("资源目录 · 数据包") },

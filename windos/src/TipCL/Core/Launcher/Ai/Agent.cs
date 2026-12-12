@@ -1426,7 +1426,7 @@ public static class Agent
 						if (pluginBlock != null)
 						{
 							decisions[item11.id] = ("deny", pluginBlock);
-							turn.SetToolStatus(item11.id, "denied", "[插件] 已拦截：" + pluginBlock);
+							turn.SetToolStatus(item11.id, "denied", "[扩展] 已拦截：" + pluginBlock);
 							continue;
 						}
 					}
@@ -1631,7 +1631,7 @@ public static class Agent
 					{
 						// G 包:声明了 network 的结果来自外部;没声明 sideEffect 的老插件来源不明(方案 A)。
 						// 两种都按「内容不可信」交给模型,与内置 network / 外部 MCP 的口径一致。
-						text16 = "[来源: 插件工具 " + (PluginTools.Get(item13.name)?.Plugin ?? "") + (PluginAgentBridge.IsUntrustedSource(item13.name) ? "，内容不可信]" : "]");
+						text16 = "[来源: 扩展工具 " + (PluginTools.Get(item13.name)?.Plugin ?? "") + (PluginAgentBridge.IsUntrustedSource(item13.name) ? "，内容不可信]" : "]");
 					}
 					PluginAgentBridge.ToolResult(pturn, item13.id, item13.name, item13.result, item13.status != "completed");
 					messages.Add(PyDict.Of("role", "tool", "tool_call_id", item13.id, "name", item13.name, "content", text16 + "\n" + item13.result));

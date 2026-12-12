@@ -10,7 +10,7 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 插件相关的 EventBus 事件（契约 §10）：plugins.ui_changed / plugins.changed / plugins.confirm / plugins.ui_request / plugins.error。
+/// 扩展相关的 EventBus 事件（契约 §10）：plugins.ui_changed / plugins.changed / plugins.confirm / plugins.ui_request / plugins.error。
 /// MainWindow 在 UI 线程上把每个桥事件转进来。
 /// </summary>
 public static class PluginEvents
@@ -27,13 +27,13 @@ public static class PluginEvents
 			PageBase.Run(() => ConfirmAsync(ev.Payload));
 			break;
 		case "plugins.ui_request":
-			PageBase.Run(() => UiRequestAsync(ev.Payload), I18n.L("插件请求处理失败"));
+			PageBase.Run(() => UiRequestAsync(ev.Payload), I18n.L("扩展请求处理失败"));
 			break;
 		case "plugins.error":
 		{
 			string plugin = J.Str(ev.Payload, "plugin");
 			string msg = J.Str(ev.Payload, "message");
-			AppServices.Toast((plugin.Length > 0) ? I18n.L("插件「{0}」出错", PluginUi.PluginName(plugin)) : I18n.L("插件出错"), msg, ToastKind.Error);
+			AppServices.Toast((plugin.Length > 0) ? I18n.L("扩展「{0}」出错", PluginUi.PluginName(plugin)) : I18n.L("扩展出错"), msg, ToastKind.Error);
 			break;
 		}
 		}
@@ -175,8 +175,8 @@ public static class PluginEvents
 		return null;
 	}
 
-	/// <summary>插件页 id（同插件）、完整的 plugin:&lt;id&gt;:&lt;page&gt;，或内置页 id（launch、ai、settings…）。
-	/// 同插件自己注册的页面 id 优先于内置页（dsh-game 注册了 id "library" 的页面，nav.open("library") 必须进插件页而不是实例库）。</summary>
+	/// <summary>扩展页 id（同扩展）、完整的 plugin:&lt;id&gt;:&lt;page&gt;，或内置页 id（launch、ai、settings…）。
+	/// 同扩展自己注册的页面 id 优先于内置页（dsh-game 注册了 id "library" 的页面，nav.open("library") 必须进扩展页而不是实例库）。</summary>
 	public static void OpenPage(string plugin, string page)
 	{
 		MainWindow? win = AppServices.Window;
@@ -237,19 +237,19 @@ public static class PluginConfirm
 		}
 		string title = action switch
 		{
-			"update" => I18n.L("更新插件"),
-			"enable" => I18n.L("启用插件"),
-			_ => I18n.L("安装插件"),
+			"update" => I18n.L("更新扩展"),
+			"enable" => I18n.L("启用扩展"),
+			_ => I18n.L("安装扩展"),
 		};
 		SPanel head = Ui.H(8.0, Ui.Txt(name, 15.0, bold: true).VCenter(), (version.Length > 0) ? Ui.Tag("v" + version) : null, verified ? Ui.Tag(I18n.L("已审核"), "B.Ok", "B.AccentSoft") : Ui.Tag(I18n.L("未审核"), "B.Danger", "B.DangerSoft"));
 		SPanel body = Ui.V(12.0, head);
 		if (!verified)
 		{
-			body.Children.Add(Ui.Small(I18n.L("这个插件没有经过市场审核，来源和代码都没人检查过。")).Wrap());
+			body.Children.Add(Ui.Small(I18n.L("这个扩展没有经过市场审核，来源和代码都没人检查过。")).Wrap());
 		}
 		if (perms.Contains("system"))
 		{
-			Border warn = Ui.Pane(Ui.H(8.0, Ui.Glyph("\ue7ba", 15.0, "B.Danger").VTop(), Ui.Txt((runtime == "dotnet") ? I18n.L("这是一个 .NET 插件，运行在启动器进程里，拥有完整的电脑权限（文件、网络、运行程序）。只安装你信任的来源。") : I18n.L("这是一个 Node 插件，拥有完整的电脑权限（文件、网络、运行程序），做不到沙箱。只安装你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap()), "B.DangerSoft", 10.0, 10.0);
+			Border warn = Ui.Pane(Ui.H(8.0, Ui.Glyph("\ue7ba", 15.0, "B.Danger").VTop(), Ui.Txt((runtime == "dotnet") ? I18n.L("这是一个 .NET 扩展，运行在启动器进程里，拥有完整的电脑权限（文件、网络、运行程序）。只安装你信任的来源。") : I18n.L("这是一个 Node 扩展，拥有完整的电脑权限（文件、网络、运行程序），做不到沙箱。只安装你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap()), "B.DangerSoft", 10.0, 10.0);
 			body.Children.Add(warn);
 		}
 		body.Children.Add(Ui.Muted((action == "update" && added.Count > 0) ? I18n.L("新版本需要新的权限：") : I18n.L("它需要这些权限：")));

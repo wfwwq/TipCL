@@ -7,7 +7,7 @@ namespace TipCL.Core.Plugins;
 
 /// <summary>
 /// AI 对话事件流（DESIGN §5）。每个对话一个递增 seq，内存里保留最近 <see cref="Capacity"/> 条。
-/// 每追加一条事件就同步调用 <see cref="Sink"/>（插件管理器在这里把 <c>ai.event</c> 直接写给 Node 宿主，并发到 EventBus），
+/// 每追加一条事件就同步调用 <see cref="Sink"/>（扩展管理器在这里把 <c>ai.event</c> 直接写给 Node 宿主，并发到 EventBus），
 /// 所以事件到达 Node 的顺序和发生顺序一致：assistant/message 一定早于该消息里工具的 tool.execute 请求。
 /// <para>assistant/delta 会合并：连续的片段攒在一起，遇到别的事件或攒够 <see cref="DeltaFlushChars"/> 字 / <see cref="DeltaFlushMs"/> 毫秒才发一条，避免把环形缓冲挤满。</para>
 /// </summary>

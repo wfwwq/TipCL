@@ -6,7 +6,7 @@ using System.Text;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>plugins.json 里一个插件的记录（DESIGN §1）。</summary>
+/// <summary>plugins.json 里一个扩展的记录（DESIGN §1）。</summary>
 public sealed class PluginRecord
 {
 	public string Id;
@@ -26,7 +26,7 @@ public sealed class PluginRecord
 
 	public string Market = "";
 
-	/// <summary>插件配置值（非密钥部分；secret 配置项存凭据里）。</summary>
+	/// <summary>扩展配置值（非密钥部分；secret 配置项存凭据里）。</summary>
 	public PyDict Config = new PyDict();
 
 	/// <summary>ctx.settings 的值（宿主持久化，PLUGIN-UI-EXT）。和 manifest config 分开存：schema 是运行时注册的，不在 manifest 里。</summary>

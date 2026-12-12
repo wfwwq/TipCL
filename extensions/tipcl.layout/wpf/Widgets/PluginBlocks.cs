@@ -144,7 +144,7 @@ internal static class PluginBlocks
 			UiContribution? c = PluginUi.Find("action", _plugin, _button);
 			if (c == null || !PluginSlotHost.IsVisible(c))
 			{
-				base.Content = Ui.V(4.0, Ui.Muted(I18n.L("插件按钮不可用")), Ui.Small(I18n.L("提供它的插件被禁用、卸载或撤掉了这个按钮;可以在编辑布局里移除。")).Wrap());
+				base.Content = Ui.V(4.0, Ui.Muted(I18n.L("扩展按钮不可用")), Ui.Small(I18n.L("提供它的扩展被禁用、卸载或撤掉了这个按钮;可以在编辑布局里移除。")).Wrap());
 				return;
 			}
 			base.Content = PluginSlotHost.CreateButton(c, PluginSlotHost.Layout, () => new Dictionary<string, object?> { ["page"] = _page });
@@ -238,7 +238,7 @@ internal static class PluginBlocks
 
 		private static UIElement Unavailable()
 		{
-			return Ui.V(4.0, Ui.Muted(I18n.L("插件区块不可用")), Ui.Small(I18n.L("提供它的插件被禁用或卸载了;可以在编辑布局里移除这个区块。")).Wrap());
+			return Ui.V(4.0, Ui.Muted(I18n.L("扩展区块不可用")), Ui.Small(I18n.L("提供它的扩展被禁用或卸载了;可以在编辑布局里移除这个区块。")).Wrap());
 		}
 	}
 }

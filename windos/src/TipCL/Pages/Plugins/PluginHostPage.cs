@@ -7,8 +7,8 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 插件顶栏页签页面（kind "page"）。页面对象被 MainWindow 缓存，切走再回来 WebView 不重建（和 DSH 保留面板一样）。
-/// 显示 / 隐藏时通过 plugins_ui_event 告诉插件（Node 宿主转成 ui.event 通知），比如大肥鱼在游戏库打开时自己收起浮层。
+/// 扩展顶栏页签页面（kind "page"）。页面对象被 MainWindow 缓存，切走再回来 WebView 不重建（和 DSH 保留面板一样）。
+/// 显示 / 隐藏时通过 plugins_ui_event 告诉扩展（Node 宿主转成 ui.event 通知），比如大肥鱼在游戏库打开时自己收起浮层。
 /// </summary>
 public sealed class PluginHostPage : PageBase
 {
@@ -51,7 +51,7 @@ public sealed class PluginHostPage : PageBase
 		_frame.Child = _content;
 	}
 
-	/// <summary>插件重载或界面列表刷新后：地址变了就换地址，不重建页面。</summary>
+	/// <summary>扩展重载或界面列表刷新后：地址变了就换地址，不重建页面。</summary>
 	public void Update(UiContribution c)
 	{
 		bool wasGone = _gone;
@@ -68,7 +68,7 @@ public sealed class PluginHostPage : PageBase
 		}
 	}
 
-	/// <summary>插件被禁用 / 卸载：关掉浏览器，显示提示。</summary>
+	/// <summary>扩展被禁用 / 卸载：关掉浏览器，显示提示。</summary>
 	public void MarkGone()
 	{
 		if (_gone)
@@ -77,11 +77,11 @@ public sealed class PluginHostPage : PageBase
 		}
 		_gone = true;
 		(_content as IDisposable)?.Dispose();
-		Button manage = Ui.Btn(I18n.L("管理插件"), BtnKind.Soft, delegate
+		Button manage = Ui.Btn(I18n.L("管理扩展"), BtnKind.Soft, delegate
 		{
 			AppServices.Window?.Navigate("plugins");
 		}, "\uea86");
-		SPanel empty = Ui.Empty("\uea86", I18n.L("这个插件页面已经不可用"), I18n.L("插件可能被禁用、卸载或正在重新加载。"));
+		SPanel empty = Ui.Empty("\uea86", I18n.L("这个扩展页面已经不可用"), I18n.L("扩展可能被禁用、卸载或正在重新加载。"));
 		empty.Children.Add(manage.Center());
 		_content = empty;
 		_frame.Child = empty;
@@ -90,7 +90,7 @@ public sealed class PluginHostPage : PageBase
 	public override void OnHidden()
 	{
 		// 浏览器是独立 HWND,不吃 WPF 的淡出动画:切页时它会一直盖在最上面直到旧页被移走,
-		// 新页面再从透明淡入,看起来就是「插件页卡住 → 闪一下空背景 → 启动页才出来」。
+		// 新页面再从透明淡入,看起来就是「扩展页卡住 → 闪一下空背景 → 启动页才出来」。
 		// 离开时立刻把它藏掉,切页动画只作用在 WPF 内容上。
 		_frame.Visibility = Visibility.Hidden;
 		Notify("hidden");

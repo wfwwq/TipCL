@@ -12,7 +12,7 @@ namespace TipCL.Core.Plugins;
 
 /// <summary>
 /// Node 宿主进程（DESIGN §3.1）：<c>node host.mjs</c>，stdin/stdout 走 NDJSON JSON-RPC，
-/// stderr 按 <c>[plugin-id]</c> 前缀分流到插件日志。
+/// stderr 按 <c>[plugin-id]</c> 前缀分流到扩展日志。
 /// 崩溃重启策略由 <see cref="PluginRuntime"/> 决定（<see cref="RestartPolicy"/>）。
 /// </summary>
 public sealed class NodeHostProcess : IDisposable
@@ -45,7 +45,7 @@ public sealed class NodeHostProcess : IDisposable
 
 	public DateTime StartedAt { get; private set; }
 
-	/// <summary>stderr 一行：(插件 id 或 null, 文本)。</summary>
+	/// <summary>stderr 一行：(扩展 id 或 null, 文本)。</summary>
 	public Action<string, string> OnStderr;
 
 	/// <summary>进程退出（只触发一次）：退出码（拿不到时 -1）。</summary>
@@ -219,7 +219,7 @@ public sealed class NodeHostProcess : IDisposable
 		}
 	}
 
-	/// <summary>优雅退出：发 host.shutdown（宿主卸载全部插件后退出），超时就杀。</summary>
+	/// <summary>优雅退出：发 host.shutdown（宿主卸载全部扩展后退出），超时就杀。</summary>
 	public void Shutdown(TimeSpan timeout)
 	{
 		if (!Running)

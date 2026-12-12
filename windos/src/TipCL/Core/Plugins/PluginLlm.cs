@@ -8,7 +8,7 @@ using TipCL.Core.Launcher.Ai;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 插件 LLM 服务（DESIGN §6）。供应商 <c>tipcl</c> = 用户当前 AI 设置；额外供应商来自 plugins.json.providers（OpenAI 兼容）。
+/// 扩展 LLM 服务（DESIGN §6）。供应商 <c>tipcl</c> = 用户当前 AI 设置；额外供应商来自 plugins.json.providers（OpenAI 兼容）。
 /// 每次 stream 独立请求，可以并发，和 AI 回合互不阻塞；按 requestId 中止。
 /// </summary>
 public sealed class PluginLlm

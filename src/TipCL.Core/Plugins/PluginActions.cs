@@ -1,4 +1,4 @@
-// 插件 API v2 §1.1 的动作槽：ui.actions.register / ui.actions.unregister 的运行时注册表。
+// 扩展 API v2 §1.1 的动作槽：ui.actions.register / ui.actions.unregister 的运行时注册表。
 //
 // 分工：
 //   · manifest 的 contributes.actions 是静态声明，读清单时由 PluginHost.ActionsForSlot 直接合并，
@@ -6,8 +6,8 @@
 //   · ui.register kind=action 仍然落在 PluginHost._uiRuntime（老路径，Windows 版的 `where` 形状）；
 //   · 这里只存 ui.actions.register 动态注册的那一份，避免两个存储互相覆盖。
 //
-// 生命周期：插件停用/崩溃/卸载时由 PluginHost.OnRuntimeState 的非 running 分支统一
-// UnregisterPlugin —— 动作按钮必须跟着插件消失，否则世界行会留下一个点了没反应的死按钮。
+// 生命周期：扩展停用/崩溃/卸载时由 PluginHost.OnRuntimeState 的非 running 分支统一
+// UnregisterPlugin —— 动作按钮必须跟着扩展消失，否则世界行会留下一个点了没反应的死按钮。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,7 +33,7 @@ public sealed class PluginActionEntry
 	public PyDict Spec = new PyDict();
 }
 
-/// <summary>动作槽注册表（线程安全：注册来自插件请求线程，读取来自界面线程）。</summary>
+/// <summary>动作槽注册表（线程安全：注册来自扩展请求线程，读取来自界面线程）。</summary>
 public static class PluginActions
 {
 	/// <summary>存档管理的世界行（v2 §1.1 最早开放的槽）。</summary>
@@ -64,7 +64,7 @@ public static class PluginActions
 
 	private static readonly object Gate = new object();
 
-	/// <summary>plugin → (id → entry)。同一插件内 id 唯一。</summary>
+	/// <summary>plugin → (id → entry)。同一扩展内 id 唯一。</summary>
 	private static readonly Dictionary<string, Dictionary<string, PluginActionEntry>> ByPlugin =
 		new Dictionary<string, Dictionary<string, PluginActionEntry>>(StringComparer.Ordinal);
 
@@ -98,7 +98,7 @@ public static class PluginActions
 		}
 	}
 
-	/// <summary>登记（同插件同 id 覆盖；冲突判断由调用方先做）。</summary>
+	/// <summary>登记（同扩展同 id 覆盖；冲突判断由调用方先做）。</summary>
 	public static void Register(PluginActionEntry entry)
 	{
 		if (entry == null || entry.Id.Length == 0)
@@ -150,7 +150,7 @@ public static class PluginActions
 		return removed;
 	}
 
-	/// <summary>插件停止/崩溃：它的全部运行时动作一起消失。</summary>
+	/// <summary>扩展停止/崩溃：它的全部运行时动作一起消失。</summary>
 	public static void UnregisterPlugin(string plugin)
 	{
 		bool removed;
@@ -184,7 +184,7 @@ public static class PluginActions
 		return list;
 	}
 
-	/// <summary>全部运行时动作的快照（PluginHost.ActionsForSlot 按插件过滤用）。</summary>
+	/// <summary>全部运行时动作的快照（PluginHost.ActionsForSlot 按扩展过滤用）。</summary>
 	public static List<PluginActionEntry> All()
 	{
 		lock (Gate)

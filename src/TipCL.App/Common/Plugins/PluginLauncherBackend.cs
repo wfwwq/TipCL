@@ -1,5 +1,5 @@
-// i18n:ignore-file（回给插件的 launcher 错误文案）
-// 插件宿主 API 的启动器后端（Core 的 IPluginLauncherBackend 在 App 侧的实现）：
+// i18n:ignore-file（回给扩展的 launcher 错误文案）
+// 扩展宿主 API 的启动器后端（Core 的 IPluginLauncherBackend 在 App 侧的实现）：
 // 白名单方法 → Linux 的 IApi（Common/Api.cs 的 snake_case 门面）。
 //
 // 为什么不在 Core 里直接调 IApi：Core 不引用 App（也引用不到 —— IApi 在 App 工程里）。
@@ -14,7 +14,7 @@ using TipCL.Core.Plugins;
 
 namespace TipCL.App.Common.Plugins;
 
-/// <summary>launcher.call 的进程内实现：同步阻塞拿到 IApi 的结果（插件请求本来就在线程池线程上）。</summary>
+/// <summary>launcher.call 的进程内实现：同步阻塞拿到 IApi 的结果（扩展请求本来就在线程池线程上）。</summary>
 public sealed class PluginLauncherBackend : IPluginLauncherBackend
 {
     private readonly IApi _api;
@@ -84,7 +84,7 @@ public sealed class PluginLauncherBackend : IPluginLauncherBackend
         }
         catch (Exception ex)
         {
-            // 后端自己的异常（实例不存在 / 预检失败 / 网络错误）：如实回给插件，不冒充成功。
+            // 后端自己的异常（实例不存在 / 预检失败 / 网络错误）：如实回给扩展，不冒充成功。
             throw new PluginRpcException("launcher_error", ex.Message);
         }
     }

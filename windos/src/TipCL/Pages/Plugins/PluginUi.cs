@@ -14,7 +14,7 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 插件界面贡献的本地快照（plugins_ui），以及已安装插件列表（plugins_list）。
+/// 扩展界面贡献的本地快照（plugins_ui），以及已安装扩展列表（plugins_list）。
 /// 收到 plugins.ui_changed / plugins.changed 时刷新，然后发 <see cref="Changed"/>，顶栏页签、AI 页、主页卡片、浮层各自重建。
 /// </summary>
 public static class PluginUi
@@ -36,7 +36,7 @@ public static class PluginUi
 	/// <summary>界面贡献变了（在 UI 线程上触发）。</summary>
 	public static event Action? Changed;
 
-	/// <summary>已安装插件列表变了（在 UI 线程上触发）。</summary>
+	/// <summary>已安装扩展列表变了（在 UI 线程上触发）。</summary>
 	public static event Action? PluginsChanged;
 
 	public static IEnumerable<UiContribution> OfKind(string kind)
@@ -178,7 +178,7 @@ public static class PluginUi
 }
 
 /// <summary>
-/// .NET 插件的原生 WPF 界面。内核在 <c>TipCL.Plugins.PluginUiRegistry</c> 里登记（契约 §3.2）；
+/// .NET 扩展的原生 WPF 界面。内核在 <c>TipCL.Plugins.PluginUiRegistry</c> 里登记（契约 §3.2）；
 /// 这里用反射去找，界面层不对内核类型做编译期依赖，两边可以各自独立改、各自编译。
 /// 主路径：<c>PluginUiRegistry.Find(plugin, kind, id)</c> → <c>NativeUiEntry.Create()</c> / <c>CreateAiView(chatId)</c>；
 /// 兼容路径：静态 <c>CreatePage / CreateDashCard / CreateAiView</c>。找不到就当没有原生界面。
@@ -211,7 +211,7 @@ public static class NativePluginUi
 
 	private static FrameworkElement? Error(Exception ex)
 	{
-		return Ui.Empty("\ue7ba", I18n.L("插件界面出错了"), ex.Message);
+		return Ui.Empty("\ue7ba", I18n.L("扩展界面出错了"), ex.Message);
 	}
 
 	private static FrameworkElement? Create(string plugin, string kind, string id, string? chatId)
@@ -305,19 +305,19 @@ public static class NativePluginUi
 			}
 			if (c.Url.Length == 0)
 			{
-				return Ui.Empty("\uea86", I18n.L("插件没有提供这个界面"), I18n.L("可能需要重启 TipCL 才能生效"));
+				return Ui.Empty("\uea86", I18n.L("扩展没有提供这个界面"), I18n.L("可能需要重启 TipCL 才能生效"));
 			}
 		}
 		if (c.Url.Length == 0)
 		{
 			// 网页视图但还没有地址：Node 宿主还没起来（或正在重启）。宿主就绪后 plugins.ui_changed 会带来地址
-			return Ui.Empty("\uea86", I18n.L("插件页面还没准备好"), I18n.L("插件运行环境正在启动，稍等一下会自动出现。"));
+			return Ui.Empty("\uea86", I18n.L("扩展页面还没准备好"), I18n.L("扩展运行环境正在启动，稍等一下会自动出现。"));
 		}
 		return new PluginWebView(c.Url, c.Plugin, props);
 	}
 }
 
-/// <summary>插件图标：Fluent 字形、data URL、http 图片都认。</summary>
+/// <summary>扩展图标：Fluent 字形、data URL、http 图片都认。</summary>
 public static class PluginIcon
 {
 	public const string DefaultGlyph = "\uea86";
@@ -451,7 +451,7 @@ public static class PluginPerms
 			"credentials" => I18n.L("读写它自己的凭据（加密保存）"),
 			"ui" => I18n.L("顶栏页签、AI 标签、首页卡片、设置页、提示框"),
 			"ui.overlay" => I18n.L("在主窗口上显示浮层"),
-			"system" => I18n.L("可以读写你的文件、访问网络、运行程序。Node 插件做不到沙箱，只安装你信任的插件"),
+			"system" => I18n.L("可以读写你的文件、访问网络、运行程序。Node 扩展做不到沙箱，只安装你信任的扩展"),
 			_ => I18n.L("未知权限"),
 		};
 	}
@@ -461,7 +461,7 @@ public static class PluginPerms
 		return perm == "system";
 	}
 
-	/// <summary>Node 插件自动带 system（契约 §2）。</summary>
+	/// <summary>Node 扩展自动带 system（契约 §2）。</summary>
 	public static List<string> Effective(IEnumerable<string> perms, string runtime)
 	{
 		List<string> list = perms.Distinct<string>().ToList();

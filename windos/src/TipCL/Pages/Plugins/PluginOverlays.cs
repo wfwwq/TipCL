@@ -13,11 +13,11 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 插件浮层（kind "overlay"）：贴在主窗口上的无边框子窗口（Owner = 主窗口），
+/// 扩展浮层（kind "overlay"）：贴在主窗口上的无边框子窗口（Owner = 主窗口），
 /// 跟着主窗口移动 / 缩放 / 最小化。大小、锚点、边距、是否点击穿透来自 spec，运行时可以被 ui.overlayUpdate 改。
 /// 透明背景：窗口不用 AllowsTransparency（WebView2 的 HWND 在分层窗口里画不出来），
 /// 改为把 DWM 玻璃扩展到整个客户区 + WebView2 DefaultBackgroundColor 透明。Win10/11 上一般是透明的；
-/// 个别显卡驱动 / 远程桌面下可能显示成黑底，插件应当允许用户关掉浮层。
+/// 个别显卡驱动 / 远程桌面下可能显示成黑底，扩展应当允许用户关掉浮层。
 /// 点击穿透：WS_EX_LAYERED | WS_EX_TRANSPARENT（整个浮层都不接收鼠标）。
 /// Win7/8.1 或没装 WebView2 运行时：不显示浮层（契约 §11）。
 /// </summary>
@@ -519,7 +519,7 @@ if(!tr(cs.backgroundColor))return '1|'+t+'.bg';if(cs.backgroundImage!=='none'&&!
 for(var c=e.firstChild;c;c=c.nextSibling){if(c.nodeType===3&&c.textContent.trim()){var rg=document.createRange();rg.selectNodeContents(c);var rs=rg.getClientRects();for(var k=0;k<rs.length;k++){var r=rs[k];if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return '1|text';}}}}
 return '0|'+(st.length?st[0].tagName:'');})";
 
-	// 插件的 clickThrough 只当提示:无论如何都逐点判断。透明处放行给启动器,桌宠身上照样能拖、能滚轮缩放。
+	// 扩展的 clickThrough 只当提示:无论如何都逐点判断。透明处放行给启动器,桌宠身上照样能拖、能滚轮缩放。
 	// 默认放行,直到光标确实落在桌宠上。
 	private bool _autoPass = true;
 

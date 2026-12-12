@@ -1,11 +1,11 @@
-// M4-H P6:插件界面贡献的本地快照(对齐 Windows Pages/Plugins/PluginUi.cs 的壳侧职责)。
+// M4-H P6:扩展界面贡献的本地快照(对齐 Windows Pages/Plugins/PluginUi.cs 的壳侧职责)。
 //
 // 与参考版的差别(见 docs/PARITY.md §7.1):
 // - 参考版快照来自后端 RPC 的 plugins_ui / plugins_list;Linux 没有 RPC 桥,数据源是
 //   进程内的 Core/Plugins/PluginHost(启停落盘 + manifest 的 contributes 汇总)。
-// - 参考版的 NativePluginUi(反射取 .NET 插件的 WPF 原生界面)在 Linux 不移植:
+// - 参考版的 NativePluginUi(反射取 .NET 扩展的 WPF 原生界面)在 Linux 不移植:
 //   参考契约基于 net48 + WPF,本进程加载不了(§7.2)。
-// 外壳(Shell/MainWindow)与插件页订阅 Changed 重建顶部页签 / 刷新列表。
+// 外壳(Shell/MainWindow)与扩展页订阅 Changed 重建顶部页签 / 刷新列表。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,13 +15,13 @@ using TipCL.Core;
 
 namespace TipCL.App.Pages.Plugins;
 
-/// <summary>插件 UI 贡献与已装插件列表的进程内快照。</summary>
+/// <summary>扩展 UI 贡献与已装扩展列表的进程内快照。</summary>
 public static class PluginUi
 {
     private static List<UiContribution> _all = new List<UiContribution>();
     private static List<PluginInfo> _plugins = new List<PluginInfo>();
 
-    /// <summary>界面贡献或插件列表变了(在调用线程上触发,订阅方自行调度到 UI 线程)。</summary>
+    /// <summary>界面贡献或扩展列表变了(在调用线程上触发,订阅方自行调度到 UI 线程)。</summary>
     public static event Action? Changed;
 
     public static IReadOnlyList<UiContribution> All => _all;
@@ -45,7 +45,7 @@ public static class PluginUi
     public static string PluginName(string id)
         => Plugin(id)?.DisplayName ?? id;
 
-    /// <summary>重新读一遍磁盘状态(廉价:插件目录 + manifest + plugins.json)。</summary>
+    /// <summary>重新读一遍磁盘状态(廉价:扩展目录 + manifest + plugins.json)。</summary>
     public static void Refresh()
     {
         List<UiContribution> next = new List<UiContribution>();

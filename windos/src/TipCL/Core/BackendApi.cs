@@ -3319,7 +3319,7 @@ public partial class BackendApi
 		}
 		catch (Exception exHook)
 		{
-			action("[插件] 启动前钩子出错，已忽略：" + exHook.Message);
+			action("[扩展] 启动前钩子出错，已忽略：" + exHook.Message);
 		}
 		action("实际启动: " + launchCommand.cmd[0]);
 		action(I18nCore.Tr("正在启动游戏进程…"));

@@ -9,8 +9,8 @@ namespace TipCL.Pages.Plugins;
 
 /// <summary>
 /// PLUGIN-UI-EXT 按钮挂载点的界面宿主：页面里每个位置只放一个它（几行代码），按 slot 名从 <see cref="PluginUi"/> 快照里取
-/// kind=action 的按钮渲染。插件停用/卸载 → plugins.ui_changed → 快照刷新 → 这里重建，按钮自然消失；没有按钮时整个控件折叠。
-/// 点击走 plugins_action(plugin, id, context)，context 里自动带 slot / where；插件那边的异常留在插件进程里，这里只提示「插件动作失败」。
+/// kind=action 的按钮渲染。扩展停用/卸载 → plugins.ui_changed → 快照刷新 → 这里重建，按钮自然消失；没有按钮时整个控件折叠。
+/// 点击走 plugins_action(plugin, id, context)，context 里自动带 slot / where；扩展那边的异常留在扩展进程里，这里只提示「扩展动作失败」。
 /// 菜单类 slot（menu.* / tray）不用控件，调用 <see cref="AppendMenu"/> 往现有菜单里追加。
 /// slot 名与 Core 的 PluginSlots 一致（界面层按约定不对 Core 类型做编译期依赖，所以这里抄一份）。
 /// </summary>
@@ -31,16 +31,16 @@ public class PluginSlotHost : WrapPanel
 	public const string MenuPluginsCard = "menu.plugins.card";
 	public const string MenuWorld = "menu.world";
 	public const string Tray = "tray";
-	/// <summary>布局编辑器里用户自己拖进页面的插件按钮（块 id = plugin:&lt;plugin&gt;:button:&lt;id&gt;），点击时 context.slot = layout。</summary>
+	/// <summary>布局编辑器里用户自己拖进页面的扩展按钮（块 id = plugin:&lt;plugin&gt;:button:&lt;id&gt;），点击时 context.slot = layout。</summary>
 	public const string Layout = "layout";
 
-	/// <summary>插件按钮能不能被用户拖进自定义布局：spec.layout 默认 true，插件可写 layout:false 关掉。</summary>
+	/// <summary>扩展按钮能不能被用户拖进自定义布局：spec.layout 默认 true，扩展可写 layout:false 关掉。</summary>
 	public static bool IsLayoutable(UiContribution c)
 	{
 		return J.Bool(c.Spec, "layout", def: true);
 	}
 
-	/// <summary>布局编辑器「添加」抽屉里可选的全部插件按钮（不分 slot，同一插件同一 id 只列一次）。</summary>
+	/// <summary>布局编辑器「添加」抽屉里可选的全部扩展按钮（不分 slot，同一扩展同一 id 只列一次）。</summary>
 	public static List<UiContribution> LayoutButtons()
 	{
 		HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
@@ -67,7 +67,7 @@ public class PluginSlotHost : WrapPanel
 	public string Slot { get; }
 
 	/// <param name="slot">挂载点（老的 where 值也认：launch / instance）。</param>
-	/// <param name="context">点击时给插件的上下文（实例名等），每次点击现取。</param>
+	/// <param name="context">点击时给扩展的上下文（实例名等），每次点击现取。</param>
 	/// <param name="iconOnly">只显示图标（标题栏这种窄位置），文字进 tooltip。</param>
 	public PluginSlotHost(string slot, Func<Dictionary<string, object?>>? context = null, bool iconOnly = false)
 	{
@@ -127,11 +127,11 @@ public class PluginSlotHost : WrapPanel
 		return PluginUi.OfKind("action").Where((UiContribution c) => IsVisible(c) && SlotOf(c) == s).ToList();
 	}
 
-	/// <summary>tooltip：插件写的 tooltip 优先，再附上「插件：xxx」，让用户知道按钮从哪来。</summary>
+	/// <summary>tooltip：扩展写的 tooltip 优先，再附上「扩展：xxx」，让用户知道按钮从哪来。</summary>
 	public static string TooltipOf(UiContribution c, bool withLabel)
 	{
 		string tip = J.Str(c.Spec, "tooltip");
-		string from = I18n.L("插件：{0}", PluginUi.PluginName(c.Plugin));
+		string from = I18n.L("扩展：{0}", PluginUi.PluginName(c.Plugin));
 		List<string> parts = new List<string>();
 		if (withLabel)
 		{
@@ -157,7 +157,7 @@ public class PluginSlotHost : WrapPanel
 		return badge.Length > 0 ? c.Label + "  " + badge : c.Label;
 	}
 
-	/// <summary>点击：发 plugins_action，context 里补 slot / where（老插件读 where）。</summary>
+	/// <summary>点击：发 plugins_action，context 里补 slot / where（老扩展读 where）。</summary>
 	public static void Invoke(UiContribution c, string slot, Func<Dictionary<string, object?>>? context)
 	{
 		Dictionary<string, object?> ctx;
@@ -184,10 +184,10 @@ public class PluginSlotHost : WrapPanel
 				id = c.Id,
 				context = ctx
 			});
-		}, I18n.L("插件动作失败"));
+		}, I18n.L("扩展动作失败"));
 	}
 
-	/// <summary>单个按钮（布局编辑器的「插件按钮」组件也用它）。</summary>
+	/// <summary>单个按钮（布局编辑器的「扩展按钮」组件也用它）。</summary>
 	public static Button CreateButton(UiContribution c, string slot, Func<Dictionary<string, object?>>? context, bool iconOnly = false)
 	{
 		UiContribution cc = c;
@@ -208,7 +208,7 @@ public class PluginSlotHost : WrapPanel
 	}
 
 	/// <summary>
-	/// 菜单类 slot：往 <paramref name="menu"/> 末尾追加本 slot 的插件菜单项（前面加一条分隔线）。
+	/// 菜单类 slot：往 <paramref name="menu"/> 末尾追加本 slot 的扩展菜单项（前面加一条分隔线）。
 	/// 建议在菜单 Opened 时调用，每次先用 <see cref="RemoveMenu"/> 清掉上一次追加的项。返回追加了几项。
 	/// </summary>
 	public static int AppendMenu(ItemsControl menu, string slot, Func<Dictionary<string, object?>>? context)

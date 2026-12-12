@@ -1,6 +1,6 @@
-// i18n:ignore-file（写进插件日志页的钩子诊断文案）
-// 插件钩子（DESIGN §4 钩子表）：launch.before / launch.after / game.exit / ai.tool.before /
-// ai.tool.after / ai.turn.before。按 priority 从大到小依次调用；每个插件 10 秒超时（超时或出错
+// i18n:ignore-file（写进扩展日志页的钩子诊断文案）
+// 扩展钩子（DESIGN §4 钩子表）：launch.before / launch.after / game.exit / ai.tool.before /
+// ai.tool.after / ai.turn.before。按 priority 从大到小依次调用；每个扩展 10 秒超时（超时或出错
 // 视为「不改」）。处理函数返回修改后的 PyDict，返回 null 表示不改。
 //
 // 与 Windows 版 PluginHooks.cs 的差异只有一处：失败不再只走一个 OnError 回调，而是
@@ -22,7 +22,7 @@ public static class PluginHooks
 		"ai.tool.before", "ai.tool.after", "ai.turn.before",
 	};
 
-	/// <summary>单个插件的钩子超时（对齐 Windows 版）。</summary>
+	/// <summary>单个扩展的钩子超时（对齐 Windows 版）。</summary>
 	public static TimeSpan Timeout = TimeSpan.FromSeconds(10.0);
 
 	private sealed class Entry
@@ -109,7 +109,7 @@ public static class PluginHooks
 		}
 	}
 
-	/// <summary>某一个插件注册了哪些钩子（plugin.info 用）。</summary>
+	/// <summary>某一个扩展注册了哪些钩子（plugin.info 用）。</summary>
 	public static List<string> HooksOf(string plugin)
 	{
 		lock (Lock)

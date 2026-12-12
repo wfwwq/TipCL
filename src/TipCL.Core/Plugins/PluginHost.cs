@@ -1,6 +1,6 @@
-// M3-C1 插件宿主最小落地(进程内);M4-H P6 改为「文件级真做 + 运行时不假装」;
-// 本阶段(Linux 第一阶段)接上 Node 运行时:runtime:"node" 的插件由 PluginRuntime 拉起的
-// node host.mjs 子进程真的执行,.NET(WPF)插件仍然如实报错。
+// M3-C1 扩展宿主最小落地(进程内);M4-H P6 改为「文件级真做 + 运行时不假装」;
+// 本阶段(Linux 第一阶段)接上 Node 运行时:runtime:"node" 的扩展由 PluginRuntime 拉起的
+// node host.mjs 子进程真的执行,.NET(WPF)扩展仍然如实报错。
 // 语义对齐 Windows 版 Core/Plugins/PluginManager.cs 的启停落盘 + 目录/清单/日志约定;
 // 宿主进程与 RPC 在 PluginRuntime/NodeHostProcess/JsonRpcPeer,本类只管:
 //   状态快照、日志落盘、UI 贡献汇总、安装/卸载门面。
@@ -12,7 +12,7 @@ using System.Text;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>插件运行态快照,供页面/门面读取。</summary>
+/// <summary>扩展运行态快照,供页面/门面读取。</summary>
 public sealed class PluginInstanceInfo
 {
 	public string Id = "";
@@ -25,12 +25,12 @@ public sealed class PluginInstanceInfo
 }
 
 /// <summary>
-/// 进程内插件宿主:启停走 PluginStateStore 落盘;事件 Changed 通知界面刷新;
-/// UI 贡献 = manifest 静态声明 + 运行时 ui.register。Node 插件跑在 PluginRuntime 的宿主子进程里。
+/// 进程内扩展宿主:启停走 PluginStateStore 落盘;事件 Changed 通知界面刷新;
+/// UI 贡献 = manifest 静态声明 + 运行时 ui.register。Node 扩展跑在 PluginRuntime 的宿主子进程里。
 /// </summary>
 public sealed partial class PluginHost : IDisposable
 {
-	/// <summary>插件状态变化(id,"" 表示全量刷新)。UI 线程无关,订阅方自行调度。</summary>
+	/// <summary>扩展状态变化(id,"" 表示全量刷新)。UI 线程无关,订阅方自行调度。</summary>
 	public event Action<string> Changed;
 
 	private readonly PluginDirs _dirs;
@@ -39,7 +39,7 @@ public sealed partial class PluginHost : IDisposable
 	private readonly Lazy<PluginInstaller> _installer;
 	private readonly Lazy<PluginRuntime> _runtime;
 
-	/// <summary>当前跑着的插件 id(与 PluginRuntime 的加载表同步)。</summary>
+	/// <summary>当前跑着的扩展 id(与 PluginRuntime 的加载表同步)。</summary>
 	private readonly HashSet<string> _running = new HashSet<string>(StringComparer.Ordinal);
 
 	/// <summary>加载失败的原因(id → 文案),让 Discover/Info 能把 error 如实报出来。</summary>
@@ -56,7 +56,7 @@ public sealed partial class PluginHost : IDisposable
 	/// <summary>_running / _errors 会被运行时回调线程和页面线程同时碰。</summary>
 	private readonly object _stateLock = new object();
 
-	/// <summary>启动加载与「启用即运行」可能同时发生（启动线程 + 用户点开关），串行化免得同插件被起两次。</summary>
+	/// <summary>启动加载与「启用即运行」可能同时发生（启动线程 + 用户点开关），串行化免得同扩展被起两次。</summary>
 	private readonly object _loadLock = new object();
 
 	public PluginHost(PluginDirs dirs = null, string tipclVersion = TipCL.Core.Launcher.AppInfo.APP_VERSION)
@@ -72,7 +72,7 @@ public sealed partial class PluginHost : IDisposable
 		PluginHooks.OnFailure = OnHookFailure;
 	}
 
-	/// <summary>钩子抛错 / 超时：写插件日志，并广播 <c>hook.failed</c>（需要 launcher 权限的插件才收得到）。</summary>
+	/// <summary>钩子抛错 / 超时：写扩展日志，并广播 <c>hook.failed</c>（需要 launcher 权限的扩展才收得到）。</summary>
 	private void OnHookFailure(string plugin, string hook, string message, PyDict data)
 	{
 		try
@@ -91,7 +91,7 @@ public sealed partial class PluginHost : IDisposable
 		}
 	}
 
-	/// <summary>把一条事件广播给订阅了的插件（App 侧的事件桥调用）。</summary>
+	/// <summary>把一条事件广播给订阅了的扩展（App 侧的事件桥调用）。</summary>
 	public int Publish(string topic, object data, IList<string> only = null)
 	{
 		try
@@ -110,7 +110,7 @@ public sealed partial class PluginHost : IDisposable
 	public PluginStateStore StateStore => _store;
 	public PluginInstaller Installer => _installer.Value;
 
-	/// <summary>Node 插件运行时(宿主子进程)。测试可直接换注入点(见 PluginRuntime)。</summary>
+	/// <summary>Node 扩展运行时(宿主子进程)。测试可直接换注入点(见 PluginRuntime)。</summary>
 	public PluginRuntime Runtime => _runtime.Value;
 
 	/// <summary>宿主级日志文件(plugin-logs/_host.log)。</summary>
@@ -168,7 +168,7 @@ public sealed partial class PluginHost : IDisposable
 		}
 		if (state != "running")
 		{
-			// 插件已经不在了：它注册的 AI 工具与钩子不能留着 —— 留着会让模型把调用发到一个死掉的宿主上。
+			// 扩展已经不在了：它注册的 AI 工具与钩子不能留着 —— 留着会让模型把调用发到一个死掉的宿主上。
 			PluginTools.UnregisterPlugin(id);
 			PluginHooks.UnregisterPlugin(id);
 			// 动作槽同理：按钮留在世界行上就是个点了没反应的死按钮。
@@ -179,7 +179,7 @@ public sealed partial class PluginHost : IDisposable
 
 	private void OnRuntimeUiRegister(string id, string kind, PyDict spec)
 	{
-		// PLUGIN-UI-EXT：action / settingsSection / settingsPage 先按 schema 规整（与 WPF RegisterUi 同一口径），错误回给插件
+		// PLUGIN-UI-EXT：action / settingsSection / settingsPage 先按 schema 规整（与 WPF RegisterUi 同一口径），错误回给扩展
 		spec = NormalizeUiSpec(kind, spec ?? new PyDict());
 		lock (_uiLock)
 		{
@@ -326,20 +326,20 @@ public sealed partial class PluginHost : IDisposable
 		}
 	}
 
-	/// <summary>启用并启动插件。Node 插件走 PluginRuntime 的宿主子进程;.NET 插件如实报错。</summary>
+	/// <summary>启用并启动扩展。Node 扩展走 PluginRuntime 的宿主子进程;.NET 扩展如实报错。</summary>
 	public PyDict Start(string id)
 	{
 		PluginInstanceInfo info = Info(id);
 		if (info == null)
 		{
-			throw new PyException("PluginError", "插件不存在:" + id);
+			throw new PyException("PluginError", "扩展不存在:" + id);
 		}
 		// 只有「清单读不出来 / engines 不满足 / 运行时本身不支持」才在启动前拦截;
 		// 上一次运行失败的 error 不能挡住重试。
 		string err;
 		if (info.Manifest == null)
 		{
-			err = info.Error.Length > 0 ? info.Error : "插件清单读不出来。";
+			err = info.Error.Length > 0 ? info.Error : "扩展清单读不出来。";
 		}
 		else if (!info.Manifest.EngineOk(_tipclVersion, out string engineError))
 		{
@@ -390,10 +390,10 @@ public sealed partial class PluginHost : IDisposable
 	}
 
 	/// <summary>
-	/// 启动时把「已启用、能跑」的插件全部拉起来（对齐参考版 LoadEnabled）。
-	/// 依赖先起：manifest 的 dependencies 里已装的那个插件优先；被依赖的没起来就不硬启，
-	/// 记一条错误让界面如实显示。已禁用的、清单坏掉的、.NET 插件都跳过（后者一直不跑）。
-	/// 每个 Node 插件都要起子进程（几百毫秒），调用方不要放在 UI 线程上。
+	/// 启动时把「已启用、能跑」的扩展全部拉起来（对齐参考版 LoadEnabled）。
+	/// 依赖先起：manifest 的 dependencies 里已装的那个扩展优先；被依赖的没起来就不硬启，
+	/// 记一条错误让界面如实显示。已禁用的、清单坏掉的、.NET 扩展都跳过（后者一直不跑）。
+	/// 每个 Node 扩展都要起子进程（几百毫秒），调用方不要放在 UI 线程上。
 	/// </summary>
 	public List<string> LoadEnabled()
 	{
@@ -416,12 +416,12 @@ public sealed partial class PluginHost : IDisposable
 				}
 				if (NoRuntimeReason(info.Manifest).Length > 0)
 				{
-					continue; // .NET(WPF)插件在 Linux 本来就没有运行时，别在这里制造"启动失败"
+					continue; // .NET(WPF)扩展在 Linux 本来就没有运行时，别在这里制造"启动失败"
 				}
 				string missing = MissingDependency(info.Manifest, byId, failed);
 				if (missing.Length > 0)
 				{
-					RecordLoadError(id, TipCL.Core.Launcher.I18nCore.Tr("依赖的插件没有起来：") + missing);
+					RecordLoadError(id, TipCL.Core.Launcher.I18nCore.Tr("依赖的扩展没有起来：") + missing);
 					failed.Add(id);
 					continue;
 				}
@@ -439,7 +439,7 @@ public sealed partial class PluginHost : IDisposable
 		}
 	}
 
-	/// <summary>拓扑序：被依赖的排前面；成环就按 id 顺序兜底（环里的插件各自照常启动，不互相拖死）。</summary>
+	/// <summary>拓扑序：被依赖的排前面；成环就按 id 顺序兜底（环里的扩展各自照常启动，不互相拖死）。</summary>
 	private List<string> LoadOrder(List<PluginInstanceInfo> all, Dictionary<string, PluginInstanceInfo> byId)
 	{
 		List<string> order = new List<string>();
@@ -506,14 +506,14 @@ public sealed partial class PluginHost : IDisposable
 	/// <summary>
 	/// 启用 / 禁用(对齐参考版 plugins_set_enabled):落盘状态照改,启用时真的把它跑起来,禁用时真的卸载。
 	/// <paramref name="granted"/> 是启用前逐项确认过的权限(参考版在 plugins.confirm 里收),
-	/// 落盘进插件的授权表;再启用时就不用重复问。
+	/// 落盘进扩展的授权表;再启用时就不用重复问。
 	/// </summary>
 	public PyDict SetEnabled(string id, bool enabled, IList<string> granted = null)
 	{
 		PluginInstanceInfo info = Info(id);
 		if (info == null)
 		{
-			throw new PyException("PluginError", "插件不存在:" + id);
+			throw new PyException("PluginError", "扩展不存在:" + id);
 		}
 		_store.Update(id, delegate (PluginRecord r)
 		{
@@ -553,7 +553,7 @@ public sealed partial class PluginHost : IDisposable
 		AppendLog(id, "[host] 已启用");
 		if (reason.Length > 0)
 		{
-			// 运行时本身就没有(.NET/WPF 插件):启用状态照落盘,但如实告诉界面它不会被执行
+			// 运行时本身就没有(.NET/WPF 扩展):启用状态照落盘,但如实告诉界面它不会被执行
 			Changed?.Invoke(id);
 			Changed?.Invoke("");
 			return PyDict.Of("ok", true, "enabled", true, "runnable", false, "reason", reason, "state", "stopped");
@@ -577,7 +577,7 @@ public sealed partial class PluginHost : IDisposable
 	{
 		if (_store.Get(id) == null && Info(id) == null)
 		{
-			throw new PyException("PluginError", "插件不存在:" + id);
+			throw new PyException("PluginError", "扩展不存在:" + id);
 		}
 		try
 		{
@@ -604,18 +604,18 @@ public sealed partial class PluginHost : IDisposable
 	}
 
 	/// <summary>
-	/// 插件为什么在 Linux 上跑不起来。返回空串表示「能跑」:Node 插件已经由宿主进程真正执行;
-	/// .NET 插件仍然不行(契约是 net48 + WPF,本进程加载不了)。
+	/// 扩展为什么在 Linux 上跑不起来。返回空串表示「能跑」:Node 扩展已经由宿主进程真正执行;
+	/// .NET 扩展仍然不行(契约是 net48 + WPF,本进程加载不了)。
 	/// </summary>
 	public static string NoRuntimeReason(PluginManifest m)
 	{
 		if (m == null)
 		{
-			return "插件清单读不出来。";
+			return "扩展清单读不出来。";
 		}
 		if (m.IsDotnet)
 		{
-			return "Linux 版暂不支持 .NET 插件（WPF）:参考版的插件契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程既引用不到也加载不了。插件文件可以安装、保留、卸载,但不会被执行。";
+			return "Linux 版暂不支持 .NET 扩展（WPF）:参考版的扩展契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程既引用不到也加载不了。扩展文件可以安装、保留、卸载,但不会被执行。";
 		}
 		return "";
 	}
@@ -667,13 +667,13 @@ public sealed partial class PluginHost : IDisposable
 		return PyDict.Of("ok", true, "source", r?.Source ?? "");
 	}
 
-	/// <summary>重新读一遍状态;正在跑的插件先卸载再重载(参考版是重启插件进程)。</summary>
+	/// <summary>重新读一遍状态;正在跑的扩展先卸载再重载(参考版是重启扩展进程)。</summary>
 	public PyDict Reload(string id)
 	{
 		PluginInstanceInfo info = Info(id);
 		if (info == null && _store.Get(id) == null)
 		{
-			throw new PyException("PluginError", "插件不存在:" + id);
+			throw new PyException("PluginError", "扩展不存在:" + id);
 		}
 		bool wasRunning;
 		lock (_stateLock)
@@ -704,7 +704,7 @@ public sealed partial class PluginHost : IDisposable
 		return PyDict.Of("ok", true, "state", Info(id)?.State ?? "disabled");
 	}
 
-	/// <summary>已启用插件的 UI 贡献汇总(kind 分发表数据源):manifest 静态声明 + 运行时 ui.register。</summary>
+	/// <summary>已启用扩展的 UI 贡献汇总(kind 分发表数据源):manifest 静态声明 + 运行时 ui.register。</summary>
 	public List<PyDict> UiContributions()
 	{
 		List<PyDict> list = new List<PyDict>();
@@ -734,7 +734,7 @@ public sealed partial class PluginHost : IDisposable
 	/// <summary>
 	/// 某个动作槽当前该渲染的按钮（v2 §1.1）：manifest contributes.actions + 运行时
 	/// ui.actions.register + 老的 ui.register kind=action，三份合并后按 order 升序。
-	/// 只算「已启用且不是 error」的插件 —— 停用/崩溃后按钮必须消失；manifest 声明还要求 ui 权限。
+	/// 只算「已启用且不是 error」的扩展 —— 停用/崩溃后按钮必须消失；manifest 声明还要求 ui 权限。
 	/// </summary>
 	public List<PyDict> ActionsForSlot(string slot)
 	{
@@ -791,8 +791,8 @@ public sealed partial class PluginHost : IDisposable
 	}
 
 	/// <summary>
-	/// 点了动作槽按钮：把 ui.action 定向发给插件（不等待插件返回）。
-	/// 走 credentials.updated 同一条定向事件通道 —— 插件端 ctx.ui.onAction 收 data。
+	/// 点了动作槽按钮：把 ui.action 定向发给扩展（不等待扩展返回）。
+	/// 走 credentials.updated 同一条定向事件通道 —— 扩展端 ctx.ui.onAction 收 data。
 	/// </summary>
 	public void DispatchAction(string plugin, string actionId, string slot, PyDict context)
 	{
@@ -829,7 +829,7 @@ public sealed partial class PluginHost : IDisposable
 		AppendLine(path, line);
 	}
 
-	/// <summary>宿主级日志(不属于某个插件):plugin-logs/_host.log。</summary>
+	/// <summary>宿主级日志(不属于某个扩展):plugin-logs/_host.log。</summary>
 	public void AppendHostLog(string line)
 	{
 		AppendLine(HostLogFile, line);

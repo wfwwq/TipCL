@@ -24,7 +24,7 @@ public sealed class PluginRpcException : Exception
 
 	public static PluginRpcException Denied(string plugin, string permission)
 	{
-		return new PluginRpcException("permission_denied", "插件 " + plugin + " 没有权限 " + permission);
+		return new PluginRpcException("permission_denied", "扩展 " + plugin + " 没有权限 " + permission);
 	}
 }
 
@@ -165,7 +165,7 @@ public sealed class JsonRpcPeer : IDisposable
 	/// <summary>读到流结束或出错时调用一次。</summary>
 	public Action<Exception> OnClosed;
 
-	/// <summary>收到无法解析的行（例如插件直接往 stdout 打了东西）。</summary>
+	/// <summary>收到无法解析的行（例如扩展直接往 stdout 打了东西）。</summary>
 	public Action<string> OnGarbage;
 
 	public bool IsClosed => _closed;

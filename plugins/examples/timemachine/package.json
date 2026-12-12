@@ -2,7 +2,7 @@
   "name": "tipcl-plugin-timemachine",
   "version": "0.2.0",
   "private": true,
-  "description": "TipCL 时光机插件：世界行入口、快照会话、方块级 diff、按操作回滚、写前整档备份与撤销；纯 Node，无第三方依赖",
+  "description": "TipCL 时光机扩展：世界行入口、快照会话、方块级 diff、按操作回滚、写前整档备份与撤销；纯 Node，无第三方依赖",
   "type": "module",
   "main": "index.mjs",
   "exports": {

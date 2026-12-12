@@ -17,18 +17,18 @@ using TipCL.Services;
 namespace TipCL.NativeBlockE2E;
 
 /// <summary>
-/// .NET 原生插件 <c>kind = block</c> 的**运行时**端到端驱动。
+/// .NET 原生扩展 <c>kind = block</c> 的**运行时**端到端驱动。
 ///
 /// 它走的是启动器自己的启动路径(不是模拟):
 /// <list type="number">
 /// <item><see cref="BridgeHost.StartAsync"/> —— 进程内后端(BackendApi + EventBus + 真实 127.0.0.1 桥)
 ///   并在这里面 <c>PluginManager.StartGlobal</c>;</item>
-/// <item>插件目录安装 + <c>plugins.json</c> 里预置"已启用 + 已授予 ui 权限"(等价于用户在插件页点过启用);</item>
+/// <item>扩展目录安装 + <c>plugins.json</c> 里预置"已启用 + 已授予 ui 权限"(等价于用户在扩展页点过启用);</item>
 /// <item><c>PluginManager</c> 发现 → <c>DotNetPluginLoader.Load</c> → <c>Assembly.LoadFrom</c> → <c>Apply</c>
 ///   → <c>ctx.Ui.RegisterBlock</c> → <c>PluginUiRegistry</c>;</item>
 /// <item><c>plugins_ui</c> RPC(界面真正读的那条)拿到 <c>kind=block</c> 行;</item>
-/// <item>布局侧内容工厂 <c>WidgetRegistry.Build("plugin:&lt;插件&gt;:&lt;块&gt;")</c> 拿到插件自己的控件;</item>
-/// <item>停用插件后:注册表条目消失、RPC 行消失、同一块 id 回到「插件区块不可用」占位(块保留、不删数据)。</item>
+/// <item>布局侧内容工厂 <c>WidgetRegistry.Build("plugin:&lt;扩展&gt;:&lt;块&gt;")</c> 拿到扩展自己的控件;</item>
+/// <item>停用扩展后:注册表条目消失、RPC 行消失、同一块 id 回到「扩展区块不可用」占位(块保留、不删数据)。</item>
 /// </list>
 ///
 /// 退出码:0 = 全部通过;1 = 有断言失败;2 = 环境/前置不满足(找不到 dll 等)。
@@ -53,19 +53,19 @@ internal static class Program
 		string dll = Option(args, "--dll") ?? Path.Combine(sampleDir, "bin", "Release", "DotNetBlockSample.dll");
 		string home = Option(args, "--home") ?? Path.Combine(Path.GetTempPath(), "tipcl-native-block-e2e-" + Guid.NewGuid().ToString("N"));
 
-		Say("=== TipCL .NET 插件 kind=block 运行时 E2E ===");
+		Say("=== TipCL .NET 扩展 kind=block 运行时 E2E ===");
 		Say("repo   = " + repo);
 		Say("sample = " + sampleDir);
 		Say("dll    = " + dll);
 		Say("home   = " + home);
 		if (!File.Exists(dll))
 		{
-			Say("[ENV ] 找不到插件 dll;先用 samples\\dotnet-block-plugin\\run-e2e.ps1 构建");
+			Say("[ENV ] 找不到扩展 dll;先用 samples\\dotnet-block-plugin\\run-e2e.ps1 构建");
 			Flush();
 			return 2;
 		}
 
-		// 1) 装插件:插件目录 + plugins.json(已启用 + 已授予 ui)
+		// 1) 装扩展:扩展目录 + plugins.json(已启用 + 已授予 ui)
 		string pluginDir = Path.Combine(home, "plugins", PluginId);
 		Directory.CreateDirectory(pluginDir);
 		File.Copy(Path.Combine(sampleDir, "tipcl-plugin.json"), Path.Combine(pluginDir, "tipcl-plugin.json"), overwrite: true);
@@ -84,7 +84,7 @@ internal static class Program
 		});
 		Say("state  = " + dirs.StateFile + "(enabled=true, granted=[ui])");
 
-		// 2) 起真后端 + 真插件管理(这一步就是 App 的启动路径)
+		// 2) 起真后端 + 真扩展管理(这一步就是 App 的启动路径)
 		Environment.SetEnvironmentVariable("TIPCL_HOME", home);
 		using var layout = global::TipCL.Tests.ExtensionScope.Use(typeof(WidgetRegistry).Assembly);
 		BridgeHost host = null;
@@ -95,9 +95,9 @@ internal static class Program
 			AppServices.Client = host.Client;
 			Say("bridge = 127.0.0.1:" + host.Port + " (" + host.Backend + ")");
 
-			// 3) 布局侧口子先证明它是真的:不存在的插件块 => 不可用占位
+			// 3) 布局侧口子先证明它是真的:不存在的扩展块 => 不可用占位
 			WidgetRegistry.EnsureRegistered();
-			string unavailable = I18n.L("插件区块不可用");
+			string unavailable = I18n.L("扩展区块不可用");
 			// 【非致命】这条只说明"口子是真的";它渲染的是 PluginBlocks.Unavailable(),
 			// 而 Ui.Muted/Small 要走 Application.Current 的资源字典(风格键 T.Muted/T.Small)。
 			// 独立驱动没有 App.xaml 资源 → 这里会抛 NRE,所以只记一行 WARN,不当失败
@@ -105,11 +105,11 @@ internal static class Program
 			WidgetRegistry provider = new WidgetRegistry();
 			Exception buildErr;
 			object made0 = BuildBlock(provider, "plugin:no-such-plugin:hello", out buildErr);
-			Warn("布局口子存在(不存在的插件块 => 占位;独立驱动无 App 资源,可能报 " + (buildErr == null ? "无异常" : buildErr.GetType().Name) + ")",
+			Warn("布局口子存在(不存在的扩展块 => 占位;独立驱动无 App 资源,可能报 " + (buildErr == null ? "无异常" : buildErr.GetType().Name) + ")",
 				buildErr == null || Text(made0).IndexOf(unavailable, StringComparison.Ordinal) >= 0,
 				Describe(made0) + (buildErr == null ? "" : " 工厂异常=" + buildErr.GetType().Name));
 
-			// 4) 等插件被真实加载
+			// 4) 等扩展被真实加载
 			DateTime deadline = DateTime.UtcNow.AddSeconds(30.0);
 			while (DateTime.UtcNow < deadline && PluginUiRegistry.Find(PluginId, "block", "hello") == null)
 			{
@@ -119,7 +119,7 @@ internal static class Program
 			if (entry == null)
 			{
 				PluginInstance p = PluginManager.Instance == null ? null : PluginManager.Instance.Get(PluginId);
-				Say("[FAIL] 插件没进注册表。诊断:");
+				Say("[FAIL] 扩展没进注册表。诊断:");
 				Say("       instance = " + ((p == null) ? "<null>" : (p.Id + " state=" + p.State + " error=" + p.Error)));
 				Say("       manager  = " + ((PluginManager.Instance == null) ? "<null>" : PluginManager.Instance.Snapshot().Count.ToString() + " 个实例"));
 				string plog = Path.Combine(home, "plugin-logs", PluginId + ".log");
@@ -129,7 +129,7 @@ internal static class Program
 			else
 			{
 				_pass++;
-				Say("[PASS] 插件注册 block 进注册表:plugin=" + entry.Plugin + " kind=" + entry.Kind + " id=" + entry.Id + " label=" + entry.Label);
+				Say("[PASS] 扩展注册 block 进注册表:plugin=" + entry.Plugin + " kind=" + entry.Kind + " id=" + entry.Id + " label=" + entry.Label);
 			}
 
 			// 5) plugins_ui RPC(界面真正读的那条)里要有它
@@ -143,15 +143,15 @@ internal static class Program
 			string[] dup = RowsOf(uiRaw, PluginId, "block", "hello");
 			Warn("同一 (plugin,kind,id) 在 plugins_ui 里只有一行(多于一行 = 前端可能选错)", dup.Length <= 1, string.Join(" | ", dup));
 
-			// 6) 布局里能用:内容工厂返回插件自己的控件(两条都验:工厂本体 + 宿主真走的口子)
+			// 6) 布局里能用:内容工厂返回扩展自己的控件(两条都验:工厂本体 + 宿主真走的口子)
 			object made = BuildBlock(provider, BlockRef, out buildErr);
 			string madeText = Text(made);
-			Check("内容工厂把 " + BlockRef + " 解析成插件控件(含「" + BlockPlugin.BlockText + "」)",
+			Check("内容工厂把 " + BlockRef + " 解析成扩展控件(含「" + BlockPlugin.BlockText + "」)",
 				madeText.IndexOf(BlockPlugin.BlockText, StringComparison.Ordinal) >= 0,
 				Describe(made) + (buildErr == null ? "" : " 工厂异常=" + buildErr.GetType().Name + ": " + buildErr.Message));
-			Check("该控件不是「插件区块不可用」占位", madeText.IndexOf(unavailable, StringComparison.Ordinal) < 0, madeText.Trim());
+			Check("该控件不是「扩展区块不可用」占位", madeText.IndexOf(unavailable, StringComparison.Ordinal) < 0, madeText.Trim());
 			object hostMade = LayoutContentRegistry.Build(BlockRef, "launch");
-			Check("宿主真走的口子 LayoutContentRegistry.Build(" + BlockRef + ") 也拿到插件控件",
+			Check("宿主真走的口子 LayoutContentRegistry.Build(" + BlockRef + ") 也拿到扩展控件",
 				Text(hostMade).IndexOf(BlockPlugin.BlockText, StringComparison.Ordinal) >= 0,
 				Describe(hostMade) + " 文字=" + OneLine(Text(hostMade)));
 
@@ -165,7 +165,7 @@ internal static class Program
 					"a=" + ((a == null) ? "<null>" : a.GetType().Name) + " b=" + ((b == null) ? "<null>" : b.GetType().Name));
 			}
 
-			// 8) 停用插件:条目消失 + RPC 行消失 + 块保留但回到不可用
+			// 8) 停用扩展:条目消失 + RPC 行消失 + 块保留但回到不可用
 			PluginManager.Instance.SetEnabled(PluginId, false);
 			bool gone = false;
 			DateTime deadline2 = DateTime.UtcNow.AddSeconds(20.0);
@@ -185,7 +185,7 @@ internal static class Program
 
 			object made2 = BuildBlock(provider, BlockRef, out buildErr);
 			string made2Text = Text(made2);
-			Check("停用后同一块 id 不再是插件控件(块保留、不删数据)",
+			Check("停用后同一块 id 不再是扩展控件(块保留、不删数据)",
 				made2Text.IndexOf(BlockPlugin.BlockText, StringComparison.Ordinal) < 0,
 				Describe(made2) + " 文字=" + OneLine(made2Text) + (buildErr == null ? "" : " 工厂异常=" + buildErr.GetType().Name + ": " + buildErr.Message));
 			Warn("停用后同一块 id 走「" + unavailable + "」占位(需 App 资源字典,独立驱动下可能报 " + (buildErr == null ? "无异常" : buildErr.GetType().Name) + ")",

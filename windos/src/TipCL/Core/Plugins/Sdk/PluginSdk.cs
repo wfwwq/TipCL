@@ -3,24 +3,24 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
 
-// .NET 插件 SDK（DESIGN §3.2）。插件引用 TipCL.exe 编译，实现 ITipCLPlugin。
+// .NET 扩展 SDK（DESIGN §3.2）。扩展引用 TipCL.exe 编译，实现 ITipCLPlugin。
 // 数据类型约定：JSON 对象用 TipCL.Core.PyDict（也接受 IDictionary<string, object>），数组用 List<object>，整数 long，小数 double。
 namespace TipCL.Plugins;
 
-/// <summary>.NET 插件入口：manifest 的 entryType 指向实现这个接口的类型（要有无参构造）。</summary>
+/// <summary>.NET 扩展入口：manifest 的 entryType 指向实现这个接口的类型（要有无参构造）。</summary>
 public interface ITipCLPlugin
 {
 	/// <summary>加载时调用一次。注册的东西用 <see cref="IPluginContext.Effect"/> 包起来，卸载时会逆序撤销。</summary>
 	void Apply(IPluginContext ctx);
 }
 
-/// <summary>插件的几个目录。</summary>
+/// <summary>扩展的几个目录。</summary>
 public sealed class PluginPaths
 {
-	/// <summary>插件安装目录（只读看待）。</summary>
+	/// <summary>扩展安装目录（只读看待）。</summary>
 	public string Plugin { get; set; }
 
-	/// <summary>插件自己的数据目录 plugin-data/&lt;id&gt;。</summary>
+	/// <summary>扩展自己的数据目录 plugin-data/&lt;id&gt;。</summary>
 	public string Data { get; set; }
 
 	/// <summary>缓存目录 plugin-data/&lt;id&gt;/cache。</summary>
@@ -232,7 +232,7 @@ public sealed class PluginPageSpec
 
 	public string Label { get; set; }
 
-	/// <summary>Fluent 字形（如 "\ue7fc"）或相对插件目录的图片路径。</summary>
+	/// <summary>Fluent 字形（如 "\ue7fc"）或相对扩展目录的图片路径。</summary>
 	public string Icon { get; set; }
 
 	public long Order { get; set; } = 100L;
@@ -252,7 +252,7 @@ public sealed class PluginDashCardSpec
 	public long DefaultH { get; set; } = 2L;
 }
 
-/// <summary>页面区块(<c>kind=block</c>):布局文档的 <c>pages[].blocks[]</c> 用 <c>plugin:&lt;插件&gt;:&lt;id&gt;</c> 引用它。</summary>
+/// <summary>页面区块(<c>kind=block</c>):布局文档的 <c>pages[].blocks[]</c> 用 <c>plugin:&lt;扩展&gt;:&lt;id&gt;</c> 引用它。</summary>
 public sealed class PluginBlockSpec
 {
 	/// <summary>块 id(布局文档引用用)。</summary>
@@ -278,11 +278,11 @@ public sealed class PluginAiViewSpec
 }
 
 /// <summary>
-/// PLUGIN-UI-EXT 按钮挂载点：挂在启动器某个位置（<see cref="Slot"/>，可用值见 docs/plugins/插件界面扩展API.md）的按钮。
+/// PLUGIN-UI-EXT 按钮挂载点：挂在启动器某个位置（<see cref="Slot"/>，可用值见 docs/plugins/扩展界面API.md）的按钮。
 /// </summary>
 public sealed class PluginActionSpec
 {
-	/// <summary>按钮 id（本插件内唯一）。</summary>
+	/// <summary>按钮 id（本扩展内唯一）。</summary>
 	public string Id { get; set; }
 
 	/// <summary>挂载点：titlebar、launch.actions、library.toolbar、library.card、instance.toolbar、download.toolbar、plugins.toolbar、settings.toolbar、saves.toolbar、saves.world.row、ai.input、menu.library.card、menu.plugins.card、menu.world、tray、layout。</summary>
@@ -290,7 +290,7 @@ public sealed class PluginActionSpec
 
 	public string Label { get; set; }
 
-	/// <summary>Fluent 字形（如 "\ue7fc"）或相对插件目录的图片路径。</summary>
+	/// <summary>Fluent 字形（如 "\ue7fc"）或相对扩展目录的图片路径。</summary>
 	public string Icon { get; set; }
 
 	public string Tooltip { get; set; }
@@ -304,17 +304,17 @@ public sealed class PluginActionSpec
 }
 
 /// <summary>
-/// PLUGIN-UI-EXT 插件设置：宿主原生渲染、宿主持久化。spec 用 PyDict / IDictionary&lt;string, object&gt;，形状同 Node 的 ctx.settings。
+/// PLUGIN-UI-EXT 扩展设置：宿主原生渲染、宿主持久化。spec 用 PyDict / IDictionary&lt;string, object&gt;，形状同 Node 的 ctx.settings。
 /// </summary>
 public interface IPluginSettings
 {
-	/// <summary>启动器设置页「插件设置」里的一个分组：{id, title, description?, icon?, order?, fields:[...]}。</summary>
+	/// <summary>启动器设置页「扩展设置」里的一个分组：{id, title, description?, icon?, order?, fields:[...]}。</summary>
 	IDisposable RegisterSection(object spec);
 
-	/// <summary>插件卡片「⋯ → 插件设置」打开的独立设置窗口：{title?, description?, width?, sections:[{title?, fields}] | fields}。</summary>
+	/// <summary>扩展卡片「⋯ → 扩展设置」打开的独立设置窗口：{title?, description?, width?, sections:[{title?, fields}] | fields}。</summary>
 	IDisposable RegisterPage(object spec);
 
-	/// <summary>全部当前值（含默认值；password 是明文，只给插件自己）。</summary>
+	/// <summary>全部当前值（含默认值；password 是明文，只给扩展自己）。</summary>
 	TipCL.Core.PyDict Get();
 
 	object Get(string key);
@@ -337,7 +337,7 @@ public interface IPluginUi
 
 	IDisposable RegisterDashCard(PluginDashCardSpec spec, Func<FrameworkElement> factory);
 
-	/// <summary>注册页面区块(<c>kind=block</c>):插件被禁用/卸载后块保留,界面显示「不可用」(不删用户数据)。</summary>
+	/// <summary>注册页面区块(<c>kind=block</c>):扩展被禁用/卸载后块保留,界面显示「不可用」(不删用户数据)。</summary>
 	IDisposable RegisterBlock(PluginBlockSpec spec, Func<FrameworkElement> factory);
 
 	IDisposable RegisterAiView(PluginAiViewSpec spec, Func<string, FrameworkElement> factory);
@@ -350,7 +350,7 @@ public interface IPluginUi
 	/// <summary>阻塞等用户输入；取消返回 null。</summary>
 	string Prompt(string title, string text, string placeholder = null, string @default = null);
 
-	/// <summary>插件页 id（会自动加插件前缀）或内置页 id（launch、ai…）。</summary>
+	/// <summary>扩展页 id（会自动加扩展前缀）或内置页 id（launch、ai…）。</summary>
 	void OpenPage(string page);
 
 	void OpenExternal(string url);
@@ -362,7 +362,7 @@ public interface IPluginUi
 	void UpdateAction(string id, IDictionary<string, object> patch);
 }
 
-/// <summary>插件上下文。</summary>
+/// <summary>扩展上下文。</summary>
 public interface IPluginContext
 {
 	string Id { get; }
@@ -371,7 +371,7 @@ public interface IPluginContext
 
 	IPluginLogger Logger { get; }
 
-	/// <summary>可撤销的副作用：setup 返回撤销函数，插件卸载时逆序调用。</summary>
+	/// <summary>可撤销的副作用：setup 返回撤销函数，扩展卸载时逆序调用。</summary>
 	void Effect(Func<Action> setup, string label = null);
 
 	/// <summary>= launcher.call：调用 BackendApi 的任意 RPC 方法（需要 launcher 权限）。</summary>
@@ -400,10 +400,10 @@ public interface IPluginContext
 
 	IPluginUi Ui { get; }
 
-	/// <summary>PLUGIN-UI-EXT：插件设置（设置页分组 + 独立设置窗口）。</summary>
+	/// <summary>PLUGIN-UI-EXT：扩展设置（设置页分组 + 独立设置窗口）。</summary>
 	IPluginSettings Settings { get; }
 
-	/// <summary>提供跨插件服务（只在 .NET 插件之间共享）。</summary>
+	/// <summary>提供跨扩展服务（只在 .NET 扩展之间共享）。</summary>
 	void Provide(string name, object service);
 
 	object Get(string name);

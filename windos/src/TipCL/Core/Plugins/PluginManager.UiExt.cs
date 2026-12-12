@@ -1,11 +1,11 @@
-// 插件界面扩展（PLUGIN-UI-EXT）在 PluginManager 侧的部分：按钮挂载点（kind=action 的规整 / 更新）与
-// 插件设置（kind=settingsSection / settingsPage 的登记、取值、保存、按钮点击）。
+// 扩展界面扩展（PLUGIN-UI-EXT）在 PluginManager 侧的部分：按钮挂载点（kind=action 的规整 / 更新）与
+// 扩展设置（kind=settingsSection / settingsPage 的登记、取值、保存、按钮点击）。
 //
 // · 规整与校验全部走 PluginUiExt.cs（PluginSlots / PluginSettingsSchema），这里只管存取和通知。
-// · 设置值存 plugins.json 的 PluginRecord.Settings；password 字段例外，存插件自己的 SecretStore
+// · 设置值存 plugins.json 的 PluginRecord.Settings；password 字段例外，存扩展自己的 SecretStore
 //   （名字 settings:<key>），和 secret 配置项（config:<key>）同一口径，plugins.json 里不落明文。
-// · 通知：Node 插件走 plugin.settingsChanged / plugin.settingsButton（宿主 host.mjs 转成 ctx.settings 的回调），
-//   .NET 插件走 Publish("settings.changed" / "settings.button")。
+// · 通知：Node 扩展走 plugin.settingsChanged / plugin.settingsButton（宿主 host.mjs 转成 ctx.settings 的回调），
+//   .NET 扩展走 Publish("settings.changed" / "settings.button")。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -77,7 +77,7 @@ public sealed partial class PluginManager
 		EmitUiChanged();
 	}
 
-	/// <summary>某个 slot 上全部运行中插件的按钮（已过滤 visible:false），按 order、插件 id、按钮 id 排序。</summary>
+	/// <summary>某个 slot 上全部运行中扩展的按钮（已过滤 visible:false），按 order、扩展 id、按钮 id 排序。</summary>
 	public List<UiContribution> ActionsForSlot(string slot)
 	{
 		List<UiContribution> list;
@@ -94,7 +94,7 @@ public sealed partial class PluginManager
 
 	// ───────────────────────────── 设置（settingsSection / settingsPage） ─────────────────────────────
 
-	/// <summary>插件已登记的设置 spec（已规整）。kind 为空 = section 与 page 都要。</summary>
+	/// <summary>扩展已登记的设置 spec（已规整）。kind 为空 = section 与 page 都要。</summary>
 	public List<PyDict> SettingsSpecs(string plugin, string kind = null)
 	{
 		lock (_ui)
@@ -105,7 +105,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>当前设置值（明文，给插件自己）：默认值 ← plugins.json 已存值 ← SecretStore 里的 password 字段。</summary>
+	/// <summary>当前设置值（明文，给扩展自己）：默认值 ← plugins.json 已存值 ← SecretStore 里的 password 字段。</summary>
 	public PyDict SettingsValues(string plugin)
 	{
 		PluginInstance p = Require(plugin);
@@ -137,7 +137,7 @@ public sealed partial class PluginManager
 
 	/// <summary>
 	/// 保存设置值。<paramref name="fromUi"/>=true（设置界面）时 key 必须是已声明的有值字段，disabled 字段不许改，
-	/// password 收到占位值视为「不修改」；插件自己调 settings.set 时允许存未声明的 key（隐藏值），值为 null 表示删除。
+	/// password 收到占位值视为「不修改」；扩展自己调 settings.set 时允许存未声明的 key（隐藏值），值为 null 表示删除。
 	/// 返回保存后的明文值。
 	/// </summary>
 	public PyDict SetSettings(string plugin, PyDict changes, bool fromUi)
@@ -216,7 +216,7 @@ public sealed partial class PluginManager
 		{
 			if (p.Secrets == null)
 			{
-				throw new PluginRpcException("unsupported", "插件没有密钥存储，不能保存 password 字段");
+				throw new PluginRpcException("unsupported", "扩展没有密钥存储，不能保存 password 字段");
 			}
 			foreach (KeyValuePair<string, object> kv3 in secrets)
 			{
@@ -251,7 +251,7 @@ public sealed partial class PluginManager
 	}
 
 	/// <summary>
-	/// 设置页「插件设置」导航用：全部运行中插件登记的 settingsSection，按 <see cref="PluginSettingsMenu.OrderSections"/> 排好。
+	/// 设置页「扩展设置」导航用：全部运行中扩展登记的 settingsSection，按 <see cref="PluginSettingsMenu.OrderSections"/> 排好。
 	/// 每项 {plugin, name, icon, section, values(已脱敏)}。
 	/// </summary>
 	public List<object> SettingsSectionRows()
@@ -281,7 +281,7 @@ public sealed partial class PluginManager
 		return rows;
 	}
 
-	/// <summary>启动器设置页左侧「插件设置」导航项要不要出现（有运行中插件登记了 section）。</summary>
+	/// <summary>启动器设置页左侧「扩展设置」导航项要不要出现（有运行中扩展登记了 section）。</summary>
 	public bool HasSettingsSections()
 	{
 		List<(string plugin, string kind)> kinds;
@@ -292,7 +292,7 @@ public sealed partial class PluginManager
 		return PluginSettingsMenu.ShowSettingsNav(kinds.Where(((string plugin, string kind) k) => Get(k.plugin)?.State == "running").Select(((string plugin, string kind) k) => k.kind));
 	}
 
-	/// <summary>插件卡片「⋯ → 插件设置」要不要出现。</summary>
+	/// <summary>扩展卡片「⋯ → 扩展设置」要不要出现。</summary>
 	public bool HasStandaloneSettings(string plugin)
 	{
 		PluginInstance p = Get(plugin);

@@ -78,6 +78,8 @@ public sealed partial class ExtensionPackTests
             : "https://github.com/wfwwq/TipCL/releases/download/v1.3.0/" + pack.FileName;
         Assert.Equal(expected, market.DownloadUri(pack)!.AbsoluteUri);
         Assert.Empty(calls);
+        await Assert.ThrowsAsync<InvalidDataException>(() => market.InstallAsync(pack.Id, allowDownload: false));
+        Assert.Empty(calls);
         await market.InstallAsync(pack.Id);
         Assert.Equal(expected, Assert.Single(calls).AbsoluteUri);
         Assert.False(store.Status(pack.Id).Enabled);

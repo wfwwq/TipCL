@@ -1,6 +1,8 @@
-# 时光机插件（Node，无第三方依赖）
+# 时光机扩展（Node，无第三方依赖）
 
-`plugins/examples/timemachine/` 是一个完整的 TipCL Node 插件：启动器世界行的「时光机（插件）」按钮、
+> 这是第三方 Node 扩展接口的参考实现，与扩展市场里的官方「存档时光机」功能包（`tipcl.timemachine`）不同。要直接使用官方功能，请阅读[安装说明](../../../docs/extensions/README.md)。
+
+`plugins/examples/timemachine/` 是一个完整的 TipCL Node 扩展：启动器世界行的「时光机（扩展）」按钮、
 自己的页面、快照会话、方块级 diff、按操作选择性回滚、写前整档备份、撤销、三个 AI 工具。
 存档读写与算法在 `lib/`（上一版纯逻辑引擎），宿主接线在 `index.mjs` + `lib/host/`，页面在 `web/`。
 
@@ -48,13 +50,13 @@ e2e/run.mjs             真宿主端到端验收（见下）
 ```bash
 cd plugins/examples/timemachine
 node --test                 # 纯逻辑层单测（真实 LZ4 存档用例找不到会 skip）
-node e2e/run.mjs            # 真 Node 宿主 + 真插件 + 真实 26.3 LZ4 存档副本
+node e2e/run.mjs            # 真 Node 宿主 + 真扩展 + 真实 26.3 LZ4 存档副本
 TM_E2E_KEEP=1 node e2e/run.mjs    # 保留临时目录（存档副本、备份、日志）
 TM_E2E_SERVE=1 node e2e/run.mjs   # 跑完后保持宿主运行并打印页面 URL
 ```
 
 `e2e/run.mjs` 会启动 `src/TipCL.Core/Resources/plugin-host/host.mjs`（私有 `TIPCL_HOME`），
-加载本插件，按协议代答 C# 宿主侧，然后在 `tm3` 存档副本上走：
+加载本扩展，按协议代答 C# 宿主侧，然后在 `tm3` 存档副本上走：
 
 动作点击 → 页面 URL → 快照 → 建房 100 块 + 收 24 株小麦 → diff 聚成
 `建造 · 橡木木板为主 · 100 块` / `农田 · 小麦 · 24 块` → 预览 → 拒绝无 `confirm` 的回滚 →
@@ -92,16 +94,16 @@ TM_E2E_SERVE=1 node e2e/run.mjs   # 跑完后保持宿主运行并打印页面 U
 - 回滚写回时区域文件重排扇区并原子替换；原来 LZ4 的区块按参考实现改写为 zlib（类型 2），
   避免我们还没有 LZ4 压缩器的问题。
 
-## 宿主缺口（本仓库已修，留档说明为什么插件里还有兜底代码）
+## 宿主缺口（本仓库已修，留档说明为什么扩展里还有兜底代码）
 
 - ~~`tools.register` 丢 `sideEffect`/`affectedPaths`~~：宿主已转发（host-plugin 组装 spec 时带上），
-  e2e 断言“丢失数 = 0”。插件里的 `sideEffect: 'read' | 'write_local'` 现在真的生效：
+  e2e 断言“丢失数 = 0”。扩展里的 `sideEffect: 'read' | 'write_local'` 现在真的生效：
   两个读工具不再要求确认，写工具仍走确认。
 - ~~`ui.openPage` 命中无 URL 的 manifest 静态页~~：`PluginUiBackend.OpenPage` 现在跳过打不开的贡献，
-  优先打开带 viewUrl 的那条。插件里“openPage 失败就 openExternal(viewUrl)”的兜底保留 ——
+  优先打开带 viewUrl 的那条。扩展里“openPage 失败就 openExternal(viewUrl)”的兜底保留 ——
   用户自己装了旧宿主时仍然可用。
 - 回滚是同步写盘，用户点任务取消不会中断当前区域文件写入；宿主会把任务标成失败，
-  插件在本次写入结束后收尾。没有做“可中断”的假进度条。
+  扩展在本次写入结束后收尾。没有做“可中断”的假进度条。
 
 ## 与 C# 参考实现的关系
 

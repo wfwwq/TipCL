@@ -65,7 +65,7 @@ internal static class WebViewSmoke
         try
         {
             Console.WriteLine($"--webview-smoke: 打开 {options.Url}（{options.Width}x{options.Height}）");
-            WebView.WebKitPage page = win.ShowEmbeddedWebView("插件网页（WebView smoke）", options.Url);
+            WebView.WebKitPage page = win.ShowEmbeddedWebView("扩展网页（WebView smoke）", options.Url);
 
             // 等 WebKit 的 WEBKIT-DONE;超时上限 = settle + 10s,避免数据 URL 还没提交就截图
             int loadTimeout = Math.Max(1000, options.SettleMs) + 10000;

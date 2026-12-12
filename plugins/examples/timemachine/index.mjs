@@ -1,7 +1,7 @@
-// 时光机插件 · 宿主入口。
+// 时光机扩展 · 宿主入口。
 //
 // 这里只做「宿主能力接线」：
-//   · 世界行动作（ui.action 定向事件）→ 登记存档 → 打开插件页面；
+//   · 世界行动作（ui.action 定向事件）→ 登记存档 → 打开扩展页面；
 //   · game.exited → 自动给刚退出的世界拍快照；
 //   · app.ready → 清理上次中断的回滚记录（有 tasks 服务时顺便收掉残留任务）；
 //   · 三个 AI 工具（列会话 / 预览回滚 / 执行回滚，写操作必须先预览再 confirm）；
@@ -187,7 +187,7 @@ export async function apply(ctx) {
       return 'openPage';
     } catch (err) {
       // 主线宿主按 id 找到的是 manifest 静态页（没有 url），分发给不出可打开目标；
-      // Linux 本来就是用浏览器承载插件页，退回 viewUrl 是等价且真实可用的一条路。
+      // Linux 本来就是用浏览器承载扩展页，退回 viewUrl 是等价且真实可用的一条路。
       ctx.logger.warn(`ui.openPage 不可用（${err?.code ?? err?.message}），改用浏览器打开视图 URL`);
       try {
         await ctx.ui.openExternal(ctx.ui.viewUrl(PAGE_ID, 'page', PAGE_ID));
@@ -294,9 +294,9 @@ export async function apply(ctx) {
     if (!rec) return;
     const kindLabel = rec.kind === 'rollback' ? '回滚' : (rec.kind ?? '写操作');
     ctx.logger.warn(`app.ready：上次${kindLabel}没有正常结束（${new Date(rec.at ?? Date.now()).toISOString()}），已清理中断记录；存档没有自动改动`);
-    // 任务条的生命周期归宿主：插件退出/崩溃时宿主会把没结束的任务标成失败，
-    // 任务列表里用户点取消走 tasks.cancel 定向事件。插件这边能对账的只有自己的中断记录。
-    ctx.logger.info('app.ready：只清理插件自己的中断记录（未结束的任务条由宿主负责收尾）');
+    // 任务条的生命周期归宿主：扩展退出/崩溃时宿主会把没结束的任务标成失败，
+    // 任务列表里用户点取消走 tasks.cancel 定向事件。扩展这边能对账的只有自己的中断记录。
+    ctx.logger.info('app.ready：只清理扩展自己的中断记录（未结束的任务条由宿主负责收尾）');
   });
 
   // ── AI 工具 ───────────────────────────────────────────────────────────
@@ -304,7 +304,7 @@ export async function apply(ctx) {
   function toolWorld(args) {
     const world = args?.world ? service.findWorld(args.world) : service.lastWorld();
     if (!world) {
-      return { error: '还没有登记过任何存档。先在启动器的存档管理里点世界行上的「时光机（插件）」，或调用 /api/timemachine/open 登记世界目录。' };
+      return { error: '还没有登记过任何存档。先在启动器的存档管理里点世界行上的「时光机（扩展）」，或调用 /api/timemachine/open 登记世界目录。' };
     }
     return { world };
   }

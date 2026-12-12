@@ -12,7 +12,7 @@ using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>一个已发现的插件（已安装或开发者链接）。</summary>
+/// <summary>一个已发现的扩展（已安装或开发者链接）。</summary>
 public sealed class PluginInstance
 {
 	public string Id;
@@ -33,10 +33,10 @@ public sealed class PluginInstance
 
 	public Timer ReloadTimer;
 
-	/// <summary>.NET 插件的上下文（类型是 DotNetPluginContext，这里存 object 以免非 Windows 测试加载 WPF 类型）。</summary>
+	/// <summary>.NET 扩展的上下文（类型是 DotNetPluginContext，这里存 object 以免非 Windows 测试加载 WPF 类型）。</summary>
 	public object DotNetContext;
 
-	/// <summary>.NET 插件这次进程里是否加载过（卸载/更新要重启才生效）。</summary>
+	/// <summary>.NET 扩展这次进程里是否加载过（卸载/更新要重启才生效）。</summary>
 	public bool DotNetLoaded;
 
 	/// <summary>市场上有更高版本时的版本号。</summary>
@@ -50,7 +50,7 @@ public sealed class PluginInstance
 	public bool IsDotnet => Manifest != null && Manifest.IsDotnet;
 }
 
-/// <summary>插件 UI 贡献（ui.register / manifest contributes）。</summary>
+/// <summary>扩展 UI 贡献（ui.register / manifest contributes）。</summary>
 public sealed class UiContribution
 {
 	public string Plugin;
@@ -66,7 +66,7 @@ public sealed class UiContribution
 }
 
 /// <summary>
-/// 插件系统中枢：发现、启停、加载顺序、Node 宿主、事件转发、UI 贡献、确认请求。
+/// 扩展系统中枢：发现、启停、加载顺序、Node 宿主、事件转发、UI 贡献、确认请求。
 /// 单例 <see cref="Instance"/>，由 <see cref="StartGlobal"/> 在内核启动后（后台）创建。
 /// </summary>
 public sealed partial class PluginManager
@@ -124,7 +124,7 @@ public sealed partial class PluginManager
 
 	private string _nodeTaskId;
 
-	/// <summary>.NET 插件的事件处理：(plugin, topic, data)。</summary>
+	/// <summary>.NET 扩展的事件处理：(plugin, topic, data)。</summary>
 	internal Action<string, string, object> DotNetEventSink;
 
 	public PluginManager(BackendApi backend, EventBus bus, PluginDirs dirs = null)
@@ -183,7 +183,7 @@ public sealed partial class PluginManager
 				}
 				catch (Exception ex)
 				{
-					m.LogHost("插件系统启动失败：" + ex);
+					m.LogHost("扩展系统启动失败：" + ex);
 				}
 			})
 			{
@@ -195,7 +195,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>发现 + 按依赖顺序加载全部已启用插件，然后后台检查更新。</summary>
+	/// <summary>发现 + 按依赖顺序加载全部已启用扩展，然后后台检查更新。</summary>
 	public void StartAll()
 	{
 		StartBusBridge();
@@ -222,7 +222,7 @@ public sealed partial class PluginManager
 		});
 	}
 
-	/// <summary>App 退出：卸载全部插件，关 Node 宿主。</summary>
+	/// <summary>App 退出：卸载全部扩展，关 Node 宿主。</summary>
 	public void Shutdown(TimeSpan timeout)
 	{
 		if (_shuttingDown)
@@ -281,10 +281,10 @@ public sealed partial class PluginManager
 
 	public PluginInstance Require(string id)
 	{
-		return Get(id) ?? throw new ValueError("没有这个插件：" + id);
+		return Get(id) ?? throw new ValueError("没有这个扩展：" + id);
 	}
 
-	/// <summary>扫描 plugins.json 和 plugins/ 目录，读清单。plugins/ 里有但 plugins.json 没记录的，记为本地插件（默认停用）。</summary>
+	/// <summary>扫描 plugins.json 和 plugins/ 目录，读清单。plugins/ 里有但 plugins.json 没记录的，记为本地扩展（默认停用）。</summary>
 	public void Discover()
 	{
 		State.Load();
@@ -401,7 +401,7 @@ public sealed partial class PluginManager
 	// ───────────────────────────── 加载顺序 ─────────────────────────────
 
 	/// <summary>
-	/// 计算加载顺序（依赖在前）。必需依赖缺失/停用/版本不符或循环依赖的插件放进 errors。
+	/// 计算加载顺序（依赖在前）。必需依赖缺失/停用/版本不符或循环依赖的扩展放进 errors。
 	/// 纯函数，测试用：输入 id → (manifest, enabled)。
 	/// </summary>
 	public static List<string> LoadOrder(Dictionary<string, (PluginManifest manifest, bool enabled)> all, Dictionary<string, string> errors)
@@ -435,19 +435,19 @@ public sealed partial class PluginManager
 			{
 				if (!all.TryGetValue(dep.Key, out (PluginManifest manifest, bool enabled) d) || d.manifest == null)
 				{
-					errors[id] = "缺少依赖插件：" + dep.Key + " " + dep.Value;
+					errors[id] = "缺少依赖扩展：" + dep.Key + " " + dep.Value;
 					ok = false;
 					break;
 				}
 				if (!d.enabled)
 				{
-					errors[id] = "依赖插件未启用：" + dep.Key;
+					errors[id] = "依赖扩展未启用：" + dep.Key;
 					ok = false;
 					break;
 				}
 				if (!SemVer.Satisfies(d.manifest.Version, dep.Value))
 				{
-					errors[id] = "依赖插件版本不符：需要 " + dep.Key + " " + dep.Value + "，已装 " + d.manifest.Version;
+					errors[id] = "依赖扩展版本不符：需要 " + dep.Key + " " + dep.Value + "，已装 " + d.manifest.Version;
 					ok = false;
 					break;
 				}
@@ -455,7 +455,7 @@ public sealed partial class PluginManager
 				{
 					if (!errors.ContainsKey(id))
 					{
-						errors[id] = "依赖插件 " + dep.Key + " 无法加载";
+						errors[id] = "依赖扩展 " + dep.Key + " 无法加载";
 					}
 					ok = false;
 					break;
@@ -484,7 +484,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>加载全部已启用插件（Node 插件需要时先起宿主）。</summary>
+	/// <summary>加载全部已启用扩展（Node 扩展需要时先起宿主）。</summary>
 	public void LoadEnabled()
 	{
 		lock (_loadLock)
@@ -567,7 +567,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>保证宿主在跑，然后按顺序加载这些 Node 插件。宿主没在跑时启动（可能要先下载 Node，作为后台任务）。</summary>
+	/// <summary>保证宿主在跑，然后按顺序加载这些 Node 扩展。宿主没在跑时启动（可能要先下载 Node，作为后台任务）。</summary>
 	private void EnsureHostAndLoad(List<PluginInstance> nodes)
 	{
 		if (HostRunning)
@@ -597,7 +597,7 @@ public sealed partial class PluginManager
 				}
 				_hostState = "downloading";
 			}
-			_nodeTaskId = Backend.StartTask(I18nCore.Tr("下载插件运行时（Node.js）"), delegate(TaskContext ctx)
+			_nodeTaskId = Backend.StartTask(I18nCore.Tr("下载扩展运行时（Node.js）"), delegate(TaskContext ctx)
 			{
 				try
 				{
@@ -615,9 +615,9 @@ public sealed partial class PluginManager
 				{
 					_hostState = "stopped";
 				}
-				// 下载完重新走一遍：宿主起来后加载当前所有该加载的 Node 插件
+				// 下载完重新走一遍：宿主起来后加载当前所有该加载的 Node 扩展
 				LoadEnabled();
-				return I18nCore.Tr("插件运行时已就绪");
+				return I18nCore.Tr("扩展运行时已就绪");
 			});
 			return;
 		}
@@ -646,7 +646,7 @@ public sealed partial class PluginManager
 		EmitChanged();
 	}
 
-	/// <summary>页面令牌 = HMAC-SHA256(key=宿主令牌, 插件 id) 的前 32 位十六进制（Node 宿主用同样算法校验）。</summary>
+	/// <summary>页面令牌 = HMAC-SHA256(key=宿主令牌, 扩展 id) 的前 32 位十六进制（Node 宿主用同样算法校验）。</summary>
 	public static string PageTokenFor(string hostToken, string pluginId)
 	{
 		using HMACSHA256 h = new HMACSHA256(Encoding.UTF8.GetBytes(hostToken ?? ""));
@@ -776,7 +776,7 @@ public sealed partial class PluginManager
 		}
 		if (!_restart.RecordCrash())
 		{
-			SetHostError(I18nCore.Tr("Node 宿主 30 秒内崩溃超过 3 次，已停止。请查看插件日志。"));
+			SetHostError(I18nCore.Tr("Node 宿主 30 秒内崩溃超过 3 次，已停止。请查看扩展日志。"));
 			return;
 		}
 		foreach (PluginInstance p3 in nodes)
@@ -829,7 +829,7 @@ public sealed partial class PluginManager
 		LoadEnabled();
 	}
 
-	// ───────────────────────────── 单个插件加载 / 卸载 ─────────────────────────────
+	// ───────────────────────────── 单个扩展加载 / 卸载 ─────────────────────────────
 
 	public PyDict EffectiveConfig(PluginInstance p)
 	{
@@ -933,7 +933,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>撤销插件在 TipCL 侧的全部登记（工具、预设、钩子、UI、订阅、LLM 请求）。</summary>
+	/// <summary>撤销扩展在 TipCL 侧的全部登记（工具、预设、钩子、UI、订阅、LLM 请求）。</summary>
 	public void ClearRegistrations(string id, bool keepManifest)
 	{
 		PluginTools.UnregisterPlugin(id);
@@ -977,7 +977,7 @@ public sealed partial class PluginManager
 		SetState(p, "stopped", "");
 	}
 
-	/// <summary>停止插件（不改启用状态）。.NET 插件只能标记“重启后生效”。</summary>
+	/// <summary>停止扩展（不改启用状态）。.NET 扩展只能标记“重启后生效”。</summary>
 	public void Unload(string id)
 	{
 		PluginInstance p = Require(id);
@@ -991,11 +991,11 @@ public sealed partial class PluginManager
 			return;
 		}
 		UnloadNode(p);
-		// 停掉依赖它的插件
+		// 停掉依赖它的扩展
 		foreach (PluginInstance dep in Snapshot().Where((PluginInstance x) => x.Manifest != null && x.Manifest.Dependencies.ContainsKey(id) && x.State == "running"))
 		{
 			Unload(dep.Id);
-			SetState(dep, "error", "依赖插件 " + id + " 已停止");
+			SetState(dep, "error", "依赖扩展 " + id + " 已停止");
 		}
 		EmitChanged();
 	}
@@ -1044,7 +1044,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	// ───────────────────────────── .NET 插件 ─────────────────────────────
+	// ───────────────────────────── .NET 扩展 ─────────────────────────────
 
 	private void LoadDotNet(PluginInstance p)
 	{
@@ -1066,11 +1066,11 @@ public sealed partial class PluginManager
 		catch (Exception ex)
 		{
 			ClearRegistrations(p.Id, keepManifest: false);
-			SetState(p, "error", ".NET 插件加载失败：" + ((ex.InnerException != null) ? ex.InnerException.Message : ex.Message));
+			SetState(p, "error", ".NET 扩展加载失败：" + ((ex.InnerException != null) ? ex.InnerException.Message : ex.Message));
 		}
 	}
 
-	// 单独的不内联方法：只有真的有 .NET 插件时才会去加载 WPF 相关类型
+	// 单独的不内联方法：只有真的有 .NET 扩展时才会去加载 WPF 相关类型
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void DotNetLoad(PluginInstance p)
 	{
@@ -1329,7 +1329,7 @@ public sealed partial class PluginManager
 		return "http://127.0.0.1:" + h.WebPort + "/__tipcl/view/" + Uri.EscapeDataString(plugin) + "/" + Uri.EscapeDataString(view) + "?k=" + PageToken(plugin);
 	}
 
-	/// <summary>plugins_ui()：全部运行中插件的 UI 贡献（含 .NET 原生入口，native:true）。</summary>
+	/// <summary>plugins_ui()：全部运行中扩展的 UI 贡献（含 .NET 原生入口，native:true）。</summary>
 	public List<object> UiRows()
 	{
 		List<UiContribution> list;
@@ -1360,15 +1360,15 @@ public sealed partial class PluginManager
 
 	/// <summary>
 	/// 同一个 <c>(plugin, kind, id)</c> 只留一行,**native 行优先**。为什么需要:manifest 的
-	/// <c>contributes.&lt;kind&gt;</c> 声明与 .NET 插件的运行时 <c>ctx.Ui.Register*</c> 会为**同一个入口**
+	/// <c>contributes.&lt;kind&gt;</c> 声明与 .NET 扩展的运行时 <c>ctx.Ui.Register*</c> 会为**同一个入口**
 	/// 各产生一行(前者在 <see cref="UiRows"/> 里 <c>native:false</c>,后者在 <see cref="NativeUiRows"/> 里
 	/// <c>native:true</c>)。前端 <c>PluginUi.Find</c> 是 <c>FirstOrDefault</c>,拿到非 native 那一行就会去等
-	/// WebView 地址(<c>url:""</c>)⇒ 显示「插件页面还没准备好」,**原生控件永远渲染不出来**。
-	/// 契约(<c>docs/plugins/DESIGN.md</c> §10 <c>plugins_ui</c>)只描述「.NET 插件的原生界面行上
+	/// WebView 地址(<c>url:""</c>)⇒ 显示「扩展页面还没准备好」,**原生控件永远渲染不出来**。
+	/// 契约(<c>docs/plugins/DESIGN.md</c> §10 <c>plugins_ui</c>)只描述「.NET 扩展的原生界面行上
 	/// <c>native:true</c>、<c>url:""</c>」,重复行不在契约里 ⇒ 在这里收敛成一行。
-	/// 为什么键里**必须**带 plugin:两个不同插件各自贡献一个同 id 的块是合法的,而前端查的是
+	/// 为什么键里**必须**带 plugin:两个不同扩展各自贡献一个同 id 的块是合法的,而前端查的是
 	/// <c>(plugin, kind, id)</c>、行的身份字段是 <c>key = "plugin:&lt;plugin&gt;/&lt;id&gt;"</c>;
-	/// 只按 <c>(kind, id)</c> 去重会把 B 插件的块当成 A 插件的重复行**吞掉**。
+	/// 只按 <c>(kind, id)</c> 去重会把 B 扩展的块当成 A 扩展的重复行**吞掉**。
 	/// 顺序按首次出现的位置,替换成 native 行时不动位置。
 	/// **public** 是刻意的:仓库没有 <c>InternalsVisibleTo</c>,net8 单测宿主(不同程序集)要能直接钉住这条规则
 	/// (与 <c>WidgetCommon</c> 那批"给测试直接验证的门禁"同一口径)。
@@ -1406,7 +1406,7 @@ public sealed partial class PluginManager
 		return rows;
 	}
 
-	/// <summary>图标：Fluent 字形原样；相对插件目录的图片转 data URL（≤256KB）；http(s) 原样。</summary>
+	/// <summary>图标：Fluent 字形原样；相对扩展目录的图片转 data URL（≤256KB）；http(s) 原样。</summary>
 	public string IconOf(PluginInstance p, string icon)
 	{
 		if (string.IsNullOrEmpty(icon))
@@ -1459,7 +1459,7 @@ public sealed partial class PluginManager
 		return PluginPermissions.Launcher;
 	}
 
-	/// <summary>启动器事件名 → 插件 topic。</summary>
+	/// <summary>启动器事件名 → 扩展 topic。</summary>
 	public static string MapBusTopic(string ev)
 	{
 		switch (ev)
@@ -1517,8 +1517,8 @@ public sealed partial class PluginManager
 	}
 
 	/// <summary>
-	/// 把事件发给订阅了的插件：Node 插件合成一条 <c>event</c> 通知（params.plugins 列出收件插件），.NET 插件直接回调。
-	/// only 不为空时只发给这个插件（credentials.updated / config.changed，无需订阅）。
+	/// 把事件发给订阅了的扩展：Node 扩展合成一条 <c>event</c> 通知（params.plugins 列出收件扩展），.NET 扩展直接回调。
+	/// only 不为空时只发给这个扩展（credentials.updated / config.changed，无需订阅）。
 	/// </summary>
 	public void Publish(string topic, object data, string only = null)
 	{
@@ -1589,7 +1589,7 @@ public sealed partial class PluginManager
 		}
 	}
 
-	/// <summary>有没有插件订阅了这个 topic（game.log 这种高频事件先问一下）。</summary>
+	/// <summary>有没有扩展订阅了这个 topic（game.log 这种高频事件先问一下）。</summary>
 	public bool AnySubscriber(string topic)
 	{
 		foreach (PluginInstance p in Snapshot())
@@ -1609,7 +1609,7 @@ public sealed partial class PluginManager
 		return false;
 	}
 
-	/// <summary>从 EventBus 读启动器事件转给插件（ai.event 不走这里，见 <see cref="OnChatEvent"/>）。</summary>
+	/// <summary>从 EventBus 读启动器事件转给扩展（ai.event 不走这里，见 <see cref="OnChatEvent"/>）。</summary>
 	private void StartBusBridge()
 	{
 		if (_busThread != null)
@@ -1733,7 +1733,7 @@ public sealed partial class PluginManager
 			{
 			}
 		}
-		// Node 宿主自己由 plugin.configChanged 产生 config.changed，这里只给 .NET 插件发，免得重复
+		// Node 宿主自己由 plugin.configChanged 产生 config.changed，这里只给 .NET 扩展发，免得重复
 		if (p.IsDotnet)
 		{
 			Publish("config.changed", PyDict.Of("key", key, "value", v), id);
@@ -1776,7 +1776,7 @@ public sealed partial class PluginManager
 		return rows;
 	}
 
-	// ───────────────────────────── 跨插件服务（.NET） ─────────────────────────────
+	// ───────────────────────────── 跨扩展服务（.NET） ─────────────────────────────
 
 	public void Provide(string name, object service)
 	{
@@ -2032,7 +2032,7 @@ public sealed partial class PluginManager
 		return PyDict.Of("id", p.Id, "name", m?.Name ?? p.Id, "version", m?.Version ?? r.Version, "author", m?.Author ?? "", "description", m?.Description ?? "", "icon", IconOf(p, m?.Icon), "runtime", m?.Runtime ?? "", "enabled", r.Enabled, "state", p.State, "error", p.Error ?? "", "source", r.Source, "permissions", (m?.Permissions ?? new List<string>()).Cast<object>().ToList(), "granted", r.GrantedPermissions.Cast<object>().ToList(), "hasSettings", hasSettings, "devPath", r.DevPath ?? "", "updateAvailable", p.UpdateAvailable ?? "", "homepage", m?.Homepage ?? "", "installedAt", r.InstalledAt ?? "", "market", r.Market ?? "", "dir", p.Dir ?? "", "presets", AgentPresets.All().Where((AgentPreset x) => x.Plugin == p.Id).Select((AgentPreset x) => (object)x.ToInfo()).ToList(), "tools", PluginTools.All().Where((PluginToolEntry x) => x.Plugin == p.Id).Select((PluginToolEntry x) => (object)x.Name).ToList());
 	}
 
-	/// <summary>测试用：直接放进一个插件实例。</summary>
+	/// <summary>测试用：直接放进一个扩展实例。</summary>
 	internal void AddForTest(PluginInstance p)
 	{
 		lock (_lock)

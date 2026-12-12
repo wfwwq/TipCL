@@ -1,6 +1,6 @@
-// i18n:ignore-file（插件协议错误文案；界面文案不在这里）
+// i18n:ignore-file（扩展协议错误文案；界面文案不在这里）
 //
-// worlds.*（契约 §1.3）：把「存档在哪、锁没锁、游戏在不在跑」算准，插件不用自己猜目录。
+// worlds.*（契约 §1.3）：把「存档在哪、锁没锁、游戏在不在跑」算准，扩展不用自己猜目录。
 //
 // 目录口径与启动链一致：
 //   · version 给了就按版本隔离算（VersionSettings.GameDir：versions/<id>），没给就是实例根；
@@ -10,7 +10,7 @@
 //   · running 只看本启动器登记的、还活着的游戏进程（LaunchedGames）。
 //
 // 目录大小要遍历整棵存档树，大存档动辄几十万文件，所以整次调用共享 5 秒预算：到点就带着
-// 已统计的部分返回，不把插件请求（Node 宿主在等回复）拖死。遍历跑在宿主 RPC 的工作线程上，
+// 已统计的部分返回，不把扩展请求（Node 宿主在等回复）拖死。遍历跑在宿主 RPC 的工作线程上，
 // 不碰界面线程。
 using System;
 using System.Collections.Generic;
@@ -99,7 +99,7 @@ public sealed class PluginWorlds
 		return (instance, gameDir);
 	}
 
-	/// <summary>插件给的实例名必须是启动器认识的（大小写按平台习惯收敛到列表里的写法）。</summary>
+	/// <summary>扩展给的实例名必须是启动器认识的（大小写按平台习惯收敛到列表里的写法）。</summary>
 	private static string CanonicalInstance(string requested)
 	{
 		List<string> all = Instances.ListInstances().Select(Py.S).ToList();
@@ -271,7 +271,7 @@ public sealed class PluginWorlds
 
 	/// <summary>
 	/// 目录总大小。整次 worlds 调用共享一只秒表：到 5 秒就停，返回已经算出来的部分——
-	/// 存档里有几十万个 region 时，插件要的是「大概多大」，不是卡住五秒以上。
+	/// 存档里有几十万个 region 时，扩展要的是「大概多大」，不是卡住五秒以上。
 	/// </summary>
 	private static long SizeOf(string dir, Stopwatch budget)
 	{

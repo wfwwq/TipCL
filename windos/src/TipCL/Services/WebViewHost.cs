@@ -81,7 +81,7 @@ public static partial class WebViewHost
 		catch (WebView2RuntimeNotFoundException)
 		{
 			_available = false;
-			_reason = IsWin10OrLater ? I18n.L("没有安装 Microsoft Edge WebView2 运行时") : I18n.L("当前系统（Win7 / 8.1）不支持 WebView2，插件页面只能在浏览器里打开");
+			_reason = IsWin10OrLater ? I18n.L("没有安装 Microsoft Edge WebView2 运行时") : I18n.L("当前系统（Win7 / 8.1）不支持 WebView2，扩展页面只能在浏览器里打开");
 		}
 		catch (Exception ex)
 		{

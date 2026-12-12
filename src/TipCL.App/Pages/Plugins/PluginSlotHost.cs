@@ -1,7 +1,7 @@
 // PLUGIN-UI-EXT 按钮挂载点宿主（Linux/macOS 版）—— 与 Windows 版 windos/src/TipCL/Pages/Plugins/PluginSlotHost.cs 同名同语义：
 //   · 每个页面位置只插一个 PluginSlotHost(slot, context)，它自己按 PluginRuntime.ActionsForSlot(slot) 渲染按钮；
-//   · 插件启停 / 卸载 / 运行时 ui.actions.* 增删改时自动重画（订阅随可视树挂上 / 摘下，不被静态事件拽住）；
-//   · 点击只发 ui.action 定向通知（不等插件返回），context 现取、补 slot / where；异常留在插件进程里；
+//   · 扩展启停 / 卸载 / 运行时 ui.actions.* 增删改时自动重画（订阅随可视树挂上 / 摘下，不被静态事件拽住）；
+//   · 点击只发 ui.action 定向通知（不等扩展返回），context 现取、补 slot / where；异常留在扩展进程里；
 //   · 菜单类 slot（menu.* / tray）用 AppendMenu 追加 MenuItem。
 using System;
 using System.Collections.Generic;
@@ -35,7 +35,7 @@ public class PluginSlotHost : WrapPanel
     public string Slot { get; }
 
     /// <param name="slot">挂载点（PluginSlots.* 常量；老名字 launch / instance 也认）。</param>
-    /// <param name="context">点击时给插件的上下文（实例名等），每次点击现取。</param>
+    /// <param name="context">点击时给扩展的上下文（实例名等），每次点击现取。</param>
     /// <param name="iconOnly">只显示图标（标题栏这种窄位置），文字进 tooltip。</param>
     public PluginSlotHost(string slot, Func<PyDict>? context = null, bool iconOnly = false)
     {
@@ -73,7 +73,7 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮读取失败: " + ex.Message); // i18n:ignore 日志
+            AppLog.Warn("扩展按钮读取失败: " + ex.Message); // i18n:ignore 日志
             return new List<PyDict>();
         }
     }
@@ -107,7 +107,7 @@ public class PluginSlotHost : WrapPanel
         return name.Length > 0 ? name : plugin;
     }
 
-    /// <summary>tooltip：插件写的 tooltip 优先，再附上「插件：xxx」，让用户知道按钮从哪来。</summary>
+    /// <summary>tooltip：扩展写的 tooltip 优先，再附上「扩展：xxx」，让用户知道按钮从哪来。</summary>
     public static string TooltipOf(PyDict row, bool withLabel)
     {
         List<string> parts = new List<string>();
@@ -120,11 +120,11 @@ public class PluginSlotHost : WrapPanel
         {
             parts.Add(tip);
         }
-        parts.Add(I18nCore.Tr("插件：{name}").Replace("{name}", PluginName(Py.S(row.Get("plugin")))));
+        parts.Add(I18nCore.Tr("扩展：{name}").Replace("{name}", PluginName(Py.S(row.Get("plugin")))));
         return string.Join("\n", parts);
     }
 
-    /// <summary>点击：发 ui.action 定向通知，context 里补 slot / where（老插件读 where）。</summary>
+    /// <summary>点击：发 ui.action 定向通知，context 里补 slot / where（老扩展读 where）。</summary>
     public static void Invoke(PyDict row, string slot, Func<PyDict>? context)
     {
         PyDict ctx;
@@ -134,7 +134,7 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮上下文取值失败: " + ex.Message); // i18n:ignore 日志
+            AppLog.Warn("扩展按钮上下文取值失败: " + ex.Message); // i18n:ignore 日志
             ctx = new PyDict();
         }
         string s = PluginSlots.Normalize(slot);
@@ -149,11 +149,11 @@ public class PluginSlotHost : WrapPanel
         }
         catch (Exception ex)
         {
-            AppLog.Warn("插件按钮点击转发失败: " + ex.Message); // i18n:ignore 日志
+            AppLog.Warn("扩展按钮点击转发失败: " + ex.Message); // i18n:ignore 日志
         }
     }
 
-    /// <summary>单个按钮（布局编辑器的「插件按钮」组件也用它）。</summary>
+    /// <summary>单个按钮（布局编辑器的「扩展按钮」组件也用它）。</summary>
     public static Button CreateButton(PyDict row, string slot, Func<PyDict>? context, bool iconOnly = false)
     {
         PyDict r = row;
@@ -173,7 +173,7 @@ public class PluginSlotHost : WrapPanel
     private static readonly object MenuTag = new object();
 
     /// <summary>
-    /// 菜单类 slot：往 <paramref name="menu"/> 末尾追加本 slot 的插件菜单项（前面加一条分隔线）。
+    /// 菜单类 slot：往 <paramref name="menu"/> 末尾追加本 slot 的扩展菜单项（前面加一条分隔线）。
     /// 建议在菜单打开时调用；每次会先撤掉上一次追加的项。返回追加了几项。
     /// </summary>
     public static int AppendMenu(ItemsControl menu, string slot, Func<PyDict>? context)

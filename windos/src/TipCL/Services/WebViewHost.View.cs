@@ -104,7 +104,7 @@ public sealed class PluginWebView : Grid, IDisposable
 		base.Children.Clear();
 		if (string.IsNullOrEmpty(_url))
 		{
-			ShowFallback(I18n.L("插件没有提供页面地址"));
+			ShowFallback(I18n.L("扩展没有提供页面地址"));
 			return;
 		}
 		if (!WebViewHost.Available)
@@ -279,7 +279,7 @@ public sealed class PluginWebView : Grid, IDisposable
 			{
 				Reload();
 			}, "\ue72c");
-			SPanel panel = Ui.Empty("\ue7ba", I18n.L("插件页面崩溃了"), e.ProcessFailedKind.ToString());
+			SPanel panel = Ui.Empty("\ue7ba", I18n.L("扩展页面崩溃了"), e.ProcessFailedKind.ToString());
 			panel.Children.Add(reload.Center());
 			Border cover = new Border
 			{
@@ -479,7 +479,7 @@ public sealed class PluginWebView : Grid, IDisposable
 			}, "\ue896"));
 		}
 		buttons.HorizontalAlignment = HorizontalAlignment.Center;
-		SPanel panel = Ui.Empty("\ue946", I18n.L("这里没法内嵌插件页面"), reason + "\n" + I18n.L("功能不受影响：可以在系统浏览器里打开同一个页面。"));
+		SPanel panel = Ui.Empty("\ue946", I18n.L("这里没法内嵌扩展页面"), reason + "\n" + I18n.L("功能不受影响：可以在系统浏览器里打开同一个页面。"));
 		panel.Children.Add(buttons);
 		base.Children.Add(Ui.Scroll(panel));
 	}

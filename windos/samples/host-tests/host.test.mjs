@@ -14,7 +14,7 @@ const CONSUMER = join(SAMPLES_DIR, 'hello-consumer');
 const PROBE = join(SAMPLES_DIR, 'host-tests', 'fixtures', 'probe');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-describe('TipCL node plugin host', () => {
+describe('TipCL Node extension host', () => {
   /** @type {FakeTipcl} */ let t;
   let home;
   let token;
@@ -461,6 +461,6 @@ describe('TipCL node plugin host', () => {
 
   it('stdout carried only protocol lines', () => {
     // FakeTipcl JSON.parses every stdout line and would have thrown otherwise; console output went to stderr
-    assert.match(t.stderr, /^\[host\] TipCL plugin host /m);
+    assert.match(t.stderr, /^\[host\] TipCL extension host /m);
   });
 });

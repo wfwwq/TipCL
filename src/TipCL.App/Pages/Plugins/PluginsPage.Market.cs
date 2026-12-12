@@ -35,7 +35,7 @@ public sealed partial class PluginsPage
 
     private void BuildMarketChrome()
     {
-        _search = U.Input(I18nCore.Tr("搜索插件名、作者、简介"), "", 300);
+        _search = U.Input(I18nCore.Tr("搜索扩展名称、作者或简介"), "", 300);
         _search.TextChanged += delegate { RenderMarket(); };
         var refresh = U.Btn(I18nCore.Tr("刷新市场"), BtnKind.Chip, delegate { _ = LoadMarketAsync(refresh: true); }, RefreshGlyph);
         var sources = U.Btn(I18nCore.Tr("市场地址"), BtnKind.Chip, async delegate
@@ -52,8 +52,8 @@ public sealed partial class PluginsPage
         top.Add(U.H(6, U.Txt(SearchGlyph, 13, fg: "B.InkMuted").VCenter(), _search).VCenter(), 0);
         top.Add(info.VCenter().Mk(12, 0, 0, 0), 0, 1);
         top.Add(U.H(6, sources, refresh).VCenter(), 0, 2);
-        // [R32-LINMORE] 规格 §3-问题3:插件市场从「一个 ScrollViewer 套 StackPanel」改成区块宿主
-        // BlockHost("plugins:market"),三个区块 =「搜索栏」「标签」「插件列表」。
+        // [R32-LINMORE] 规格 §3-问题3:扩展市场从「一个 ScrollViewer 套 StackPanel」改成区块宿主
+        // BlockHost("plugins:market"),三个区块 =「搜索栏」「标签」「扩展列表」。
         // 间距 10 / 边距 15,4,15,16 = 原来 U.V(10,...) + Mk(15,4,15,16) 的逐值等价;
         // 注意:这里**不能**照抄 Windows 的 PadDefaultCopy(18,14,18,16) —— Windows 原来就是
         // PageBase.ScrollBody(18,14,18,16),Linux 原来是自己给的 15,4,15,16。默认(非编辑态)渲染与 Linux 旧版一致。
@@ -66,7 +66,7 @@ public sealed partial class PluginsPage
     }
 
     /// <summary>
-    /// [R32-LINMORE] 规格 §4-能力2:插件市场的出厂默认布局 —— 单列 stack,间距 10 / 边距 15,4,15,16
+    /// [R32-LINMORE] 规格 §4-能力2:扩展市场的出厂默认布局 —— 单列 stack,间距 10 / 边距 15,4,15,16
     /// (Linux 旧版页面主体的那一套值)。布局文件里还没有 plugins:market 记录时用它。
     /// </summary>
     private static PageLayoutV2 MarketDefaultPage()
@@ -85,13 +85,12 @@ public sealed partial class PluginsPage
 
     private async Task LoadMarketAsync(bool refresh)
     {
-        if (_market.Count == 0)
+        // The official catalog stays usable even if a community index is slow or offline.
+        // Background update-badge refreshes must not touch Avalonia controls.
+        if (Dispatcher.UIThread.CheckAccess())
         {
-            await Dispatcher.UIThread.InvokeAsync(delegate
-            {
-                _marketHost.Children.Clear();
-                _marketHost.Children.Add(U.Muted(I18nCore.Tr("正在读取市场……")));
-            });
+            RenderTags();
+            RenderMarket();
         }
         List<MarketItem> items = new List<MarketItem>();
         List<string> errors = new List<string>();
@@ -115,7 +114,7 @@ public sealed partial class PluginsPage
                     {
                         using var doc = JsonDocument.Parse(PyJson.Dumps(row, ensureAscii: false));
                         var mi = MarketItem.From(doc.RootElement.Clone());
-                        if (mi.Id.Length == 0) continue;
+                        if (mi.Id.Length == 0 || IsOfficialId(mi.Id)) continue;
                         list.Add(mi);
                         ents[mi.Id] = row;
                     }
@@ -130,21 +129,24 @@ public sealed partial class PluginsPage
         }
         catch (Exception ex)
         {
-            _marketLoaded = true;
-            _market.Clear();
             await Dispatcher.UIThread.InvokeAsync(delegate
             {
-                _marketHost.Children.Clear();
-                _marketHost.Children.Add(U.Empty("◇", I18nCore.Tr("插件市场打不开"), ex.Message));
+                _marketLoaded = true;
+                _market.Clear();
+                _entries.Clear();
+                RenderTags();
+                RenderMarket();
+                _marketInfo.Text = I18nCore.Tr("扩展市场打不开");
+                ToolTip.SetTip(_marketInfo, ex.Message);
             });
             return;
         }
-        _marketLoaded = true;
-        _market = items;
-        _entries.Clear();
-        foreach (var kv in entries) _entries[kv.Key] = kv.Value;
         await Dispatcher.UIThread.InvokeAsync(delegate
         {
+            _marketLoaded = true;
+            _market = items;
+            _entries.Clear();
+            foreach (var kv in entries) _entries[kv.Key] = kv.Value;
             _marketInfo.Text = errors.Count > 0 ? string.Format(I18nCore.Tr("{0} 个市场地址读取失败"), errors.Count) : "";
             ToolTip.SetTip(_marketInfo, errors.Count > 0 ? string.Join("\n", errors) : null);
             RenderTags();
@@ -158,10 +160,12 @@ public sealed partial class PluginsPage
         var tags = _market.SelectMany(m => m.Tags)
             .GroupBy(t => t)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-            .Select(g => g.Key).Take(24).ToList();
-        _tagBar.IsVisible = tags.Count > 0;
-        if (_tag.Length > 0 && !tags.Contains(_tag)) _tag = "";
+            .Select(g => g.Key).Where(CommunityTagAllowed).Take(24).ToList();
+        _tagBar.IsVisible = true;
+        if (_tag.Length > 0 && !IsSourceTag(_tag) && !tags.Contains(_tag)) _tag = "";
         AddTag("", I18nCore.Tr("全部"));
+        AddTag(OfficialTag, Tr("官方扩展"));
+        AddTag(CommunityTag, Tr("第三方扩展"));
         foreach (string t in tags) AddTag(t, t);
 
         void AddTag(string key, string text)
@@ -180,11 +184,23 @@ public sealed partial class PluginsPage
 
     private void RenderMarket()
     {
-        if (!_marketLoaded) return;
         _marketHost.Children.Clear();
-        if (_market.Count == 0)
+        string q = (_search.Text ?? "").Trim();
+        bool official = ShowMarketPacks(q);
+        if (_tag == OfficialTag)
         {
-            var empty = U.Empty("◇", I18nCore.Tr("还没有配置插件市场"), I18nCore.Tr("填一个或多个插件市场的索引地址（index.json），就能在这里浏览和安装插件。"));
+            if (!official) _marketHost.Children.Add(U.Empty("⌕", I18nCore.Tr("没有找到匹配的扩展")));
+            return;
+        }
+        if (!_marketLoaded)
+        {
+            if (!official) _marketHost.Children.Add(U.Muted(I18nCore.Tr("正在读取市场……")));
+            return;
+        }
+        if (official && _market.Count == 0) return;
+        if (_market.Count == 0 && q.Length == 0)
+        {
+            var empty = U.Empty("◇", I18nCore.Tr("还没有配置扩展市场"), I18nCore.Tr("填一个或多个扩展市场的索引地址（index.json），就能在这里浏览和安装扩展。"));
             empty.Children.Add(U.Btn(I18nCore.Tr("编辑市场地址"), BtnKind.Primary, async delegate
             {
                 var next = await PluginSettingsCard.EditIndexesDialogAsync(PluginSettingsCard.ParseIndexes(Config.CONFIG.Get(PluginMarket.SettingIndexes)));
@@ -193,18 +209,19 @@ public sealed partial class PluginsPage
             _marketHost.Children.Add(empty);
             return;
         }
-        string q = _search.Text!.Trim();
         var shown = _market
-            .Where(m => (_tag.Length == 0 || m.Tags.Contains(_tag))
+            .Where(m => (_tag.Length == 0 || _tag == CommunityTag || m.Tags.Contains(_tag))
                         && (q.Length == 0 || Contains(m.DisplayName, q) || Contains(m.Id, q) || Contains(m.Author, q) || Contains(m.Description, q)))
             .OrderByDescending(m => m.Updatable).ThenByDescending(m => m.Verified)
             .ThenByDescending(m => m.Downloads).ThenBy(m => m.DisplayName, StringComparer.CurrentCulture)
             .ToList();
         if (shown.Count == 0)
         {
-            _marketHost.Children.Add(U.Empty("⌕", _market.Count == 0 ? I18nCore.Tr("市场里还没有插件") : I18nCore.Tr("没有找到匹配的插件")));
+            if (official) return;
+            _marketHost.Children.Add(U.Empty("⌕", _market.Count == 0 ? I18nCore.Tr("市场里还没有扩展") : I18nCore.Tr("没有找到匹配的扩展")));
             return;
         }
+        _marketHost.Children.Add(U.Txt(Tr("第三方扩展"), 15, bold: true));
         foreach (MarketItem m in shown)
         {
             _marketHost.Children.Add(MarketCard(m));
@@ -321,7 +338,7 @@ public sealed partial class PluginsPage
         var actions = U.H(8, install);
         if (m.Homepage.Length > 0)
         {
-            actions.Children.Insert(0, U.Btn(I18nCore.Tr("插件主页"), BtnKind.Normal, delegate { OpenUrl(m.Homepage); }, "⌘"));
+            actions.Children.Insert(0, U.Btn(I18nCore.Tr("扩展主页"), BtnKind.Normal, delegate { OpenUrl(m.Homepage); }, "⌘"));
         }
         // 操作按钮行放滚动区外，钉在弹窗底部（WP-S11 语义）
         var dlg = new Window
@@ -422,7 +439,7 @@ public sealed partial class PluginsPage
         bool verified = Py.Truthy(entry.Get("verified"));
         if (!verified && !PluginMarket.AllowUnverified())
         {
-            bool go = await Dlg.Confirm(I18nCore.Tr("未审核的插件"),
+            bool go = await Dlg.Confirm(I18nCore.Tr("未审核的扩展"),
                 string.Format(I18nCore.Tr("「{0}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。"), m.DisplayName) +
                 I18nCore.Tr("\n\n现在打开并继续安装?"));
             if (!go) return;
@@ -438,7 +455,7 @@ public sealed partial class PluginsPage
         {
             await Task.Run(delegate
             {
-                PluginRuntime.InstallFromMarket(entry, perms, line => AppLog.Info("[插件安装] " + line));
+                PluginRuntime.InstallFromMarket(entry, perms, line => AppLog.Info("[扩展安装] " + line));
             });
         }
         catch (Exception ex)
@@ -477,10 +494,10 @@ public sealed partial class PluginsPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         });
         body.MinWidth = 420;
-        return await Dlg.Ask(I18nCore.Tr("安装插件"), body, I18nCore.Tr("允许并安装"), I18nCore.Tr("取消"), danger: perms.Contains(PluginPermissions.System) && !verified, width: 560);
+        return await Dlg.Ask(I18nCore.Tr("安装扩展"), body, I18nCore.Tr("允许并安装"), I18nCore.Tr("取消"), danger: perms.Contains(PluginPermissions.System) && !verified, width: 560);
     }
 
-    /// <summary>Node 插件自动带 system(参考版 PluginPerms.Effective 的语义)。</summary>
+    /// <summary>Node 扩展自动带 system(参考版 PluginPerms.Effective 的语义)。</summary>
     internal static List<string> EffectivePermissionsOf(IEnumerable<string> perms, string runtime, bool verified)
     {
         var list = perms.Distinct().ToList();
@@ -488,7 +505,7 @@ public sealed partial class PluginsPage
         return list;
     }
 
-    /// <summary>装完后让外壳的插件快照与顶部页签跟上。</summary>
+    /// <summary>装完后让外壳的扩展快照与顶部页签跟上。</summary>
     private void PluginUiRefresh()
     {
         (TopLevel.GetTopLevel(this) as TipCL.App.Shell.MainWindow)?.RefreshPluginUi();

@@ -6,7 +6,7 @@ using TipCL.Plugins;
 namespace DotNetBlockSample;
 
 /// <summary>
-/// 最小 .NET 原生插件(kind = <c>block</c>,DESIGN §3.2 / §4.F):
+/// 最小 .NET 原生扩展(kind = <c>block</c>,DESIGN §3.2 / §4.F):
 /// <see cref="Apply"/> 里用 <see cref="IPluginUi.RegisterBlock"/> 注册一个布局区块,
 /// 布局文档再以 <c>plugin:dotnet-block-sample:hello</c> 引用它。
 ///
@@ -15,8 +15,8 @@ namespace DotNetBlockSample;
 /// </summary>
 public sealed class BlockPlugin : ITipCLPlugin
 {
-	/// <summary>块内容里必须出现的一行字(E2E 就是按它断言"布局里拿到的是插件自己的控件")。</summary>
-	public const string BlockText = "来自 .NET 示例插件的区块";
+	/// <summary>块内容里必须出现的一行字(E2E 就是按它断言"布局里拿到的是扩展自己的控件")。</summary>
+	public const string BlockText = "来自 .NET 示例扩展的区块";
 
 	/// <summary>注册进注册表的块 id:布局里的块 id = <c>plugin:dotnet-block-sample:hello</c>。</summary>
 	public const string BlockId = "hello";

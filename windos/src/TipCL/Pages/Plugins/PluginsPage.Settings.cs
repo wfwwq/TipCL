@@ -10,7 +10,7 @@ using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
 
-// 插件设置：插件注册了 kind "settings" 视图就显示它（右上角可以切到自动表单）；
+// 扩展设置：扩展注册了 kind "settings" 视图就显示它（右上角可以切到自动表单）；
 // 否则按 manifest config（string/boolean/integer/number/enum/secret）+ contributes.credentials 自动生成表单。
 public sealed partial class PluginsPage
 {
@@ -62,12 +62,12 @@ public sealed partial class PluginsPage
 		host.Margin = new Thickness(26.0, 6.0, 26.0, 22.0);
 		host.MaxWidth = 820.0;
 		host.HorizontalAlignment = HorizontalAlignment.Left;
-		UIElement? right = (custom != null) ? Ui.Btn(I18n.L("插件设置页"), BtnKind.Chip, delegate
+		UIElement? right = (custom != null) ? Ui.Btn(I18n.L("扩展设置页"), BtnKind.Chip, delegate
 		{
 			ShowSettings(p, forceAuto: false);
 		}, "\ue8a7") : null;
 		ShowSubView(I18n.L("{0} · 设置", p.DisplayName), Ui.Scroll(host), right);
-		PageBase.Run(() => FillAutoFormAsync(p, host), I18n.L("读取插件设置失败"));
+		PageBase.Run(() => FillAutoFormAsync(p, host), I18n.L("读取扩展设置失败"));
 	}
 
 	private async Task FillAutoFormAsync(PluginInfo p, SPanel host)
@@ -83,7 +83,7 @@ public sealed partial class PluginsPage
 			// 内核只给了值：按值的类型推断
 			values = cfg;
 		}
-		SPanel cfgCard = Ui.V(2.0, Ui.Section(I18n.L("配置"), I18n.L("改完点「保存」，插件里立即生效，不用重启")));
+		SPanel cfgCard = Ui.V(2.0, Ui.Section(I18n.L("配置"), I18n.L("改完点「保存」，扩展里立即生效，不用重启")));
 		int count = 0;
 		IEnumerable<string> keys = (schema.ValueKind == JsonValueKind.Object) ? (from x in schema.EnumerateObject()
 			select x.Name) : ((values.ValueKind == JsonValueKind.Object) ? (from x in values.EnumerateObject()
@@ -108,13 +108,13 @@ public sealed partial class PluginsPage
 		}
 		if (count == 0)
 		{
-			cfgCard.Children.Add(Ui.Muted(I18n.L("这个插件没有可以配置的项。")));
+			cfgCard.Children.Add(Ui.Muted(I18n.L("这个扩展没有可以配置的项。")));
 		}
 		host.Children.Add(Ui.Card(cfgCard));
 		List<JsonElement> credList = CredItems(creds);
 		if (credList.Count > 0)
 		{
-			SPanel credCard = Ui.V(2.0, Ui.Section(I18n.L("凭据"), I18n.L("API Key 等，用 Windows 加密保存在本机，只有这个插件能读")));
+			SPanel credCard = Ui.V(2.0, Ui.Section(I18n.L("凭据"), I18n.L("API Key 等，用 Windows 加密保存在本机，只有这个扩展能读")));
 			foreach (JsonElement c in credList)
 			{
 				string name = J.Str(c, "name");

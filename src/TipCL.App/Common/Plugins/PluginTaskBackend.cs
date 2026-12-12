@@ -1,12 +1,12 @@
 // i18n:ignore-file（任务状态文案都走 I18nCore.Tr，本文件没有裸中文）
 //
 // tasks.* 的 App 侧落点：Core 的 PluginTasks 管协议与权限，这里把任务真的塞进 TaskStore，
-// 让插件任务和下载/安装任务并排显示、共用同一套进度条与取消按钮。
+// 让扩展任务和下载/安装任务并排显示、共用同一套进度条与取消按钮。
 //
 // 取消是双向的：
-//   · 用户在任务列表点取消 → 行上的 Cancel 动作 → PluginTasks.CancelFromHost → 给插件发 tasks.cancel；
-//   · 插件自己调 tasks.cancel → Cancelled 直接把行标成已取消。
-// 插件卸载/崩溃时 Core 会调 Finish(..., "插件已退出")，所以这里不需要另写崩溃路径。
+//   · 用户在任务列表点取消 → 行上的 Cancel 动作 → PluginTasks.CancelFromHost → 给扩展发 tasks.cancel；
+//   · 扩展自己调 tasks.cancel → Cancelled 直接把行标成已取消。
+// 扩展卸载/崩溃时 Core 会调 Finish(..., "扩展已退出")，所以这里不需要另写崩溃路径。
 using System;
 using System.Collections.Generic;
 using TipCL.Core;
@@ -15,14 +15,14 @@ using TipCL.Core.Plugins;
 
 namespace TipCL.App.Common.Plugins;
 
-/// <summary>把插件任务接到 <see cref="TaskStore"/>（标题、进度、取消、收尾）。</summary>
+/// <summary>把扩展任务接到 <see cref="TaskStore"/>（标题、进度、取消、收尾）。</summary>
 public sealed class PluginTaskBackend : IPluginTaskBackend
 {
     private readonly PluginTasks _host;
 
     private readonly object _gate = new();
 
-    /// <summary>taskId → 插件 id（取消时要按插件定向通知；Finish/FailPlugin 后清掉）。</summary>
+    /// <summary>taskId → 扩展 id（取消时要按扩展定向通知；Finish/FailPlugin 后清掉）。</summary>
     private readonly Dictionary<string, string> _plugins = new(StringComparer.Ordinal);
 
     public PluginTaskBackend(PluginTasks host)
@@ -37,7 +37,7 @@ public sealed class PluginTaskBackend : IPluginTaskBackend
             _plugins[taskId] = plugin;
         }
         TaskRow row = TaskStore.Add(taskId, title);
-        // 插件任务从 apply/回调里直接开始，不是排队；没给 detail 时也别显示「排队中…」。
+        // 扩展任务从 apply/回调里直接开始，不是排队；没给 detail 时也别显示「排队中…」。
         row.Status = string.IsNullOrEmpty(detail) ? I18nCore.Tr("进行中") : detail;
         row.Indeterminate = indeterminate;
         if (!indeterminate && total > 0)
@@ -99,7 +99,7 @@ public sealed class PluginTaskBackend : IPluginTaskBackend
         {
             return;
         }
-        // 插件收尾可能还要几秒（比如正在写回文件）；先让用户看到取消已经送达。
+        // 扩展收尾可能还要几秒（比如正在写回文件）；先让用户看到取消已经送达。
         row.CancelRequested = true;
         row.Status = I18nCore.Tr("取消中…");
         TaskStore.Update(row);

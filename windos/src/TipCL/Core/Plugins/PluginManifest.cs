@@ -64,7 +64,7 @@ public static class PluginPermissions
 }
 
 /// <summary>
-/// 插件清单 tipcl-plugin.json（DESIGN §2）。<see cref="Raw"/> 保留原始 JSON，给 Node 宿主和界面原样转发。
+/// 扩展清单 tipcl-plugin.json（DESIGN §2）。<see cref="Raw"/> 保留原始 JSON，给 Node 宿主和界面原样转发。
 /// </summary>
 public sealed class PluginManifest
 {
@@ -139,7 +139,7 @@ public sealed class PluginManifest
 		return id != null && IdRe.IsMatch(id) && !id.Contains("..");
 	}
 
-	/// <summary>从插件目录读清单；目录里没有清单或不合法时抛 <see cref="ValueError"/>。</summary>
+	/// <summary>从扩展目录读清单；目录里没有清单或不合法时抛 <see cref="ValueError"/>。</summary>
 	public static PluginManifest LoadDir(string dir)
 	{
 		string path = Path.Combine(dir, FileName);
@@ -178,7 +178,7 @@ public sealed class PluginManifest
 		List<string> errors = Validate(d);
 		if (errors.Count > 0)
 		{
-			throw new ValueError("插件清单有误：" + string.Join("；", errors));
+			throw new ValueError("扩展清单有误：" + string.Join("；", errors));
 		}
 		PluginManifest m = new PluginManifest
 		{
@@ -231,7 +231,7 @@ public sealed class PluginManifest
 				m.Permissions.Add(ps);
 			}
 		}
-		// Node 插件做不到沙箱：system 自动视为已声明（DESIGN §2）
+		// Node 扩展做不到沙箱：system 自动视为已声明（DESIGN §2）
 		if (m.IsNode && !m.Permissions.Contains(PluginPermissions.System))
 		{
 			m.Permissions.Add(PluginPermissions.System);
@@ -315,13 +315,13 @@ public sealed class PluginManifest
 			}
 			if (main == null && !(d.Get("client") is string))
 			{
-				e.Add("node 插件至少要有 main 或 client");
+				e.Add("node 扩展至少要有 main 或 client");
 			}
 			foreach (string rel in new[] { Py.S(d.Get("client")) }.Concat(Py.ListOr(main is string ms ? Py.L(ms) : main).Select(Py.S)))
 			{
 				if (rel.Length > 0 && !IsSafeRelPath(rel))
 				{
-					e.Add("入口路径不能跳出插件目录：" + rel);
+					e.Add("入口路径不能跳出扩展目录：" + rel);
 				}
 			}
 		}
@@ -330,11 +330,11 @@ public sealed class PluginManifest
 			string asm = Py.S(d.Get("assembly"));
 			if (asm.Length == 0 || !IsSafeRelPath(asm))
 			{
-				e.Add("dotnet 插件必须声明 assembly（插件目录内的相对路径）");
+				e.Add("dotnet 扩展必须声明 assembly（扩展目录内的相对路径）");
 			}
 			if (Py.S(d.Get("entryType")).Length == 0)
 			{
-				e.Add("dotnet 插件必须声明 entryType");
+				e.Add("dotnet 扩展必须声明 entryType");
 			}
 		}
 		foreach (object p in Py.ListOr(d.Get("permissions")))
@@ -410,7 +410,7 @@ public sealed class PluginManifest
 				string spf = Py.S(preset.Get("systemPromptFile"));
 				if (spf.Length > 0 && !IsSafeRelPath(spf))
 				{
-					e.Add("systemPromptFile 不能跳出插件目录：" + spf);
+					e.Add("systemPromptFile 不能跳出扩展目录：" + spf);
 				}
 			}
 		}

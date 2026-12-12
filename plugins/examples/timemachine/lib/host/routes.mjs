@@ -1,4 +1,4 @@
-// 插件页面 / 外部调用共用的 JSON API（ctx.connection.fetch.register）。
+// 扩展页面 / 外部调用共用的 JSON API（ctx.connection.fetch.register）。
 //
 // 页面不需要任何宿主 RPC：同一份 API 也是验收脚本和（将来的）启动器内嵌页面能直接调的。
 // 写操作只有一条路：/preview 拿令牌 → /rollback 带 confirm:true + 令牌。

@@ -22,8 +22,8 @@
 # (X11 / 字体 / ICE / SM 这一层)。下面这份是**保守的最小集合**,在 Ubuntu 24.04 上实测可装可跑;
 # 换发行版(Debian 12 / Mint 等)通常也满足,但如果目标机是极简环境,按 `ldd` 结果再补。
 #
-# 插件网页容器(M4-H P6):libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3-gi
-# 走 **Recommends 而不是 Depends** —— 启动器本身不靠它们启动,缺了只是插件网页降级到
+# 扩展网页容器(M4-H P6):libwebkit2gtk-4.1-0 + gir1.2-webkit2-4.1 + python3-gi
+# 走 **Recommends 而不是 Depends** —— 启动器本身不靠它们启动,缺了只是扩展网页降级到
 # 系统浏览器(页面上会说明原因)。放进 Depends 会让「apt 装不上 WebKit 的环境」连带装不上
 # 整个包(CI 的 verify-linux 就撞到过:镜像里 libwebkit 的传递依赖 404,dpkg 卡在 unpacked)。
 # 正常桌面环境的 apt 默认安装 Recommends,真实用户不会因此少装东西。

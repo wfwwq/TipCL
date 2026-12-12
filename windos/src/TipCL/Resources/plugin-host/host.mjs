@@ -150,7 +150,7 @@ export class PluginHost {
 
     rpc.handle('plugin.load', (p) => this.serial(async () => {
       const id = String(p?.id ?? '');
-      if (!/^[a-z0-9][a-z0-9-_.]{1,63}$/.test(id)) throw new HostError('invalid_params', `bad plugin id: ${id}`);
+      if (!/^[a-z0-9][a-z0-9-_.]{1,63}$/.test(id)) throw new HostError('invalid_params', `bad extension id: ${id}`);
       const old = this.plugins.get(id);
       if (old) { await old.unload(); this.plugins.delete(id); }
       this.sentTopics.delete(id); // re-send every topic (subscribe is additive and idempotent)
@@ -181,7 +181,7 @@ export class PluginHost {
 
     rpc.handle('tool.execute', async (p) => {
       const plugin = this.plugins.get(String(p?.plugin));
-      if (!plugin) return { content: [{ type: 'text', text: `plugin ${p?.plugin} is not loaded` }], isError: true };
+      if (!plugin) return { content: [{ type: 'text', text: `extension ${p?.plugin} is not loaded` }], isError: true };
       return plugin.executeTool(p);
     });
     rpc.on('tool.cancel', (p) => { this.toolCalls.get(String(p?.callId))?.abort.abort(new Error('cancelled')); });
@@ -196,7 +196,7 @@ export class PluginHost {
 
     rpc.on('action.invoke', (p) => { this.plugins.get(String(p?.plugin))?.onActionInvoke(p); });
 
-    // PLUGIN-UI-EXT：插件设置的值变化 / 设置按钮点击（PluginManager.UiExt.cs 发出）
+    // PLUGIN-UI-EXT：扩展设置的值变化 / 设置按钮点击（PluginManager.UiExt.cs 发出）
     rpc.on('plugin.settingsChanged', (p) => { this.plugins.get(String(p?.id))?.onSettingsChanged(p); });
     rpc.on('plugin.settingsButton', (p) => { this.plugins.get(String(p?.id))?.onSettingsButton(p); });
 
@@ -253,7 +253,7 @@ export class PluginHost {
   async start() {
     this.install();
     this.webPort = await this.web.listen(Number(process.env.TIPCL_HOST_PORT || 0));
-    emitLog(null, 'info', `TipCL plugin host ${HOST_VERSION} on node ${process.version}, web http://127.0.0.1:${this.webPort}`);
+    emitLog(null, 'info', `TipCL extension host ${HOST_VERSION} on node ${process.version}, web http://127.0.0.1:${this.webPort}`);
     try {
       const hello = await this.rpc.request('host.hello', { hostVersion: HOST_VERSION, webPort: this.webPort, pid: process.pid });
       if (hello?.lang) this.lang = hello.lang;

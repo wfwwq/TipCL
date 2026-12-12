@@ -1,7 +1,7 @@
-// i18n:ignore-file（宿主↔插件的附件错误文案）
-// 插件附件（DESIGN §4 attachments.save）：插件把字节交给宿主，宿主存进插件自己的数据目录并回路径。
+// i18n:ignore-file（宿主↔扩展的附件错误文案）
+// 扩展附件（DESIGN §4 attachments.save）：扩展把字节交给宿主，宿主存进扩展自己的数据目录并回路径。
 //
-// 落盘位置：<plugin-data>/<id>/attachments/<att_xxx>.<ext>（在 DataDir 之下，跟着插件数据一起被
+// 落盘位置：<plugin-data>/<id>/attachments/<att_xxx>.<ext>（在 DataDir 之下，跟着扩展数据一起被
 // 「卸载时删除数据」清掉；Windows 版放在 cache/attachments，Linux 版用同一数据目录下的独立子目录）。
 // 上限 20MB（与 Windows 版一致），超限 / 空 / 非 base64 一律 invalid_args，不静默截断。
 using System;

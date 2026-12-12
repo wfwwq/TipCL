@@ -222,7 +222,7 @@ public sealed class MarketItem
     }
 }
 
-/// <summary>plugins_ui() 的一项：插件的一个界面贡献。</summary>
+/// <summary>plugins_ui() 的一项：扩展的一个界面贡献。</summary>
 public sealed class UiContribution
 {
     public string Plugin = "";
@@ -232,12 +232,12 @@ public sealed class UiContribution
     public string Icon = "";
     public double Order;
 
-    /// <summary>已带 pageToken 的视图地址；.NET 插件的原生界面为空。</summary>
+    /// <summary>已带 pageToken 的视图地址；.NET 扩展的原生界面为空。</summary>
     public string Url = "";
 
     public JsonElement Spec;
 
-    /// <summary>插件+类型+id，界面缓存用的键。</summary>
+    /// <summary>扩展+类型+id，界面缓存用的键。</summary>
     public string Key => Plugin + "|" + Kind + "|" + Id;
 
     /// <summary>顶栏页签 / 页面 id：plugin:&lt;plugin&gt;:&lt;id&gt;。</summary>
@@ -278,9 +278,9 @@ public sealed class UiContribution
 }
 
 /// <summary>
-/// 插件界面贡献 kind 分发表（R3 §3.5）。Avalonia 版无 WebView2：page / aiView / overlay
+/// 扩展界面贡献 kind 分发表（R3 §3.5）。Avalonia 版无 WebView2：page / aiView / overlay
 /// 这三类网页承载面统一降级为「占位空态 + 在浏览器打开」；action / settings 一样给占位，
-/// 插件运行时（宿主、RPC 事件流）M3 落地后逐类替换成真实实现。
+/// 扩展运行时（宿主、RPC 事件流）M3 落地后逐类替换成真实实现。
 /// </summary>
 public static class UiDispatch
 {
@@ -293,7 +293,7 @@ public static class UiDispatch
             "dashCard" => I18nCore.Tr("该扩展提供了首页卡片。扩展运行时（M3）接通后显示。"),
             "action" => I18nCore.Tr("该扩展注册了动作按钮。扩展运行时（M3）接通后显示。"),
             "overlay" => I18nCore.Tr("主窗口浮层不再移植（Windows 专用的点击穿透层，R3 已标砍）。"),
-            // R32-DEGRADE-FIX:插件区块(kind = "block";块 id = plugin:<plugin>:<blockId>,
+            // R32-DEGRADE-FIX:扩展区块(kind = "block";块 id = plugin:<plugin>:<blockId>,
             // 消费方 = Pages/Layout/Widgets/PluginBlocks.cs:111 + WidgetRegistry 的内容工厂)。
             // 与 Windows 的区块口径一致:块造不出内容就显示「区块不可用」(Windows
             // LayoutEditor.cs:862「查不到内容工厂的块」用的就是这一句),不再落到兜底的「类型未知」。
@@ -321,7 +321,7 @@ public static class UiDispatch
     }
 }
 
-/// <summary>已装插件卡片 logo 底色：按 id 从固定调色板取色（与主题无关，配白字明暗都成立）。</summary>
+/// <summary>已装扩展卡片 logo 底色：按 id 从固定调色板取色（与主题无关，配白字明暗都成立）。</summary>
 public static class PluginLogo
 {
     internal static readonly string[] Palette = { "#7C5CFF", "#F59E0B", "#64748B", "#0EA5E9", "#10B981", "#E0559D" };

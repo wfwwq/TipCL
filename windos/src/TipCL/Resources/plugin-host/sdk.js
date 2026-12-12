@@ -232,7 +232,7 @@ export function createTipcl(cfg) {
       /** @param {(key: string, value: any) => void} fn */
       onChange: (fn) => hub.on('config.changed', (d) => fn(d?.key, d?.value)),
     },
-    /** PLUGIN-UI-EXT：插件设置（ctx.settings 声明的那份值；password 字段对插件自己的页面也是明文）。 */
+    /** PLUGIN-UI-EXT：扩展设置（ctx.settings 声明的那份值；password 字段对扩展自己的页面也是明文）。 */
     settings: {
       get: (key) => call('settings.get', key == null ? {} : { key: String(key) }),
       set: (key, value) => call('settings.set', (key && typeof key === 'object') ? { values: key } : { key: String(key), value }),
@@ -301,7 +301,7 @@ export async function boot(cfg) {
     },
   };
 
-  if (!cfg.client) return fail(`插件 ${cfg.plugin.id} 没有网页端模块（manifest "client"）`);
+  if (!cfg.client) return fail(`扩展 ${cfg.plugin.id} 没有网页端模块（manifest "client"）`);
   let mod;
   try {
     mod = await import(cfg.client);
@@ -316,7 +316,7 @@ export async function boot(cfg) {
     return fail(`apply() 出错：\n${err?.stack ?? err}`);
   }
   const mount = views.get(cfg.view);
-  if (!mount) return fail(`插件没有注册视图 "${cfg.view}"（已注册：${[...views.keys()].join(', ') || '无'}）`);
+  if (!mount) return fail(`扩展没有注册视图 "${cfg.view}"（已注册：${[...views.keys()].join(', ') || '无'}）`);
   let unmount;
   try {
     unmount = await mount(root, { ...(cfg.props ?? {}), kind: cfg.kind, id: cfg.id }, tipcl);

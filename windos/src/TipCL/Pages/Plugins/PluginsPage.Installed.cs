@@ -27,7 +27,7 @@ public sealed partial class PluginsPage
 		{
 			return;
 		}
-		// 后端还不支持插件时（旧桥 / 内核未就绪）不报错，只显示空列表
+		// 后端还不支持扩展时（旧桥 / 内核未就绪）不报错，只显示空列表
 		JsonElement r = await PageBase.Api.TryCallAsync<JsonElement>("plugins_list");
 		_installed = J.Items(r).Select(PluginInfo.From).Where((PluginInfo p) => p.Id.Length > 0).ToList();
 		RenderInstalled();
@@ -45,7 +45,7 @@ public sealed partial class PluginsPage
 		_installedHost.Columns = (_installed.Count == 0) ? 1 : SplitRatioStore.PageColumns("plugins", 3, 1, 6);
 		if (_installed.Count == 0)
 		{
-			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有安装插件"), I18n.L("去插件市场看看，或者把插件 zip 拖进这个页面。"));
+			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有安装扩展"), I18n.L("去扩展市场看看，或者把扩展 zip 拖进这个页面。"));
 			_installedHost.Children.Add(empty);
 			return;
 		}
@@ -55,7 +55,7 @@ public sealed partial class PluginsPage
 			_installedHost.Children.Add(InstalledCard(p));
 		}
 		// 开关启用 / 禁用后会整表重绘:以前每次都重放入场动画(卡片从透明淡入),看起来像整张卡片消失又闪回来。
-		// 只有列表里的插件变了(首次进入、安装、卸载)才播动画,同一批插件刷新状态时原地替换。
+		// 只有列表里的扩展变了(首次进入、安装、卸载)才播动画,同一批扩展刷新状态时原地替换。
 		string key = string.Join("\n", ordered.Select((PluginInfo x) => x.Id));
 		bool sameSet = key == _lastInstalledKey;
 		_lastInstalledKey = key;
@@ -82,7 +82,7 @@ public sealed partial class PluginsPage
 		};
 	}
 
-	// 效果图里每个插件 logo 底色不同：按 id 从固定调色板取色（与主题无关，配白字明暗都成立）
+	// 效果图里每个扩展 logo 底色不同：按 id 从固定调色板取色（与主题无关，配白字明暗都成立）
 	internal static readonly string[] LogoPalette = new string[6] { "#7C5CFF", "#F59E0B", "#64748B", "#0EA5E9", "#10B981", "#E0559D" };
 
 	private static Brush LogoBrush(string id)
@@ -149,14 +149,14 @@ public sealed partial class PluginsPage
 				PageBase.Run(() => StartPluginTaskAsync("plugins_install", new { id = p.Id }, p.Id, more), I18n.L("更新失败"));
 			});
 		}
-		// PLUGIN-UI-EXT：原「设置」打开的是 manifest config 自动表单 / 插件自己的 WebView 设置页，改名「配置」，
-		// 免得和下面宿主原生渲染的「插件设置」（ctx.settings.page 注册了才出现）混淆。
+		// PLUGIN-UI-EXT：原「设置」打开的是 manifest config 自动表单 / 扩展自己的 WebView 设置页，改名「配置」，
+		// 免得和下面宿主原生渲染的「扩展设置」（ctx.settings.page 注册了才出现）混淆。
 		// lead 拍板（2026-12-05）：两项 ToolTip 写清区别；哪项不可用就整项隐藏，不出现灰掉的空项。
 		MenuItem config = new MenuItem
 		{
 			Header = I18n.L("配置"),
 			Icon = Ui.Glyph("\ue713", 13.0),
-			ToolTip = I18n.L("插件声明的配置项")
+			ToolTip = I18n.L("扩展声明的配置项")
 		};
 		config.Click += delegate
 		{
@@ -165,9 +165,9 @@ public sealed partial class PluginsPage
 		menu.Items.Add(config);
 		MenuItem pluginSettings = new MenuItem
 		{
-			Header = I18n.L("插件设置"),
+			Header = I18n.L("扩展设置"),
 			Icon = Ui.Glyph("\ue70f", 13.0),
-			ToolTip = I18n.L("插件提供的设置页面")
+			ToolTip = I18n.L("扩展提供的设置页面")
 		};
 		pluginSettings.Click += delegate
 		{
@@ -176,9 +176,9 @@ public sealed partial class PluginsPage
 		menu.Items.Add(pluginSettings);
 		menu.Opened += delegate
 		{
-			// 状态可能在卡片建好之后才变（启停 / 插件刚注册），所以每次打开现查：
-			//   「配置」= manifest 有 config / credentials 或插件注册了 kind=settings 视图（内核 hasSettings）；
-			//   「插件设置」= 插件运行中且用 ctx.settings.page 注册了独立设置界面。
+			// 状态可能在卡片建好之后才变（启停 / 扩展刚注册），所以每次打开现查：
+			//   「配置」= manifest 有 config / credentials 或扩展注册了 kind=settings 视图（内核 hasSettings）；
+			//   「扩展设置」= 扩展运行中且用 ctx.settings.page 注册了独立设置界面。
 			PluginInfo cur = PluginUi.Plugin(p.Id) ?? p;
 			config.Visibility = cur.HasSettings ? Visibility.Visible : Visibility.Collapsed;
 			pluginSettings.Visibility = PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
@@ -218,7 +218,7 @@ public sealed partial class PluginsPage
 		}
 		if (p.Homepage.Length > 0)
 		{
-			AddItem(menu, I18n.L("插件主页"), "\ue8a7", delegate
+			AddItem(menu, I18n.L("扩展主页"), "\ue8a7", delegate
 			{
 				Ui.OpenUrl(p.Homepage);
 			});
@@ -244,7 +244,7 @@ public sealed partial class PluginsPage
 		}
 		if (p.State == "restart_required")
 		{
-			body.Children.Add(Ui.Small(I18n.L(".NET 插件的启用、禁用、更新和卸载要重启 TipCL 才生效")).Wrap().M(0.0, 6.0, 0.0, 0.0));
+			body.Children.Add(Ui.Small(I18n.L(".NET 扩展的启用、禁用、更新和卸载要重启 TipCL 才生效")).Wrap().M(0.0, 6.0, 0.0, 0.0));
 		}
 		ProgressBar bar = Ui.Prog();
 		bar.Height = 4.0;
@@ -319,8 +319,8 @@ public sealed partial class PluginsPage
 
 	private async Task UninstallAsync(PluginInfo p)
 	{
-		CheckBox del = Ui.Check(I18n.L("同时删除数据（插件数据目录和保存的凭据）"));
-		SPanel body = Ui.V(10.0, Ui.Muted((p.Source == "dev") ? I18n.L("取消链接后开发文件夹本身不会被删除。") : I18n.L("会删除插件文件；之后可以从市场重新安装。")).Wrap(), del);
+		CheckBox del = Ui.Check(I18n.L("同时删除数据（扩展数据目录和保存的凭据）"));
+		SPanel body = Ui.V(10.0, Ui.Muted((p.Source == "dev") ? I18n.L("取消链接后开发文件夹本身不会被删除。") : I18n.L("会删除扩展文件；之后可以从市场重新安装。")).Wrap(), del);
 		body.MinWidth = 360.0;
 		if (await Dlg.Ask(I18n.L("卸载「{0}」？", p.DisplayName), body, (p.Source == "dev") ? I18n.L("取消链接") : I18n.L("卸载"), null, danger: true))
 		{
@@ -396,11 +396,11 @@ public sealed partial class PluginsPage
 			{
 				PageBase.Win?.FlyToTasks(source, I18n.L("已加入队列"));
 			}
-			PageBase.Toast(dev ? I18n.L("正在链接开发文件夹") : I18n.L("正在安装插件"), label);
+			PageBase.Toast(dev ? I18n.L("正在链接开发文件夹") : I18n.L("正在安装扩展"), label);
 		}
 		else
 		{
-			PageBase.Toast(dev ? I18n.L("已链接开发文件夹") : I18n.L("插件已安装"), J.Str(r, "id", label), ToastKind.Success);
+			PageBase.Toast(dev ? I18n.L("已链接开发文件夹") : I18n.L("扩展已安装"), J.Str(r, "id", label), ToastKind.Success);
 			await PluginUi.RefreshAsync();
 			await LoadInstalledAsync();
 		}

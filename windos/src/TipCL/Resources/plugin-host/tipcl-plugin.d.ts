@@ -60,12 +60,12 @@ export interface UiSpecBase { id: string; label?: string; icon?: string; order?:
 export interface PageSpec extends UiSpecBase { view: string; group?: 'top' | 'more' }
 export interface AiViewSpec extends UiSpecBase { view: string; presets?: string[] }
 export interface DashCardSpec extends UiSpecBase { view: string; defaultW?: number; defaultH?: number }
-/** 页面区块(`kind=block`):引用 id 是 `plugin:<插件>:<id>`,插件卸载后块保留、界面显示「不可用」。 */
+/** 页面区块(`kind=block`):引用 id 是 `plugin:<扩展>:<id>`,扩展卸载后块保留、界面显示「不可用」。 */
 export interface BlockSpec extends UiSpecBase { view: string; group?: string }
 export interface OverlaySpec { id: string; view: string; width: number; height: number; anchor?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | string; margin?: number; clickThrough?: boolean; visible?: boolean }
 export interface ActionSpec { id: string; label: string; where: 'instance' | 'launch' | 'tray' | 'ai.input'; icon?: string }
 
-// ─────────────────────────── PLUGIN-UI-EXT（docs/plugins/插件界面扩展API.md） ───────────────────────────
+// ─────────────────────────── PLUGIN-UI-EXT（docs/plugins/扩展界面API.md） ───────────────────────────
 
 /** 按钮挂载点。宿主未知的 slot 会被拒（invalid_params）。 */
 export type ButtonSlot =
@@ -76,11 +76,11 @@ export type ButtonSlot =
   | 'layout';
 
 export interface ButtonSpec {
-  /** 本插件内唯一 */
+  /** 本扩展内唯一 */
   id: string;
   slot: ButtonSlot;
   label?: string;
-  /** Fluent 字形（"\ue7fc"）或插件目录内的图片路径 */
+  /** Fluent 字形（"\ue7fc"）或扩展目录内的图片路径 */
   icon?: string;
   tooltip?: string;
   /** 默认 100，越小越靠前 */
@@ -122,9 +122,9 @@ export interface SettingsSectionSpec { id: string; title?: string; description?:
 export interface SettingsPageSpec { title?: string; description?: string; width?: number; height?: number; sections?: { title?: string; description?: string; fields: SettingsField[] }[]; fields?: SettingsField[] }
 export interface SettingsChange { key?: string; value?: any; changes: Record<string, any>; values: Record<string, any>; source: 'ui' | 'plugin' }
 export interface SettingsService {
-  /** 启动器设置页「插件设置」里的一个分组 */
+  /** 启动器设置页「扩展设置」里的一个分组 */
   section(spec: SettingsSectionSpec): Registration;
-  /** 插件卡片「⋯ → 插件设置」打开的独立设置窗口（每个插件一个） */
+  /** 扩展卡片「⋯ → 扩展设置」打开的独立设置窗口（每个扩展一个） */
   page(spec: SettingsPageSpec): Registration;
   get(): Promise<Record<string, any>>;
   get<T = any>(key: string): Promise<T>;
@@ -246,7 +246,7 @@ export interface PluginContext {
     page(spec: PageSpec): Dispose;
     aiView(spec: AiViewSpec): Dispose;
     dashCard(spec: DashCardSpec): Dispose;
-    /** 页面区块:块引用 id = `plugin:<插件>:<id>`;卸载后块保留、显示「不可用」。 */
+    /** 页面区块:块引用 id = `plugin:<扩展>:<id>`;卸载后块保留、显示「不可用」。 */
     block(spec: BlockSpec): Dispose;
     overlay(spec: OverlaySpec): Dispose;
     settings(spec: { view: string }): Dispose;
@@ -269,7 +269,7 @@ export interface PluginContext {
     onEvent(fn: (e: { kind: string; id: string; event: string; data: any }) => void): Dispose;
     viewUrl(view: string, kind?: string, id?: string): string;
   };
-  /** PLUGIN-UI-EXT 插件设置（宿主原生渲染、宿主持久化） */
+  /** PLUGIN-UI-EXT 扩展设置（宿主原生渲染、宿主持久化） */
   settings: SettingsService;
   get(name: 'settings'): SettingsService;
   /** DSH compat: unknown properties resolve like ctx.get(name) */

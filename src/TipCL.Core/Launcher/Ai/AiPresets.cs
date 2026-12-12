@@ -99,7 +99,7 @@ public sealed class AiPreset
 		{
 			if (pluginDir == null || !PluginManifest.IsSafeRelPath(file))
 			{
-				throw new PluginRpcException("invalid_args", "systemPromptFile 必须是插件目录里的相对路径：" + file);
+				throw new PluginRpcException("invalid_args", "systemPromptFile 必须是扩展目录里的相对路径：" + file);
 			}
 			try
 			{

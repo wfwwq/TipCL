@@ -9,7 +9,7 @@ using TipCL.Plugins;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>加载 .NET 插件（DESIGN §3.2）：Assembly.LoadFrom → 实例化 entryType → Apply(ctx)。卸载要重启才真正生效。</summary>
+/// <summary>加载 .NET 扩展（DESIGN §3.2）：Assembly.LoadFrom → 实例化 entryType → Apply(ctx)。卸载要重启才真正生效。</summary>
 internal static class DotNetPluginLoader
 {
 	public static object Load(PluginManager mgr, PluginInstance p)
@@ -66,7 +66,7 @@ internal static class DotNetPluginLoader
 	}
 }
 
-/// <summary>.NET 插件拿到的上下文。大部分能力直接转到 <see cref="PluginHostApi.Invoke"/>（同一套权限检查）。</summary>
+/// <summary>.NET 扩展拿到的上下文。大部分能力直接转到 <see cref="PluginHostApi.Invoke"/>（同一套权限检查）。</summary>
 
 internal sealed partial class DotNetPluginContext : IPluginContext, IPluginLogger, IPluginLlm, IPluginCredentials, IPluginSessions, IPluginConfig, IPluginUi, IPluginSettings
 {
@@ -253,7 +253,7 @@ internal sealed partial class DotNetPluginContext : IPluginContext, IPluginLogge
 			TimeoutMs = spec.TimeoutMs,
 			Label = spec.Label ?? "",
 			PresetOnly = spec.PresetOnly,
-			// G 包:sideEffect / affectedPaths 与 Node 插件走同一套归一化(非法值同样抛 invalid_params)。
+			// G 包:sideEffect / affectedPaths 与 Node 扩展走同一套归一化(非法值同样抛 invalid_params)。
 			SideEffect = PluginTools.NormalizeSideEffect(spec.SideEffect),
 			AffectedPaths = PluginTools.NormalizeAffectedPaths(spec.AffectedPaths),
 			Executor = delegate(PyDict prm, CancellationToken ct)
@@ -523,7 +523,7 @@ internal sealed partial class DotNetPluginContext : IPluginContext, IPluginLogge
 
 	/// <summary>
 	/// 注册一个页面区块(kind=block):布局文档的 <c>pages[].blocks[]</c> 用
-	/// <c>plugin:&lt;本插件&gt;:&lt;id&gt;</c> 引用它;插件被禁用/卸载后块保留,界面显示「不可用」(不删用户数据)。
+	/// <c>plugin:&lt;本扩展&gt;:&lt;id&gt;</c> 引用它;扩展被禁用/卸载后块保留,界面显示「不可用」(不删用户数据)。
 	/// </summary>
 	public IDisposable RegisterBlock(PluginBlockSpec spec, Func<FrameworkElement> factory)
 	{

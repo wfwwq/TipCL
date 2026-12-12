@@ -14,8 +14,8 @@ using TipCL.Core.Plugins;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 顶部页签「插件」：已安装 / 市场 分段；开发者、插件设置（市场源等）收在右上 ⋯ 菜单。
-/// 插件设置是本页里的子视图（不是对话框：自定义设置页是 WebView，放进对话层会被 airspace 挡住）。
+/// 顶部页签「扩展」：官方扩展 / 已安装 / 扩展市场；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
+/// 扩展设置是本页里的子视图（不是对话框：自定义设置页是 WebView，放进对话层会被 airspace 挡住）。
 /// </summary>
 public sealed partial class PluginsPage : PageBase
 {
@@ -46,13 +46,13 @@ public sealed partial class PluginsPage : PageBase
 
 	private readonly Dictionary<string, string> _taskPlugin = new Dictionary<string, string>();
 
-	public override string Title => I18n.L("扩展");
+	public override string Title => I18n.L("扩展系统");
 
 	public PluginsPage()
 	{
 		_tPacks = TabBtn(I18n.L("官方扩展"), Tab.Packs);
 		_tInstalled = TabBtn(I18n.L("已安装"), Tab.Installed);
-		_tMarket = TabBtn(I18n.L("市场"), Tab.Market);
+		_tMarket = TabBtn(I18n.L("扩展市场"), Tab.Market);
 		Button more = Ui.IconBtn("\ue712", I18n.L("更多"));
 		ContextMenu menu = new ContextMenu();
 		AddItem(menu, I18n.L("刷新"), "\ue72c", delegate
@@ -63,9 +63,9 @@ public sealed partial class PluginsPage : PageBase
 		{
 			SelectTab(Tab.Dev);
 		});
-		AddItem(menu, I18n.L("插件设置"), "\ue713", delegate
+		AddItem(menu, I18n.L("扩展设置"), "\ue713", delegate
 		{
-			ShowSubView(I18n.L("插件设置"), PageBase.ScrollBody(PluginSettingsCard.Build()));
+			ShowSubView(I18n.L("扩展设置"), PageBase.ScrollBody(PluginSettingsCard.Build()));
 		});
 		more.ContextMenu = menu;
 		more.Click += delegate
@@ -83,7 +83,7 @@ public sealed partial class PluginsPage : PageBase
 		}, 0);
 		head.Add(Ui.H(6.0, new PluginSlotHost(PluginSlotHost.PluginsToolbar, () => new Dictionary<string, object?> { ["tab"] = _tab.ToString().ToLowerInvariant() }), Ui.Btn(I18n.L("从文件安装"), BtnKind.Normal, delegate
 		{
-			string path = Dlg.PickFile(I18n.L("插件包") + " (*.zip;*.tipclx)|*.zip;*.tipclx", I18n.L("选择插件包"));
+			string path = Dlg.PickFile(I18n.L("扩展包") + " (*.zip;*.tipclx)|*.zip;*.tipclx", I18n.L("选择扩展包"));
 			if (path?.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase) == true)
 				PageBase.Run(() => InstallPackAsync(path), I18n.L("安装失败"));
 			else if (path != null)
@@ -91,7 +91,7 @@ public sealed partial class PluginsPage : PageBase
 				PageBase.Run(() => InstallLocalAsync(path, dev: false, null), I18n.L("安装失败"));
 			}
 		}), more).VCenter(), 0, 1);
-		// 插件页整体改区块宿主:页签栏 / 内容两块,右键即可拖。
+		// 扩展页整体改区块宿主:页签栏 / 内容两块,右键即可拖。
 		BlockHost host = new BlockHost("plugins", new List<BlockSpec>
 		{
 			new BlockSpec
@@ -107,7 +107,7 @@ public sealed partial class PluginsPage : PageBase
 				Title = I18n.L("内容"),
 				Content = _body,
 				// 内容自带滚动(已安装列表 / 市场):网格里占满剩余高度,且至少半宽,
-				// 否则插件卡片网格会被缩成一条细线(录屏 1:06–1:16)
+				// 否则扩展卡片网格会被缩成一条细线(录屏 1:06–1:16)
 				Fill = true,
 				MinCols = 6
 			}
@@ -126,7 +126,7 @@ public sealed partial class PluginsPage : PageBase
 		SelectTab(Tab.Packs);
 	}
 
-	/// <summary>把插件 zip 或文件夹拖进插件页 = 本地安装。</summary>
+	/// <summary>把扩展 zip 或文件夹拖进扩展页 = 本地安装。</summary>
 	private void HookDrop()
 	{
 		base.AllowDrop = true;
@@ -195,8 +195,9 @@ public sealed partial class PluginsPage : PageBase
 			_body.Content = _marketView;
 			if (!_marketLoaded && AppServices.Ready)
 			{
-				PageBase.Run(() => LoadMarketAsync(refresh: false), I18n.L("插件市场加载失败"));
+				PageBase.Run(() => LoadMarketAsync(refresh: false), I18n.L("扩展市场加载失败"));
 			}
+			else RenderMarket();
 			break;
 		case Tab.Dev:
 			_body.Content = _devView;
@@ -261,10 +262,10 @@ public sealed partial class PluginsPage : PageBase
 		}
 	}
 
-	/// <summary>dev-shot 专用：渲染「⋯ → 插件设置」子视图（Context menus 是独立弹层，离屏截图拍不到）。</summary>
+	/// <summary>dev-shot 专用：渲染「⋯ → 扩展设置」子视图（Context menus 是独立弹层，离屏截图拍不到）。</summary>
 	internal void ShowSettingsSubViewForDevShot()
 	{
-		ShowSubView(I18n.L("插件设置"), PageBase.ScrollBody(PluginSettingsCard.Build()));
+		ShowSubView(I18n.L("扩展设置"), PageBase.ScrollBody(PluginSettingsCard.Build()));
 	}
 
 	public override void OnEvent(BridgeEvent ev)
@@ -307,7 +308,7 @@ public sealed partial class PluginsPage : PageBase
 		}
 	}
 
-	/// <summary>启动一个插件后台任务（安装 / 更新 / 本地安装），把任务和插件对上，好在卡片上显示进度。</summary>
+	/// <summary>启动一个扩展后台任务（安装 / 更新 / 本地安装），把任务和扩展对上，好在卡片上显示进度。</summary>
 	private async Task StartPluginTaskAsync(string method, object args, string plugin, FrameworkElement? source)
 	{
 		JsonElement r = await PageBase.Api.CallAsync(method, args);
@@ -362,7 +363,7 @@ public sealed partial class PluginsPage : PageBase
 		}
 	}
 
-	/// <summary>页面内子视图（插件设置）：顶部带返回。</summary>
+	/// <summary>页面内子视图（扩展设置）：顶部带返回。</summary>
 	private void ShowSubView(string title, UIElement content, UIElement? right = null)
 	{
 		DisposeSubView();
@@ -395,7 +396,7 @@ public sealed partial class PluginsPage : PageBase
 
 	public override void OnHidden()
 	{
-		// 离开插件页时关掉自定义设置页的浏览器（设置页不需要常驻）
+		// 离开扩展页时关掉自定义设置页的浏览器（设置页不需要常驻）
 		if (_subView && _subWeb != null)
 		{
 			SelectTab(_tab);

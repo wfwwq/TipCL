@@ -397,7 +397,7 @@ public static class FileKinds
 		["world"] = I18n.L("存档"),
 		["skin"] = I18n.L("离线皮肤"),
 		["wallpaper"] = I18n.L("启动器壁纸"),
-		["plugin"] = I18n.L("TipCL 插件")
+		["plugin"] = I18n.L("TipCL 扩展")
 	};
 
 	private static readonly Dictionary<string, string> Actions = new Dictionary<string, string>
@@ -501,7 +501,7 @@ public static class FileKinds
 		{
 			// TipCL 插件包（zip 根部或单一顶层文件夹里带 tipcl-plugin.json）：细节读清单的 name/version
 			string? pluginDetail = PluginManifestDetail(path);
-			return Make(new string[1] { "plugin" }, sure: true, pluginDetail ?? I18n.L("TipCL 插件包"));
+			return Make(new string[1] { "plugin" }, sure: true, pluginDetail ?? I18n.L("TipCL 扩展包"));
 		}
 		if (list == null)
 		{

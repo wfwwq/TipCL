@@ -116,7 +116,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            TipCL.App.Common.AppLog.Warn("插件界面快照刷新失败: " + ex.Message);
+            TipCL.App.Common.AppLog.Warn("扩展界面快照刷新失败: " + ex.Message);
             return;
         }
         OnPluginUiChanged();

@@ -60,14 +60,14 @@ export interface UiSpecBase { id: string; label?: string; icon?: string; order?:
 export interface PageSpec extends UiSpecBase { view: string; group?: 'top' | 'more' }
 export interface AiViewSpec extends UiSpecBase { view: string; presets?: string[] }
 export interface DashCardSpec extends UiSpecBase { view: string; defaultW?: number; defaultH?: number }
-/** 页面区块(`kind=block`):引用 id 是 `plugin:<插件>:<id>`,插件卸载后块保留、界面显示「不可用」。 */
+/** 页面区块(`kind=block`):引用 id 是 `plugin:<扩展>:<id>`,扩展卸载后块保留、界面显示「不可用」。 */
 export interface BlockSpec extends UiSpecBase { view: string; group?: string }
 export interface OverlaySpec { id: string; view: string; width: number; height: number; anchor?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | string; margin?: number; clickThrough?: boolean; visible?: boolean }
 export interface ActionSpec { id: string; label: string; where: 'instance' | 'launch' | 'tray' | 'ai.input'; icon?: string }
 /** 动作槽（v2 §1.1）。PLUGIN-UI-EXT 起与 {@link ButtonSpec} 相同，保留这个名字只为兼容。 */
 export type ActionSlotSpec = ButtonSpec;
 
-// ─────────────────────────── PLUGIN-UI-EXT（docs/plugins/插件界面扩展API.md，两版同一份） ───────────────────────────
+// ─────────────────────────── PLUGIN-UI-EXT（docs/plugins/扩展界面API.md，两版同一份） ───────────────────────────
 
 /** 按钮挂载点。宿主未知的 slot 会被拒（invalid_args）。本版没有的界面位置照样能注册，只是不显示。 */
 export type ButtonSlot =
@@ -78,11 +78,11 @@ export type ButtonSlot =
   | 'layout';
 
 export interface ButtonSpec {
-  /** 本插件内唯一 */
+  /** 本扩展内唯一 */
   id: string;
   slot: ButtonSlot | (string & {});
   label?: string;
-  /** 单个字形字符或插件目录内的图片路径 */
+  /** 单个字形字符或扩展目录内的图片路径 */
   icon?: string;
   tooltip?: string;
   /** 默认 100，越小越靠前 */
@@ -124,9 +124,9 @@ export interface SettingsSectionSpec { id: string; title?: string; description?:
 export interface SettingsPageSpec { title?: string; description?: string; width?: number; height?: number; sections?: { title?: string; description?: string; fields: SettingsField[] }[]; fields?: SettingsField[] }
 export interface SettingsChange { key?: string; value?: any; changes: Record<string, any>; values: Record<string, any>; source: 'ui' | 'plugin' }
 export interface SettingsService {
-  /** 启动器设置页「插件设置」里的一个分组 */
+  /** 启动器设置页「扩展设置」里的一个分组 */
   section(spec: SettingsSectionSpec): Registration;
-  /** 插件卡片「⋯ → 插件设置」打开的独立设置窗口（每个插件一个） */
+  /** 扩展卡片「⋯ → 扩展设置」打开的独立设置窗口（每个扩展一个） */
   page(spec: SettingsPageSpec): Registration;
   get(): Promise<Record<string, any>>;
   get<T = any>(key: string): Promise<T>;
@@ -278,7 +278,7 @@ export interface PluginContext {
     page(spec: PageSpec): Dispose;
     aiView(spec: AiViewSpec): Dispose;
     dashCard(spec: DashCardSpec): Dispose;
-    /** 页面区块:块引用 id = `plugin:<插件>:<id>`;卸载后块保留、显示「不可用」。 */
+    /** 页面区块:块引用 id = `plugin:<扩展>:<id>`;卸载后块保留、显示「不可用」。 */
     block(spec: BlockSpec): Dispose;
     overlay(spec: OverlaySpec): Dispose;
     settings(spec: { view: string }): Dispose;
@@ -292,7 +292,7 @@ export interface PluginContext {
     };
     /** = actions.register({...spec, onClick}) */
     button(spec: Omit<ButtonSpec, 'onClick'>, onClick?: ButtonSpec['onClick']): Registration;
-    /** 按钮被点击（宿主定向发 `ui.action`，不等待插件返回）。context 随 slot 不同，世界行上含 instance / version / gameDir / world / worldDir。 */
+    /** 按钮被点击（宿主定向发 `ui.action`，不等待扩展返回）。context 随 slot 不同，世界行上含 instance / version / gameDir / world / worldDir。 */
     onAction(fn: (e: { type: 'ui.action'; action: string; slot: string; context: { slot?: string; instance?: string; version?: string; gameDir?: string; world?: string; worldDir?: string; [k: string]: any } }) => void): Dispose;
     toast(text: string, kind?: 'info' | 'success' | 'warn' | 'error'): Promise<void>;
     confirm(title: string, text: string, opts?: { ok?: string; cancel?: string }): Promise<boolean>;
@@ -303,7 +303,7 @@ export interface PluginContext {
     onEvent(fn: (e: { kind: string; id: string; event: string; data: any }) => void): Dispose;
     viewUrl(view: string, kind?: string, id?: string): string;
   };
-  /** PLUGIN-UI-EXT 插件设置（宿主原生渲染、宿主持久化） */
+  /** PLUGIN-UI-EXT 扩展设置（宿主原生渲染、宿主持久化） */
   settings: SettingsService;
   /** DSH compat: unknown properties resolve like ctx.get(name) */
   [service: string]: any;

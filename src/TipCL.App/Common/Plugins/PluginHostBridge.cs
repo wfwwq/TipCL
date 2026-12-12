@@ -1,17 +1,17 @@
 // i18n:ignore-file（事件桥的日志文案）
-// 插件宿主 API 的 App 侧接线：把「启动器里真实发生的事」喂进插件事件总线，
+// 扩展宿主 API 的 App 侧接线：把「启动器里真实发生的事」喂进扩展事件总线，
 // 并把 launcher / ui 两个后端注入 Core 的 PluginHostApi。
 //
 // 事件源（都是 Linux 侧已有的、真实发生的点，不是编出来的）：
 //   · 任务进度     —— TaskStore 的 Added / Updated（Finished 由 row.Finished 判一次）
 //   · 实例增删     —— IApi 的 ui_changed 事件里做一次实例名快照比对（只报真正的增删）
 //   · 游戏启动/退出 —— InProcessApi 的 game_started / game_exited / crash
-//   · 插件启停     —— App 门面 PluginRuntime.Changed → plugins.changed
+//   · 扩展启停     —— App 门面 PluginRuntime.Changed → plugins.changed
 //   · 主题变化     —— ThemeService.VisualsChanged → theme.changed
-//   · 启动完成     —— LoadEnabled 拉完启动插件 → AnnounceAppReady() → app.ready（一次）
+//   · 启动完成     —— LoadEnabled 拉完启动扩展 → AnnounceAppReady() → app.ready（一次）
 //
 // 所有推送都走一条后台线程 + 有界队列：TaskStore 的事件是在 UI 线程上触发的，
-// 直接在 UI 线程里往 node 子进程的 stdin 写会卡界面；队列满时丢弃（插件事件是尽力而为的）。
+// 直接在 UI 线程里往 node 子进程的 stdin 写会卡界面；队列满时丢弃（扩展事件是尽力而为的）。
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -24,7 +24,7 @@ using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
 
 namespace TipCL.App.Common.Plugins;
 
-/// <summary>插件事件桥 + 后端注入。启动时调用一次 <see cref="Init"/>。</summary>
+/// <summary>扩展事件桥 + 后端注入。启动时调用一次 <see cref="Init"/>。</summary>
 public static class PluginHostBridge
 {
     /// <summary>队列上限：任务进度在压测里能刷到每秒几十条，512 条足够而且不会攒出内存。</summary>
@@ -48,10 +48,10 @@ public static class PluginHostBridge
 
     private static readonly HashSet<string> FinishedTasks = new(StringComparer.Ordinal);
 
-    /// <summary>app.ready 只广播一次（句柄 0/1）。延迟到插件加载完再发，见 <see cref="AnnounceAppReady"/>。</summary>
+    /// <summary>app.ready 只广播一次（句柄 0/1）。延迟到扩展加载完再发，见 <see cref="AnnounceAppReady"/>。</summary>
     private static int _appReady;
 
-    /// <summary>测试用出口：不为空时事件只交给它（不进队列、不碰插件宿主）。</summary>
+    /// <summary>测试用出口：不为空时事件只交给它（不进队列、不碰扩展宿主）。</summary>
     internal static Action<string, object?, IList<string>?>? Sink;
 
     /// <summary>注入 launcher / ui 后端并挂上事件源。重复调用只生效一次。</summary>
@@ -68,22 +68,22 @@ public static class PluginHostBridge
             {
                 PluginFacade.Host.Runtime.Api.Launcher = new PluginLauncherBackend(InProcessApi.Instance);
                 PluginFacade.Host.Runtime.Api.Ui = new PluginUiBackend();
-                // tasks.* 真的落到任务列表：插件任务和下载/安装任务并排显示，取消按钮走同一条行内动作。
+                // tasks.* 真的落到任务列表：扩展任务和下载/安装任务并排显示，取消按钮走同一条行内动作。
                 PluginFacade.Host.Runtime.Api.Tasks.Backend = new PluginTaskBackend(PluginFacade.Host.Runtime.Api.Tasks);
                 // host.hello 的 theme：宿主启动时的初始视图用当前主题（此后由 theme.changed 更新）
                 PluginFacade.Host.Runtime.HelloTheme = () => PyDict.Of(
                     "mode", TipCL.App.Ui.Ui.IsDark ? "dark" : "light",
                     "colors", PyDict.Of("accent", ThemeService.CurrentColor));
-                // 插件 AI 会话的工具后端：与 AI 页同一套 IApi；写操作确认由 PluginHostApi 走 Ui.Confirm。
+                // 扩展 AI 会话的工具后端：与 AI 页同一套 IApi；写操作确认由 PluginHostApi 走 Ui.Confirm。
                 PluginFacade.Host.Runtime.Api.Sessions.RunnerFactory = () => new ToolRunner(new PluginApiToolBackend())
                 {
                     Instance = Py.S(Instances.EffectiveDefault()),
-                    Log = line => AppLog.Info("插件 AI 会话：" + line),
+                    Log = line => AppLog.Info("扩展 AI 会话：" + line),
                 };
             }
             catch (Exception ex)
             {
-                AppLog.Warn("插件宿主 API 注入失败: " + ex.Message);
+                AppLog.Warn("扩展宿主 API 注入失败: " + ex.Message);
             }
             StartPump();
             SubscribeSources();
@@ -94,9 +94,9 @@ public static class PluginHostBridge
     /// <summary>
     /// UI 起来后广播一次 <c>app.ready {version, home}</c>（契约 §1.4，公开主题，不要权限）。
     ///
-    /// 为什么不放在 <see cref="Init"/> 里直接发：Init 在窗口还没建、插件一个都没加载时就跑了，
+    /// 为什么不放在 <see cref="Init"/> 里直接发：Init 在窗口还没建、扩展一个都没加载时就跑了，
     /// 那时候 Publish 出去没人订阅，等于没发。真正的调用点是 App 门面 LoadEnabled 把启动时
-    /// 该跑的插件拉起来之后（App.axaml.cs 建完主窗口才调它）。重复调用只有第一次生效。
+    /// 该跑的扩展拉起来之后（App.axaml.cs 建完主窗口才调它）。重复调用只有第一次生效。
     /// </summary>
     public static void AnnounceAppReady()
     {
@@ -131,7 +131,7 @@ public static class PluginHostBridge
         }
         catch (Exception)
         {
-            // 队列已关闭（进程退出中）/ 满：插件事件是尽力而为的，丢掉不报错
+            // 队列已关闭（进程退出中）/ 满：扩展事件是尽力而为的，丢掉不报错
         }
     }
 
@@ -309,7 +309,7 @@ public static class PluginHostBridge
             "colors", PyDict.Of("accent", ThemeService.CurrentColor)));
     }
 
-    /// <summary>插件 AI 回合的工具后端：与 AI 页同样的 IApi 门面。</summary>
+    /// <summary>扩展 AI 回合的工具后端：与 AI 页同样的 IApi 门面。</summary>
     private sealed class PluginApiToolBackend : ToolRunner.IBackend
     {
         public System.Threading.Tasks.Task<T?> CallAsync<T>(string method, object? args = null, System.Threading.CancellationToken ct = default)

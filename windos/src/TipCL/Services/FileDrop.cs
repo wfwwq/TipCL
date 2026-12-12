@@ -154,7 +154,7 @@ public static class FileDrop
 			{
 				await AppServices.Client.CallAsync<object>("plugins_install_local", new { path = pluginPath, dev = false });
 			}
-			return I18n.L("正在安装插件，进度见插件页");
+			return I18n.L("正在安装扩展，进度见扩展页");
 		default:
 		{
 			if (!Installers.TryGetValue(kind, out string method))

@@ -10,7 +10,7 @@ using TipCL.Core.Launcher;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 插件市场客户端 + 安装器（DESIGN §9）。
+/// 扩展市场客户端 + 安装器（DESIGN §9）。
 /// 安装流程：下载 → 校验 sha256 → 读 zip 里的清单（id/version 必须和索引一致）→ engines / 依赖检查 → 权限确认 →
 /// 解压到 plugins/.staging/&lt;id&gt; → 需要时 npm install → 原子替换 plugins/&lt;id&gt;（旧版本先挪到 .backup）→ 加载。任何一步失败都回滚。
 /// </summary>
@@ -167,7 +167,7 @@ public sealed class PluginMarket
 		return EnabledMirrors().Select((GhMirror m) => m.RawPrefix + IndexRepoPath).ToList();
 	}
 
-	/// <summary>插件包的下载候选地址：按启用镜像优先级（官方源 = 原始直链），仅对 GitHub 链接套前缀。纯函数版本供测试。</summary>
+	/// <summary>扩展包的下载候选地址：按启用镜像优先级（官方源 = 原始直链），仅对 GitHub 链接套前缀。纯函数版本供测试。</summary>
 	/// <summary>下载候选：GitHub raw / release 链接按镜像 priority 逐个换成「下载前缀 + 相对路径」；非 GitHub 直链原样一个候选。纯函数供测试。</summary>
 	public static List<string> DownloadCandidates(string url, IEnumerable<GhMirror> mirrors)
 	{
@@ -203,8 +203,8 @@ public sealed class PluginMarket
 		return DownloadCandidates(url, EnabledMirrors());
 	}
 
-	// M2-B0：PluginManager（插件宿主运行时）未随 M2 落地，已安装信息改为注入。
-	/// <summary>按 id 查已安装插件版本（没有则空串），由宿主侧注入。</summary>
+	// M2-B0：PluginManager（扩展宿主运行时）未随 M2 落地，已安装信息改为注入。
+	/// <summary>按 id 查已安装扩展版本（没有则空串），由宿主侧注入。</summary>
 	public Func<string, string> InstalledVersionOf = (string id) => "";
 
 	private readonly object _cacheLock = new object();
@@ -391,7 +391,7 @@ public sealed class PluginMarket
 			List<ZipArchiveEntry> cands = z.Entries.Where((ZipArchiveEntry x) => x.FullName.Replace('\\', '/').Count((char c) => c == '/') == 1 && x.FullName.Replace('\\', '/').EndsWith("/" + PluginManifest.FileName, StringComparison.Ordinal)).ToList();
 			if (cands.Count != 1)
 			{
-				throw new ValueError(I18nCore.Tr("插件包里没有 tipcl-plugin.json"));
+				throw new ValueError(I18nCore.Tr("扩展包里没有 tipcl-plugin.json"));
 			}
 			hit = cands[0];
 			prefix = hit.FullName.Replace('\\', '/').Substring(0, hit.FullName.Length - PluginManifest.FileName.Length);
@@ -410,11 +410,11 @@ public sealed class PluginMarket
 			string installed = InstalledVersionOf(d.Key);
 			if (installed.Length == 0)
 			{
-				errs.Add("需要先安装插件 " + d.Key + "（" + d.Value + "）");
+				errs.Add("需要先安装扩展 " + d.Key + "（" + d.Value + "）");
 			}
 			else if (!SemVer.Satisfies(installed, d.Value))
 			{
-				errs.Add("插件 " + d.Key + " 版本不符：需要 " + d.Value + "，已装 " + installed);
+				errs.Add("扩展 " + d.Key + " 版本不符：需要 " + d.Value + "，已装 " + installed);
 			}
 		}
 		return errs;
@@ -440,7 +440,7 @@ public sealed class PluginMarket
 			string full = Path.GetFullPath(Path.Combine(dest, rel.Replace('/', Path.DirectorySeparatorChar)));
 			if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar != root)
 			{
-				throw new ValueError("插件包含非法路径：" + name);
+				throw new ValueError("扩展包含非法路径：" + name);
 			}
 			if (((e.ExternalAttributes >> 16) & 0xF000) == 0xA000)
 			{

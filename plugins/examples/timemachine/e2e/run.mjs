@@ -1,10 +1,10 @@
-// 时光机插件验收脚本：跑真正的 Node 插件宿主（src/TipCL.Core/Resources/plugin-host/host.mjs），
+// 时光机扩展验收脚本：跑真正的 Node 扩展宿主（src/TipCL.Core/Resources/plugin-host/host.mjs），
 // 用一份真实 26.3 LZ4 存档走完整流程：
 //
 //   世界行动作 → 打开页面 → 快照 → 改方块（建房 + 收小麦）→ diff/操作 →
 //   预览 → 回滚只建房 → 验证农田不变、房子没了 → 撤销 → 工具调用 → 退出自动快照 → app.ready 对账
 //
-// 宿主进程是真的，插件是 plugins/examples/timemachine 本身，存档是原档的临时副本。
+// 宿主进程是真的，扩展是 plugins/examples/timemachine 本身，存档是原档的临时副本。
 // 启动器的 C# 侧由本脚本按协议代答（host.hello / ui.register / ui.action / tasks.* / worlds.* /
 // events.subscribe / ui.openPage …），行为照着 src/TipCL.Core/Plugins/PluginHostApi.cs 与
 // PluginRuntime.NotifyAction 的线上协议来，不额外“帮忙”。
@@ -39,7 +39,7 @@ if (!fs.existsSync(path.join(SAVE_DIR, 'level.dat'))) {
   process.exit(2);
 }
 if (!fs.existsSync(path.join(HOST_DIR, 'host.mjs'))) {
-  console.error(`找不到插件宿主：${HOST_DIR}`);
+  console.error(`找不到扩展宿主：${HOST_DIR}`);
   process.exit(2);
 }
 
@@ -83,12 +83,12 @@ assert.equal(manifest.main, 'index.mjs');
 assert.equal(manifest.client, 'web/client.js');
 assert.ok(manifest.permissions.includes('tasks') && manifest.permissions.includes('worlds'), 'manifest 应声明 tasks/worlds');
 assert.deepEqual(manifest.contributes.actions, [
-  { id: 'open', slot: 'saves.world.row', label: '时光机（插件）', icon: 'history', order: 100 },
+  { id: 'open', slot: 'saves.world.row', label: '时光机（扩展）', icon: 'history', order: 100 },
 ]);
 assert.equal(manifest.contributes.pages[0].view, 'main');
 ok('manifest 基本形状、动作槽与页面声明');
 
-// ── 假 C# 宿主（只实现插件真正会调的方法）────────────────────────────────
+// ── 假 C# 宿主（只实现扩展真正会调的方法）────────────────────────────────
 
 const calls = [];
 const waiters = [];
@@ -206,7 +206,7 @@ async function onHostRequest(msg) {
       return respond(msg.id, { locked: false, running: false });
     case 'ui.openPage':
       // 主线 C# 的 OpenPage 按 id 会命中 manifest 静态页（spec 没有 url），Dispatch 返回 null → unsupported。
-      return respondError(msg.id, 'unsupported', 'Linux 版没有能承载插件页面的原生视图（页面分发没有给出可打开的目标）');
+      return respondError(msg.id, 'unsupported', 'Linux 版没有能承载扩展页面的原生视图（页面分发没有给出可打开的目标）');
     case 'ui.openExternal':
       return respond(msg.id, null);
     case 'launcher.call': {
@@ -320,7 +320,7 @@ async function waitForState(predicate, what, timeoutMs = 15_000) {
 let exitCode = 1;
 try {
   await startHost();
-  ok('插件宿主进程启动，host.hello 已应答');
+  ok('扩展宿主进程启动，host.hello 已应答');
 
   const load = await request('plugin.load', {
     id: PLUGIN_ID,
@@ -341,7 +341,7 @@ try {
   assert.equal(load.warnings, undefined, `plugin.load 有警告：${JSON.stringify(load.warnings)}`);
   base = `http://127.0.0.1:${load.webPort}`;
   pageToken = load.pageToken;
-  ok(`插件加载成功：web http://127.0.0.1:${load.webPort}，pageToken ${String(pageToken).slice(0, 8)}…`);
+  ok(`扩展加载成功：web http://127.0.0.1:${load.webPort}，pageToken ${String(pageToken).slice(0, 8)}…`);
 
   const pageReg = calls.find((c) => c.method === 'ui.register' && c.params?.kind === 'page' && c.params?.spec?.id === 'main');
   assert.ok(pageReg, '没有注册 page main');
@@ -362,7 +362,7 @@ try {
   await waitForCall('events.subscribe', (p) => (p?.topics ?? []).includes('ui.action'));
   ok(`事件订阅：${calls.filter((c) => c.method === 'events.subscribe').flatMap((c) => c.params.topics).sort().join(', ')}`);
 
-  // 世界行动作 → 打开页面。主线 ui.openPage 对 manifest 页会 unsupported，插件应退回 viewUrl。
+  // 世界行动作 → 打开页面。主线 ui.openPage 对 manifest 页会 unsupported，扩展应退回 viewUrl。
   notify('event', {
     topic: 'ui.action',
     plugin: PLUGIN_ID,
@@ -554,7 +554,7 @@ try {
   assert.equal(readBlock(worldCopy, 'minecraft:overworld', 20, -60, 5), 'minecraft:air');
   ok('再次撤销：回到收割状态');
 
-  // game.exited → 自动快照（事件只带 instance；插件用 launcher.call get_instances 找实例目录，
+  // game.exited → 自动快照（事件只带 instance；扩展用 launcher.call get_instances 找实例目录，
   // 再取 <实例>/saves 下最近改动的世界）
   notify('event', { topic: 'game.exited', plugin: PLUGIN_ID, data: { instance: 'tmtest', version: '26.3', pid: 4242 } });
   await waitForCall('worlds.list', (p) => p?.instance === 'tmtest', 15_000);
@@ -584,7 +584,7 @@ try {
   assert.equal(missing.json?.error?.code, 'world_not_found');
   ok('API content-type 与错误码（404 world_not_found）');
 
-  ok(`插件日志：${logFile}（${fs.existsSync(logFile) ? fs.statSync(logFile).size : 0} 字节）`);
+  ok(`扩展日志：${logFile}（${fs.existsSync(logFile) ? fs.statSync(logFile).size : 0} 字节）`);
   const pluginLogs = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').split(/\r?\n/).filter(Boolean).slice(-8) : [];
   for (const line of pluginLogs) console.log('  |', line);
 

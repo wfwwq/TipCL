@@ -11,9 +11,9 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// PLUGIN-UI-EXT 插件设置的原生渲染（不是 WebView）：插件用 ctx.settings.section / page 声明 schema，
-/// 宿主在这里画成表单，值经 plugins_settings_set 交给内核校验、持久化、通知插件。
-/// 三处共用：设置页「插件设置」导航（<see cref="BuildSettingsView"/>）、插件卡片「⋯ → 插件设置」窗口（<see cref="ShowWindow"/>）。
+/// PLUGIN-UI-EXT 扩展设置的原生渲染（不是 WebView）：扩展用 ctx.settings.section / page 声明 schema，
+/// 宿主在这里画成表单，值经 plugins_settings_set 交给内核校验、持久化、通知扩展。
+/// 三处共用：设置页「扩展设置」导航（<see cref="BuildSettingsView"/>）、扩展卡片「⋯ → 扩展设置」窗口（<see cref="ShowWindow"/>）。
 /// 保存策略：开关 / 下拉 / 滑块改了就存，文本 / 数字 / 密码失焦或回车时存；内核拒绝时就地提示并回滚到旧值。
 /// </summary>
 public static class PluginSettingsForm
@@ -69,7 +69,7 @@ public static class PluginSettingsForm
 		}, I18n.L("设置没有保存"));
 	}
 
-	/// <summary>一组字段 → 表单行。<paramref name="section"/> 是 button 点击时带给插件的分组 id（独立窗口为 "main"）。</summary>
+	/// <summary>一组字段 → 表单行。<paramref name="section"/> 是 button 点击时带给扩展的分组 id（独立窗口为 "main"）。</summary>
 	public static SPanel Fields(string plugin, string section, JsonElement fields, JsonElement values)
 	{
 		SPanel rows = Ui.V(4.0);
@@ -85,7 +85,7 @@ public static class PluginSettingsForm
 			}
 			catch (Exception ex)
 			{
-				// 插件给的 schema 再怪也只坏一行，不拖垮整个设置页
+				// 扩展给的 schema 再怪也只坏一行，不拖垮整个设置页
 				Smoke.Note("plugins", ex.ToString());
 				rows.Children.Add(Ui.Muted(I18n.L("这一项显示不了：{0}", ex.Message)));
 			}
@@ -217,7 +217,7 @@ public static class PluginSettingsForm
 				PageBase.Run(async delegate
 				{
 					await AppServices.Client.CallAsync("plugins_settings_button", new { plugin = plugin, key = key, section = section });
-				}, I18n.L("插件动作失败"));
+				}, I18n.L("扩展动作失败"));
 			});
 			control = b;
 			if (J.Str(f, "buttonText").Length == 0)
@@ -335,26 +335,26 @@ public static class PluginSettingsForm
 		return t;
 	}
 
-	// ───────────────────────────── 设置页「插件设置」导航 ─────────────────────────────
+	// ───────────────────────────── 设置页「扩展设置」导航 ─────────────────────────────
 
-	/// <summary>设置页导航「插件设置」要不要出现：有运行中插件登记了 settingsSection（plugins_ui 只列运行中的插件）。</summary>
+	/// <summary>设置页导航「扩展设置」要不要出现：有运行中扩展登记了 settingsSection（plugins_ui 只列运行中的扩展）。</summary>
 	public static bool HasSections()
 	{
 		return PluginUi.OfKind("settingsSection").Any();
 	}
 
-	/// <summary>设置页「插件设置」视图：每个插件分组一块卡片（分组标题 + 来自哪个插件）。</summary>
+	/// <summary>设置页「扩展设置」视图：每个扩展分组一块卡片（分组标题 + 来自哪个扩展）。</summary>
 	public static FrameworkElement BuildSettingsView()
 	{
 		SPanel host = Ui.V(10.0);
 		host.Margin = new Thickness(18.0, 14.0, 18.0, 22.0);
 		host.MaxWidth = 860.0;
 		host.HorizontalAlignment = HorizontalAlignment.Left;
-		TextBlock title = Ui.Txt(I18n.L("插件设置"), 21.0, bold: true);
+		TextBlock title = Ui.Txt(I18n.L("扩展设置"), 21.0, bold: true);
 		title.FontWeight = FontWeights.ExtraBold;
 		SPanel body = Ui.V(10.0, Ui.Skeleton(18.0, 240.0), Ui.Skeleton(16.0));
 		// 壁纸下可读性：标题与说明在卡片外，有壁纸时套玻璃底板
-		host.Children.Add(TipCL.Services.WallSafe.Plate(Ui.V(4.0, title, Ui.Small(I18n.L("由已启用的插件添加；改动会立即保存并通知插件")).Wrap()), 8.0, 12.0));
+		host.Children.Add(TipCL.Services.WallSafe.Plate(Ui.V(4.0, title, Ui.Small(I18n.L("由已启用的扩展添加；改动会立即保存并通知扩展")).Wrap()), 8.0, 12.0));
 		host.Children.Add(body);
 		PageBase.Run(async delegate
 		{
@@ -377,21 +377,21 @@ public static class PluginSettingsForm
 			}
 			if (body.Children.Count == 0)
 			{
-				body.Children.Add(Ui.Empty("\uea86", I18n.L("没有插件设置"), I18n.L("启用的插件用 ctx.settings.section() 声明设置后会出现在这里")));
+				body.Children.Add(Ui.Empty("\uea86", I18n.L("没有扩展设置"), I18n.L("启用的扩展用 ctx.settings.section() 声明设置后会出现在这里")));
 			}
-		}, I18n.L("读取插件设置失败"));
+		}, I18n.L("读取扩展设置失败"));
 		return Ui.Scroll(host);
 	}
 
-	// ───────────────────────────── 插件独立设置窗口 ─────────────────────────────
+	// ───────────────────────────── 扩展独立设置窗口 ─────────────────────────────
 
-	/// <summary>插件卡片「⋯」菜单要不要出现「插件设置」：插件运行中且注册了 settingsPage（ctx.settings.page）。</summary>
+	/// <summary>扩展卡片「⋯」菜单要不要出现「扩展设置」：扩展运行中且注册了 settingsPage（ctx.settings.page）。</summary>
 	public static bool HasPage(PluginInfo p)
 	{
 		return p.Enabled && p.State == "running" && PluginUi.All.Any((UiContribution c) => c.Plugin == p.Id && c.Kind == "settingsPage");
 	}
 
-	/// <summary>打开插件独立设置窗口（宿主原生渲染的对话层，不是插件 WebView）。</summary>
+	/// <summary>打开扩展独立设置窗口（宿主原生渲染的对话层，不是扩展 WebView）。</summary>
 	public static void ShowWindow(string plugin, string displayName)
 	{
 		PageBase.Run(async delegate
@@ -399,7 +399,7 @@ public static class PluginSettingsForm
 			JsonElement r = await AppServices.Client.CallAsync<JsonElement>("plugins_settings_page", new { plugin = plugin });
 			if (r.ValueKind != JsonValueKind.Object)
 			{
-				AppServices.Toast(I18n.L("插件设置不可用"), I18n.L("插件没有在运行，或没有注册独立设置界面"), ToastKind.Warning);
+				AppServices.Toast(I18n.L("扩展设置不可用"), I18n.L("扩展没有在运行，或没有注册独立设置界面"), ToastKind.Warning);
 				return;
 			}
 			JsonElement page = J.Obj(r, "page");
@@ -427,7 +427,7 @@ public static class PluginSettingsForm
 			string title = J.Str(page, "title");
 			string name = J.Str(r, "name", displayName);
 			double width = Math.Max(420.0, Math.Min(1100.0, J.Num(page, "width", 640.0)));
-			Dlg.Panel(title.Length > 0 ? I18n.L("{0} · {1}", name, title) : I18n.L("{0} · 插件设置", name), Ui.Scroll(body), width);
-		}, I18n.L("打开插件设置失败"));
+			Dlg.Panel(title.Length > 0 ? I18n.L("{0} · {1}", name, title) : I18n.L("{0} · 扩展设置", name), Ui.Scroll(body), width);
+		}, I18n.L("打开扩展设置失败"));
 	}
 }

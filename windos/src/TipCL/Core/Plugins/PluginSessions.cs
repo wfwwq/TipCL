@@ -7,7 +7,7 @@ using TipCL.Core.Launcher.Ai;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 插件驱动 AI 对话（DESIGN §4 ai.chats.*，§5 并发规则）。TipCL 同一时间只跑一个 AI 回合：
+/// 扩展驱动 AI 对话（DESIGN §4 ai.chats.*，§5 并发规则）。TipCL 同一时间只跑一个 AI 回合：
 /// <list type="bullet">
 /// <item>send auto：没在跑 → 开新回合；正在跑同一对话 → steer；正在跑别的对话 → {ok:false, error:"busy"}。</item>
 /// <item>send steer：同 auto（没在跑时直接开回合）。</item>
@@ -40,7 +40,7 @@ public sealed class PluginSessions
 		return b._ai_running_chat;
 	}
 
-	/// <summary>预设 id 解析：插件自己的短 id → plugin:&lt;插件&gt;/&lt;id&gt;；完整 id 原样；找不到抛错。空返回 ""。</summary>
+	/// <summary>预设 id 解析：扩展自己的短 id → plugin:&lt;扩展&gt;/&lt;id&gt;；完整 id 原样；找不到抛错。空返回 ""。</summary>
 	public static string ResolvePreset(string plugin, string preset)
 	{
 		if (string.IsNullOrEmpty(preset))
@@ -55,7 +55,7 @@ public sealed class PluginSessions
 		return p.FullId;
 	}
 
-	/// <summary>界面新建对话用：完整 id 或唯一的短 id → 完整 id；找不到时原样保留（插件可能稍后才加载）。</summary>
+	/// <summary>界面新建对话用：完整 id 或唯一的短 id → 完整 id；找不到时原样保留（扩展可能稍后才加载）。</summary>
 	public static string ResolvePresetLenient(string preset)
 	{
 		if (string.IsNullOrEmpty(preset))

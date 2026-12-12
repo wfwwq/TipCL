@@ -1,14 +1,14 @@
-// i18n:ignore-file（回给模型/插件的工具文案与错误，不是界面文案）
-// 插件注册给 AI 的工具（DESIGN §4 tools.register / tools.unregister）。
+// i18n:ignore-file（回给模型/扩展的工具文案与错误，不是界面文案）
+// 扩展注册给 AI 的工具（DESIGN §4 tools.register / tools.unregister）。
 //
 // 只做三件事，别的都不在这里：
-//   1. 名字 / 参数归一化 + 冲突检查（内置工具与别的插件都不能被覆盖）；
+//   1. 名字 / 参数归一化 + 冲突检查（内置工具与别的扩展都不能被覆盖）；
 //   2. 把工具表并进 AI 的工具选择（Tools.SelectToolSchemas 读 Schemas()）；
 //   3. 执行：把一次调用转成宿主进程的 tool.execute 请求，取消时发 tool.cancel。
 //
 // 与 Windows 版 PluginTools.cs 的差异（Linux 版如实记录）：
-//   · 插件没声明 sideEffect 时按「写操作」处理（Windows 按方案 A 直接放行）。Linux 默认档位是
-//     「每次确认」，未声明的插件工具不该悄悄绕过确认；显式声明 none/read/network 才是只读。
+//   · 扩展没声明 sideEffect 时按「写操作」处理（Windows 按方案 A 直接放行）。Linux 默认档位是
+//     「每次确认」，未声明的扩展工具不该悄悄绕过确认；显式声明 none/read/network 才是只读。
 //   · 图片结果只回文字说明（附件回读要视觉输入，Linux 侧还没有这条链路），不假装能看图。
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ using TipCL.Core.Launcher.Ai;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>插件注册给 AI 的一个工具。</summary>
+/// <summary>扩展注册给 AI 的一个工具。</summary>
 public sealed class PluginToolEntry
 {
 	public string Plugin;
@@ -62,7 +62,7 @@ public sealed class PluginToolEntry
 	}
 }
 
-/// <summary>插件工具的执行结果（文字给模型；图片只留说明）。</summary>
+/// <summary>扩展工具的执行结果（文字给模型；图片只留说明）。</summary>
 public sealed class PluginToolOutput
 {
 	public string Text = "";
@@ -73,7 +73,7 @@ public sealed class PluginToolOutput
 	public string Code = "plugin_error";
 }
 
-/// <summary>插件工具注册表。</summary>
+/// <summary>扩展工具注册表。</summary>
 public static class PluginTools
 {
 	public const long DefaultTimeoutMs = 30L * 60L * 1000L;
@@ -87,7 +87,7 @@ public static class PluginTools
 
 	private static readonly Dictionary<string, PluginToolEntry> Entries = new Dictionary<string, PluginToolEntry>(StringComparer.Ordinal);
 
-	/// <summary>内置工具名（不许插件覆盖）。测试可替换。</summary>
+	/// <summary>内置工具名（不许扩展覆盖）。测试可替换。</summary>
 	public static Func<HashSet<string>> BuiltinNames = delegate
 	{
 		try
@@ -126,7 +126,7 @@ public static class PluginTools
 		return !string.IsNullOrEmpty(name) && name.Length <= 64 && Regex.IsMatch(name, "^[A-Za-z0-9_\\-]+$");
 	}
 
-	/// <summary>注册（同插件重名 = 覆盖；跨插件重名 = conflict）。</summary>
+	/// <summary>注册（同扩展重名 = 覆盖；跨扩展重名 = conflict）。</summary>
 	public static void Register(PluginToolEntry e)
 	{
 		if (e == null || !IsValidName(e.Name))
@@ -140,7 +140,7 @@ public static class PluginTools
 		}
 		if (taken != null)
 		{
-			throw new PluginRpcException("conflict", "工具名已被插件 " + taken + " 占用：" + e.Name);
+			throw new PluginRpcException("conflict", "工具名已被扩展 " + taken + " 占用：" + e.Name);
 		}
 		lock (Lock)
 		{
@@ -298,13 +298,13 @@ public static class PluginTools
 	}
 
 	/// <summary>
-	/// 执行一次插件工具。阻塞到完成 / 超时 / 取消；取消时抛 <see cref="OperationCanceledException"/>。
+	/// 执行一次扩展工具。阻塞到完成 / 超时 / 取消；取消时抛 <see cref="OperationCanceledException"/>。
 	/// </summary>
 	public static PluginToolOutput Execute(PluginToolEntry e, string chatId, string callId, PyDict args, string messageText, CancellationToken ct)
 	{
 		if (e?.Executor == null)
 		{
-			return Error(e?.Name ?? "", "插件没有提供执行体");
+			return Error(e?.Name ?? "", "扩展没有提供执行体");
 		}
 		PyDict prm = PyDict.Of(
 			"plugin", e.Plugin,
@@ -340,7 +340,7 @@ public static class PluginTools
 			if (Py.Monotonic() > deadline)
 			{
 				cts.Cancel();
-				return Error(e.Name, "插件工具执行超时（" + e.TimeoutMs / 1000 + " 秒）", "timeout");
+				return Error(e.Name, "扩展工具执行超时（" + e.TimeoutMs / 1000 + " 秒）", "timeout");
 			}
 		}
 		object result;
@@ -354,7 +354,7 @@ public static class PluginTools
 			{
 				throw;
 			}
-			return Error(e.Name, "插件工具被取消", "cancelled");
+			return Error(e.Name, "扩展工具被取消", "cancelled");
 		}
 		catch (Exception ex)
 		{
@@ -373,7 +373,7 @@ public static class PluginTools
 		};
 	}
 
-	/// <summary>把插件返回的 {content:[{type,text|image}], isError} 摊平成回给模型的文字。</summary>
+	/// <summary>把扩展返回的 {content:[{type,text|image}], isError} 摊平成回给模型的文字。</summary>
 	public static PluginToolOutput ToOutput(object result, string name = "")
 	{
 		PluginToolOutput o = new PluginToolOutput();
@@ -415,7 +415,7 @@ public static class PluginTools
 			else if (type == "image")
 			{
 				// 附件回读（视觉输入）Linux 侧还没接：如实说明，不假装模型看到了图。
-				Append(("[图片：插件返回了一张图片，Linux 版暂不支持把图片作为视觉输入，未附上]"));
+				Append(("[图片：扩展返回了一张图片，Linux 版暂不支持把图片作为视觉输入，未附上]"));
 			}
 			else
 			{
@@ -425,7 +425,7 @@ public static class PluginTools
 		o.Text = sb.ToString().Trim();
 		if (o.Text.Length == 0 && o.IsError)
 		{
-			o.Text = "插件工具没有返回内容（" + name + "）";
+			o.Text = "扩展工具没有返回内容（" + name + "）";
 		}
 		return o;
 

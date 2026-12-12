@@ -76,7 +76,7 @@ Fabric Loader 从 0.12 起支持系统属性 `fabric.addMods`，可以从任意�
 `fabric.addMods` 的值用平台路径分隔符（Linux `:`，Windows `;`）。如果实例已经设了这个属性，追加而不是覆盖。
 
 ### 3.2 挂接点
-- `src/TipCL.Core/Launcher/LaunchFlow.cs`：在组装 JVM 参数时判断是否注入（与现有 `launch.before` 插件钩子同一阶段，但这是内置逻辑，不走插件）
+- `src/TipCL.Core/Launcher/LaunchFlow.cs`：在组装 JVM 参数时判断是否注入（与现有 `launch.before` 扩展钩子同一阶段，但这是内置逻辑，不走扩展）
 - 注入条件（全部满足）：
   1. 该世界开启了时光机，且用户开启了「精确记录（伴生模组）」
   2. 实例加载器是 Fabric，Fabric Loader ≥ 0.12

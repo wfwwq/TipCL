@@ -10,12 +10,12 @@ using TipCL.Services;
 
 namespace TipCL;
 
-// 主窗口里和插件有关的部分：插件页面对象、插件事件转发、浮层挂接。
+// 主窗口里和扩展有关的部分：扩展页面对象、扩展事件转发、浮层挂接。
 public partial class MainWindow
 {
 	private bool _pluginsHooked;
 
-	/// <summary>构造时调用一次：订阅插件界面变化。</summary>
+	/// <summary>构造时调用一次：订阅扩展界面变化。</summary>
 	private void HookPlugins()
 	{
 		if (_pluginsHooked)
@@ -27,7 +27,7 @@ public partial class MainWindow
 		PluginOverlays.Attach(this);
 	}
 
-	/// <summary>连上后端后拉一次插件界面贡献。</summary>
+	/// <summary>连上后端后拉一次扩展界面贡献。</summary>
 	private void LoadPluginsAfterConnect()
 	{
 		HookPlugins();
@@ -36,7 +36,7 @@ public partial class MainWindow
 
 	private void OnPluginUiChanged()
 	{
-		// 已经打开过的插件页面：更新地址，或者标成不可用
+		// 已经打开过的扩展页面：更新地址，或者标成不可用
 		foreach (KeyValuePair<string, PageBase> kv in _pages.ToList())
 		{
 			if (kv.Value is PluginHostPage page)
@@ -61,8 +61,8 @@ public partial class MainWindow
 
 	private readonly List<ToggleButton> _pluginTabs = new List<ToggleButton>();
 
-	// 旧侧栏删除后（WP-F），group "top" 的插件页面（老版渲染为侧栏一级入口）在壳上唯一的落脚点：
-	// 追加为顶部页签（设置之后），按 Order 稳定排序；插件卸载 / 页面注销时由 OnPluginUiChanged 重建。
+	// 旧侧栏删除后（WP-F），group "top" 的扩展页面（老版渲染为侧栏一级入口）在壳上唯一的落脚点：
+	// 追加为顶部页签（设置之后），按 Order 稳定排序；扩展卸载 / 页面注销时由 OnPluginUiChanged 重建。
 	internal void RebuildPluginTabs()
 	{
 		if (TopTabPanel == null)
@@ -137,7 +137,7 @@ public partial class MainWindow
 		SyncTabs();
 	}
 
-	/// <summary>NavDefs 里没有的页面 id：插件页面 plugin:&lt;plugin&gt;:&lt;id&gt;。</summary>
+	/// <summary>NavDefs 里没有的页面 id：扩展页面 plugin:&lt;plugin&gt;:&lt;id&gt;。</summary>
 	private PageBase? CreatePluginPage(string id)
 	{
 		if (!id.StartsWith("plugin:", StringComparison.Ordinal))

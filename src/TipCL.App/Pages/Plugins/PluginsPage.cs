@@ -1,6 +1,6 @@
 // 来源: Windows 版参考仓库 src/TipCL/Pages/Plugins/PluginsPage*.cs（M2-B4，WPF → Avalonia 移植整合）。
 // M2 阶段数据面：列表 / 启停 / 卸载 / 本地安装 / 开发链接走 Core 的 PluginStateStore + PluginDirs +
-// PluginManifest（无 RPC 桥）；市场索引经 Core.PluginMarket 直连（镜像语义同后端）；插件运行时
+// PluginManifest（无 RPC 桥）；市场索引经 Core.PluginMarket 直连（镜像语义同后端）；扩展运行时
 // （Node/.NET 宿主）留 M3，安装/更新按钮与运行状态按 R3 §7 的降级口径给占位提示。
 // WebView2 承载面（page/aiView/overlay）按 UiDispatch 降级为「占位 + 在浏览器打开」。
 using System;
@@ -32,8 +32,8 @@ using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
 namespace TipCL.App.Pages.Plugins;
 
 /// <summary>
-/// 顶部页签「插件」：已安装 / 市场 分段；开发者、插件设置（市场源等）收在右上 ⋯ 菜单。
-/// 插件设置是本页里的子视图（Windows 版同构：不是对话框）。
+/// 顶部页签「扩展」：官方扩展 / 已安装 / 扩展市场；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
+/// 扩展设置是本页里的子视图（Windows 版同构：不是对话框）。
 /// </summary>
 public sealed partial class PluginsPage : PageBase
 {
@@ -76,19 +76,19 @@ public sealed partial class PluginsPage : PageBase
     private readonly PluginDirs _dirs;
     private readonly PluginStateStore _store;
 
-    public PluginsPage() : base("plugins", I18nCore.Tr("扩展"))
+    public PluginsPage() : base("plugins", I18nCore.Tr("扩展系统"))
     {
         _dirs = PluginRuntime.Host.Dirs;
         _store = PluginRuntime.Host.StateStore;
         _tPacks = TabBtn(I18nCore.Tr("官方扩展"), Tab.Packs);
         _tInstalled = TabBtn(I18nCore.Tr("已安装"), Tab.Installed);
-        _tMarket = TabBtn(I18nCore.Tr("市场"), Tab.Market);
+        _tMarket = TabBtn(I18nCore.Tr("扩展市场"), Tab.Market);
         var more = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
         var menu = new ContextMenu();
         AddItem(menu, I18nCore.Tr("刷新"), RefreshGlyph, delegate { _ = ReloadAllAsync(); });
         if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
             AddItem(menu, I18nCore.Tr("开发者"), DevGlyph, delegate { SelectTab(Tab.Dev); });
-        AddItem(menu, I18nCore.Tr("插件设置"), SettingsGlyph, delegate { ShowSubView(I18nCore.Tr("插件设置"), new ScrollViewer { Content = PluginSettingsCard.Build() }); });
+        AddItem(menu, I18nCore.Tr("扩展设置"), SettingsGlyph, delegate { ShowSubView(I18nCore.Tr("扩展设置"), new ScrollViewer { Content = PluginSettingsCard.Build() }); });
         more.ContextMenu = menu;
         more.Click += delegate
         {
@@ -107,7 +107,7 @@ public sealed partial class PluginsPage : PageBase
             }
             catch (Exception ex)
             {
-                AppLog.Warn("插件页「更多」菜单打不开: " + ex.Message);
+                AppLog.Warn("扩展页「更多」菜单打不开: " + ex.Message);
             }
         };
         var head = U.G(null, "*,Auto");
@@ -122,11 +122,11 @@ public sealed partial class PluginsPage : PageBase
             new PluginSlotHost(PluginSlots.PluginsToolbar), // PLUGIN-UI-EXT：plugins.toolbar
             U.Btn(I18nCore.Tr("从文件安装"), BtnKind.Normal, async delegate
             {
-                string? path = await Dlg.PickFile(I18nCore.Tr("选择插件包"), "*.zip", "*.tipclx");
+                string? path = await Dlg.PickFile(I18nCore.Tr("选择扩展包"), "*.zip", "*.tipclx");
                 if (path?.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase) == true) await InstallPackAsync(path);
                 else if (path != null) await InstallLocalAsync(path, dev: false);
             }), more).VCenter(), 0, 1);
-        // [R32-LINMORE] 规格 §3-问题3:插件页整体改成区块宿主 BlockHost("plugins"),两个区块 =「页签」「内容」。
+        // [R32-LINMORE] 规格 §3-问题3:扩展页整体改成区块宿主 BlockHost("plugins"),两个区块 =「页签」「内容」。
         // 边距 / 间距都传 0:head 与 _body 自己管各自的边距,区块之间不额外留空隙
         // (原来就是 Grid("Auto,*") 两行贴合,这样默认(非编辑态)渲染与旧版一致)。
         // V-1(Windows 复验单):「内容」块在非编辑态吃掉内容区剩下的高度 —— 原来 _body 在 Grid 的 * 行,
@@ -135,7 +135,7 @@ public sealed partial class PluginsPage : PageBase
         Content = new BlockHost("plugins", new List<BlockSpec>
         {
             // [2026-11-19 修复 #7] 网格模式下的最小列宽:旧存档里被缩成 1 列的块渲染时撑回来,
-            // 否则插件卡片网格「被压成一条细线、插件全看不见」(录屏 1:06–1:16)。只影响渲染,不改写存档。
+            // 否则扩展卡片网格「被压成一条细线、扩展全看不见」(录屏 1:06–1:16)。只影响渲染,不改写存档。
             new BlockSpec { Id = "tabs", Title = I18nCore.Tr("页签"), Content = head, MinCols = 4 },
             new BlockSpec { Id = "body", Title = I18nCore.Tr("内容"), Content = _body, MinCols = 6 },
         }, new Thickness(0), PluginsDefaultPage());
@@ -147,7 +147,7 @@ public sealed partial class PluginsPage : PageBase
     }
 
     /// <summary>给外部用：直接打开某个标签（比如设置页里的「模型供应商」入口）。</summary>
-    // [R32-LINMORE] 规格 §4-能力2:插件页的出厂默认布局 —— 单列 stack、间距与页边距都是 0
+    // [R32-LINMORE] 规格 §4-能力2:扩展页的出厂默认布局 —— 单列 stack、间距与页边距都是 0
     // (head 与 _body 自带边距,区块之间不留空隙)。布局文件里还没有 plugins 记录时用它。
     private static PageLayoutV2 PluginsDefaultPage()
     {
@@ -177,7 +177,7 @@ public sealed partial class PluginsPage : PageBase
 
     private void HookDrop()
     {
-        // 插件页的偏好是 plugin:认不出的 zip/文件夹按插件包处理(与参考版 FileDrop.DropContext.PreferKind 同义)
+        // 扩展页的偏好是 plugin:认不出的 zip/文件夹按扩展包处理(与参考版 FileDrop.DropContext.PreferKind 同义)
         FileDrop.Attach(this, () => new FileDrop.DropContext { PreferKind = FileKinds.Plugin });
     }
 
@@ -212,6 +212,7 @@ public sealed partial class PluginsPage : PageBase
             case Tab.Market:
                 _body.Content = _marketView;
                 if (!_marketLoaded) _ = LoadMarketAsync(refresh: false);
+                else RenderMarket();
                 break;
             case Tab.Dev:
                 _body.Content = _devView;
@@ -266,7 +267,7 @@ public sealed partial class PluginsPage : PageBase
         }
     }
     /// <summary>
-    /// 已安装分段的固定说明:Node 插件由宿主子进程真的执行;.NET(WPF)插件仍然加载不了。
+    /// 已安装分段的固定说明:Node 扩展由宿主子进程真的执行;.NET(WPF)扩展仍然加载不了。
     /// 放在最上面而不是埋在「开发者」里 —— 用户切到这一页就该知道哪些能跑、哪些不能。
     /// </summary>
     private static Control RuntimeNotice()

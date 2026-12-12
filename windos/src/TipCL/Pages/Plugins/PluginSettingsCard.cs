@@ -12,8 +12,8 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 设置页里的「插件」卡片：市场索引地址（plugin_market_indexes）、允许未审核插件（plugin_allow_unverified）、
-/// 管理插件 / 模型供应商入口。这两项随改随存（不等设置页底部的「保存设置」）。
+/// 设置页里的「扩展」卡片：市场索引地址（plugin_market_indexes）、允许未审核扩展（plugin_allow_unverified）、
+/// 管理扩展 / 模型供应商入口。这两项随改随存（不等设置页底部的「保存设置」）。
 /// </summary>
 public static class PluginSettingsCard
 {
@@ -58,8 +58,8 @@ public static class PluginSettingsCard
 	{
 		TextBox box = Ui.Multi("https://example.com/tipcl-plugins/index.json", string.Join("\n", current), 140.0);
 		box.MinWidth = 480.0;
-		SPanel body = Ui.V(8.0, Ui.Muted(I18n.L("一行一个插件市场索引地址（index.json）。多个市场按插件 id 合并，排在前面的优先。")).Wrap(), box);
-		List<string>? result = await Dlg.Form(I18n.L("插件市场地址"), body, delegate
+		SPanel body = Ui.V(8.0, Ui.Muted(I18n.L("一行一个扩展市场索引地址（index.json）。多个市场按扩展 id 合并，排在前面的优先。")).Wrap(), box);
+		List<string>? result = await Dlg.Form(I18n.L("扩展市场地址"), body, delegate
 		{
 			List<string> raw = box.Text.Split(new char[2] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select((string s) => s.Trim()).Where((string s) => s.Length > 0)
 				.ToList();
@@ -232,7 +232,7 @@ public static class PluginSettingsCard
 			bool on = unverified.IsChecked == true;
 			PageBase.Run(async delegate
 			{
-				if (on && !(await Dlg.Confirm(I18n.L("允许安装未审核插件？"), I18n.L("未审核的插件没人检查过来源和代码。Node 插件拥有完整的电脑权限，只安装你信任的作者发布的插件。"), I18n.L("仍然允许"), null, danger: true)))
+				if (on && !(await Dlg.Confirm(I18n.L("允许安装未审核扩展？"), I18n.L("未审核的扩展没人检查过来源和代码。Node 扩展拥有完整的电脑权限，只安装你信任的作者发布的扩展。"), I18n.L("仍然允许"), null, danger: true)))
 				{
 					unverified.IsChecked = false;
 					return;
@@ -253,7 +253,7 @@ public static class PluginSettingsCard
 				}
 			}, I18n.L("设置保存失败"));
 		};
-		Button manage = Ui.Btn(I18n.L("管理插件"), BtnKind.Normal, delegate
+		Button manage = Ui.Btn(I18n.L("管理扩展"), BtnKind.Normal, delegate
 		{
 			AppServices.Window?.Navigate("plugins");
 		}, "\uea86");
@@ -266,7 +266,7 @@ public static class PluginSettingsCard
 				(win.GetPage("plugins") as PluginsPage)?.ShowTab("dev");
 			}
 		}, "\ue99a");
-		Border card = Ui.Card(Ui.V(2.0, Ui.Section(I18n.L("扩展"), I18n.L("扩展市场、加速镜像、未审核扩展")), Ui.Field(I18n.L("插件市场地址"), Ui.H(10.0, edit, summary.VCenter()), I18n.L("填写插件市场的索引地址，可以填多个")), Ui.Field("", Ui.V(6.0, Ui.Txt(I18n.L("加速镜像"), 13.0, bold: true), Ui.Small(I18n.L("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。Raw 前缀用于市场索引，下载前缀用于插件包")).Wrap(), mirrorHost, Ui.H(6.0, mirrorAdd, mirrorReset))), Ui.Field(I18n.L("允许安装未审核插件"), unverified, I18n.L("关着时，市场里未审核的插件要先打开这里才能安装")), Ui.Field("", Ui.H(8.0, manage, ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? providers : null))));
+		Border card = Ui.Card(Ui.V(2.0, Ui.Section(I18n.L("扩展系统"), I18n.L("扩展市场、加速镜像、未审核扩展")), Ui.Field(I18n.L("扩展市场地址"), Ui.H(10.0, edit, summary.VCenter()), I18n.L("填写扩展市场的索引地址，可以填多个")), Ui.Field("", Ui.V(6.0, Ui.Txt(I18n.L("加速镜像"), 13.0, bold: true), Ui.Small(I18n.L("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。Raw 前缀用于市场索引，下载前缀用于扩展包")).Wrap(), mirrorHost, Ui.H(6.0, mirrorAdd, mirrorReset))), Ui.Field(I18n.L("允许安装未审核扩展"), unverified, I18n.L("关着时，市场里未审核的扩展要先打开这里才能安装")), Ui.Field("", Ui.H(8.0, manage, ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? providers : null))));
 		card.Loaded += delegate
 		{
 			if (!AppServices.Ready)

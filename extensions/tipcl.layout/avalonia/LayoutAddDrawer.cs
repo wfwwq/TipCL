@@ -184,7 +184,7 @@ public static class LayoutBlockTitles
 					return clean;
 				}
 			}
-			return I18nCore.Tr("插件");
+			return I18nCore.Tr("扩展");
 		}
 		return I18nCore.Tr("内容");
 	}

@@ -6,9 +6,9 @@ using System.Linq;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 启动流程里的插件钩子（BackendApi._launch_game_impl 调用）。
+/// 启动流程里的扩展钩子（BackendApi._launch_game_impl 调用）。
 /// 启动命令是一维列表 [java, jvm 参数..., 主类, 游戏参数...]，这里按主类拆成 jvmArgs / gameArgs 交给 launch.before，
-/// 插件改完再拼回去。
+/// 扩展改完再拼回去。
 /// </summary>
 public static class LaunchHooks
 {
@@ -52,8 +52,8 @@ public static class LaunchHooks
 	}
 
 	/// <summary>
-	/// 跑 launch.before。没有插件注册时原样返回 (cmd, null)。
-	/// 返回的 env 为 null 表示不改环境；否则是完整环境（当前进程环境 + 插件的覆盖，值为 null 的删除），可直接传给 GameProcess。
+	/// 跑 launch.before。没有扩展注册时原样返回 (cmd, null)。
+	/// 返回的 env 为 null 表示不改环境；否则是完整环境（当前进程环境 + 扩展的覆盖，值为 null 的删除），可直接传给 GameProcess。
 	/// </summary>
 	public static (List<string> cmd, PyDict env) Before(List<string> cmd, string mainClass, string instance, string version, PyDict account, Action<string> log = null)
 	{
@@ -88,11 +88,11 @@ public static class LaunchHooks
 					env[kv.Key] = Py.Str(kv.Value);
 				}
 			}
-			log?.Invoke("[插件] 启动前钩子修改了环境变量：" + string.Join(", ", envOver.Keys));
+			log?.Invoke("[扩展] 启动前钩子修改了环境变量：" + string.Join(", ", envOver.Keys));
 		}
 		if (!cmd2.SequenceEqual(cmd))
 		{
-			log?.Invoke("[插件] 启动前钩子修改了启动参数");
+			log?.Invoke("[扩展] 启动前钩子修改了启动参数");
 		}
 		return (cmd2, env);
 	}

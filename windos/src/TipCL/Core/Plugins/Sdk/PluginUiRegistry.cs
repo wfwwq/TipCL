@@ -6,14 +6,14 @@ using System.Windows;
 namespace TipCL.Plugins;
 
 /// <summary>
-/// .NET 插件注册的原生 WPF 界面（页面 / 首页卡片 / AI 标签）。只在进程内使用，WPF 界面直接读这个静态类：
+/// .NET 扩展注册的原生 WPF 界面（页面 / 首页卡片 / AI 标签）。只在进程内使用，WPF 界面直接读这个静态类：
 /// <list type="bullet">
 /// <item><see cref="Entries"/>：当前全部原生入口（快照）。</item>
 /// <item><see cref="Find"/>：按 (plugin, kind, id) 找入口，然后调 <see cref="NativeUiEntry.Create"/> / <see cref="NativeUiEntry.CreateAiView"/> 生成控件。</item>
 /// <item><see cref="Changed"/>：增删时触发（在注册线程上触发，界面要自己切回 UI 线程）。</item>
 /// </list>
 /// 同样的入口也会出现在 RPC <c>plugins_ui()</c> 的结果里，带 <c>native:true</c>、<c>url:""</c>，界面可以统一列出后再按 native 分流。
-/// 工厂在 UI 线程上调用；插件抛异常时界面应显示错误占位而不是崩溃。
+/// 工厂在 UI 线程上调用；扩展抛异常时界面应显示错误占位而不是崩溃。
 /// </summary>
 public static class PluginUiRegistry
 {
@@ -36,7 +36,7 @@ public static class PluginUiRegistry
 		}
 	}
 
-	/// <summary>按插件、类型（page / dashCard / aiView）、入口 id 查找；找不到返回 null。</summary>
+	/// <summary>按扩展、类型（page / dashCard / aiView）、入口 id 查找；找不到返回 null。</summary>
 	public static NativeUiEntry Find(string plugin, string kind, string id)
 	{
 		lock (Lock)
@@ -70,7 +70,7 @@ public static class PluginUiRegistry
 		}
 	}
 
-	/// <summary>移除某个插件的全部原生入口。</summary>
+	/// <summary>移除某个扩展的全部原生入口。</summary>
 	public static void UnregisterPlugin(string plugin)
 	{
 		int n;
@@ -129,13 +129,13 @@ public static class PluginUiRegistry
 /// <summary>一个原生 WPF 入口。</summary>
 public sealed class NativeUiEntry
 {
-	/// <summary>插件 id。</summary>
+	/// <summary>扩展 id。</summary>
 	public string Plugin { get; set; }
 
 	/// <summary>page | dashCard | aiView</summary>
 	public string Kind { get; set; }
 
-	/// <summary>入口 id（插件内唯一）。</summary>
+	/// <summary>入口 id（扩展内唯一）。</summary>
 	public string Id { get; set; }
 
 	public string Label { get; set; }

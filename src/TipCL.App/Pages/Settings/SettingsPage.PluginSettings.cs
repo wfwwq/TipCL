@@ -22,7 +22,7 @@ public sealed partial class SettingsPage
     /// <summary>左导航的「插件设置」项；构建时记下引用以便按需显隐。</summary>
     private Border PluginSettingsNavBtn()
     {
-        _pluginSettingsNav = NavBtn(PluginSettingsView, I18nCore.Tr("插件设置"));
+        _pluginSettingsNav = NavBtn(PluginSettingsView, I18nCore.Tr("扩展设置"));
         _pluginSettingsNav.IsVisible = SafeHasPluginSections();
         return _pluginSettingsNav;
     }
@@ -42,7 +42,7 @@ public sealed partial class SettingsPage
         catch (System.Exception ex)
         {
             // 插件 schema 再怪也不能把设置页打崩
-            return UiClass.Muted(I18nCore.Tr("插件设置加载失败") + ": " + ex.Message).Wrap();
+            return UiClass.Muted(I18nCore.Tr("扩展设置加载失败") + ": " + ex.Message).Wrap();
         }
     }
 

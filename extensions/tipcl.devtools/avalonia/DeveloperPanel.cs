@@ -4,7 +4,7 @@
 // 与参考版的差别(见 docs/PARITY.md §7.1/§7.2):
 // - 参考版的「运行环境」卡显示 Node 宿主是否已下载、页面 token、WebView2 状态;Linux 版已有 Node 宿主
 //   (Core.Plugins.PluginRuntime 的 node 子进程),但网页界面仍不内嵌,卡片把这两件事分开写清楚。
-// - 参考版的「模型供应商」是给插件直接调模型的(PluginLlm);没有插件进程就没有消费者,
+// - 参考版的「模型供应商」是给扩展直接调模型的(PluginLlm);没有扩展进程就没有消费者,
 //   所以不提供「添加供应商」按钮(不做点了没用的入口),只列已存在的记录。
 using System;
 using System.Collections.Generic;
@@ -45,7 +45,7 @@ internal sealed class DeveloperPanel : IDeveloperPanel
     {
         var zip = U.Btn(I18nCore.Tr("从 zip 安装"), BtnKind.Soft, async delegate
         {
-            string? path = await Dlg.PickFile(I18nCore.Tr("选择插件包"), "*.zip");
+            string? path = await Dlg.PickFile(I18nCore.Tr("选择扩展包"), "*.zip");
             if (path != null) await _page.InstallForDevAsync(path, dev: false);
         });
         var folder = U.Btn(I18nCore.Tr("从文件夹安装"), BtnKind.Soft, async delegate
@@ -61,16 +61,16 @@ internal sealed class DeveloperPanel : IDeveloperPanel
         var local = U.Card(U.V(8,
             U.Section(I18nCore.Tr("本地安装"), I18nCore.Tr("zip / 文件夹会复制进 TipCL(先落暂存目录再原子替换);开发文件夹只链接,不复制")),
             U.H(8, zip, folder, link),
-            U.Small(I18nCore.Tr("也可以直接把插件 zip 或文件夹拖进这个页面。"))));
+            U.Small(I18nCore.Tr("也可以直接把扩展 zip 或文件夹拖进这个页面。"))));
 
         var runtime = U.Card(U.V(6,
-            U.Section(I18nCore.Tr("运行环境"), I18nCore.Tr("Node 插件已能执行;.NET 插件与内嵌网页仍不可用")),
+            U.Section(I18nCore.Tr("运行环境"), I18nCore.Tr("Node 扩展已能执行;.NET 扩展与内嵌网页仍不可用")),
             U.V(2,
                 U.Field(I18nCore.Tr("Node 扩展"), U.Txt(string.Format(I18nCore.Tr("可用:自动查找 Node {0}+(PATH / runtime/node),必要时下载便携版"), TipCL.Core.Plugins.NodeRuntime.MinMajor), 13), null, 140),
                 U.Field(I18nCore.Tr(".NET 扩展"), U.Muted(I18nCore.Tr("参考契约是 net48 的 TipCL 程序集 + WPF 界面类型,本进程加载不了")), null, 140),
                 U.Field(I18nCore.Tr("网页界面"), U.Muted(I18nCore.Tr("没有内置网页视图;扩展给出的地址可以在浏览器里打开")), null, 140),
                 U.Field(I18nCore.Tr("文件管理"), U.Txt(I18nCore.Tr("可用:安装 / 更新 / 卸载 / 启停 / 日志 / 数据目录"), 13), null, 140)),
-            U.Small(I18nCore.Tr("插件代码跑在独立的 node 宿主子进程里;内嵌网页界面还没有移植,只能在浏览器打开。"))));
+            U.Small(I18nCore.Tr("扩展代码跑在独立的 node 宿主子进程里;内嵌网页界面还没有移植,只能在浏览器打开。"))));
 
         var providers = U.Card(U.V(8,
             U.Section(I18nCore.Tr("模型供应商"), I18nCore.Tr("给扩展直接调用模型用的 OpenAI 兼容端点(参考版由扩展宿主消费)")),
@@ -82,7 +82,7 @@ internal sealed class DeveloperPanel : IDeveloperPanel
         var logRefresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, delegate { _ = LoadLogAsync(); }, "⟳");
         var logFolder = U.Btn(I18nCore.Tr("打开日志文件夹"), BtnKind.Chip, delegate { _page.OpenForDev(_page.DirsForDev.LogsRoot); });
         var logs = U.Card(U.V(8,
-            U.Section(I18nCore.Tr("插件日志"), I18nCore.Tr("安装、启停、失败原因都写在这里(plugin-logs/<id>.log)")),
+            U.Section(I18nCore.Tr("扩展日志"), I18nCore.Tr("安装、启停、失败原因都写在这里(plugin-logs/<id>.log)")),
             U.H(8, _logPick, logRefresh, logFolder),
             _logBox));
         View = new ScrollViewer

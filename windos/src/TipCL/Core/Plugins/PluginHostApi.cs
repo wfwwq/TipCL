@@ -7,8 +7,8 @@ using System.Threading;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// 宿主 API（DESIGN §4）：Node 宿主发来的请求在这里分发，按插件 grantedPermissions 检查权限。
-/// .NET 插件的上下文也走这里（<see cref="Invoke"/>），两边共享同一套实现。
+/// 宿主 API（DESIGN §4）：Node 宿主发来的请求在这里分发，按扩展 grantedPermissions 检查权限。
+/// .NET 扩展的上下文也走这里（<see cref="Invoke"/>），两边共享同一套实现。
 /// </summary>
 public sealed class PluginHostApi
 {
@@ -16,7 +16,7 @@ public sealed class PluginHostApi
 
 	private RpcDispatcher _dispatcher;
 
-	/// <summary>launcher.call 不允许调用的 BackendApi 方法（插件不能替用户点确认、改别的插件）。</summary>
+	/// <summary>launcher.call 不允许调用的 BackendApi 方法（扩展不能替用户点确认、改别的扩展）。</summary>
 	private static readonly HashSet<string> LauncherDeny = new HashSet<string>(StringComparer.Ordinal) { "ai_confirm", "ai_answer", "shutdown", "start_task" };
 
 	public PluginHostApi(PluginManager mgr)
@@ -63,7 +63,7 @@ public sealed class PluginHostApi
 		PluginInstance p = _mgr.Get(plugin);
 		if (p == null || p.Manifest == null)
 		{
-			throw new PluginRpcException("unknown_plugin", "未知插件：" + plugin);
+			throw new PluginRpcException("unknown_plugin", "未知扩展：" + plugin);
 		}
 		return p;
 	}
@@ -74,7 +74,7 @@ public sealed class PluginHostApi
 	}
 
 	/// <summary>
-	/// 分发一个宿主 API 调用。notify 用于 llm.stream 过程中发 llm.chunk。host 为 null 表示 .NET 插件调用（不支持需要 Node 回调的注册）。
+	/// 分发一个宿主 API 调用。notify 用于 llm.stream 过程中发 llm.chunk。host 为 null 表示 .NET 扩展调用（不支持需要 Node 回调的注册）。
 	/// </summary>
 	public object Invoke(string plugin, string method, PyDict prm, Action<string, PyDict> notify = null, NodeHostProcess host = null)
 	{
@@ -100,7 +100,7 @@ public sealed class PluginHostApi
 			PluginToolEntry e = ToolEntry(plugin, tool);
 			if (host == null)
 			{
-				throw new PluginRpcException("unsupported", ".NET 插件请用 RegisterTool");
+				throw new PluginRpcException("unsupported", ".NET 扩展请用 RegisterTool");
 			}
 			e.Executor = NodeToolExecutor(host);
 			PluginTools.Register(e);
@@ -257,7 +257,7 @@ public sealed class PluginHostApi
 			}
 			if (_mgr.FindUi(plugin, "action", aid) != null)
 			{
-				throw new PluginRpcException("conflict", "按钮 id 在本插件里已存在：" + aid);
+				throw new PluginRpcException("conflict", "按钮 id 在本扩展里已存在：" + aid);
 			}
 			_mgr.RegisterUi(plugin, "action", spec);
 			return null;
@@ -277,7 +277,7 @@ public sealed class PluginHostApi
 			_mgr.UnregisterUi(plugin, "action", aid);
 			return null;
 		}
-		// ── PLUGIN-UI-EXT：插件设置（ctx.settings.*）。不需要额外权限：只读写插件自己的值 ──
+		// ── PLUGIN-UI-EXT：扩展设置（ctx.settings.*）。不需要额外权限：只读写扩展自己的值 ──
 		case "settings.register":
 		{
 			string skind = Py.S(prm.Get("kind"));
@@ -361,7 +361,7 @@ public sealed class PluginHostApi
 			Need(plugin, HookPermission(hook));
 			if (host == null)
 			{
-				throw new PluginRpcException("unsupported", ".NET 插件请用 RegisterHook");
+				throw new PluginRpcException("unsupported", ".NET 扩展请用 RegisterHook");
 			}
 			PluginHooks.Register(plugin, hook, Py.IntOr(prm.Get("priority"), 0L), NodeHookHandler(host, plugin, hook));
 			return null;
@@ -428,7 +428,7 @@ public sealed class PluginHostApi
 			TimeoutMs = tool.ContainsKey("timeoutMs") ? Math.Max(0L, Py.IntOr(tool.Get("timeoutMs"), PluginTools.DefaultTimeoutMs)) : PluginTools.DefaultTimeoutMs,
 			Label = Py.S(tool.Get("label")),
 			PresetOnly = Py.Truthy(tool.Get("presetOnly")),
-			// G 包:可选声明。没声明 = null,老插件照旧放行(方案 A);非法值由 NormalizeSideEffect 抛 invalid_params。
+			// G 包:可选声明。没声明 = null,老扩展照旧放行(方案 A);非法值由 NormalizeSideEffect 抛 invalid_params。
 			SideEffect = PluginTools.NormalizeSideEffect(tool.Get("sideEffect")),
 			AffectedPaths = PluginTools.NormalizeAffectedPaths(tool.Get("affectedPaths"))
 		};
@@ -473,7 +473,7 @@ public sealed class PluginHostApi
 		}
 		if (method.StartsWith("plugins_", StringComparison.Ordinal) || LauncherDeny.Contains(method))
 		{
-			throw new PluginRpcException("permission_denied", "插件不能调用 " + method);
+			throw new PluginRpcException("permission_denied", "扩展不能调用 " + method);
 		}
 		BackendApi b = _mgr.Backend ?? throw new PluginRpcException("unavailable", "启动器内核未就绪");
 		if (_dispatcher == null)

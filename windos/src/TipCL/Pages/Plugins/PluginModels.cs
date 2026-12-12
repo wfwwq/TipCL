@@ -293,7 +293,7 @@ public sealed class MarketItem
 	}
 }
 
-/// <summary>plugins_ui() 的一项：插件的一个界面贡献。</summary>
+/// <summary>plugins_ui() 的一项：扩展的一个界面贡献。</summary>
 public sealed class UiContribution
 {
 	public string Plugin = "";
@@ -308,12 +308,12 @@ public sealed class UiContribution
 
 	public double Order;
 
-	/// <summary>已带 pageToken 的视图地址；.NET 插件的原生界面为空。</summary>
+	/// <summary>已带 pageToken 的视图地址；.NET 扩展的原生界面为空。</summary>
 	public string Url = "";
 
 	public JsonElement Spec;
 
-	/// <summary>插件+类型+id，界面缓存用的键。</summary>
+	/// <summary>扩展+类型+id，界面缓存用的键。</summary>
 	public string Key => Plugin + "|" + Kind + "|" + Id;
 
 	/// <summary>顶栏页签 / 页面 id：<c>plugin:&lt;plugin&gt;:&lt;id&gt;</c>。</summary>
@@ -321,7 +321,7 @@ public sealed class UiContribution
 
 	public string Group => J.Str(Spec, "group", "more");
 
-	/// <summary>行上的 native 标记（.NET 插件的原生 WPF 界面）。</summary>
+	/// <summary>行上的 native 标记（.NET 扩展的原生 WPF 界面）。</summary>
 	public bool NativeFlag;
 
 	public bool Native => NativeFlag || J.Bool(Spec, "native");

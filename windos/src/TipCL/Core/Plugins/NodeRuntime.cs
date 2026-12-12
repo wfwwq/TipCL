@@ -314,7 +314,7 @@ public static class NodeRuntime
 		}
 		// 以前固定写到 runtime/plugin-host.tmp 再 Directory.Move 过去:杀软 / 索引服务刚扫描新文件、
 		// 上次残留的 .tmp 删不掉(只读属性、被占用)时 Move 直接报「对路径 plugin-host.tmp 的访问被拒绝」,
-		// 整个插件宿主起不来、所有 Node 插件都「出错」。现在:每次用独立的临时目录名、清属性、Move 失败
+		// 整个扩展宿主起不来、所有 Node 扩展都「出错」。现在:每次用独立的临时目录名、清属性、Move 失败
 		// 重试并退回逐文件覆盖;连覆盖都不行就直接用刚释放好的临时目录跑(内容完整,只是没挪到正式位置)。
 		CleanupStaleHostTemps(dirs.HostDir);
 		string tmp = WriteHostTo(dirs.HostDir + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8), res, hash, out Exception writeError);
@@ -447,7 +447,7 @@ public static class NodeRuntime
 	}
 
 	/// <summary>
-	/// 在插件目录跑 <c>npm install --omit=dev</c>（可选 --registry）。输出逐行交给 log；token 取消时杀进程。
+	/// 在扩展目录跑 <c>npm install --omit=dev</c>（可选 --registry）。输出逐行交给 log；token 取消时杀进程。
 	/// </summary>
 	public static void NpmInstall(string nodePath, string dir, string registry, Action<string> log, CancellationToken token)
 	{

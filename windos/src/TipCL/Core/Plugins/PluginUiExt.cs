@@ -1,12 +1,12 @@
-// 插件界面扩展（PLUGIN-UI-EXT，2026-12-04）：按钮挂载点（slot）+ 设置 schema。
-// i18n:ignore-file —— 本文件的中文都是回给插件开发者的 schema 错误（PluginSchemaException），与 PluginManifest 校验错误同口径，不进词表。
+// 扩展界面扩展（PLUGIN-UI-EXT，2026-12-04）：按钮挂载点（slot）+ 设置 schema。
+// i18n:ignore-file —— 本文件的中文都是回给扩展开发者的 schema 错误（PluginSchemaException），与 PluginManifest 校验错误同口径，不进词表。
 //
 // 这一份是**纯逻辑**（不碰 WPF / Avalonia），windos/src/TipCL/Core/Plugins/PluginUiExt.cs 与
 // src/TipCL.Core/Plugins/PluginUiExt.cs 两边内容保持一致（改一边就同步另一边），两套单测各钉一遍。
 //
 // · PluginSlots：宿主开放的按钮挂载点清单、老写法（where=launch/instance）到新 slot 名的归一。
 // · PluginSettingsSchema：ctx.settings.section()/page() 声明的字段校验、值规整、默认值合并。
-// · PluginSettingsMenu：插件卡片「⋯」菜单里的「插件设置」什么时候出现。
+// · PluginSettingsMenu：扩展卡片「⋯」菜单里的「扩展设置」什么时候出现。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -35,7 +35,7 @@ public static class PluginSlots
 	/// <summary>下载页工具栏。context：{tab}</summary>
 	public const string DownloadToolbar = "download.toolbar";
 
-	/// <summary>插件页工具栏。context：{tab}</summary>
+	/// <summary>扩展页工具栏。context：{tab}</summary>
 	public const string PluginsToolbar = "plugins.toolbar";
 
 	/// <summary>设置页顶部。context：{section}</summary>
@@ -53,7 +53,7 @@ public static class PluginSlots
 	/// <summary>实例卡片右键菜单。context：{instance}</summary>
 	public const string MenuLibraryCard = "menu.library.card";
 
-	/// <summary>插件页已安装卡片的「⋯」菜单。context：{plugin}</summary>
+	/// <summary>扩展页已安装卡片的「⋯」菜单。context：{plugin}</summary>
 	public const string MenuPluginsCard = "menu.plugins.card";
 
 	/// <summary>存档世界行右键菜单。context：同 saves.world.row</summary>
@@ -68,7 +68,7 @@ public static class PluginSlots
 	/// <summary>没写 order 时的排序值（契约缺省）。</summary>
 	public const long DefaultOrder = 100;
 
-	/// <summary>宿主开放的全部 slot（文档 docs/plugins/插件界面扩展API.md 的表与此一致）。</summary>
+	/// <summary>宿主开放的全部 slot（文档 docs/plugins/扩展界面API.md 的表与此一致）。</summary>
 	public static readonly string[] Known =
 	{
 		TitleBar, LaunchActions, LibraryToolbar, LibraryCard, InstanceToolbar, DownloadToolbar, PluginsToolbar,
@@ -131,7 +131,7 @@ public static class PluginSlots
 		return d;
 	}
 
-	/// <summary>布局编辑器引用插件按钮用的组件设置值：<c>&lt;plugin&gt;/&lt;id&gt;</c>。</summary>
+	/// <summary>布局编辑器引用扩展按钮用的组件设置值：<c>&lt;plugin&gt;/&lt;id&gt;</c>。</summary>
 	public static string WidgetRef(string plugin, string id)
 	{
 		return (plugin ?? "") + "/" + (id ?? "");
@@ -235,10 +235,10 @@ public sealed class PluginSchemaException : ArgumentException
 }
 
 /// <summary>
-/// 插件设置 schema（ctx.settings.section / ctx.settings.page）。
-/// section：<c>{id, title, description?, icon?, order?, fields:[Field]}</c>，渲染在启动器设置页「插件设置」里；
+/// 扩展设置 schema（ctx.settings.section / ctx.settings.page）。
+/// section：<c>{id, title, description?, icon?, order?, fields:[Field]}</c>，渲染在启动器设置页「扩展设置」里；
 /// page：<c>{id:"main", title?, description?, width?, sections:[{title?, description?, fields}] | fields}</c>，
-/// 由插件卡片「⋯ → 插件设置」打开的独立窗口。
+/// 由扩展卡片「⋯ → 扩展设置」打开的独立窗口。
 /// Field：<c>{key, type, label?, description?, default?, placeholder?, min?, max?, step?, integer?, options?, buttonText?, disabled?}</c>。
 /// </summary>
 public static class PluginSettingsSchema
@@ -267,7 +267,7 @@ public static class PluginSettingsSchema
 		["text-block"] = "label",
 	};
 
-	/// <summary>单个 section / page 最多多少字段（防插件塞爆界面）。</summary>
+	/// <summary>单个 section / page 最多多少字段（防扩展塞爆界面）。</summary>
 	public const int MaxFields = 64;
 
 	public const string PageId = "main";
@@ -578,7 +578,7 @@ public static class PluginSettingsSchema
 
 	/// <summary>
 	/// 校验并规整独立设置页：<c>{id?, title?, description?, width?, height?, sections:[{title?, description?, fields}]}</c>，
-	/// 也接受直接给 <c>fields</c>（视为一个无标题分组）。id 固定为 <see cref="PageId"/>（一个插件只有一个独立设置界面）。
+	/// 也接受直接给 <c>fields</c>（视为一个无标题分组）。id 固定为 <see cref="PageId"/>（一个扩展只有一个独立设置界面）。
 	/// </summary>
 	public static PyDict NormalizePage(PyDict spec)
 	{
@@ -696,8 +696,8 @@ public static class PluginSettingsSchema
 
 	/// <summary>
 	/// 当前值 = 各字段默认值，再叠上已保存的值。已保存但字段已不存在的 key 也保留
-	/// （插件可能晚一点才注册那组设置；也可能是插件自己用 settings.set 存的隐藏值）。
-	/// 已保存的值如果不再符合字段声明（插件改了 schema），回落到默认值。
+	/// （扩展可能晚一点才注册那组设置；也可能是扩展自己用 settings.set 存的隐藏值）。
+	/// 已保存的值如果不再符合字段声明（扩展改了 schema），回落到默认值。
 	/// </summary>
 	public static PyDict Values(IEnumerable<PyDict> specs, PyDict stored)
 	{
@@ -735,7 +735,7 @@ public static class PluginSettingsSchema
 		return outDict;
 	}
 
-	/// <summary>界面要回给插件的值：password 字段只告诉有没有设置，不回传明文。</summary>
+	/// <summary>界面要回给扩展的值：password 字段只告诉有没有设置，不回传明文。</summary>
 	public static PyDict Redact(IEnumerable<PyDict> specs, PyDict values)
 	{
 		PyDict outDict = values?.Copy() ?? new PyDict();
@@ -757,11 +757,11 @@ public static class PluginSettingsSchema
 	public const string RedactedMark = "\u0001set";
 }
 
-/// <summary>插件卡片「⋯」菜单里「插件设置」项的显示条件。</summary>
+/// <summary>扩展卡片「⋯」菜单里「扩展设置」项的显示条件。</summary>
 public static class PluginSettingsMenu
 {
 	/// <summary>
-	/// 只有插件**正在运行**且通过 <c>ctx.settings.page()</c>（kind=settingsPage）注册了独立设置界面时才显示。
+	/// 只有扩展**正在运行**且通过 <c>ctx.settings.page()</c>（kind=settingsPage）注册了独立设置界面时才显示。
 	/// <paramref name="uiRows"/> 是 plugins_ui 的行（plugin/kind/id）。
 	/// </summary>
 	public static bool ShowStandalone(string plugin, bool enabled, string state, IEnumerable<(string plugin, string kind)> uiRows)
@@ -779,13 +779,13 @@ public static class PluginSettingsMenu
 	/// <summary>注入启动器设置页的分组的 UI kind。</summary>
 	public const string SettingsSectionKind = "settingsSection";
 
-	/// <summary>启动器设置页左侧「插件设置」导航项：至少一个运行中的插件注册了 settingsSection 才显示。</summary>
+	/// <summary>启动器设置页左侧「扩展设置」导航项：至少一个运行中的扩展注册了 settingsSection 才显示。</summary>
 	public static bool ShowSettingsNav(IEnumerable<string> kinds)
 	{
 		return (kinds ?? Enumerable.Empty<string>()).Contains(SettingsSectionKind);
 	}
 
-	/// <summary>设置页里 section 的顺序：order 升序，同值按插件 id、section id。</summary>
+	/// <summary>设置页里 section 的顺序：order 升序，同值按扩展 id、section id。</summary>
 	public static List<(string plugin, PyDict spec)> OrderSections(IEnumerable<(string plugin, PyDict spec)> sections)
 	{
 		return (sections ?? Enumerable.Empty<(string, PyDict)>())

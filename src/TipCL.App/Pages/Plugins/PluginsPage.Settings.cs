@@ -1,10 +1,10 @@
-// ————— 插件设置子视图(按 manifest 的 config 自动生成表单) —————
+// ————— 扩展设置子视图(按 manifest 的 config 自动生成表单) —————
 // M4-H P6:从 PluginsPage.cs 拆出,与 Windows 版 Pages/Plugins/PluginsPage.Settings.cs 同名同分段。
 //
-// 与参考版的差别(见 docs/PARITY.md §7.1):参考版优先内嵌插件自己的「设置页」(WebView),
+// 与参考版的差别(见 docs/PARITY.md §7.1):参考版优先内嵌扩展自己的「设置页」(WebView),
 // 再退到自动表单,表单值经 plugins_get_config / plugins_set_config 走宿主;Linux 没有宿主与 WebView,
-// 所以只做自动表单,值直接落在 plugins.json 的 config 里(插件将来能跑时读的就是这份)。
-// secret 类型的配置项与 contributes.credentials:凭据要走 SecretStore 且只有插件进程会读 → 不呈现。
+// 所以只做自动表单,值直接落在 plugins.json 的 config 里(扩展将来能跑时读的就是这份)。
+// secret 类型的配置项与 contributes.credentials:凭据要走 SecretStore 且只有扩展进程会读 → 不呈现。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -89,7 +89,7 @@ public sealed partial class PluginsPage
         }
         if (shown == 0)
         {
-            card.Children.Add(U.Muted(I18nCore.Tr("这个插件没有可以配置的项。")));
+            card.Children.Add(U.Muted(I18nCore.Tr("这个扩展没有可以配置的项。")));
         }
         host.Children.Add(U.Card(card));
 
@@ -98,7 +98,7 @@ public sealed partial class PluginsPage
         {
             host.Children.Add(U.Card(U.V(2,
                 U.Section(I18nCore.Tr("凭据"), I18nCore.Tr("API Key 之类")),
-                U.Muted(I18nCore.Tr("凭据要交给插件宿主保管并只在插件进程里读取。Linux 第一阶段的宿主 API 还没有凭据接口,"
+                U.Muted(I18nCore.Tr("凭据要交给扩展宿主保管并只在扩展进程里读取。Linux 第一阶段的宿主 API 还没有凭据接口,"
                         + I18nCore.Tr("这里不呈现输入框,也不会把密钥写进任何文件。"))).Wrap())));
         }
 

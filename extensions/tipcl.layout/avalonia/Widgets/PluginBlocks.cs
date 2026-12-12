@@ -169,7 +169,7 @@ internal static class PluginBlocks
 
         private static Control Unavailable()
         {
-            return U.V(4.0, U.Muted(I18nCore.Tr("插件区块不可用")), U.Small(I18nCore.Tr("提供它的插件被禁用或卸载了;可以在编辑布局里移除这个区块。")).Wrap());
+            return U.V(4.0, U.Muted(I18nCore.Tr("扩展区块不可用")), U.Small(I18nCore.Tr("提供它的扩展被禁用或卸载了;可以在编辑布局里移除这个区块。")).Wrap());
         }
     }
 }

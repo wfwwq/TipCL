@@ -8,7 +8,7 @@ namespace TipCL.Core.Plugins;
 
 /// <summary>
 /// 钩子（DESIGN §4 钩子表）：launch.before / launch.after / game.exit / ai.tool.before / ai.tool.after / ai.turn.before。
-/// 按 priority 从大到小依次调用；每个插件 10 秒超时（超时或出错视为不改）。
+/// 按 priority 从大到小依次调用；每个扩展 10 秒超时（超时或出错视为不改）。
 /// 处理函数返回修改后的 data（PyDict），返回 null 表示不改。
 /// </summary>
 public static class PluginHooks

@@ -20,7 +20,7 @@
 
 | # | 文件 | 字段 | 谁在读它 | 漏改的后果 |
 |---|---|---|---|---|
-| 1 | `src/TipCL.Core/Launcher/AppInfo.cs:10` | `APP_VERSION` | **更新判据**、关于页、插件兼容检查、反馈 `app_version`、sysinfo | 客户端不认新版本(自更新失效) |
+| 1 | `src/TipCL.Core/Launcher/AppInfo.cs:10` | `APP_VERSION` | **更新判据**、关于页、扩展兼容检查、反馈 `app_version`、sysinfo | 客户端不认新版本(自更新失效) |
 | 2 | `src/TipCL.Core/Launcher/AppInfo.cs:16` | `LAUNCHER_VERSION` | 传给 Minecraft 的 `--launcher_version` | 游戏侧看到的启动器版本是旧的;`VersionLandingPointsTests` 红 |
 | 3 | `src/TipCL.Core/Launcher/AppInfo.cs:18` | `__version__` | 兼容字段(无消费者,但守卫要求同号) | `VersionLandingPointsTests` 红 |
 | 4 | `src/TipCL.Core/CoreInfo.cs:8` | `Version` | **启动横幅**(`src/TipCL.App/Common/AppLog.cs`)、**`.deb` 包名**(`tools/deb.sh` 从它抽版本)、CI 的 deb 三方一致校验(`.github/workflows/ci.yml:316-336`) | deb 包名/安装版本对不上,CI 红;横幅显示旧号 |

@@ -1,10 +1,10 @@
-// 插件界面扩展（PLUGIN-UI-EXT）在 Linux/macOS 版 PluginHost 侧的部分 —— 与 Windows 版
+// 扩展界面扩展（PLUGIN-UI-EXT）在 Linux/macOS 版 PluginHost 侧的部分 —— 与 Windows 版
 // windos/src/TipCL/Core/Plugins/PluginManager.UiExt.cs 逐项对齐（同名同语义，存储换成本版的 PluginStateStore / SecretStore）：
 //   · 按钮：kind=action 的规整（老写法没写 slot/where 的落到 layout）；运行时 ui.actions.* 在 PluginActions；
-//   · 插件设置：kind=settingsSection / settingsPage 的登记、取值、保存、按钮点击、显示条件。
-// i18n:ignore-file —— 本文件的中文只有回给插件的 RPC 错误与插件日志（[host] …），不是界面文案。
+//   · 扩展设置：kind=settingsSection / settingsPage 的登记、取值、保存、按钮点击、显示条件。
+// i18n:ignore-file —— 本文件的中文只有回给扩展的 RPC 错误与扩展日志（[host] …），不是界面文案。
 // 规整与校验全部走 PluginUiExt.cs（PluginSlots / PluginSettingsSchema / PluginSettingsMenu，两版同一份），这里只管存取和通知。
-// 设置值存 plugins.json 的 PluginRecord.Settings；password 字段例外，存插件自己的 SecretStore（名字 settings:<key>），
+// 设置值存 plugins.json 的 PluginRecord.Settings；password 字段例外，存扩展自己的 SecretStore（名字 settings:<key>），
 // plugins.json 里不落明文。通知走定向事件 settings.changed / settings.button（host-plugin.mjs 转成 ctx.settings 的回调）。
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ public sealed partial class PluginHost
 {
 	private const string SettingsSecretPrefix = "settings:";
 
-	/// <summary>插件设置值变化（plugin id）。界面据此刷新已打开的设置表单。</summary>
+	/// <summary>扩展设置值变化（plugin id）。界面据此刷新已打开的设置表单。</summary>
 	public event Action<string> SettingsChanged;
 
 	public static bool IsSettingsKind(string kind)
@@ -58,7 +58,7 @@ public sealed partial class PluginHost
 		}
 	}
 
-	/// <summary>manifest 静态声明的规整：坏的条目跳过并记日志（插件仍然能跑，只是那一项不显示）。</summary>
+	/// <summary>manifest 静态声明的规整：坏的条目跳过并记日志（扩展仍然能跑，只是那一项不显示）。</summary>
 	private PyDict TryNormalizeManifestSpec(string plugin, string kind, PyDict spec)
 	{
 		try
@@ -74,7 +74,7 @@ public sealed partial class PluginHost
 
 	// ───────────────────────────── 设置（settingsSection / settingsPage） ─────────────────────────────
 
-	/// <summary>插件已登记的设置 spec（manifest + 运行时，已规整；运行时同 id 覆盖 manifest）。kind 为空 = section 与 page 都要。</summary>
+	/// <summary>扩展已登记的设置 spec（manifest + 运行时，已规整；运行时同 id 覆盖 manifest）。kind 为空 = section 与 page 都要。</summary>
 	public List<PyDict> SettingsSpecs(string plugin, string kind = null)
 	{
 		Dictionary<string, PyDict> byKey = new Dictionary<string, PyDict>(StringComparer.Ordinal);
@@ -109,7 +109,7 @@ public sealed partial class PluginHost
 		return byKey.Values.ToList();
 	}
 
-	/// <summary>当前设置值（明文，给插件自己）：默认值 ← plugins.json 已存值 ← SecretStore 里的 password 字段。</summary>
+	/// <summary>当前设置值（明文，给扩展自己）：默认值 ← plugins.json 已存值 ← SecretStore 里的 password 字段。</summary>
 	public PyDict SettingsValues(string plugin)
 	{
 		List<PyDict> specs = SettingsSpecs(plugin);
@@ -150,14 +150,14 @@ public sealed partial class PluginHost
 
 	/// <summary>
 	/// 保存设置值。<paramref name="fromUi"/>=true（设置界面）时 key 必须是已声明的有值字段，disabled 字段不许改，
-	/// password 收到占位值视为「不修改」；插件自己调 settings.set 时允许存未声明的 key（隐藏值），值为 null 表示删除 / 恢复默认。
+	/// password 收到占位值视为「不修改」；扩展自己调 settings.set 时允许存未声明的 key（隐藏值），值为 null 表示删除 / 恢复默认。
 	/// 返回保存后的明文值。
 	/// </summary>
 	public PyDict SetSettings(string plugin, PyDict changes, bool fromUi)
 	{
 		if (Info(plugin) == null)
 		{
-			throw new PluginRpcException("not_found", "插件不存在：" + plugin);
+			throw new PluginRpcException("not_found", "扩展不存在：" + plugin);
 		}
 		List<PyDict> specs = SettingsSpecs(plugin);
 		PyDict plain = new PyDict();
@@ -230,7 +230,7 @@ public sealed partial class PluginHost
 		}
 		if (secrets.Count > 0)
 		{
-			SecretStore store = Runtime.SecretsFor(plugin) ?? throw new PluginRpcException("unsupported", "插件没有密钥存储，不能保存 password 字段");
+			SecretStore store = Runtime.SecretsFor(plugin) ?? throw new PluginRpcException("unsupported", "扩展没有密钥存储，不能保存 password 字段");
 			foreach (KeyValuePair<string, object> kv3 in secrets)
 			{
 				string s = Py.S(kv3.Value);
@@ -270,7 +270,7 @@ public sealed partial class PluginHost
 	}
 
 	/// <summary>
-	/// 设置页「插件设置」用：全部运行中插件登记的 settingsSection，按 <see cref="PluginSettingsMenu.OrderSections"/> 排好。
+	/// 设置页「扩展设置」用：全部运行中扩展登记的 settingsSection，按 <see cref="PluginSettingsMenu.OrderSections"/> 排好。
 	/// 每项 {plugin, name, section, values(已脱敏)}（与 WPF plugins_settings_sections 同形状）。
 	/// </summary>
 	public List<PyDict> SettingsSectionRows()
@@ -300,7 +300,7 @@ public sealed partial class PluginHost
 		return rows;
 	}
 
-	/// <summary>独立设置窗口用：{plugin, name, page, values(已脱敏)}；插件没在跑或没注册 settingsPage 返回 null。</summary>
+	/// <summary>独立设置窗口用：{plugin, name, page, values(已脱敏)}；扩展没在跑或没注册 settingsPage 返回 null。</summary>
 	public PyDict SettingsPage(string plugin)
 	{
 		if (!HasStandaloneSettings(plugin))
@@ -315,7 +315,7 @@ public sealed partial class PluginHost
 		return PyDict.Of("plugin", plugin, "name", Py.S(Py.Or(Info(plugin)?.Manifest?.Name, plugin)), "page", page, "values", SettingsValuesForUi(plugin));
 	}
 
-	/// <summary>启动器设置页「插件设置」导航项要不要出现（有运行中插件登记了 section）。</summary>
+	/// <summary>启动器设置页「扩展设置」导航项要不要出现（有运行中扩展登记了 section）。</summary>
 	public bool HasSettingsSections()
 	{
 		List<string> kinds = new List<string>();
@@ -329,7 +329,7 @@ public sealed partial class PluginHost
 		return PluginSettingsMenu.ShowSettingsNav(kinds);
 	}
 
-	/// <summary>插件卡片「⋯ → 插件设置」要不要出现。</summary>
+	/// <summary>扩展卡片「⋯ → 扩展设置」要不要出现。</summary>
 	public bool HasStandaloneSettings(string plugin)
 	{
 		PluginInstanceInfo info = Info(plugin);
@@ -349,7 +349,7 @@ public sealed partial class PluginHost
 			: PluginSettingsMenu.SettingsSectionKind;
 	}
 
-	/// <summary>插件发来的 settings.* 请求（PluginRuntime.OnSettingsRequest）。</summary>
+	/// <summary>扩展发来的 settings.* 请求（PluginRuntime.OnSettingsRequest）。</summary>
 	private object OnSettingsRequest(string plugin, string method, PyDict prm)
 	{
 		prm ??= new PyDict();

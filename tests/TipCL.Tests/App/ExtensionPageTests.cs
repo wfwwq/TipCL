@@ -28,6 +28,7 @@ public class ExtensionPageTests
     public void OfficialTabOpensOnCleanLaunchAndBlockedDevLinksReturnToIt() => TestApp.Run(() =>
     {
         using var packs = ExtensionPacks.UseForTests();
+        using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
         string previous = I18nCore.CurrentLang;
         I18nCore.CurrentLang = "zh_CN";
         var window = new Window { Width = 1060, Height = 740 };
@@ -53,6 +54,72 @@ public class ExtensionPageTests
         {
             window.Close();
             I18nCore.CurrentLang = previous;
+        }
+    });
+
+    [Fact]
+    public void MarketplaceShowsPinnedListingsBeforeCommunityResultsAndKeepsSourcesSeparate() => TestApp.RunAsync(async () =>
+    {
+        using var packs = ExtensionPacks.UseForTests();
+        using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        string previous = I18nCore.CurrentLang;
+        object? indexes = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        string path = Path.GetTempFileName();
+        I18nCore.CurrentLang = "zh_CN";
+        var window = new Window { Width = 1060, Height = 740 };
+        try
+        {
+            object Row(string id, string name) => new
+            {
+                id, name, version = "1.0.0", verified = true,
+                download = new { url = "https://example.invalid/sample.zip", sha256 = new string('0', 64) }
+            };
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schema = 1, plugins = new[] { Row("community.sample", "Community sample"), Row("tipcl.mcp", "False official") }
+            }));
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
+            var page = new PluginsPage();
+            page.ShowTab("market");
+            window.Content = page;
+            window.Show();
+            List<string?> Labels()
+            {
+                window.UpdateLayout();
+                return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            }
+            void Source(string name)
+            {
+                var button = page.GetVisualDescendants().OfType<Button>().Single(
+                    b => b.Content is TextBlock text && text.Text == name && b is not Avalonia.Controls.Primitives.ToggleButton);
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            }
+            var labels = Labels();
+            Assert.Contains("官方来源", labels);
+            foreach (var pack in ExtensionPacks.Store.Catalog) Assert.Contains(pack.Name, labels);
+
+            for (int i = 0; i < 100 && !Labels().Contains("Community sample"); i++) await Task.Delay(20);
+            Assert.Contains("Community sample", Labels());
+            Assert.DoesNotContain("False official", Labels());
+            Source("第三方扩展");
+            Assert.Contains("Community sample", Labels());
+            Assert.DoesNotContain("官方来源", Labels());
+            Source("官方扩展");
+            Assert.DoesNotContain("Community sample", Labels());
+            var search = page.GetVisualDescendants().OfType<TextBox>().Single();
+            search.Text = ExtensionPacks.Mcp;
+            for (int i = 0; i < 50 && Labels().Contains(ExtensionPacks.Store.Catalog.First(p => p.Id != ExtensionPacks.Mcp).Name); i++)
+                await Task.Delay(20);
+            var matched = ExtensionPacks.Store.Catalog.Where(p => Labels().Contains(p.Name));
+            Assert.Equal(ExtensionPacks.Mcp, Assert.Single(matched).Id);
+        }
+        finally
+        {
+            window.Close();
+            I18nCore.CurrentLang = previous;
+            if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
+            File.Delete(path);
         }
     });
 }

@@ -1,8 +1,8 @@
-// Node 插件运行时（Linux 第一阶段）：懒启动一个 node 宿主进程，按需 load/unload 插件。
+// Node 扩展运行时（Linux 第一阶段）：懒启动一个 node 宿主进程，按需 load/unload 扩展。
 //
 // 分工与 Windows 版 PluginManager 的宿主那一半对齐：
 //   · 宿主进程生命周期(启动/hello/退出/崩溃重启策略)在这里；
-//   · 插件状态、日志落盘、UI 贡献登记在 PluginHost —— 通过 OnState/OnPluginLog/OnUiRegister 回调，
+//   · 扩展状态、日志落盘、UI 贡献登记在 PluginHost —— 通过 OnState/OnPluginLog/OnUiRegister 回调，
 //     不让运行时反过来依赖宿主，测试可以只挂一个假宿主脚本跑。
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,7 @@ using TipCL.Core.Launcher;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// Node 插件运行时：一个 <c>node host.mjs</c> 子进程装下所有 <c>runtime:"node"</c> 插件。
+/// Node 扩展运行时：一个 <c>node host.mjs</c> 子进程装下所有 <c>runtime:"node"</c> 扩展。
 /// 线程安全；回调都在别的线程上触发，订阅方自行调度。
 /// </summary>
 public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
@@ -47,16 +47,16 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>重启策略已放弃：只挡住「自动重启」，手动 Start 会把它清掉（对齐 Windows RestartHost 的 Reset）。</summary>
 	private bool _restartBlocked;
 
-	/// <summary>宿主上正在跑的插件。</summary>
+	/// <summary>宿主上正在跑的扩展。</summary>
 	private readonly HashSet<string> _loaded = new HashSet<string>(StringComparer.Ordinal);
 
-	/// <summary>应该跑着的插件（宿主崩了以后按这个表重载；Stop 会把它删掉）。</summary>
+	/// <summary>应该跑着的扩展（宿主崩了以后按这个表重载；Stop 会把它删掉）。</summary>
 	private readonly HashSet<string> _wanted = new HashSet<string>(StringComparer.Ordinal);
 
-	/// <summary>每个插件的主题订阅（events.subscribe 是累加的，unsubscribe 删）。</summary>
+	/// <summary>每个扩展的主题订阅（events.subscribe 是累加的，unsubscribe 删）。</summary>
 	private readonly Dictionary<string, HashSet<string>> _subs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-	/// <summary>每个已加载插件实际可用的权限（manifest 声明 + plugins.json 显式授予）。</summary>
+	/// <summary>每个已加载扩展实际可用的权限（manifest 声明 + plugins.json 显式授予）。</summary>
 	private readonly Dictionary<string, HashSet<string>> _perms = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
 	/// <summary>宿主 API 分发器：launcher / events / ui / tools / hooks / plugin / attachments。</summary>
@@ -75,25 +75,25 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>宿主自身的一行日志（stderr 无前缀 / [host]，以及运行时的状态说明）。</summary>
 	public Action<string> OnHostLog = _ => { };
 
-	/// <summary>插件 stderr / log 请求：(id, level, text)。</summary>
+	/// <summary>扩展 stderr / log 请求：(id, level, text)。</summary>
 	public Action<string, string, string> OnPluginLog = (string id, string level, string text) => { };
 
-	/// <summary>插件状态变化：(id, running|error|stopped, error)。</summary>
+	/// <summary>扩展状态变化：(id, running|error|stopped, error)。</summary>
 	public Action<string, string, string> OnState = (string id, string state, string error) => { };
 
-	/// <summary>插件 ui.register：(id, kind, spec)。</summary>
+	/// <summary>扩展 ui.register：(id, kind, spec)。</summary>
 	public Action<string, string, PyDict> OnUiRegister = (string id, string kind, PyDict spec) => { };
 
-	/// <summary>插件 ui.unregister：(id, kind, id)。</summary>
+	/// <summary>扩展 ui.unregister：(id, kind, id)。</summary>
 	public Action<string, string, string> OnUiUnregister = (string id, string kind, string uiId) => { };
 
 	/// <summary>
-	/// PLUGIN-UI-EXT：插件的 settings.register / settings.unregister / settings.get / settings.set：(id, method, params) → 返回值。
+	/// PLUGIN-UI-EXT：扩展的 settings.register / settings.unregister / settings.get / settings.set：(id, method, params) → 返回值。
 	/// 设置 spec 与值都归 PluginHost 管（它持有 ui 贡献表），所以这里只转发；没接上时回 unsupported。
 	/// </summary>
-	public Func<string, string, PyDict, object> OnSettingsRequest = (string id, string method, PyDict prm) => throw new PluginRpcException("unsupported", "插件设置不可用"); // i18n:ignore 回给插件的 RPC 错误
+	public Func<string, string, PyDict, object> OnSettingsRequest = (string id, string method, PyDict prm) => throw new PluginRpcException("unsupported", "扩展设置不可用"); // i18n:ignore 回给扩展的 RPC 错误
 
-	/// <summary>PLUGIN-UI-EXT：插件自己的密钥存储（settings 的 password 字段存这里，名字 settings:&lt;key&gt;）。</summary>
+	/// <summary>PLUGIN-UI-EXT：扩展自己的密钥存储（settings 的 password 字段存这里，名字 settings:&lt;key&gt;）。</summary>
 	public SecretStore SecretsFor(string plugin) => _api.StoreFor(plugin);
 
 	/// <summary>宿主发来的 event 通知：(plugin id 或空, topic, data)。</summary>
@@ -180,7 +180,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		}
 	}
 
-	/// <summary>当前宿主上的插件 id 快照。</summary>
+	/// <summary>当前宿主上的扩展 id 快照。</summary>
 	public List<string> LoadedIds()
 	{
 		lock (_lock)
@@ -189,7 +189,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		}
 	}
 
-	/// <summary>加载并启动一个 Node 插件；host 没起来就先起（必要时下载便携版 Node）。</summary>
+	/// <summary>加载并启动一个 Node 扩展；host 没起来就先起（必要时下载便携版 Node）。</summary>
 	public PyDict Start(string id)
 	{
 		if (_disposed)
@@ -269,7 +269,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		}
 	}
 
-	/// <summary>卸载一个插件（宿主不在跑就直接当已停）。</summary>
+	/// <summary>卸载一个扩展（宿主不在跑就直接当已停）。</summary>
 	public PyDict Stop(string id)
 	{
 		NodeHostProcess h;
@@ -307,13 +307,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		catch (Exception)
 		{
 		}
-		// 插件卸载后不会再有人报进度：它没结束的任务不能留在任务列表里永远转圈。
+		// 扩展卸载后不会再有人报进度：它没结束的任务不能留在任务列表里永远转圈。
 		FailTasks(id);
 		OnState(id, "stopped", "");
 		return PyDict.Of("ok", true, "state", "stopped");
 	}
 
-	/// <summary>停掉宿主（卸载全部插件后退出），再启动时重新握手。</summary>
+	/// <summary>停掉宿主（卸载全部扩展后退出），再启动时重新握手。</summary>
 	public void ShutdownHost()
 	{
 		NodeHostProcess h;
@@ -331,7 +331,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_restartBlocked = false;
 			_restart.Reset();
 		}
-		// 宿主没了：运行时注册的动作不能留在世界行上（重启后插件会重新注册），
+		// 宿主没了：运行时注册的动作不能留在世界行上（重启后扩展会重新注册），
 		// 没结束的任务也要标失败，否则任务列表里会留下永远转圈的条目。
 		foreach (string id in wasLoaded)
 		{
@@ -345,12 +345,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		}
 	}
 
-	/// <summary>插件已经不在了：它没结束的任务标失败，避免任务列表里留下永远转圈的条目。</summary>
+	/// <summary>扩展已经不在了：它没结束的任务标失败，避免任务列表里留下永远转圈的条目。</summary>
 	private void FailTasks(string plugin)
 	{
 		try
 		{
-			_api.Tasks.FailPlugin(plugin, I18nCore.Tr("插件已退出"));
+			_api.Tasks.FailPlugin(plugin, I18nCore.Tr("扩展已退出"));
 		}
 		catch (Exception)
 		{
@@ -588,7 +588,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		foreach (string id in lost)
 		{
 			OnState(id, "error", "Node 宿主已退出（退出码 " + code + "）");
-			// 宿主进程没了，插件的任务也报不了进度：按「插件已退出」收尾。
+			// 宿主进程没了，扩展的任务也报不了进度：按「扩展已退出」收尾。
 			FailTasks(id);
 		}
 		if (!_restart.RecordCrash())
@@ -598,7 +598,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 				_wanted.Clear();
 				_restartBlocked = true;
 			}
-			SetHostError("Node 宿主 30 秒内崩溃超过 " + _restart.MaxCrashes + " 次，已停止。请查看插件日志。");
+			SetHostError("Node 宿主 30 秒内崩溃超过 " + _restart.MaxCrashes + " 次，已停止。请查看扩展日志。");
 			return;
 		}
 		List<string> reload;
@@ -606,7 +606,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			reload = _wanted.ToList();
 		}
-		// 和 Windows 一样延迟 1 秒重启：给崩溃的插件/端口一点冷却时间，也避免立即再次撞死
+		// 和 Windows 一样延迟 1 秒重启：给崩溃的扩展/端口一点冷却时间，也避免立即再次撞死
 		ThreadPool.QueueUserWorkItem(delegate
 		{
 			Thread.Sleep(1000);
@@ -714,7 +714,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			OnUiUnregister(plugin, Py.S(prm.Get("kind")), Py.S(prm.Get("id")));
 			return null;
 		}
-		// PLUGIN-UI-EXT：插件设置（ctx.settings.*）。不需要额外权限：只读写插件自己的值
+		// PLUGIN-UI-EXT：扩展设置（ctx.settings.*）。不需要额外权限：只读写扩展自己的值
 		case "settings.register":
 		case "settings.unregister":
 		case "settings.get":
@@ -728,7 +728,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			OnEvent(plugin, Py.S(prm.Get("topic")), prm.Get("data"));
 			return null;
 		case "hook.failed":
-			// Node 宿主自己吞掉了插件钩子的异常，只在上面的 error 日志里留一行；这里把它变成
+			// Node 宿主自己吞掉了扩展钩子的异常，只在上面的 error 日志里留一行；这里把它变成
 			// 宿主侧统一的失败路径（落日志 + 广播 hook.failed 主题），与 C# 侧超时/异常的路径合流。
 			PluginHooks.ReportFailure(plugin, Py.S(prm.Get("hook")), Py.S(prm.Get("error")), new PyDict());
 			return null;
@@ -762,17 +762,17 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		});
 	}
 
-	/// <summary>插件清单（不存在/非法 id 都回 unknown_plugin）。</summary>
+	/// <summary>扩展清单（不存在/非法 id 都回 unknown_plugin）。</summary>
 	public PluginManifest RequireManifest(string plugin)
 	{
 		if (string.IsNullOrEmpty(plugin) || PluginManifest.IsValidId(plugin) == false)
 		{
-			throw new PluginRpcException("unknown_plugin", "未知插件：" + plugin);
+			throw new PluginRpcException("unknown_plugin", "未知扩展：" + plugin);
 		}
 		string dir = _dirs.PluginDir(plugin);
 		if (!File.Exists(Path.Combine(dir, PluginManifest.FileName)))
 		{
-			throw new PluginRpcException("unknown_plugin", "未知插件：" + plugin);
+			throw new PluginRpcException("unknown_plugin", "未知扩展：" + plugin);
 		}
 		return PluginManifest.LoadDir(dir);
 	}
@@ -856,7 +856,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			}
 			catch (Exception ex)
 			{
-				OnPluginLog(m.Id, "warn", "AI 预设没注册上：" + ex.Message); // i18n:ignore(插件诊断日志)
+				OnPluginLog(m.Id, "warn", "AI 预设没注册上：" + ex.Message); // i18n:ignore(扩展诊断日志)
 			}
 		}
 	}
@@ -888,12 +888,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		ShutdownHost();
 	}
 
-	// ───────────────────── 事件推送（宿主 → 订阅了主题的插件） ─────────────────────
+	// ───────────────────── 事件推送（宿主 → 订阅了主题的扩展） ─────────────────────
 
 	/// <summary>
-	/// 把一条主题事件推给订阅了的插件（宿主合成一条 <c>event</c> 通知，params.plugins 列出收件插件）。
+	/// 把一条主题事件推给订阅了的扩展（宿主合成一条 <c>event</c> 通知，params.plugins 列出收件扩展）。
 	/// 投递前按 <see cref="PluginTopics.PermissionFor"/> 过滤 —— 与 host.mjs 的 permittedTopic 同一套规则。
-	/// 返回收到这条事件的插件数（0 = 没人要，调用方可以据此省掉构造 data 的开销）。
+	/// 返回收到这条事件的扩展数（0 = 没人要，调用方可以据此省掉构造 data 的开销）。
 	/// </summary>
 	public int Publish(string topic, object data, IList<string> only = null)
 	{
@@ -933,7 +933,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		return targets.Count;
 	}
 
-	/// <summary>有没有还在运行的插件订阅了这个主题（高频事件先问一句再构造 data）。</summary>
+	/// <summary>有没有还在运行的扩展订阅了这个主题（高频事件先问一句再构造 data）。</summary>
 	public bool AnySubscriber(string topic)
 	{
 		lock (_lock)
@@ -949,7 +949,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		return false;
 	}
 
-	/// <summary>某个插件订阅了哪些主题（诊断 / 用例）。</summary>
+	/// <summary>某个扩展订阅了哪些主题（诊断 / 用例）。</summary>
 	public List<string> SubscriptionsOf(string plugin)
 	{
 		lock (_lock)
@@ -1010,7 +1010,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		Publish(topic, data);
 	}
 
-	/// <summary>把一条事件直接发给指定插件（不走订阅表；credentials/config 这类定向投递用）。</summary>
+	/// <summary>把一条事件直接发给指定扩展（不走订阅表；credentials/config 这类定向投递用）。</summary>
 	public void EmitToPlugins(string topic, object data, IList<string> plugins)
 	{
 		if (plugins == null || plugins.Count == 0)
@@ -1037,10 +1037,10 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	}
 
 	/// <summary>
-	/// v2 §1.1：动作槽按钮被点击 → 向插件发 ui.action 通知。
-	/// 走 credentials.updated 同一条定向 event 通道（topic=ui.action，只发给这一个插件），
-	/// 插件端 ctx.ui.onAction 从 data 里拿 {type, action, slot, context}。
-	/// 宿主不等待插件返回；插件不在跑就静默丢弃（界面已经按启用状态隐藏了按钮）。
+	/// v2 §1.1：动作槽按钮被点击 → 向扩展发 ui.action 通知。
+	/// 走 credentials.updated 同一条定向 event 通道（topic=ui.action，只发给这一个扩展），
+	/// 扩展端 ctx.ui.onAction 从 data 里拿 {type, action, slot, context}。
+	/// 宿主不等待扩展返回；扩展不在跑就静默丢弃（界面已经按启用状态隐藏了按钮）。
 	/// </summary>
 	public void NotifyAction(string plugin, string actionId, string slot, PyDict context)
 	{
@@ -1078,18 +1078,18 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	}
 
 	/// <summary>
-	/// 插件工具的执行体：发 <c>tool.execute</c> 请求；取消时发 <c>tool.cancel</c> 通知（宿主据此 abort）。
+	/// 扩展工具的执行体：发 <c>tool.execute</c> 请求；取消时发 <c>tool.cancel</c> 通知（宿主据此 abort）。
 	/// 宿主引用每次现取 —— 宿主崩溃重启后旧引用会永远挂住。
 	/// </summary>
 	public Func<PyDict, CancellationToken, object> CreateToolExecutor(string plugin)
 	{
 		return delegate(PyDict prm, CancellationToken ct)
 		{
-			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件工具无法执行"); // i18n:ignore(回给插件的错误)
+			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展工具无法执行"); // i18n:ignore(回给扩展的错误)
 			string callId = Py.S(prm.Get("callId"));
 			// 先通知宿主 abort、再取消这次 RPC:直接挂在同一个 token 上会撞顺序 ——
 			// 请求自身的取消回调先跑(注册得更晚,LIFO),Request 立刻抛出、登记被 dispose,
-			// 插件的 abort 通知就可能整条丢掉(实测约六成概率)。
+			// 扩展的 abort 通知就可能整条丢掉(实测约六成概率)。
 			using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			using (ct.Register(delegate
 			{
@@ -1113,8 +1113,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			}))
 			{
 				object result = h.Peer.Request("tool.execute", prm, null, linked.Token);
-				// 取消与插件返回会赛跑:插件可能在 abort 之后照样 resolve(它自己写了 "aborted")。
-				// 用户点了停止就以「取消」为准,不要把插件迟到的那份结果当成功。
+				// 取消与扩展返回会赛跑:扩展可能在 abort 之后照样 resolve(它自己写了 "aborted")。
+				// 用户点了停止就以「取消」为准,不要把扩展迟到的那份结果当成功。
 				if (ct.IsCancellationRequested)
 				{
 					throw new OperationCanceledException(ct);
@@ -1124,12 +1124,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		};
 	}
 
-	/// <summary>插件钩子的执行体：发 <c>hook.invoke</c> 请求（超时用 PluginHooks.Timeout）。</summary>
+	/// <summary>扩展钩子的执行体：发 <c>hook.invoke</c> 请求（超时用 PluginHooks.Timeout）。</summary>
 	public Func<PyDict, CancellationToken, object> CreateHookHandler(string plugin, string hook)
 	{
 		return delegate(PyDict data, CancellationToken ct)
 		{
-			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，插件钩子无法执行"); // i18n:ignore(回给插件的错误)
+			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展钩子无法执行"); // i18n:ignore(回给扩展的错误)
 			return h.Peer.Request("hook.invoke", PyDict.Of("plugin", plugin, "hook", hook, "data", data), PluginHooks.Timeout, ct);
 		};
 	}

@@ -10,7 +10,7 @@ using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
 
-// 插件市场（契约 §9）：搜索、标签、审核标记、安装 / 更新（进度跟着任务事件走）、详情（介绍、截图、权限、更新日志）。
+// 扩展市场（契约 §9）：搜索、标签、审核标记、安装 / 更新（进度跟着任务事件走）、详情（介绍、截图、权限、更新日志）。
 public sealed partial class PluginsPage
 {
 	private readonly SPanel _marketHost;
@@ -35,14 +35,14 @@ public sealed partial class PluginsPage
 
 	private void BuildMarketChrome()
 	{
-		_search = Ui.Input(I18n.L("搜索插件名、作者、简介"), "", 300.0);
+		_search = Ui.Input(I18n.L("搜索扩展名称、作者或简介"), "", 300.0);
 		_search.TextChanged += delegate
 		{
 			RenderMarket();
 		};
 		Button refresh = Ui.Btn(I18n.L("刷新市场"), BtnKind.Chip, delegate
 		{
-			PageBase.Run(() => LoadMarketAsync(refresh: true), I18n.L("插件市场加载失败"));
+			PageBase.Run(() => LoadMarketAsync(refresh: true), I18n.L("扩展市场加载失败"));
 		}, "\ue72c");
 		Button sources = Ui.Btn(I18n.L("市场地址"), BtnKind.Chip, delegate
 		{
@@ -55,7 +55,7 @@ public sealed partial class PluginsPage
 		top.Add(_marketInfo.VCenter().M(12.0, 0.0, 0.0, 0.0), 0, 1);
 		top.Add(Ui.H(6.0, sources, refresh).VCenter(), 0, 2);
 		// 市场原来是 ScrollBody(没有区块宿主,右键进不了编辑);
-		// 现在拆成三块:搜索栏 / 标签 / 插件列表。市场区域右键编市场,页签栏右键编外层。
+		// 现在拆成三块:搜索栏 / 标签 / 扩展列表。市场区域右键编市场,页签栏右键编外层。
 		_marketView = new BlockHost("plugins:market", new List<BlockSpec>
 		{
 			new BlockSpec
@@ -73,7 +73,7 @@ public sealed partial class PluginsPage
 			new BlockSpec
 			{
 				Id = "list",
-				Title = I18n.L("插件列表"),
+				Title = I18n.L("扩展列表"),
 				Content = _marketHost
 			}
 		});
@@ -88,15 +88,11 @@ public sealed partial class PluginsPage
 
 	private async Task LoadMarketAsync(bool refresh)
 	{
+		RenderTags();
+		RenderMarket();
 		if (!AppServices.Ready)
 		{
 			return;
-		}
-		if (_market.Count == 0)
-		{
-			_marketHost.Children.Clear();
-			_marketHost.Children.Add(Ui.Skeleton(72.0));
-			_marketHost.Children.Add(Ui.Skeleton(72.0));
 		}
 		await LoadSettingsAsync();
 		JsonElement r;
@@ -108,12 +104,14 @@ public sealed partial class PluginsPage
 		{
 			_marketLoaded = true;
 			_market.Clear();
-			_marketHost.Children.Clear();
-			_marketHost.Children.Add(Ui.Empty("\ue7ba", I18n.L("插件市场打不开"), ex.Message));
+			RenderTags();
+			RenderMarket();
+			_marketInfo.Text = I18n.L("扩展市场打不开");
+			_marketInfo.ToolTip = ex.Message;
 			return;
 		}
 		_marketLoaded = true;
-		_market = J.Items(r).Select(MarketItem.From).Where((MarketItem m) => m.Id.Length > 0).ToList();
+		_market = J.Items(r).Select(MarketItem.From).Where((MarketItem m) => m.Id.Length > 0 && !IsOfficialId(m.Id)).ToList();
 		// 合并结果里可能带每个索引的错误：{plugins:[...], errors:[{url, message}]}
 		List<string> errors = new List<string>();
 		if (r.ValueKind == JsonValueKind.Object && J.TryGet(r, "errors", out JsonElement errs) && errs.ValueKind == JsonValueKind.Array)
@@ -135,18 +133,15 @@ public sealed partial class PluginsPage
 		List<string> tags = (from t in _market.SelectMany((MarketItem m) => m.Tags)
 			group t by t into g
 			orderby g.Count() descending, g.Key
-			select g.Key).Take(24).ToList();
-		if (tags.Count == 0)
-		{
-			_tagBar.Visibility = Visibility.Collapsed;
-			return;
-		}
+			select g.Key).Where(CommunityTagAllowed).Take(24).ToList();
 		_tagBar.Visibility = Visibility.Visible;
-		if (_tag.Length > 0 && !tags.Contains(_tag))
+		if (_tag.Length > 0 && !IsSourceTag(_tag) && !tags.Contains(_tag))
 		{
 			_tag = "";
 		}
 		AddTag("", I18n.L("全部"));
+		AddTag(OfficialTag, Tr("官方扩展"));
+		AddTag(CommunityTag, Tr("第三方扩展"));
 		foreach (string t2 in tags)
 		{
 			AddTag(t2, t2);
@@ -167,18 +162,27 @@ public sealed partial class PluginsPage
 
 	private void RenderMarket()
 	{
-		if (!_marketLoaded)
-		{
-			return;
-		}
 		_marketHost.Children.Clear();
 		foreach (List<ProgressBar> list in _bars.Values)
 		{
 			list.RemoveAll((ProgressBar b) => b.Tag as string == "market");
 		}
-		if (_indexes.Count == 0 && _market.Count == 0)
+		string q = (_search.Text ?? "").Trim();
+		bool official = ShowMarketPacks(q);
+		if (_tag == OfficialTag)
 		{
-			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有配置插件市场"), I18n.L("填一个或多个插件市场的索引地址（index.json），就能在这里浏览和安装插件。"));
+			if (!official) _marketHost.Children.Add(Ui.Empty("\ue721", I18n.L("没有找到匹配的扩展")));
+			return;
+		}
+		if (!_marketLoaded)
+		{
+			if (!official) _marketHost.Children.Add(Ui.Skeleton(72.0));
+			return;
+		}
+		if (official && _market.Count == 0) return;
+		if (_indexes.Count == 0 && _market.Count == 0 && q.Length == 0)
+		{
+			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有配置扩展市场"), I18n.L("填一个或多个扩展市场的索引地址（index.json），就能在这里浏览和安装扩展。"));
 			empty.Children.Add(Ui.Btn(I18n.L("添加市场地址"), BtnKind.Primary, delegate
 			{
 				PageBase.Run(EditIndexesAsync);
@@ -186,13 +190,14 @@ public sealed partial class PluginsPage
 			_marketHost.Children.Add(empty);
 			return;
 		}
-		string q = _search.Text.Trim();
-		List<MarketItem> shown = _market.Where((MarketItem m) => (_tag.Length == 0 || m.Tags.Contains(_tag)) && (q.Length == 0 || Contains(m.DisplayName, q) || Contains(m.Id, q) || Contains(m.Author, q) || Contains(m.Description, q))).OrderByDescending((MarketItem m) => m.Updatable).ThenByDescending((MarketItem m) => m.Verified).ThenByDescending((MarketItem m) => m.Downloads).ThenBy((MarketItem m) => m.DisplayName, StringComparer.CurrentCulture).ToList();
+		List<MarketItem> shown = _market.Where((MarketItem m) => (_tag.Length == 0 || _tag == CommunityTag || m.Tags.Contains(_tag)) && (q.Length == 0 || Contains(m.DisplayName, q) || Contains(m.Id, q) || Contains(m.Author, q) || Contains(m.Description, q))).OrderByDescending((MarketItem m) => m.Updatable).ThenByDescending((MarketItem m) => m.Verified).ThenByDescending((MarketItem m) => m.Downloads).ThenBy((MarketItem m) => m.DisplayName, StringComparer.CurrentCulture).ToList();
 		if (shown.Count == 0)
 		{
-			_marketHost.Children.Add(Ui.Empty("\ue721", (_market.Count == 0) ? I18n.L("市场里还没有插件") : I18n.L("没有找到匹配的插件")));
+			if (official) return;
+			_marketHost.Children.Add(Ui.Empty("\ue721", (_market.Count == 0) ? I18n.L("市场里还没有扩展") : I18n.L("没有找到匹配的扩展")));
 			return;
 		}
+		_marketHost.Children.Add(Ui.Txt(Tr("第三方扩展"), 15, bold: true));
 		foreach (MarketItem m2 in shown)
 		{
 			_marketHost.Children.Add(MarketCard(m2));
@@ -360,7 +365,7 @@ public sealed partial class PluginsPage
 		SPanel actions = Ui.H(8.0, install);
 		if (m.Homepage.Length > 0)
 		{
-			actions.Children.Insert(0, Ui.Btn(I18n.L("插件主页"), BtnKind.Normal, delegate
+			actions.Children.Insert(0, Ui.Btn(I18n.L("扩展主页"), BtnKind.Normal, delegate
 			{
 				Ui.OpenUrl(m.Homepage);
 			}, "\ue8a7"));
@@ -394,7 +399,7 @@ public sealed partial class PluginsPage
 	{
 		if (!m.Verified && !_allowUnverified)
 		{
-			if (!(await Dlg.Confirm(I18n.L("未审核的插件"), I18n.L("「{0}」没有经过市场审核。安装未审核插件需要先打开「允许安装未审核插件」（设置 → 插件）。\n\n现在打开并继续安装？", m.DisplayName), I18n.L("打开并继续"), null, danger: true)))
+			if (!(await Dlg.Confirm(I18n.L("未审核的扩展"), I18n.L("「{0}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」（设置 → 扩展）。\n\n现在打开并继续安装？", m.DisplayName), I18n.L("打开并继续"), null, danger: true)))
 			{
 				return;
 			}

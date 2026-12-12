@@ -1,9 +1,9 @@
-// M4-H P6:插件安装器(文件级)—— 市场安装 / 本地安装 / 开发链接 / 卸载的真实现。
+// M4-H P6:扩展安装器(文件级)—— 市场安装 / 本地安装 / 开发链接 / 卸载的真实现。
 //
 // 来源与口径:Windows 参考仓库 src/TipCL/Core/Plugins/PluginMarket.cs 的
 // InstallFromMarket + InstallPackage + SwapAndLoad + LinkDev + Uninstall,
 // **去掉两步**:npm install(Node 运行时,Linux 不内置,见 docs/PARITY.md §7.2)
-// 与 SwapAndLoad 里的宿主加载/重启(Linux 没有插件运行时)。
+// 与 SwapAndLoad 里的宿主加载/重启(Linux 没有扩展运行时)。
 // 其余步骤逐条对齐:镜像候选下载 → sha256 → 包内清单 id/version 与索引一致 →
 // engines → 依赖检查 → 解压到 plugins/.staging/<id> → 旧版本挪 plugins/.backup/<id> →
 // 原子替换 → 写 plugins.json → 失败回滚。
@@ -15,7 +15,7 @@ using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>插件文件级安装器。所有方法都会在失败时清理暂存目录,尽量不留半装状态。</summary>
+/// <summary>扩展文件级安装器。所有方法都会在失败时清理暂存目录,尽量不留半装状态。</summary>
 public sealed class PluginInstaller
 {
 	private readonly PluginDirs _dirs;
@@ -24,8 +24,8 @@ public sealed class PluginInstaller
 
 	public PluginInstaller(PluginDirs dirs, PluginStateStore store, Func<string, string> installedVersionOf = null)
 	{
-		_dirs = dirs ?? throw new ValueError("缺少插件目录配置");
-		_store = store ?? throw new ValueError("缺少插件状态存储");
+		_dirs = dirs ?? throw new ValueError("缺少扩展目录配置");
+		_store = store ?? throw new ValueError("缺少扩展状态存储");
 		_installedVersionOf = installedVersionOf ?? DefaultInstalledVersion;
 	}
 
@@ -43,14 +43,14 @@ public sealed class PluginInstaller
 	{
 		if (entry == null)
 		{
-			throw new ValueError(I18nCore.Tr("插件市场里没有这个插件"));
+			throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展"));
 		}
 		string id = Py.S(entry.Get("id"));
 		string version = Py.S(entry.Get("version"));
 		bool verified = Py.Truthy(entry.Get("verified"));
 		if (!verified && !PluginMarket.AllowUnverified())
 		{
-			throw new ValueError(I18nCore.Tr("这是未审核的插件。请先在「插件 → 插件设置」里打开「允许安装未审核插件」。"));
+			throw new ValueError(I18nCore.Tr("这是未审核的扩展。请先在「扩展 → 扩展设置」里打开「允许安装未审核扩展」。"));
 		}
 		if (entry.Get("download") is not PyDict dl)
 		{
@@ -67,11 +67,11 @@ public sealed class PluginInstaller
 		string zip = Path.Combine(_dirs.StagingRoot, id + "-" + Safe(version) + ".zip");
 		try
 		{
-			log?.Invoke(I18nCore.Tr("下载插件包"));
+			log?.Invoke(I18nCore.Tr("下载扩展包"));
 			DownloadAny(url, zip, log);
 			if (!PluginMarket.Sha256Matches(zip, sha))
 			{
-				throw new ValueError(I18nCore.Tr("插件包校验失败（sha256 不符），已拒绝安装"));
+				throw new ValueError(I18nCore.Tr("扩展包校验失败（sha256 不符），已拒绝安装"));
 			}
 			return InstallPackage(zip, "market", Py.S(entry.Get("market")), id, version, granted, log);
 		}
@@ -82,7 +82,7 @@ public sealed class PluginInstaller
 	}
 
 	/// <summary>
-	/// 安装一个插件包(zip 文件或已解开的目录)。市场 / 本地安装共用。
+	/// 安装一个扩展包(zip 文件或已解开的目录)。市场 / 本地安装共用。
 	/// expectId / expectVersion 非空时必须与包内清单一致(市场条目的防串包检查)。
 	/// </summary>
 	public PluginManifest InstallPackage(string package, string source, string market, string expectId, string expectVersion,
@@ -93,7 +93,7 @@ public sealed class PluginInstaller
 		bool isDir = !isZip && Directory.Exists(package);
 		if (!isZip && !isDir)
 		{
-			throw new ValueError(I18nCore.Tr("找不到插件包:") + package);
+			throw new ValueError(I18nCore.Tr("找不到扩展包:") + package);
 		}
 
 		PluginManifest m = isZip && package.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
@@ -175,7 +175,7 @@ public sealed class PluginInstaller
 		PluginRecord r = _store.Get(id);
 		if (r == null && !Directory.Exists(_dirs.PluginDir(id)))
 		{
-			throw new ValueError(I18nCore.Tr("插件不存在:") + id);
+			throw new ValueError(I18nCore.Tr("扩展不存在:") + id);
 		}
 		// 开发链接只解除记录,开发文件夹本身不动(照参考版语义)
 		if (r?.Source != "dev")
@@ -205,35 +205,35 @@ public sealed class PluginInstaller
 	{
 		if (m == null)
 		{
-			throw new ValueError(I18nCore.Tr("插件包里没有清单"));
+			throw new ValueError(I18nCore.Tr("扩展包里没有清单"));
 		}
 		List<string> bad = PluginManifest.Validate(m.Raw);
 		if (bad.Count > 0)
 		{
-			throw new ValueError(I18nCore.Tr("插件清单不合法:") + string.Join("; ", bad));
+			throw new ValueError(I18nCore.Tr("扩展清单不合法:") + string.Join("; ", bad));
 		}
 		if (!string.IsNullOrEmpty(expectId) && m.Id != expectId)
 		{
-			throw new ValueError(I18nCore.Tr("插件包里的 id 与市场条目不一致:") + m.Id + " / " + expectId);
+			throw new ValueError(I18nCore.Tr("扩展包里的 id 与市场条目不一致:") + m.Id + " / " + expectId);
 		}
 		if (!string.IsNullOrEmpty(expectVersion) && m.Version != expectVersion)
 		{
-			throw new ValueError(I18nCore.Tr("插件包里的版本与市场条目不一致:") + m.Version + " / " + expectVersion);
+			throw new ValueError(I18nCore.Tr("扩展包里的版本与市场条目不一致:") + m.Version + " / " + expectVersion);
 		}
 		if (!m.EngineOk(AppInfo.APP_VERSION, out string engErr))
 		{
-			throw new ValueError(engErr ?? I18nCore.Tr("版本不满足插件要求"));
+			throw new ValueError(engErr ?? I18nCore.Tr("版本不满足扩展要求"));
 		}
 		foreach (KeyValuePair<string, string> d in m.Dependencies)
 		{
 			string installed = Py.S(_installedVersionOf(d.Key));
 			if (installed.Length == 0)
 			{
-				throw new ValueError(I18nCore.Tr("需要先安装插件 ") + d.Key + "(" + d.Value + ")");
+				throw new ValueError(I18nCore.Tr("需要先安装扩展 ") + d.Key + "(" + d.Value + ")");
 			}
 			if (!SemVer.Satisfies(installed, d.Value))
 			{
-				throw new ValueError(I18nCore.Tr("插件 ") + d.Key + I18nCore.Tr(" 版本不符:需要 ") + d.Value + I18nCore.Tr(",已装 ") + installed);
+				throw new ValueError(I18nCore.Tr("扩展 ") + d.Key + I18nCore.Tr(" 版本不符:需要 ") + d.Value + I18nCore.Tr(",已装 ") + installed);
 			}
 		}
 	}
@@ -291,7 +291,7 @@ public sealed class PluginInstaller
 		}
 		if (!ok)
 		{
-			throw last ?? new ValueError(I18nCore.Tr("插件包下载失败"));
+			throw last ?? new ValueError(I18nCore.Tr("扩展包下载失败"));
 		}
 	}
 

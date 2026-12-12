@@ -9,7 +9,7 @@ namespace TipCL.Core.Plugins;
 /// <summary>一个 agent 预设（DESIGN §2 contributes.agentPresets / presets.register）。</summary>
 public sealed class AgentPreset
 {
-	/// <summary>完整 id：<c>plugin:&lt;插件id&gt;/&lt;预设id&gt;</c></summary>
+	/// <summary>完整 id：<c>plugin:&lt;扩展id&gt;/&lt;预设id&gt;</c></summary>
 	public string FullId;
 
 	public string Plugin;
@@ -222,12 +222,12 @@ public static class AgentPresets
 	/// <summary>
 	/// 本轮给模型的工具：
 	/// <list type="bullet">
-	/// <item>没有预设：内置按需选择的结果 + 全部插件工具（声明了 presetOnly 的除外）。</item>
-	/// <item>有预设：白名单匹配到的插件工具；builtin:true 时再加内置按需选择的结果（只受黑名单 exclude 约束）。</item>
+	/// <item>没有预设：内置按需选择的结果 + 全部扩展工具（声明了 presetOnly 的除外）。</item>
+	/// <item>有预设：白名单匹配到的扩展工具；builtin:true 时再加内置按需选择的结果（只受黑名单 exclude 约束）。</item>
 	/// </list>
 	/// </summary>
 	/// <param name="builtinSelected">内置按需选择出的 schema 列表（OpenAI tools 格式）。</param>
-	/// <param name="pluginTools">插件工具：(schema, presetOnly)。</param>
+	/// <param name="pluginTools">扩展工具：(schema, presetOnly)。</param>
 	public static List<object> FilterTools(AgentPreset preset, List<object> builtinSelected, IEnumerable<(PyDict schema, bool presetOnly)> pluginTools)
 	{
 		List<object> r = new List<object>();

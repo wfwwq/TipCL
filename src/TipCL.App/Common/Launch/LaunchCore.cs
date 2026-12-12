@@ -217,7 +217,7 @@ public static class LaunchCore
         }
         catch (Exception exHook)
         {
-            Log("[插件] " + I18nCore.Tr("启动前钩子出错，已忽略：") + exHook.Message); // i18n:ignore(日志前缀)
+            Log("[扩展] " + I18nCore.Tr("启动前钩子出错，已忽略：") + exHook.Message); // i18n:ignore(日志前缀)
         }
 
         Log("实际启动: " + lc.cmd[0]);

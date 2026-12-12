@@ -171,7 +171,7 @@ export class LoadedPlugin {
   /** Import one entry (ESM via import(), CJS via require so reloads can clear the cache). */
   async importEntry(entry) {
     const file = resolvePath(this.dir, entry);
-    if (!file.startsWith(this.dir + sep) && file !== this.dir) throw new HostError('bad_manifest', `main outside plugin dir: ${entry}`);
+    if (!file.startsWith(this.dir + sep) && file !== this.dir) throw new HostError('bad_manifest', `main outside extension directory: ${entry}`);
     if (isCommonJs(file)) {
       const req = createRequire(file);
       for (const key of Object.keys(req.cache)) if (key.startsWith(this.dir + sep)) delete req.cache[key];
@@ -188,7 +188,7 @@ export class LoadedPlugin {
     if (this.unloaded) return;
     this.unloaded = true;
     await this.scope.dispose();
-    for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('plugin unloaded'));
+    for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('extension unloaded'));
     this.host.web.closePlugin(this.id);
   }
 
@@ -426,8 +426,8 @@ export function createContext(plugin, scope) {
     aiView: (spec) => uiRegister('aiView', spec),
     dashCard: (spec) => uiRegister('dashCard', spec),
     /**
-     * 页面区块(kind=`block`):块 id 的命名空间是 `plugin:<本插件>:<块 id>`(布局文档 pages[].blocks[] 里引用它)。
-     * 与 dashCard 同形状;插件被禁用/卸载后块**保留**,界面显示「不可用」。
+     * 页面区块(kind=`block`):块 id 的命名空间是 `plugin:<本扩展>:<块 id>`(布局文档 pages[].blocks[] 里引用它)。
+     * 与 dashCard 同形状;扩展被禁用/卸载后块**保留**,界面显示「不可用」。
      * @param {{ id: string, label?: string, view: string, group?: string }} spec
      */
     block: (spec) => uiRegister('block', spec),
@@ -440,8 +440,8 @@ export function createContext(plugin, scope) {
       return () => { plugin.actions.delete(spec.id); off(); };
     },
     /**
-     * PLUGIN-UI-EXT 按钮挂载点（与 src/ 的 v2 §1.1 同名同参，slot 表见 docs/plugins/插件界面扩展API.md）。
-     * register 可带 `onClick`（函数不会发给宿主）；返回撤销函数，插件停用时自动撤销。
+     * PLUGIN-UI-EXT 按钮挂载点（与 src/ 的 v2 §1.1 同名同参，slot 表见 docs/plugins/扩展界面API.md）。
+     * register 可带 `onClick`（函数不会发给宿主）；返回撤销函数，扩展停用时自动撤销。
      */
     actions: {
       /** @param {{ id: string, slot: string, label?: string, icon?: string, tooltip?: string, order?: number, onClick?: (context: any) => any }} spec */
@@ -652,11 +652,11 @@ function normalizeMessage(m) {
 }
 
 /**
- * PLUGIN-UI-EXT 插件设置（ctx.settings）：宿主原生渲染、宿主持久化。
- * - `section(spec)`：注入启动器设置页「插件设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
- * - `page(spec)`：插件卡片「⋯ → 插件设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
+ * PLUGIN-UI-EXT 扩展设置（ctx.settings）：宿主原生渲染、宿主持久化。
+ * - `section(spec)`：注入启动器设置页「扩展设置」里的一个分组 `{id, title, description?, icon?, order?, fields}`；
+ * - `page(spec)`：扩展卡片「⋯ → 扩展设置」打开的独立设置窗口 `{title?, description?, width?, sections:[{title?, fields}] | fields}`；
  * - 字段 `{key, type, label?, description?, default?, ...}`，type 见 PluginSettingsSchema.Types；button 字段可带 `onClick`。
- * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），插件停用时自动撤销。
+ * 函数不会发给宿主；返回值是「可 await 的撤销函数」（带 dispose），扩展停用时自动撤销。
  */
 function createSettingsService(plugin, track) {
   const addButton = (key, fn) => {
@@ -703,7 +703,7 @@ function createSettingsService(plugin, track) {
   return {
     section: (spec) => register('settingsSection', spec),
     page: (spec) => register('settingsPage', spec),
-    /** 读值：不给 key 返回全部（含默认值）。password 字段给插件自己的是明文。 */
+    /** 读值：不给 key 返回全部（含默认值）。password 字段给扩展自己的是明文。 */
     async get(key) {
       const v = await plugin.request('settings.get', key == null ? {} : { key: String(key) });
       if (key == null && v && typeof v === 'object') plugin.settingsValues = v;
@@ -719,7 +719,7 @@ function createSettingsService(plugin, track) {
       return v;
     },
     /**
-     * 值变化（设置界面保存或插件自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
+     * 值变化（设置界面保存或扩展自己 set）。`onChange(fn)` 或 `onChange(key, fn)`。
      * fn({ key?, value?, changes, values, source: 'ui' | 'plugin' })
      */
     onChange(a, b) {

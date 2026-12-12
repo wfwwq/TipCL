@@ -29,15 +29,15 @@ if ([string]::IsNullOrWhiteSpace($E2eHome)) {
     $E2eHome = Join-Path $Repo '_wpf_run\native-block-e2e-home'
 }
 
-Write-Host "[1/4] build launcher (needed: the plugin references TipCL.exe)"
+Write-Host "[1/4] build launcher (needed: the extension references TipCL.exe)"
 if (-not $SkipLauncher) {
     dotnet build 'src\TipCL\TipCL.csproj' -c $Configuration
     if ($LASTEXITCODE -ne 0) { Write-Host "launcher build FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }
 }
 
-Write-Host "[2/4] build sample plugin"
+Write-Host "[2/4] build sample extension"
 dotnet build 'samples\dotnet-block-plugin\DotNetBlockSample.csproj' -c $Configuration
-if ($LASTEXITCODE -ne 0) { Write-Host "plugin build FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { Write-Host "extension build FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }
 
 Write-Host "[3/4] build E2E driver (net48)"
 dotnet build 'tests\TipCL.NativeBlockE2E\TipCL.NativeBlockE2E.csproj' -c $Configuration

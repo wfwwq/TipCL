@@ -9,8 +9,8 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 首页插件卡片（kind "dashCard"）：卡片类型 <c>plugin:&lt;plugin&gt;:&lt;id&gt;</c>，出现在「编辑布局 → 添加卡片」里。
-/// DashHost 会按类型缓存卡片内容，所以这里给每个类型一个固定的外壳，插件重载 / 禁用时只换外壳里的内容。
+/// 首页扩展卡片（kind "dashCard"）：卡片类型 <c>plugin:&lt;plugin&gt;:&lt;id&gt;</c>，出现在「编辑布局 → 添加卡片」里。
+/// DashHost 会按类型缓存卡片内容，所以这里给每个类型一个固定的外壳，扩展重载 / 禁用时只换外壳里的内容。
 /// 编辑布局时（DashHost 把卡片内容设为不可点）暂时藏起 WebView，否则它会盖住拖拽手柄。
 /// </summary>
 public static class PluginDashCards
@@ -36,7 +36,7 @@ public static class PluginDashCards
 		return PluginUi.OfKind("dashCard").FirstOrDefault((UiContribution c) => TypeOf(c) == type);
 	}
 
-	/// <summary>可以添加的插件卡片（类型, 标题, 默认宽高 px）。</summary>
+	/// <summary>可以添加的扩展卡片（类型, 标题, 默认宽高 px）。</summary>
 	public static IEnumerable<(string Type, string Title, int W, int H)> Available()
 	{
 		foreach (UiContribution c in PluginUi.OfKind("dashCard"))
@@ -57,7 +57,7 @@ public static class PluginDashCards
 			return null;
 		}
 		UiContribution? c = Find(type);
-		return (c != null) ? c.Label : I18n.L("插件卡片");
+		return (c != null) ? c.Label : I18n.L("扩展卡片");
 	}
 
 	public static UIElement? Create(string type)
@@ -166,7 +166,7 @@ public static class PluginDashCards
 				{
 					(base.Content as IDisposable)?.Dispose();
 					_c = null;
-					base.Content = Ui.V(4.0, Ui.Muted(I18n.L("插件卡片不可用")), Ui.Small(I18n.L("提供它的插件被禁用或卸载了；可以在编辑布局里移除这张卡片。")).Wrap());
+					base.Content = Ui.V(4.0, Ui.Muted(I18n.L("扩展卡片不可用")), Ui.Small(I18n.L("提供它的扩展被禁用或卸载了；可以在编辑布局里移除这张卡片。")).Wrap());
 				}
 				return;
 			}
@@ -184,7 +184,7 @@ public static class PluginDashCards
 				{
 					Ui.OpenUrl(WebViewHost.WithParams(c.Url));
 				}, "\ue8a7");
-				base.Content = Ui.V(6.0, Ui.Small(I18n.L("当前系统不能在首页内嵌插件卡片")).Wrap(), open.Left());
+				base.Content = Ui.V(6.0, Ui.Small(I18n.L("当前系统不能在首页内嵌扩展卡片")).Wrap(), open.Left());
 				return;
 			}
 			base.Content = NativePluginUi.Content(c, new Dictionary<string, object?> { ["card"] = c.Id });

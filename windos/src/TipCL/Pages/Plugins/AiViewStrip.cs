@@ -11,9 +11,9 @@ using TipCL.Services;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// AI 页对话上方的标签条：「对话」+ 插件注册的 aiView（kind "aiView"）。
-/// 只有当前对话的预设匹配 spec.presets（为空 = 所有对话）时才出现。选中插件标签时，
-/// 插件视图盖住消息列表和输入框（插件视图自己有终端 / 输入 / 停止，比如 dsh-game 的游戏标签）。
+/// AI 页对话上方的标签条：「对话」+ 扩展注册的 aiView（kind "aiView"）。
+/// 只有当前对话的预设匹配 spec.presets（为空 = 所有对话）时才出现。选中扩展标签时，
+/// 扩展视图盖住消息列表和输入框（扩展视图自己有终端 / 输入 / 停止，比如 dsh-game 的游戏标签）。
 /// 每个（视图, 对话）一个 WebView，最近用过的保留几个，切回来状态还在；视图 props 带 chatId。
 /// </summary>
 public sealed class AiViewStrip
@@ -53,7 +53,7 @@ public sealed class AiViewStrip
 
 	public FrameworkElement Host => _host;
 
-	/// <summary>true = 插件视图在前台（AI 页隐藏消息列表和输入框）。</summary>
+	/// <summary>true = 扩展视图在前台（AI 页隐藏消息列表和输入框）。</summary>
 	public event Action<bool>? ModeChanged;
 
 	/// <summary>预设列表读到了（AI 页重画对话列表上的预设标记）。</summary>
@@ -112,7 +112,7 @@ public sealed class AiViewStrip
 		Rebuild();
 	}
 
-	/// <summary>切到某个标签：aiView id、插件/id、或完整 key；空字符串 = 对话。</summary>
+	/// <summary>切到某个标签：aiView id、扩展/id、或完整 key；空字符串 = 对话。</summary>
 	public void Select(string view)
 	{
 		UiContribution? c = Resolve(view);
@@ -215,7 +215,7 @@ public sealed class AiViewStrip
 		{
 			if (c != null)
 			{
-				// 地址可能因插件重载变了
+				// 地址可能因扩展重载变了
 				FrameworkElement? cur = _views.FirstOrDefault(((string Key, FrameworkElement View) v) => v.Key == newKey).View;
 				if (cur is PluginWebView w0 && w0.Url != c.Url)
 				{
@@ -317,7 +317,7 @@ public sealed class AiViewStrip
 
 /// <summary>
 /// AI 预设清单（ai_presets）：用于「用预设新建对话」菜单和对话列表上的预设标记。
-/// 每项 {id, name, description?, plugin?, view?}；id 形如 plugin:&lt;插件&gt;/&lt;预设&gt;。
+/// 每项 {id, name, description?, plugin?, view?}；id 形如 plugin:&lt;扩展&gt;/&lt;预设&gt;。
 /// </summary>
 public static class PresetCatalog
 {
@@ -443,7 +443,7 @@ public static class PresetCatalog
 			{
 				menu.Items.Add(new MenuItem
 				{
-					Header = I18n.L("还没有插件提供预设"),
+					Header = I18n.L("还没有扩展提供预设"),
 					IsEnabled = false
 				});
 			}

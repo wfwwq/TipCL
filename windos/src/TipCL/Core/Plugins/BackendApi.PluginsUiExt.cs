@@ -1,4 +1,4 @@
-// 插件界面扩展（PLUGIN-UI-EXT）给 WPF 界面用的 BackendApi RPC：按钮挂载点取数、插件设置的读写与按钮点击。
+// 扩展界面扩展（PLUGIN-UI-EXT）给 WPF 界面用的 BackendApi RPC：按钮挂载点取数、扩展设置的读写与按钮点击。
 // 方法名就是 RPC 名（不能重载）。按钮点击沿用 plugins_action（context 里带 slot）。
 using System;
 using System.Collections.Generic;
@@ -10,7 +10,7 @@ namespace TipCL.Core;
 public partial class BackendApi
 {
 	/// <summary>
-	/// 某个 slot 上全部运行中插件的按钮（已按 order 排好、已去掉 visible:false）：
+	/// 某个 slot 上全部运行中扩展的按钮（已按 order 排好、已去掉 visible:false）：
 	/// [{plugin, id, name, label, icon, tooltip, order, enabled, badge, slot, spec}]。
 	/// </summary>
 	public object plugins_actions_for_slot(object slot)
@@ -38,19 +38,19 @@ public partial class BackendApi
 		return rows;
 	}
 
-	/// <summary>启动器设置页「插件设置」：[{plugin, name, icon, section, values(password 已脱敏)}]，已排序。</summary>
+	/// <summary>启动器设置页「扩展设置」：[{plugin, name, icon, section, values(password 已脱敏)}]，已排序。</summary>
 	public object plugins_settings_sections()
 	{
 		return _pm().SettingsSectionRows();
 	}
 
-	/// <summary>设置页左侧要不要出现「插件设置」导航。</summary>
+	/// <summary>设置页左侧要不要出现「扩展设置」导航。</summary>
 	public object plugins_settings_nav()
 	{
 		return _pm().HasSettingsSections();
 	}
 
-	/// <summary>插件卡片「⋯」菜单要不要出现「插件设置」（插件运行中且注册了 ctx.settings.page）。</summary>
+	/// <summary>扩展卡片「⋯」菜单要不要出现「扩展设置」（扩展运行中且注册了 ctx.settings.page）。</summary>
 	public object plugins_settings_has_page(object plugin)
 	{
 		return _pm().HasStandaloneSettings(Py.S(plugin));
@@ -99,7 +99,7 @@ public partial class BackendApi
 		}
 	}
 
-	/// <summary>设置界面里 type=button 的字段被点击（通知插件，不等待结果）。</summary>
+	/// <summary>设置界面里 type=button 的字段被点击（通知扩展，不等待结果）。</summary>
 	public object plugins_settings_button(object plugin, object key, object section = null)
 	{
 		_pm().InvokeSettingsButton(Py.S(plugin), Py.S(key), Py.S(section));
