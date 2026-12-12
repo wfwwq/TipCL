@@ -19,6 +19,17 @@ namespace TipCL.Tests.App;
 [Collection(GlobalStateCollection.Name)]
 public class InstanceIconUiTests
 {
+    // The headless session reuses its thread but replaces the dispatcher.
+    // Pin the asynchronous image reads to the same dispatcher we pump here.
+    private static void InSession(Action test) => TestApp.Run(() =>
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(
+            new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+        try { test(); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    });
+
     private static void Pump(Func<bool> ready)
     {
         var clock = Stopwatch.StartNew();
@@ -38,7 +49,7 @@ public class InstanceIconUiTests
     }
 
     [Fact]
-    public void LiveRefreshLeavesTheActualLibraryAndSearchMounted() => TestApp.Run(() =>
+    public void LiveRefreshLeavesTheActualLibraryAndSearchMounted() => InSession(() =>
     {
         using var f = new ImportFixture();
         var row = Add(f, "icon-first");
@@ -99,7 +110,7 @@ public class InstanceIconUiTests
     });
 
     [Fact]
-    public void MenuResetIsScopedAndDisabledExtensionCannotWrite() => TestApp.Run(() =>
+    public void MenuResetIsScopedAndDisabledExtensionCannotWrite() => InSession(() =>
     {
         using var f = new ImportFixture();
         var a = Add(f, "first");
