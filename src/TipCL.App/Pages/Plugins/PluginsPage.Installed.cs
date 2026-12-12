@@ -61,7 +61,7 @@ public sealed partial class PluginsPage
                 Enabled = rec.Enabled,
                 Source = rec.Source,
                 DevPath = rec.DevPath,
-                Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? "开发文件夹不存在：" + rec.DevPath : "插件目录缺失",
+                Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? "开发文件夹不存在：" + rec.DevPath : "扩展目录缺失",
             });
         }
         _installed = list;
@@ -374,7 +374,7 @@ public sealed partial class PluginsPage
 
     private async Task UninstallAsync(PluginInfo p)
     {
-        var delData = new CheckBox { Content = U.Txt("同时删除数据（插件数据目录）"), IsChecked = false };
+        var delData = new CheckBox { Content = U.Txt("同时删除数据（扩展数据目录）"), IsChecked = false };
         var body = U.V(10,
             U.Muted(p.Source == "dev" ? I18nCore.Tr("取消链接后开发文件夹本身不会被删除。") : I18nCore.Tr("会删除插件文件；之后可以从市场重新安装。")).Wrap(),
             delData);
@@ -403,6 +403,9 @@ public sealed partial class PluginsPage
 
     private async Task InstallLocalAsync(string path, bool dev)
     {
+        if (!await Dlg.Ask(I18nCore.Tr("安装第三方扩展？"),
+            U.Txt(I18nCore.Tr("仅安装你信任的扩展。第三方扩展可以访问文件、网络和本机程序。")).Wrap(),
+            I18nCore.Tr("安装"), danger: true)) return;
         string label = Path.GetFileNameWithoutExtension(path.TrimEnd('\\', '/'));
         string err = "";
         try
@@ -491,7 +494,7 @@ public sealed partial class PluginsPage
         }
         if (entry == null)
         {
-            ToastHost.Show("市场里没有这个插件", p.Id, ToastKind.Warning);
+            ToastHost.Show("市场里没有这个扩展", p.Id, ToastKind.Warning);
             return;
         }
         try

@@ -104,7 +104,7 @@ internal sealed class VerifiedPack
         return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
     }
 
-    internal static VerifiedPack Read(string path, IReadOnlyList<ExtensionPack> catalog, string expectedId = null)
+    internal static VerifiedPack Read(string path, IReadOnlyList<ExtensionPack> catalog, string? expectedId = null)
     {
         // Bound input before allocating. Never parse an unrecognized zip, resolve a user-supplied
         // assembly path, or re-open the archive after validation (including on process restart).

@@ -164,7 +164,7 @@ public class ShellTabsTests
         Assert.Equal("启动", ShellTabs.Label("launch"));
         Assert.Equal("实例库", ShellTabs.Label("library"));
         Assert.Equal("下载", ShellTabs.Label("download"));
-        Assert.Equal("插件", ShellTabs.Label("plugins"));
+        Assert.Equal("扩展", ShellTabs.Label("plugins"));
         Assert.Equal("设置", ShellTabs.Label("settings"));
         Assert.Equal("plugin:x", ShellTabs.Label("plugin:x"));
     }

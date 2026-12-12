@@ -31,7 +31,7 @@ public class LayoutShellTests
 		["launch"] = "启动", 
 		["library"] = "实例库", 
 		["download"] = "下载", 
-		["plugins"] = "插件", 
+		["plugins"] = "扩展",
 		["settings"] = "设置", 
 	};
 

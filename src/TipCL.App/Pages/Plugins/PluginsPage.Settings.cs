@@ -64,8 +64,8 @@ public sealed partial class PluginsPage
         if (m == null)
         {
             host.Children.Add(U.Card(U.V(4,
-                U.Section("读不到插件清单"),
-                U.Muted("插件目录缺失或 tipcl-plugin.json 读不出来,没有可配置项。").Wrap())));
+                U.Section("读不到扩展清单"),
+                U.Muted("扩展目录缺失或 tipcl-plugin.json 读不出来,没有可配置项。").Wrap())));
             return;
         }
 

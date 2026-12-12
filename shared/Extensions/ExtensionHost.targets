@@ -5,6 +5,9 @@
     <InternalsVisibleTo Include="TipCL.TimeMachine;TipCL.Layout;TipCL.Wallpaper;TipCL.DevTools;TipCL.Mcp;TipCL.PhoneSync" />
     <InternalsVisibleTo Include="TipCL.App" Condition="'$(MSBuildProjectName)' == 'TipCL.Core'" />
   </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.Core'">
+    <Compile Include="$(MSBuildThisFileDirectory)../ExtensionUi/*.cs" Link="Pages/Plugins/%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.App'">
     <Compile Include="$(MSBuildThisFileDirectory)*.cs;$(MSBuildThisFileDirectory)../PlayerExtensions/*.cs;$(MSBuildThisFileDirectory)../AdvancedExtensions/*.cs"
              Link="Plugins/Extensions/%(Filename)%(Extension)" />

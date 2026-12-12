@@ -84,7 +84,13 @@ public static class FileDrop
         if (paths.Count == 0) return;
         try
         {
-            var verdicts = await Task.Run(() => paths
+            foreach (string pack in paths.Where(IsOfficialExtension))
+            {
+                var installed = await Task.Run(() => ExtensionPacks.Store.Install(pack));
+                ToastHost.Show(I18nCore.Tr("扩展已安装"), installed.Id, ToastKind.Success);
+                if (owner is TipCL.App.Pages.Plugins.PluginsPage page) page.ShowTab("packs");
+            }
+            var verdicts = await Task.Run(() => paths.Where(p => !IsOfficialExtension(p))
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Select(FileKinds.Identify)
                 .ToList());
@@ -175,6 +181,9 @@ public static class FileDrop
         return picks.FirstOrDefault(p => p.Btn.IsChecked == true).Kind ?? "";
     }
 
+    private static bool IsOfficialExtension(string path) =>
+        path?.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase) == true;
+
     private static async Task<string> ApplyAsync(Control owner, string kind, List<string> paths, DropContext ctx)
     {
         var window = TopLevel.GetTopLevel(owner) as MainWindow;
@@ -182,6 +191,9 @@ public static class FileDrop
         {
             case FileKinds.Plugin:
             {
+                if (!await Dlg.Ask(I18nCore.Tr("安装第三方扩展？"),
+                    U.Txt(I18nCore.Tr("仅安装你信任的扩展。第三方扩展可以访问文件、网络和本机程序。")).Wrap(),
+                    I18nCore.Tr("安装"), danger: true)) return "";
                 foreach (string path in paths)
                 {
                     await Task.Run(() => PluginRuntime.InstallLocal(path, dev: false,
@@ -189,7 +201,7 @@ public static class FileDrop
                 }
                 window?.RefreshPluginUi();
                 string names = string.Join(I18nCore.Tr("、"), paths.Select(Path.GetFileName));
-                return $"已安装 {names}(插件不会被执行,原因见插件页说明)";
+                return I18nCore.Tr("已安装 ") + names;
             }
             case FileKinds.Modpack:
                 await ImportModpackAsync(owner, paths[0]);

@@ -120,7 +120,7 @@ public partial class MainWindow : Window
 		new NavDef("settings", I18n.L("设置"), "\ue713", () => new SettingsPage()),
 		new NavDef("tasks", I18n.L("下载任务"), "\ue9d5", () => new TasksPage()),
 		new NavDef("download", I18n.L("下载"), "\ue896", () => new DownloadPage()),
-		new NavDef("plugins", I18n.L("插件"), "\uea86", () => new TipCL.Pages.Plugins.PluginsPage())
+		new NavDef("plugins", I18n.L("扩展"), "\uea86", () => new TipCL.Pages.Plugins.PluginsPage())
 	};
 
 	private UiPrefs _prefs = new UiPrefs();

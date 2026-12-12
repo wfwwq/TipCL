@@ -37,7 +37,7 @@ namespace TipCL.App.Pages.Plugins;
 /// </summary>
 public sealed partial class PluginsPage : PageBase
 {
-    private enum Tab { Installed, Market, Dev }
+    private enum Tab { Packs, Installed, Market, Dev }
 
     private const string MoreGlyph = "⋯";
     private const string RefreshGlyph = "⟳";
@@ -46,6 +46,7 @@ public sealed partial class PluginsPage : PageBase
     private const string SearchGlyph = "⌕";
     private const string BackGlyph = "←";
 
+    private readonly ToggleButton _tPacks;
     private readonly ToggleButton _tInstalled;
     private readonly ToggleButton _tMarket;
     private readonly ContentControl _body = new ContentControl { Focusable = false };
@@ -79,16 +80,18 @@ public sealed partial class PluginsPage : PageBase
     private readonly PluginDirs _dirs;
     private readonly PluginStateStore _store;
 
-    public PluginsPage() : base("plugins", I18nCore.Tr("插件"))
+    public PluginsPage() : base("plugins", I18nCore.Tr("扩展"))
     {
         _dirs = PluginRuntime.Host.Dirs;
         _store = PluginRuntime.Host.StateStore;
+        _tPacks = TabBtn(I18nCore.Tr("官方扩展"), Tab.Packs);
         _tInstalled = TabBtn(I18nCore.Tr("已安装"), Tab.Installed);
         _tMarket = TabBtn(I18nCore.Tr("市场"), Tab.Market);
         var more = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
         var menu = new ContextMenu();
         AddItem(menu, I18nCore.Tr("刷新"), RefreshGlyph, delegate { _ = ReloadAllAsync(); });
-        AddItem(menu, I18nCore.Tr("开发者"), DevGlyph, delegate { SelectTab(Tab.Dev); });
+        if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
+            AddItem(menu, I18nCore.Tr("开发者"), DevGlyph, delegate { SelectTab(Tab.Dev); });
         AddItem(menu, I18nCore.Tr("插件设置"), SettingsGlyph, delegate { ShowSubView(I18nCore.Tr("插件设置"), new ScrollViewer { Content = PluginSettingsCard.Build() }); });
         more.ContextMenu = menu;
         more.Click += delegate
@@ -116,15 +119,16 @@ public sealed partial class PluginsPage : PageBase
         head.Add(new Border
         {
             Theme = U.Theme("Seg.Rail"),
-            Child = U.H(0, _tInstalled, _tMarket),
+            Child = U.H(0, _tPacks, _tInstalled, _tMarket),
             HorizontalAlignment = HorizontalAlignment.Left,
         }, 0);
         head.Add(U.H(6,
             new PluginSlotHost(PluginSlots.PluginsToolbar), // PLUGIN-UI-EXT：plugins.toolbar
             U.Btn(I18nCore.Tr("从文件安装"), BtnKind.Normal, async delegate
             {
-                string? path = await Dlg.PickFile(I18nCore.Tr("选择插件包"), "*.zip");
-                if (path != null) await InstallLocalAsync(path, dev: false);
+                string? path = await Dlg.PickFile(I18nCore.Tr("选择插件包"), "*.zip", "*.tipclx");
+                if (path?.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase) == true) await InstallPackAsync(path);
+                else if (path != null) await InstallLocalAsync(path, dev: false);
             }), more).VCenter(), 0, 1);
         // [R32-LINMORE] 规格 §3-问题3:插件页整体改成区块宿主 BlockHost("plugins"),两个区块 =「页签」「内容」。
         // 边距 / 间距都传 0:head 与 _body 自己管各自的边距,区块之间不额外留空隙
@@ -140,9 +144,9 @@ public sealed partial class PluginsPage : PageBase
             new BlockSpec { Id = "body", Title = I18nCore.Tr("内容"), Content = _body, MinCols = 6 },
         }, new Thickness(0), PluginsDefaultPage());
         BuildMarketChrome();
-        BuildDev();
+        if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) BuildDev();
         HookDrop();
-        SelectTab(Tab.Installed);
+        SelectTab(Tab.Packs);
         AttachedToVisualTree += delegate { _ = LoadInstalledAsync(); };
     }
 
@@ -166,6 +170,7 @@ public sealed partial class PluginsPage : PageBase
     {
         SelectTab(name switch
         {
+            "packs" => Tab.Packs,
             "market" => Tab.Market,
             "dev" => Tab.Dev,
             _ => Tab.Installed,
@@ -193,11 +198,16 @@ public sealed partial class PluginsPage : PageBase
 
     private void SelectTab(Tab tab)
     {
+        if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Packs;
         _tab = tab;
+        _tPacks.IsChecked = tab == Tab.Packs;
         _tInstalled.IsChecked = tab == Tab.Installed;
         _tMarket.IsChecked = tab == Tab.Market;
         switch (tab)
         {
+            case Tab.Packs:
+                ShowPacks();
+                break;
             case Tab.Installed:
                 _installedView ??= new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
                 _body.Content = _installedView;
@@ -217,7 +227,8 @@ public sealed partial class PluginsPage : PageBase
     private async Task ReloadAllAsync()
     {
         await LoadInstalledAsync();
-        if (_tab == Tab.Market) await LoadMarketAsync(refresh: true);
+        if (_tab == Tab.Packs) ShowPacks();
+        else if (_tab == Tab.Market) await LoadMarketAsync(refresh: true);
         else if (_tab == Tab.Dev) await LoadDevAsync();
     }
 
@@ -265,10 +276,8 @@ public sealed partial class PluginsPage : PageBase
     private static Control RuntimeNotice()
     {
         var note = U.V(4,
-            U.Section(I18nCore.Tr("Node 插件可以运行;.NET 插件不行")),
-            U.Small(string.Format(I18nCore.Tr("Node 插件由独立的 node 宿主子进程执行(本机没有 Node {0}+ 时会下载便携版);"
-                    + ".NET 插件的参考契约基于 WPF / .NET Framework,Linux 版加载不了。"
-                    + "插件给出的网页界面可以按「在浏览器打开」访问。详见「⋯ → 开发者」。"), TipCL.Core.Plugins.NodeRuntime.MinMajor)).Wrap());
+            U.Section(I18nCore.Tr("第三方扩展")),
+            U.Small(I18nCore.Tr("仅支持 Node 扩展。它们可访问文件、网络和本机程序，请只安装可信来源。旧版 WPF 扩展仅限 Windows 桌面版。")).Wrap());
         var card = U.Card(note, 12);
         card.Margin = new Thickness(15, 8, 15, 4);
         return card;

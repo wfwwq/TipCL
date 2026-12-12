@@ -81,7 +81,7 @@ public sealed class ExtensionPackStore
 
     // Atomic replacement retains the previous package on failure. An enable grant is bound
     // to one archive hash; a different build cannot inherit the permission.
-    public ExtensionPack Install(string path, string expectedId = null)
+    public ExtensionPack Install(string path, string? expectedId = null)
     {
         lock (_gate)
         {

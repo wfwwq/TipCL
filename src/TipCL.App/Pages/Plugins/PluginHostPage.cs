@@ -79,9 +79,9 @@ public sealed class PluginHostPage : PageBase
         body.Children.Add(U.H(8,
             U.Txt(_c.Label.Length > 0 ? _c.Label : _c.Id, 16, bold: true),
             U.Tag(PluginUi.PluginName(_c.Plugin))));
-        body.Children.Add(U.Small($"插件页面 · {_c.Plugin} / {_c.Id}"));
+        body.Children.Add(U.Small($"扩展页面 · {_c.Plugin} / {_c.Id}"));
         body.Children.Add(U.Card(U.V(8,
-            U.Section("这个页面由插件提供"),
+            U.Section("这个页面由扩展提供"),
             U.Muted(Explain()).Wrap())));
         _frame.Child = new ScrollViewer
         {

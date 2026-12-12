@@ -134,7 +134,7 @@ public static class ShellTabs
 			LaunchKey => I18nCore.Tr("启动"),
 			LibraryKey => I18nCore.Tr("实例库"),
 			DownloadKey => I18nCore.Tr("下载"),
-			PluginsKey => I18nCore.Tr("插件"),
+			PluginsKey => I18nCore.Tr("扩展"),
 			SettingsKey => I18nCore.Tr("设置"),
 			_ => key ?? "",
 		};

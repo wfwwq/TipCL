@@ -61,7 +61,7 @@ public sealed partial class PluginsPage
         {
             new BlockSpec { Id = "toolbar", Title = "搜索栏", Content = top },
             new BlockSpec { Id = "tags", Title = "标签", Content = _tagBar },
-            new BlockSpec { Id = "list", Title = "插件列表", Content = _marketHost },
+            new BlockSpec { Id = "list", Title = "扩展列表", Content = _marketHost },
         }, null, MarketDefaultPage());
     }
 
@@ -423,7 +423,7 @@ public sealed partial class PluginsPage
         if (!verified && !PluginMarket.AllowUnverified())
         {
             bool go = await Dlg.Confirm(I18nCore.Tr("未审核的插件"),
-                $"「{m.DisplayName}」没有经过市场审核。安装未审核插件需要先打开「允许安装未审核插件」。" +
+                $"「{m.DisplayName}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。" +
                 "\n\n现在打开并继续安装?");
             if (!go) return;
             Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, true);
@@ -463,11 +463,11 @@ public sealed partial class PluginsPage
             U.H(8, U.Txt(m.DisplayName, 15, bold: true), m.Version.Length > 0 ? U.Tag("v" + m.Version) : null, VerifiedTag(verified)));
         if (!verified)
         {
-            body.Children.Add(U.Small("这个插件没有经过市场审核,来源和代码都没人检查过。").Wrap());
+            body.Children.Add(U.Small("这个扩展没有经过市场审核,来源和代码都没人检查过。").Wrap());
         }
         if (perms.Contains(PluginPermissions.System))
         {
-            body.Children.Add(U.Pane(U.Txt("这个插件会拿到完整的电脑权限(文件、网络、运行程序)。只安装你信任的来源。", 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
+            body.Children.Add(U.Pane(U.Txt("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只安装你信任的来源。", 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
         }
         body.Children.Add(U.Muted("它需要这些权限:"));
         body.Children.Add(new ScrollViewer

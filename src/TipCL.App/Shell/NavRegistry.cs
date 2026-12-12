@@ -16,7 +16,7 @@ public static class NavRegistry
         ("launch", I18nCore.Tr("启动")),
         ("library", I18nCore.Tr("实例库")),
         ("download", I18nCore.Tr("下载")),
-        ("plugins", I18nCore.Tr("插件")),
+        ("plugins", I18nCore.Tr("扩展")),
         ("settings", I18nCore.Tr("设置")),
     };
 }

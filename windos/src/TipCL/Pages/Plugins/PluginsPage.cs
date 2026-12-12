@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using TipCL.Services;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages.Plugins;
 
@@ -20,10 +21,13 @@ public sealed partial class PluginsPage : PageBase
 {
 	private enum Tab
 	{
+		Packs,
 		Installed,
 		Market,
 		Dev
 	}
+
+	private readonly ToggleButton _tPacks;
 
 	private readonly ToggleButton _tInstalled;
 
@@ -42,10 +46,11 @@ public sealed partial class PluginsPage : PageBase
 
 	private readonly Dictionary<string, string> _taskPlugin = new Dictionary<string, string>();
 
-	public override string Title => I18n.L("插件");
+	public override string Title => I18n.L("扩展");
 
 	public PluginsPage()
 	{
+		_tPacks = TabBtn(I18n.L("官方扩展"), Tab.Packs);
 		_tInstalled = TabBtn(I18n.L("已安装"), Tab.Installed);
 		_tMarket = TabBtn(I18n.L("市场"), Tab.Market);
 		Button more = Ui.IconBtn("\ue712", I18n.L("更多"));
@@ -54,7 +59,7 @@ public sealed partial class PluginsPage : PageBase
 		{
 			PageBase.Run(ReloadAllAsync, I18n.L("刷新失败"));
 		});
-		AddItem(menu, I18n.L("开发者"), "\uebe8", delegate
+		if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) AddItem(menu, I18n.L("开发者"), "\uebe8", delegate
 		{
 			SelectTab(Tab.Dev);
 		});
@@ -73,13 +78,15 @@ public sealed partial class PluginsPage : PageBase
 		head.Add(new Border
 		{
 			Style = Ui.S("Seg.Rail"),
-			Child = Ui.H(0.0, _tInstalled, _tMarket),
+			Child = Ui.H(0.0, _tPacks, _tInstalled, _tMarket),
 			HorizontalAlignment = HorizontalAlignment.Left
 		}, 0);
 		head.Add(Ui.H(6.0, new PluginSlotHost(PluginSlotHost.PluginsToolbar, () => new Dictionary<string, object?> { ["tab"] = _tab.ToString().ToLowerInvariant() }), Ui.Btn(I18n.L("从文件安装"), BtnKind.Normal, delegate
 		{
-			string path = Dlg.PickFile(I18n.L("插件包") + " (*.zip)|*.zip", I18n.L("选择插件包"));
-			if (path != null)
+			string path = Dlg.PickFile(I18n.L("插件包") + " (*.zip;*.tipclx)|*.zip;*.tipclx", I18n.L("选择插件包"));
+			if (path?.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase) == true)
+				PageBase.Run(() => InstallPackAsync(path), I18n.L("安装失败"));
+			else if (path != null)
 			{
 				PageBase.Run(() => InstallLocalAsync(path, dev: false, null), I18n.L("安装失败"));
 			}
@@ -114,9 +121,9 @@ public sealed partial class PluginsPage : PageBase
 		_installedView = Ui.Scroll(_installedHost);
 		_marketHost = Ui.V(10.0);
 		BuildMarketChrome();
-		BuildDev();
+		if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) BuildDev();
 		HookDrop();
-		SelectTab(Tab.Installed);
+		SelectTab(Tab.Packs);
 	}
 
 	/// <summary>把插件 zip 或文件夹拖进插件页 = 本地安装。</summary>
@@ -138,6 +145,12 @@ public sealed partial class PluginsPage : PageBase
 				return;
 			}
 			string path = paths[0];
+			if (path.EndsWith(".tipclx", StringComparison.OrdinalIgnoreCase))
+			{
+				e.Handled = true;
+				PageBase.Run(() => InstallPackAsync(path), I18n.L("安装失败"));
+				return;
+			}
 			bool zip = path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".tipcl", StringComparison.OrdinalIgnoreCase);
 			if (zip || Directory.Exists(path))
 			{
@@ -163,13 +176,18 @@ public sealed partial class PluginsPage : PageBase
 
 	private void SelectTab(Tab tab)
 	{
+		if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Packs;
 		_tab = tab;
+		_tPacks.IsChecked = tab == Tab.Packs;
 		_subView = false;
 		_tInstalled.IsChecked = tab == Tab.Installed;
 		_tMarket.IsChecked = tab == Tab.Market;
 		DisposeSubView();
 		switch (tab)
 		{
+		case Tab.Packs:
+			ShowPacks();
+			break;
 		case Tab.Installed:
 			_body.Content = _installedView;
 			break;
@@ -195,6 +213,7 @@ public sealed partial class PluginsPage : PageBase
 	{
 		SelectTab(name switch
 		{
+			"packs" => Tab.Packs,
 			"market" => Tab.Market,
 			"dev" => Tab.Dev,
 			_ => Tab.Installed,
@@ -204,7 +223,8 @@ public sealed partial class PluginsPage : PageBase
 	protected override async Task LoadAsync()
 	{
 		await LoadInstalledAsync();
-		if (_tab == Tab.Market)
+		if (_tab == Tab.Packs) ShowPacks();
+		else if (_tab == Tab.Market)
 		{
 			await LoadMarketAsync(refresh: false);
 		}
@@ -218,7 +238,8 @@ public sealed partial class PluginsPage : PageBase
 	{
 		await PluginUi.RefreshAsync();
 		await LoadInstalledAsync();
-		if (_tab == Tab.Market)
+		if (_tab == Tab.Packs) ShowPacks();
+		else if (_tab == Tab.Market)
 		{
 			await LoadMarketAsync(refresh: true);
 		}

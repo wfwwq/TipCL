@@ -39,7 +39,7 @@ public static class NavModel
 		["account"] = I18n.L("账号"),
 		["multiplayer"] = I18n.L("联机"),
 		["settings"] = I18n.L("设置"),
-		["plugins"] = I18n.L("插件")
+		["plugins"] = I18n.L("扩展")
 	};
 
 	public static readonly IReadOnlyDictionary<string, string> NavSpecs = new Dictionary<string, string>

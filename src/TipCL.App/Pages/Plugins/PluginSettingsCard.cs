@@ -239,7 +239,7 @@ public static class PluginSettingsCard
         }, "⬒");
 
         var card = U.Card(U.V(2,
-            U.Section(I18nCore.Tr("插件"), "插件市场、加速镜像、未审核插件"),
+            U.Section(I18nCore.Tr("扩展"), I18nCore.Tr("扩展市场、加速镜像、未审核扩展")),
             U.Field(I18nCore.Tr("插件市场地址"), U.H(10, edit, summary.VCenter()), I18nCore.Tr("填写插件市场的索引地址，可以填多个")),
             U.Field("", U.V(6,
                 U.Txt(I18nCore.Tr("加速镜像"), 13, bold: true),

@@ -103,7 +103,7 @@ public static class ShellTabs
 			LaunchKey => I18n.L("启动"), 
 			LibraryKey => I18n.L("实例库"), 
 			DownloadKey => I18n.L("下载"), 
-			PluginsKey => I18n.L("插件"), 
+			PluginsKey => I18n.L("扩展"),
 			SettingsKey => I18n.L("设置"), 
 			_ => key ?? "", 
 		};

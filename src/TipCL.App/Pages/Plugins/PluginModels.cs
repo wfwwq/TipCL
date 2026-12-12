@@ -287,10 +287,10 @@ public static class UiDispatch
     {
         string desc = c.Kind switch
         {
-            "page" => "该插件提供了一个网页界面。Linux 版还没有内置网页视图，M3 接通插件运行时后在应用内打开。",
-            "aiView" => "该插件提供了一个 AI 对话视图。插件运行时（M3）接通后可用。",
-            "dashCard" => "该插件提供了首页卡片。插件运行时（M3）接通后显示。",
-            "action" => "该插件注册了动作按钮。插件运行时（M3）接通后显示。",
+            "page" => "该扩展提供了一个网页界面。Linux 版还没有内置网页视图，M3 接通扩展运行时后在应用内打开。",
+            "aiView" => "该扩展提供了一个 AI 对话视图。扩展运行时（M3）接通后可用。",
+            "dashCard" => "该扩展提供了首页卡片。扩展运行时（M3）接通后显示。",
+            "action" => "该扩展注册了动作按钮。扩展运行时（M3）接通后显示。",
             "overlay" => "主窗口浮层不再移植（Windows 专用的点击穿透层，R3 已标砍）。",
             // R32-DEGRADE-FIX:插件区块(kind = "block";块 id = plugin:<plugin>:<blockId>,
             // 消费方 = Pages/Layout/Widgets/PluginBlocks.cs:111 + WidgetRegistry 的内容工厂)。
@@ -299,7 +299,7 @@ public static class UiDispatch
             // 措辞直接用词表里既有的一条(本仓 zh_CN.json:56 / en.json:55,Windows 同键),
             // **不新造句子、不新造缺键**(R32-I18N-ACCEPT §2 的坑)。
             "block" => TipCL.Core.Launcher.I18nCore.Tr("区块不可用"),
-            _ => "该插件注册了一块自定义界面，类型未知。",
+            _ => "该扩展注册了一块自定义界面，类型未知。",
         };
         Control? open = null;
         if (c.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || c.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -314,7 +314,7 @@ public static class UiDispatch
             });
         }
         var host = U.V(10,
-            U.Empty("⬒", c.Label.Length > 0 ? c.Label : "插件界面", desc),
+            U.Empty("⬒", c.Label.Length > 0 ? c.Label : "扩展界面", desc),
             open);
         return host;
     }
