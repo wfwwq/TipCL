@@ -27,6 +27,12 @@ public sealed class PluginLifecycleTests : IDisposable
         _manager.Entries = () => new List<PyDict>(); // No marketplace access.
     }
 
+    // host.mjs requests its mandatory theme subscription asynchronously at startup.
+    // An empty RPC queue *before* that request arrives is not a ready extension.
+    private void WaitForIdle() => Assert.True(SpinWait.SpinUntil(() =>
+        _host.Runtime.SubscriptionsOf("sample").Contains("theme.changed") &&
+        _host.CanReload("sample"), TimeSpan.FromSeconds(3)));
+
     public void Dispose()
     {
         _host.Dispose();
@@ -97,9 +103,6 @@ public sealed class PluginLifecycleTests : IDisposable
         string Label() => Py.S(((PyDict)Assert.Single(_host.UiContributions()).Get("spec")).Get("label"));
         var old = _host.Runtime.CurrentHost("sample");
         var label = Label();
-        // SDK notifications arrive on the host RPC queue. Only replace a genuinely idle
-        // instance, not one which is still dispatching its startup callbacks.
-        void WaitForIdle() => Assert.True(SpinWait.SpinUntil(() => _host.CanReload("sample"), TimeSpan.FromSeconds(3)));
         WaitForIdle();
 
         var tasks = _host.Runtime.Api.Tasks;
@@ -128,6 +131,7 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.Single(_host.UiContributions());
         WaitForIdle();
         Assert.True(Py.Truthy(_host.Reload("sample").Get("ok")));
+        WaitForIdle();
         Assert.Single(_host.UiContributions());
         _host.SetEnabled("sample", false);
         Assert.False(_host.CanReload("sample"));
@@ -170,7 +174,7 @@ public sealed class PluginLifecycleTests : IDisposable
         var approved = _host.Info("sample").Manifest.Permissions.ToArray();
         Assert.Contains(PluginPermissions.System, approved);
         _host.ApproveAndEnable("sample", approved);
-        Assert.True(SpinWait.SpinUntil(() => _host.CanReload("sample"), TimeSpan.FromSeconds(3)));
+        WaitForIdle();
         var runtime = _host.Runtime;
         var old = runtime.CurrentHost("sample");
         var locate = runtime.Locate;
