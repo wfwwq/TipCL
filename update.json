@@ -2,5 +2,5 @@
   "version": "1.4.0",
   "notes": "扩展市场改为自适应卡片，可按分类和兼容性筛选。高级时光机、布局编辑器、动态壁纸、开发者工具、MCP 和手机同步改为按需安装，启用后需重启。新增完整客户端 ZIP 导入。原有设置和存档保留。",
   "url": "https://github.com/wfwwq/TipCL/releases/download/v1.4.0/TipCL.exe",
-  "sha256": "ee055d09baca528d5dededba6bea5b4ae8483b27f3df1c06a348637fef617e43"
+  "sha256": "6efa967eccf2cc581f0fc4504eb110c3c47e28de2456811e33ae239cb1fbcd7a"
 }
