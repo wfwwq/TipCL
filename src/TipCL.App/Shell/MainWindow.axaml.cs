@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private bool _isDark;
 
     private string _currentId = "";
+    private bool _closed;
 
     private readonly Dictionary<string, Control> _pages = new();
 
@@ -40,7 +41,7 @@ public partial class MainWindow : Window
         // 插件 ai.chats.open：切到 AI 页并装载插件指定的对话（事件在 UI 线程上触发）
         TipCL.App.Common.Plugins.PluginChatFocus.Requested += ShowPluginChat;
         TitleBarHost.AccountClicked += (_, _) => Navigate("account");  // Windows: AccBtn → AccountPage
-        Pages.Library.LibraryPage.NavRequested += id => Navigate(id); // M2-B2:实例库页内跳转(双击版本 → 启动页)
+        Pages.Library.LibraryPage.NavRequested += OnNavigationRequested; // M2-B2:实例库页内跳转(双击版本 → 启动页)
         bool savedDark = false;
         try
         {
@@ -57,15 +58,7 @@ public partial class MainWindow : Window
         TipCL.App.Common.FpsOverlay.Attach(this);
         // 标题栏账号钮跟随当前账号(账号增删/切换由 ui_changed 事件驱动);
         // crash = 游戏异常退出,弹崩溃界面(M4-H P4)
-        TipCL.App.Common.InProcessApi.Instance.BridgeEvent += ev =>
-        {
-            if (ev.Event == "ui_changed")
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = SyncAccountChipAsync());
-            else if (ev.Event == "crash")
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = ShowCrashAsync(ev.TaskId));
-            else if (ev.Event == "update_staged")
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = OfferRestartForUpdateAsync(ev.Text, ev.Message));
-        };
+        TipCL.App.Common.InProcessApi.Instance.BridgeEvent += OnBridgeEvent;
         _ = SyncAccountChipAsync();
         HookPlugins();
         // 窗口级兜底:拖到没有自己拖放处理的位置也认(M4-H P7 统一入口);页面自己的处理已 Handled,不会重复
@@ -80,8 +73,38 @@ public partial class MainWindow : Window
         // 订阅会把每个窗口永久钉在事件上(实测:全量套件里 LayoutChanged 从任意线程触发时会把
         // LayoutCard 的渲染拉到无平台线程,出现 IPlatformRenderInterface 缺失的假红)。
         // 标题栏重排改由设置页「布局」视图/导航时显式调用 ApplyShellLayout()。
-        Closed += (_, _) => TipCL.App.Pages.Layout.LayoutShellHooks.Detach();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            CurrentPage?.ShellDetach();
+            Pages.Library.LibraryPage.NavRequested -= OnNavigationRequested;
+            TipCL.App.Common.InProcessApi.Instance.BridgeEvent -= OnBridgeEvent;
+            TipCL.App.Common.Plugins.PluginChatFocus.Requested -= ShowPluginChat;
+            TipCL.App.Common.Plugins.PluginRuntime.Changed -= OnPluginRuntimeChanged;
+            TipCL.App.Pages.Plugins.PluginUi.Changed -= QueuePluginUiChanged;
+            TipCL.App.Pages.Layout.LayoutShellHooks.Detach();
+        };
     }
+
+    private void OnNavigationRequested(string id) => Navigate(id);
+
+    private void OnBridgeEvent(TipCL.App.Common.ApiEvent ev)
+    {
+        if (_closed || ev.Event is not ("ui_changed" or "crash" or "update_staged")) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_closed) return;
+            if (ev.Event == "ui_changed") _ = SyncAccountChipAsync();
+            else if (ev.Event == "crash") _ = ShowCrashAsync(ev.TaskId);
+            else if (ev.Event == "update_staged") _ = OfferRestartForUpdateAsync(ev.Text, ev.Message);
+        });
+    }
+
+    private void OnPluginRuntimeChanged(string _) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_closed) RefreshPluginUi(); });
+
+    private void QueuePluginUiChanged() =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_closed) OnPluginUiChanged(); });
 
     /// <summary>按布局文档的 shell 段重排标题栏(页签顺序/显隐 + 标题栏钮显隐)。</summary>
     public void ApplyShellLayout()
@@ -102,10 +125,8 @@ public partial class MainWindow : Window
     {
         if (_pluginsHooked) return;
         _pluginsHooked = true;
-        TipCL.App.Common.Plugins.PluginRuntime.Changed += _ =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(RefreshPluginUi);
-        TipCL.App.Pages.Plugins.PluginUi.Changed += () =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(OnPluginUiChanged);
+        TipCL.App.Common.Plugins.PluginRuntime.Changed += OnPluginRuntimeChanged;
+        TipCL.App.Pages.Plugins.PluginUi.Changed += QueuePluginUiChanged;
         RefreshPluginUi();
     }
 
@@ -409,7 +430,7 @@ public partial class MainWindow : Window
     /// <summary>切换到指定页。</summary>
     public void Navigate(string id, bool instant = false)
     {
-        if (_currentId == id) return;
+        if (_closed || _currentId == id) return;
         var page = GetPage(id);
         if (page is null) return;
         if (PageHost.Content is TipCL.App.Common.PageBase prev) prev.ShellDetach();

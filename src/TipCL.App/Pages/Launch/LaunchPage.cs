@@ -204,7 +204,11 @@ public sealed partial class LaunchPage : PageBase
 
     private readonly DispatcherTimer _memSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
 
-    private static bool _eventWired;
+    private bool _eventWired;
+    private bool _taskRefreshPending;
+    private int _dataGen;
+    private int _javaGen;
+    private string _versionsInstance = "";
 
     public LaunchPage()
         : base("launch", I18nCore.Tr("启动"))
@@ -213,11 +217,11 @@ public sealed partial class LaunchPage : PageBase
         WireEvents();
     }
 
-    // 首载统一走 PageBase 生命周期:外壳 Navigate → ShellAttach → OnCreate(只跑一次)
-    protected override void OnCreate() => _ = FillCardDataAsync();
+    // 每次激活/F5 都刷新，避免缓存页遗漏新实例与外部预选。
+    public override Task RefreshAsync() => FillCardDataAsync();
 
     private static IBrush White(byte alpha)
-        => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
+        => new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
 
     // 截图遮罩：rgba(10,14,22,a) 线性渐变（launch2.html .sh），stops 为 alpha/offset 对
     private static Rectangle Shade(RelativePoint from, RelativePoint to, params double[] stops)
@@ -610,6 +614,13 @@ public sealed partial class LaunchPage : PageBase
 
     protected override void OnActivate()
     {
+        if (!_eventWired)
+        {
+            Api.BridgeEvent += HandleApiEvent;
+            TaskStore.Changed += QueueTaskCard;
+            _eventWired = true;
+        }
+        _ = FillCardDataAsync();
         SyncHero();
         // 设置页可能刚改过分辨率:回到启动页就同步过来,免得两个入口各拿一份旧值互相覆盖
         ApplyResolution();
@@ -617,18 +628,45 @@ public sealed partial class LaunchPage : PageBase
         _ = RefreshBackgroundAsync();
         _ = SyncTaskStateAsync();
         SyncTaskCard();
-        if (CurInst().Length > 0)
-            _ = ReloadVersionsAsync();
+    }
+
+    protected override void OnDeactivate()
+    {
+        Api.BridgeEvent -= HandleApiEvent;
+        TaskStore.Changed -= QueueTaskCard;
+        _eventWired = false;
+        ++_dataGen;
+        ++_verGen;
+        ++_javaGen;
+        ++_bgGen;
+        if (_memSaveTimer.IsEnabled)
+        {
+            _memSaveTimer.Stop();
+            Config.CONFIG.Set("default_memory_mb", (int)_mem.Value);
+        }
+    }
+
+    private void HandleApiEvent(ApiEvent ev)
+    {
+        if (_eventWired) OnApiEvent(ev);
     }
 
     private async Task FillCardDataAsync()
     {
+        int gen = ++_dataGen;
+        var instances = await LoadInstancesAsync();
+        if (gen != _dataGen) return;
+        var accounts = await AccountGate.ListAsync();
+        if (gen != _dataGen) return;
         _syncing = true;
         try
         {
-            _instances = await LoadInstancesAsync();
+            _instances = instances;
             var names = _instances.Select(x => x.Name).ToList();
-            string preferred = Config.CONFIG.Get("last_user_instance", "") is string s && names.Contains(s) ? s : names.FirstOrDefault() ?? "";
+            string preferred = CurInst();
+            if (!names.Contains(preferred)) preferred = Py.S(Config.CONFIG.Get("default_instance", ""));
+            if (!names.Contains(preferred)) preferred = Py.S(Config.CONFIG.Get("last_user_instance", ""));
+            if (!names.Contains(preferred)) preferred = names.FirstOrDefault() ?? "";
             if (_pending is { } pend)
             {
                 _pending = null;
@@ -641,7 +679,6 @@ public sealed partial class LaunchPage : PageBase
             FillCombo(_inst, names, preferred);
             // 用户下拉 = 真实账号(排除哨兵,当前账号排最前)。保持上次选中的那个账号;
             // 它已经不在了就退回列表第一个(没有账号时下拉为空,启动时才走闸门去建)。
-            var accounts = await AccountGate.ListAsync();
             string lastUser = Py.S(Config.CONFIG.Get("last_user", ""));
             FillCombo(_user, accounts, accounts.Contains(lastUser) ? lastUser : accounts.FirstOrDefault() ?? "");
             double mem = 4096;
@@ -656,10 +693,11 @@ public sealed partial class LaunchPage : PageBase
             _syncing = false;
         }
         await ReloadVersionsAsync();
+        if (gen != _dataGen) return;
         await ReloadJavaAsync(scan: false);
+        if (gen != _dataGen) return;
         _ = ReloadJavaAsync(scan: true);
         SyncBanner();
-        _ = CountModsAsync();
         _ = LoadNewsAsync();
         _ = LoadPlaytimeAsync();
         SyncTaskCard();
@@ -727,12 +765,19 @@ public sealed partial class LaunchPage : PageBase
 
     private async Task ReloadJavaAsync(bool scan)
     {
+        int gen = ++_javaGen;
         string inst = CurInst();
         if (inst.Length == 0)
+        {
+            _javaOpts.Clear();
+            _syncing = true;
+            try { FillCombo(_java, new(), ""); }
+            finally { _syncing = false; }
             return;
+        }
         var opts = await Api.TryCallAsync<List<object>>("java_combo_options", new List<object>(),
             new PyDict { ["instance"] = inst, ["scan_system"] = scan }) ?? new List<object>();
-        if (CurInst() != inst || opts.Count == 0)
+        if (gen != _javaGen || CurInst() != inst || opts.Count == 0)
             return;
         var parsed = new List<(string Label, string Value)>();
         foreach (var o in opts)
@@ -740,6 +785,7 @@ public sealed partial class LaunchPage : PageBase
                 parsed.Add((Py.S(d["label"]), Py.S(d["value"])));
         string keep = await Api.TryCallAsync("java_combo_label_for",
             I18nCore.Tr("自动选择"), new PyDict { ["instance"] = inst, ["options"] = opts }) ?? I18nCore.Tr("自动选择");
+        if (gen != _javaGen || CurInst() != inst) return;
         _syncing = true;
         _javaOpts = parsed;
         FillCombo(_java, parsed.Select(o => o.Label).ToList(), keep);
@@ -758,10 +804,18 @@ public sealed partial class LaunchPage : PageBase
 
     private async Task ReloadVersionsAsync()
     {
-        string inst = CurInst();
-        if (inst.Length == 0)
-            return;
         int gen = ++_verGen;
+        string inst = CurInst();
+        if (_versionsInstance != inst || inst.Length == 0)
+        {
+            _versions.Clear();
+            _syncing = true;
+            try { FillCombo(_ver, new(), ""); }
+            finally { _syncing = false; }
+            _versionsInstance = inst;
+            SyncHero();
+        }
+        if (inst.Length == 0) return;
         var list = await Api.TryCallAsync<List<object>>("get_installed_versions", new List<object>(), new PyDict { ["instance"] = inst }) ?? new List<object>();
         var vers = list.Select(Py.S).ToList();
         if (gen != _verGen || CurInst() != inst)
@@ -774,6 +828,7 @@ public sealed partial class LaunchPage : PageBase
         FillCombo(_ver, vers, wanted);
         _syncing = false;
         SyncBanner();
+        _ = CountModsAsync();
     }
 
     // 模组数小标签：同一实例/版本只查一次
@@ -794,7 +849,12 @@ public sealed partial class LaunchPage : PageBase
 
     private void SyncBanner()
     {
-        if (CurInst().Length == 0 && _instances.Count > 0)
+        if (_taskId != null)
+        {
+            SyncHero();
+            return;
+        }
+        if (CurInst().Length == 0)
             _status.Text = "还没有实例，先到「实例库」添加";
         else if (_versions.Count == 0 && CurInst().Length > 0)
             _status.Text = I18nCore.Tr("这个实例还没有版本，先去「下载」装一个");
@@ -956,17 +1016,36 @@ public sealed partial class LaunchPage : PageBase
 
     private async Task LaunchAsync()
     {
-        if (_launching)
+        if (_launching || _taskId != null)
             return;
         _launching = true;
         try
         {
             await LaunchCoreAsync();
         }
+        catch (Exception ex)
+        {
+            Toast(I18nCore.Tr("启动失败"), ex.Message, ToastKind.Error);
+        }
         finally
         {
             _launching = false;
         }
+    }
+
+    public async Task LaunchNowAsync(string instance, string version)
+    {
+        if (_launching || _taskId != null) return;
+        _launching = true;
+        try
+        {
+            Prefer(instance, version);
+            await FillCardDataAsync();
+            if (!_eventWired || CurInst() != instance || CurVer() != version)
+                throw new InvalidOperationException(I18nCore.Tr("没有版本"));
+            await LaunchCoreAsync();
+        }
+        finally { _launching = false; }
     }
 
     private async Task LaunchCoreAsync()
@@ -1022,19 +1101,18 @@ public sealed partial class LaunchPage : PageBase
                 ["height"] = resH,
                 ["extra_game_args"] = ExtraArgs()!,
             };
-            var row = await Api.StartTaskAsync(I18nCore.Tr("启动游戏"), async (prog, ct) =>
-            {
-                _taskId = prog.TaskId; // 先登记，避免任务瞬间失败时 finished 事件找不到 taskId
-                prog.Report("正在启动 " + version + "…");
-                var ok = await Api.TryCallAsync<object?>("launch_game", null, args, ct);
-                if (ok == null)
-                    throw new NotImplementedException("启动能力尚未接入（M3 实机业务落地）");
-                prog.Report("游戏进程已启动");
-            });
-            _taskId = row.Id;
+            // launch_game 本身创建后台任务；再包一层会跟踪到立即结束的父任务。
+            var result = await Api.CallAsync<PyDict>("launch_game", args);
+            _taskId = Py.S(result?.Get("task_id") ?? "");
+            if (string.IsNullOrEmpty(_taskId))
+                throw new InvalidOperationException(I18nCore.Tr("启动失败"));
+            await SyncTaskStateAsync(); // 极短任务可能在拿到 id 前已经收尾
+
         }
         catch (Exception ex)
         {
+            _taskId = null;
+            _prog.IsVisible = false;
             SetLaunchMode(running: false);
             _status.Text = I18nCore.Tr("启动失败");
             UpdateStatusRow();
@@ -1072,11 +1150,6 @@ public sealed partial class LaunchPage : PageBase
 
     private void WireEvents()
     {
-        if (_eventWired)
-            return;
-        _eventWired = true;
-        Api.BridgeEvent += ev => Dispatcher.UIThread.Post(() => OnApiEvent(ev));
-        TaskStore.Changed += SyncTaskCard;
         _inst.SelectionChanged += (_, _) =>
         {
             if (_syncing)
@@ -1089,6 +1162,7 @@ public sealed partial class LaunchPage : PageBase
         {
             if (_syncing)
                 return;
+            ++_javaGen; // 用户选择优先于仍在飞行的扫描结果
             // 实例 Java 偏好:换完即存(照 Windows SaveJavaAsync)
             _ = SaveJavaAsync();
             SyncHero();
@@ -1098,11 +1172,14 @@ public sealed partial class LaunchPage : PageBase
             if (_syncing)
                 return;
             SyncHero();
+            _ = CountModsAsync();
+            _ = RefreshBackgroundAsync();
         };
         _mem.ValueChanged += (_, e) =>
         {
             _memLbl.Text = $"{(int)e.NewValue} MB";
             SyncHero();
+            if (_syncing) return;
             _memSaveTimer.Stop();
             _memSaveTimer.Start();
         };
@@ -1111,7 +1188,10 @@ public sealed partial class LaunchPage : PageBase
             _memSaveTimer.Stop();
             Config.CONFIG.Set("default_memory_mb", (int)_mem.Value);
         };
-        _user.SelectionChanged += (_, _) => Config.CONFIG.Set("last_user", _user.SelectedItem as string ?? "");
+        _user.SelectionChanged += (_, _) =>
+        {
+            if (!_syncing) Config.CONFIG.Set("last_user", _user.SelectedItem as string ?? "");
+        };
         _server.LostFocus += (_, _) => Config.CONFIG.Set("direct_server", _server.Text ?? "");
         // 分辨率:离开输入框(或回车)即落盘(照 Windows _wBox/_hBox.LostFocus → SaveDisplayPrefsAsync)
         _wBox.LostFocus += (_, _) => SaveResolution();
@@ -1177,6 +1257,17 @@ public sealed partial class LaunchPage : PageBase
     }
 
     /// <summary>「下载任务」区块:最近 5 条任务的标题 + 进度/结果。</summary>
+    private void QueueTaskCard()
+    {
+        if (!_eventWired || _taskRefreshPending) return;
+        _taskRefreshPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _taskRefreshPending = false;
+            if (_eventWired) SyncTaskCard();
+        });
+    }
+
     private void SyncTaskCard()
     {
         _taskHost.Children.Clear();
@@ -1234,8 +1325,23 @@ public sealed partial class LaunchPage : PageBase
     // 游戏退出/失败后回到页面时校准按钮态
     private Task SyncTaskStateAsync()
     {
-        if (_taskId == null)
-            SetLaunchMode(running: false);
+        var row = _taskId == null ? null : TaskStore.Get(_taskId);
+        if (row is { Finished: true })
+            OnApiEvent(new ApiEvent { Event = "finished", TaskId = row.Id, Success = row.Success, Message = row.Status });
+        else if (_taskId != null && row == null)
+        {
+            // 已完成记录可能被任务页清理，不能留下永久的「停止」按钮。
+            _taskId = null;
+            _prog.IsVisible = false;
+        }
+        SetLaunchMode(running: _taskId != null);
+        if (row is { Finished: false })
+        {
+            _status.Text = row.Status;
+            _prog.Value = row.Progress;
+            _prog.IsVisible = true;
+        }
+        UpdateStatusRow();
         return Task.CompletedTask;
     }
 }

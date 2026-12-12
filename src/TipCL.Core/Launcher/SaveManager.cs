@@ -91,6 +91,7 @@ public sealed class WorldSummary
 
 public static class SaveManager
 {
+    public static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(3);
     public const string TimeMachineConfigName = "timemachine.json";
 
     public static string GroupKey(string instance, string versionId) => (instance ?? "") + "|" + (versionId ?? "");

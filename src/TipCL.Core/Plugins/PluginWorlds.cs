@@ -225,37 +225,9 @@ public sealed class PluginWorlds
 		return ("", 0);
 	}
 
-	/// <summary>
-	/// session.lock 被 Java 进程独占时打不开 = 存档正被写。文件不存在时绝不创建——探测不能留下副作用。
-	/// </summary>
+	/// <summary>Use the same non-mutating lock check as ordinary save management.</summary>
 	private static bool IsLocked(string worldDir)
-	{
-		string path = Path.Combine(worldDir, "session.lock");
-		try
-		{
-			if (!File.Exists(path))
-			{
-				return false;
-			}
-			using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-			{
-				return false;
-			}
-		}
-		catch (IOException)
-		{
-			return true;
-		}
-		catch (UnauthorizedAccessException)
-		{
-			return true;
-		}
-		catch (Exception)
-		{
-			// 路径消失等竞态：没有锁住就是 false，别把「读不到」说成「锁着」。
-			return false;
-		}
-	}
+		=> TipCL.Core.Launcher.Sync.WorldSessionLock.IsLocked(worldDir);
 
 	private static long LastWriteMs(string worldDir)
 	{
