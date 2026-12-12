@@ -9,7 +9,8 @@ namespace TipCL.App.Pages.Version;
 internal interface ITimeMachineUi
 {
     Control Bar(Func<Task> refresh);
-    Control Card(SaveGroup group, WorldSummary summary, Func<Task> refresh, Window? owner);
+    Control Card(SaveGroup group, WorldSummary summary, Func<Task> refresh, Window? owner,
+        Func<bool> isCurrent, Func<Func<Task>, string?, Task> runAction);
     Task ShowAsync(string instance, string version, string name, Window? owner);
     void SeedDemo(string game, string world, string mc, DateTimeOffset now);
 }

@@ -14,7 +14,7 @@ using TipCL.Core.Launcher;
 namespace TipCL.Core.Plugins;
 
 /// <summary>
-/// Node 扩展运行时：一个 <c>node host.mjs</c> 子进程装下所有 <c>runtime:"node"</c> 扩展。
+/// Node 扩展运行时：共享宿主和可选的单扩展进程。
 /// 线程安全；回调都在别的线程上触发，订阅方自行调度。
 /// </summary>
 public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
@@ -33,6 +33,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	private readonly object _ensureLock = new object();
 
 	private NodeHostProcess _host;
+    private readonly PluginIsolatedHosts _isolated;
 
 	private NodeRuntime.NodeInfo _node;
 
@@ -66,8 +67,6 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	// ── 注入点：生产走 NodeRuntime，测试可以换成假宿主脚本 ──
 	public Func<PluginDirs, NodeRuntime.NodeInfo> Locate = NodeRuntime.Locate;
-
-	public Func<PluginDirs, DownloadManager, Action<string>, NodeRuntime.NodeInfo> Download = (PluginDirs d, DownloadManager dm, Action<string> log) => NodeRuntime.Download(d, dm, log);
 
 	public Func<string, string, string, NodeHostProcess> HostFactory = (string node, string script, string token) => new NodeHostProcess(node, script, token);
 
@@ -111,6 +110,25 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		_store = store ?? new PluginStateStore(_dirs.StateFile);
 		_tipclVersion = tipclVersion ?? AppInfo.APP_VERSION;
 		_api = new PluginHostApi(this);
+        _isolated = new PluginIsolatedHosts(_dirs, HandleRequest, HelloPayload);
+        _isolated.Provision = d => Locate(d);
+        _isolated.HostFactory = (node, script, token) => HostFactory(node, script, token);
+        _isolated.ValidateStart = id => ValidateStart(RequireManifest(id));
+        _isolated.Log = (id, text) => OnPluginLog(id, "info", text);
+        _isolated.Loaded = id => {
+            var m = RequireManifest(id);
+            lock (_lock) { _loaded.Add(id); _perms[id] = GrantedOf(m); }
+            RegisterManifestPresets(m);
+            OnState(id, "running", "");
+        };
+        _isolated.Failed = (id, error, blocked) => {
+            lock (_lock) { _loaded.Remove(id); _perms.Remove(id); _subs.Remove(id); }
+            PluginTools.UnregisterPlugin(id); PluginHooks.UnregisterPlugin(id); PluginActions.UnregisterPlugin(id);
+            TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
+            _api.Llm.AbortAll(id); FailTasks(id);
+            if (blocked) _store.Update(id, r => r.Enabled = false);
+            OnState(id, "error", error);
+        };
 	}
 
 	public PluginDirs Dirs => _dirs;
@@ -199,7 +217,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		PluginManifest m;
 		try
 		{
-			m = PluginManifest.LoadDir(_dirs.PluginDir(id));
+			m = RequireManifest(id);
+            ValidateStart(m);
 		}
 		catch (Exception ex)
 		{
@@ -225,12 +244,18 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		}
 		lock (_lock)
 		{
-			if (_loaded.Contains(id) && _host != null && _host.Running)
+			if (_loaded.Contains(id) && CurrentHost(id) != null)
 			{
 				return PyDict.Of("ok", true, "state", "running");
 			}
 		}
-		if (!EnsureHost(true))
+        if (_store.Get(id)?.HostMode == "isolated")
+        {
+            if (m.Dependencies.Count > 0 || m.OptionalDependencies.Count > 0)
+                return Fail(id, I18nCore.Tr("独立进程扩展不能依赖跨扩展对象服务，请切换共享模式"));
+            return _isolated.Start(id, LoadParams(m));
+        }
+		if (!EnsureHost(true, m.EngineNode))
 		{
 			string why;
 			lock (_lock)
@@ -244,6 +269,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			h = _host;
 		}
+        if (!NodeRuntime.Satisfies(_node?.Version, m.EngineNode))
+            return Fail(id, I18nCore.Tr("Node 版本不满足扩展要求：") + m.EngineNode);
 		PyDict prm = LoadParams(m);
 		try
 		{
@@ -272,6 +299,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>卸载一个扩展（宿主不在跑就直接当已停）。</summary>
 	public PyDict Stop(string id)
 	{
+        bool isolated = _isolated.Contains(id);
+        _isolated.Stop(id);
 		NodeHostProcess h;
 		bool wasLoaded;
 		lock (_lock)
@@ -289,7 +318,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		catch (Exception)
 		{
 		}
-		if (wasLoaded && h != null && h.Running)
+		if (wasLoaded && !isolated && h != null && h.Running)
 		{
 			try
 			{
@@ -316,6 +345,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	/// <summary>停掉宿主（卸载全部扩展后退出），再启动时重新握手。</summary>
 	public void ShutdownHost()
 	{
+        _isolated.StopAll();
 		NodeHostProcess h;
 		List<string> wasLoaded;
 		lock (_lock)
@@ -360,7 +390,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	// ───────────────────────────── 宿主启动 / 退出 ─────────────────────────────
 
-	private bool EnsureHost(bool explicitCall = false)
+	private bool EnsureHost(bool explicitCall = false, string requiredRange = "")
 	{
 		lock (_ensureLock)
 		{
@@ -397,11 +427,11 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 					}
 				}
 			}
-			return EnsureHostLocked(explicitCall);
+			return EnsureHostLocked(explicitCall, requiredRange);
 		}
 	}
 
-	private bool EnsureHostLocked(bool explicitCall)
+	private bool EnsureHostLocked(bool explicitCall, string requiredRange)
 	{
 		lock (_lock)
 		{
@@ -411,12 +441,9 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		NodeRuntime.NodeInfo node;
 		try
 		{
-			node = _node ?? Locate(_dirs);
-			if (node == null)
-			{
-				OnHostLog("找不到 Node " + NodeRuntime.MinMajor + "+，尝试下载便携版…");
-				node = Download(_dirs, new DownloadManager(), OnHostLog);
-			}
+			node = Locate(_dirs);
+            if (!NodeRuntime.Satisfies(node?.Version, requiredRange))
+                node = NodeRuntime.Ensure(_dirs, requiredRange);
 			_node = node;
 		}
 		catch (Exception ex)
@@ -477,6 +504,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			_hostState = "starting";
 		}
 		bool ok = hello.Wait(HelloTimeout) && host.Running;
+        if (ok) host.EnableHeartbeat();
 		if (!ok)
 		{
 			host.OnExit = null;
@@ -556,8 +584,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			}
 			_host = null;
 			_hostState = "stopped";
-			lost = _loaded.ToList();
-			_loaded.Clear();
+			lost = _loaded.Where(id => !_isolated.Contains(id)).ToList();
+            foreach (string id in lost) _loaded.Remove(id);
 			foreach (string id in lost)
 			{
 				_subs.Remove(id);
@@ -598,6 +626,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 				_wanted.Clear();
 				_restartBlocked = true;
 			}
+            foreach (string id in lost) _store.Update(id, r => r.Enabled = false);
 			SetHostError("Node 宿主 30 秒内崩溃超过 " + _restart.MaxCrashes + " 次，已停止。请查看扩展日志。");
 			return;
 		}
@@ -669,7 +698,10 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 			return OnHostHello(host, prm);
 		}
 		string plugin = Py.S(prm.Get("plugin"));
-		switch (method)
+        if (plugin.Length != 0 && (_isolated.Contains(plugin) || (!IsLoaded(plugin) && _store.Get(plugin)?.HostMode == "isolated"))
+            && !ReferenceEquals(host, _isolated.For(plugin)))
+            throw new PluginRpcException("permission_denied", "Wrong extension host.");
+        switch (method)
 		{
 		case "host.ping":
 			return PyDict.Of("ok", true, "hostVersion", HostVersion, "webPort", WebPort, "plugins", LoadedIds().Cast<object>().ToList());
@@ -769,19 +801,42 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			throw new PluginRpcException("unknown_plugin", "未知扩展：" + plugin);
 		}
-		string dir = _dirs.PluginDir(plugin);
+		var record = _store.Get(plugin);
+        if (record?.Source == "dev") AdvancedExtensions.RequireDevTools();
+        string dir = record?.Source == "dev" ? record.DevPath : _dirs.PluginDir(plugin);
 		if (!File.Exists(Path.Combine(dir, PluginManifest.FileName)))
 		{
 			throw new PluginRpcException("unknown_plugin", "未知扩展：" + plugin);
 		}
-		return PluginManifest.LoadDir(dir);
+		var manifest = PluginManifest.LoadDir(dir);
+        if (manifest.Id != plugin) throw new PluginRpcException("permission_denied", "Wrong extension identity.");
+        return manifest;
 	}
 
-	private HashSet<string> GrantedOf(PluginManifest m)
+	private void ValidateStart(PluginManifest m)
+    {
+        var record = _store.Get(m.Id);
+        if (record?.Managed != true) return;
+        if (!record.Enabled || record.RequiresConsent || m.Version != record.Version ||
+            PluginLifecycle.ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions))
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        foreach (var dep in m.Dependencies)
+            if (_store.Get(dep.Key)?.Enabled != true || !IsLoaded(dep.Key)
+                || _store.Get(dep.Key)?.HostMode == "isolated" || !SemVer.Satisfies(_store.Get(dep.Key)?.Version ?? "", dep.Value))
+                throw new ValueError(I18nCore.Tr("请先启用依赖：") + dep.Key);
+    }
+
+    private HashSet<string> GrantedOf(PluginManifest m)
 	{
 		HashSet<string> set = new HashSet<string>(m.Permissions, StringComparer.Ordinal);
 		PluginRecord r = _store.Get(m.Id);
-		if (r?.GrantedPermissions != null)
+		if (r?.Managed == true)
+        {
+            if (!r.Enabled || r.RequiresConsent) set.Clear();
+            else set.IntersectWith(r.GrantedPermissions);
+            return set;
+        }
+        if (r?.GrantedPermissions != null)
 		{
 			foreach (string p in r.GrantedPermissions)
 			{
@@ -800,13 +855,12 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	}
 
 	/// <summary>
-	/// 第一阶段没有「启用前逐项确认权限」的界面流程，所以 manifest 里声明过的权限直接视为已授予
-	/// （plugins.json 里显式授予的也算）。等权限确认页做出来，这里改成只看 GrantedPermissions。
+	/// 受管理的新安装只使用经过确认且仍在声明中的权限。
+	/// 早期版本的用户授权记录保留兼容语义。
 	/// </summary>
 	public void RequirePermission(PluginManifest m, string permission)
 	{
-		PluginRecord r = _store.Get(m.Id);
-		bool granted = m.Permissions.Contains(permission) || (r?.GrantedPermissions?.Contains(permission) ?? false);
+		bool granted = GrantedOf(m).Contains(permission);
 		if (!granted)
 		{
 			throw PluginRpcException.Denied(m.Id, permission);
@@ -876,7 +930,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		// permittedTopic / ai.sessions 这类判断，而 Linux 第一阶段没有「启用前逐项确认」流程，
 		// manifest 声明即视为已授予（与 RequirePermission 同一口径）。只传 plugins.json 那一份会让
 		// 宿主把我们这边放行的事件又按「无权限」丢掉。
-		return PyDict.Of("id", m.Id, "dir", _dirs.PluginDir(m.Id), "dataDir", _dirs.DataDir(m.Id), "main", m.Main.Cast<object>().ToList(), "client", m.Client, "manifest", m.Raw, "config", EffectiveConfig(m), "granted", GrantedOf(m).Cast<object>().ToList(), "dev", r?.Source == "dev", "cacheDir", _dirs.CacheDir(m.Id), "logFile", _dirs.LogFile(m.Id));
+		return PyDict.Of("id", m.Id, "dir", r?.Source == "dev" ? r.DevPath : _dirs.PluginDir(m.Id), "dataDir", _dirs.DataDir(m.Id), "main", m.Main.Cast<object>().ToList(), "client", m.Client, "manifest", m.Raw, "config", EffectiveConfig(m), "granted", GrantedOf(m).Cast<object>().ToList(), "dev", r?.Source == "dev", "cacheDir", _dirs.CacheDir(m.Id), "logFile", _dirs.LogFile(m.Id));
 	}
 
 	public void Dispose()
@@ -885,7 +939,8 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			_disposed = true;
 		}
-		ShutdownHost();
+		_isolated.Dispose();
+        ShutdownHost();
 	}
 
 	// ───────────────────── 事件推送（宿主 → 订阅了主题的扩展） ─────────────────────
@@ -1017,23 +1072,13 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			return;
 		}
-		NodeHostProcess h;
-		lock (_lock)
-		{
-			h = _host;
-		}
-		if (h == null || !h.Running || h.Peer == null || h.Peer.IsClosed)
-		{
-			return;
-		}
-		try
-		{
-			h.Peer.Notify("event", PyDict.Of("topic", topic, "data", data, "plugins", plugins.Cast<object>().ToList()));
-		}
-		catch (Exception ex)
-		{
-			OnHostLog("推送事件 " + topic + " 失败：" + Py.ExcStr(ex)); // i18n:ignore(宿主诊断日志)
-		}
+        foreach (var group in plugins.GroupBy(CurrentHost))
+        {
+            var h = group.Key;
+            if (h?.Running != true) continue;
+            try { h.Peer.Notify("event", PyDict.Of("topic", topic, "data", data, "plugins", group.Cast<object>().ToList())); }
+            catch (Exception ex) { OnHostLog(I18nCore.Tr("推送事件失败：") + ex.Message); }
+        }
 	}
 
 	/// <summary>
@@ -1085,7 +1130,7 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	{
 		return delegate(PyDict prm, CancellationToken ct)
 		{
-			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展工具无法执行"); // i18n:ignore(回给扩展的错误)
+			NodeHostProcess h = CurrentHost(plugin) ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展工具无法执行"); // i18n:ignore(回给扩展的错误)
 			string callId = Py.S(prm.Get("callId"));
 			// 先通知宿主 abort、再取消这次 RPC:直接挂在同一个 token 上会撞顺序 ——
 			// 请求自身的取消回调先跑(注册得更晚,LIFO),Request 立刻抛出、登记被 dispose,
@@ -1129,16 +1174,16 @@ public sealed class PluginRuntime : IDisposable, IPluginHostApiHost
 	{
 		return delegate(PyDict data, CancellationToken ct)
 		{
-			NodeHostProcess h = CurrentHost() ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展钩子无法执行"); // i18n:ignore(回给扩展的错误)
+			NodeHostProcess h = CurrentHost(plugin) ?? throw new PluginRpcException("host_unavailable", "Node 宿主没有运行，扩展钩子无法执行"); // i18n:ignore(回给扩展的错误)
 			return h.Peer.Request("hook.invoke", PyDict.Of("plugin", plugin, "hook", hook, "data", data), PluginHooks.Timeout, ct);
 		};
 	}
 
-	private NodeHostProcess CurrentHost()
+	internal NodeHostProcess CurrentHost(string plugin = null)
 	{
 		lock (_lock)
 		{
-			NodeHostProcess h = _host;
+            NodeHostProcess h = plugin != null && (_isolated.Contains(plugin) || (!IsLoaded(plugin) && _store.Get(plugin)?.HostMode == "isolated")) ? _isolated.For(plugin) : _host;
 			return h != null && h.Running && h.Peer != null && !h.Peer.IsClosed ? h : null;
 		}
 	}

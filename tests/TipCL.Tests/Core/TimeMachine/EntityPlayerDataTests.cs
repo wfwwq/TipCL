@@ -59,6 +59,8 @@ public sealed class EntityPlayerDataTests : IDisposable
     {
         NbtCompound e = new NbtCompound();
         e.Set("id", new NbtString("minecraft:" + id));
+        // A naturally despawning mob is noise, unlike a persistent player-kept entity.
+        if (id == "zombie") e.Set("PersistenceRequired", new NbtByte(1));
         e.Set("UUID", new NbtIntArray(new[] { uuid, 0, 0, 1 }));
         NbtList pos = new NbtList(NbtTagType.Double);
         pos.Add(new NbtDouble(x));

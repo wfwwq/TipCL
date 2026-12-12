@@ -123,10 +123,12 @@ public sealed class LibraryPage : PageBase
         var pack = U.Btn(I18nCore.Tr("导入整合包"), BtnKind.Chip, (_, _) => Run(ImportPackAsync, I18nCore.Tr("导入整合包失败")), "Box");
         var create = U.Btn(I18nCore.Tr("新建实例"), BtnKind.Soft, (_, _) => Run(CreateAsync, I18nCore.Tr("创建失败")), "Add");
         var migrate = U.Btn(I18nCore.Tr("导入官方启动器"), BtnKind.Chip, (_, _) => Run(MigrateAsync, I18nCore.Tr("导入官方启动器失败")), "Import");
+        var external = U.Btn(I18nCore.Tr("从其他启动器导入"), BtnKind.Chip, (_, _) => Run(() => LauncherImportDialog.ShowAsync(LoadAsync), I18nCore.Tr("导入失败")), "Import");
+        external.Name = "OpenLauncherImport";
         _folderPath[!TextBlock.ForegroundProperty] = _folderPath.GetResourceObservable("B.InkMuted").ToBinding();
         var h = UiClass.Txt(I18nCore.Tr("文件夹列表"), 18, bold: true);
         h.FontWeight = FontWeight.ExtraBold;
-        var left = UiClass.Card(UiClass.V(10, h, _folderPath, _folders, UiClass.Sep(), UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, pack, create, migrate), 14);
+        var left = UiClass.Card(UiClass.V(10, h, _folderPath, _folders, UiClass.Sep(), UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, external, pack, create, migrate), 14);
         // [layout-fix] 规格 §3-问题1:去掉 MaxWidth,宽度完全由 4/12 列决定(对齐 Windows 冻结件的同款改动)
         left.HorizontalAlignment = HorizontalAlignment.Stretch;
         left.VerticalAlignment = VerticalAlignment.Top;
@@ -140,29 +142,28 @@ public sealed class LibraryPage : PageBase
         var saves = U.Btn(I18nCore.Tr("存档管理"), BtnKind.Chip, (_, _) => Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_folder, ""), I18nCore.Tr("打开失败")));
         saves.Name = "OpenSaveManager";
         _search.TextChanged += (_, _) => RenderGroups();
-        var head = UiClass.G("Auto,Auto", "Auto,Auto,*,Auto,Auto,Auto,Auto");
+        // 右栏只有页面宽度的约 2/3：固定 Auto 列相加会把最后一个按钮挤出视口。
+        // 标题与操作分行；操作自然换行，保留按钮的完整点击区域和原主题。
+        var heading = new WrapPanel { Orientation = Orientation.Horizontal };
+        h2.VerticalAlignment = VerticalAlignment.Center;
+        _count.Margin = new Thickness(10, 0, 0, 0);
+        _count.VerticalAlignment = VerticalAlignment.Center;
+        heading.Children.Add(h2);
+        heading.Children.Add(_count);
+
+        var toolbar = new WrapPanel { Name = "LibraryToolbar", Orientation = Orientation.Horizontal };
+        var libSlot = new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LibraryToolbar,
+            () => TipCL.Core.PyDict.Of("instance", _folder ?? ""));
+        foreach (Control control in new Control[] { _search, saves, detail, refresh, libSlot })
+        {
+            control.Margin = new Thickness(0, 0, 8, 6);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            toolbar.Children.Add(control);
+        }
         var subHead = UiClass.Txt(I18nCore.Tr("双击版本直接启动；行尾可收藏/删除/设置"), 12.5, fg: "B.InkMuted");
         subHead.TextWrapping = TextWrapping.Wrap;
-        head.Add(h2, 0, 0).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
-        _count.Margin = new Thickness(10, 0, 10, 0);
-        head.Add(_count, 0, 1);
-        // PLUGIN-UI-EXT：library.toolbar 挂载点占原来空着的 * 列，靠右贴着搜索框
-        var libSlot = new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.LibraryToolbar, () => TipCL.Core.PyDict.Of("instance", _folder ?? "")) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 0) };
-        head.Add(libSlot, 0, 2);
-        head.Add(_search, 0, 3);
-        saves.Margin = new Thickness(8, 0, 0, 0);
-        detail.Margin = new Thickness(8, 0, 0, 0);   // 照 Windows:动作簇之间留 8
-        refresh.Margin = new Thickness(8, 0, 0, 0);
-        head.Add(saves, 0, 4);
-        head.Add(detail, 0, 5);
-        head.Add(refresh, 0, 6);
-        head.Add(subHead, 1, 0);
-        Grid.SetColumnSpan(subHead, 7);
-        saves.VerticalAlignment = VerticalAlignment.Center;
-        _count.VerticalAlignment = VerticalAlignment.Center;
-        _search.VerticalAlignment = VerticalAlignment.Center;
-        detail.VerticalAlignment = VerticalAlignment.Center;
-        refresh.VerticalAlignment = VerticalAlignment.Center;
+        var head = UiClass.V(4, heading, toolbar, subHead);
+        head.Name = "LibraryHeader";
         _empty.IsVisible = false;
 
         _rightCol = UiClass.V(12, head, _groupsHost, _empty);
@@ -227,8 +228,12 @@ public sealed class LibraryPage : PageBase
     protected override void OnCreate()
     {
         FileDrop.Attach(this);
-        Run(LoadAsync);
     }
+
+    private int _loadGeneration;
+    private int _versionGeneration;
+
+    protected override void OnActivate() => Run(LoadAsync);
 
     /// <summary>F5（外壳全局快捷键）刷新实例库：重新拉实例与版本列表。</summary>
     public override Task RefreshAsync() => LoadAsync();
@@ -237,13 +242,17 @@ public sealed class LibraryPage : PageBase
 
     private async Task LoadAsync()
     {
-        _instances = await FetchInstancesAsync();
-        _defaultInstance = await Api.TryCallAsync("get_setting", "", new { key = "default_instance", dflt = "" }) ?? "";
+        int generation = ++_loadGeneration;
+        var instances = await FetchInstancesAsync();
+        var defaultInstance = await Api.TryCallAsync("get_setting", "", new { key = "default_instance", dflt = "" }) ?? "";
+        if (generation != _loadGeneration) return;
+        _instances = instances;
+        _defaultInstance = defaultInstance;
         _rootPath = SafeRootPath();
         if (_instances.All(i => i.Name != _folder))
             _folder = _instances.Any(i => i.Name == _defaultInstance) ? _defaultInstance : (_instances.FirstOrDefault()?.Name ?? "");
-        await EnsureCurrentAsync();
         await ReloadVersionsAsync();
+        if (generation != _loadGeneration) return;
         RenderFolders();
         RenderGroups();
     }
@@ -271,13 +280,14 @@ public sealed class LibraryPage : PageBase
         catch (Exception) { return ""; }
     }
 
-    // 与 Windows 版一致：切文件夹先把选中实例设为默认（get_version_rows/版本扫描都只认默认实例）
+    // 仅显式「设为默认」操作写配置；浏览列表已使用 instance 参数，不应改变全局默认值。
     private async Task EnsureCurrentAsync()
     {
         if (!string.IsNullOrEmpty(_folder) && _folder != _defaultInstance)
         {
-            await SetDefaultInstanceAsync(_folder);
-            _defaultInstance = _folder;
+            string folder = _folder;
+            await SetDefaultInstanceAsync(folder);
+            _defaultInstance = folder;
         }
     }
 
@@ -286,13 +296,16 @@ public sealed class LibraryPage : PageBase
 
     private async Task ReloadVersionsAsync()
     {
+        int generation = ++_versionGeneration;
+        string folder = _folder;
+        if (folder.Length == 0) { _vers.Clear(); return; }
         // 首选 IApi 契约 get_version_rows；B0 方法表尚未实现 → 本地扫描实例版本目录
         // 修缺陷 B:必须带上 instance —— 不传 instance 时 Core 的 Instance("") 落到**根实例**
         // (<TIPCL_HOME>/.minecraft/versions);本页左栏写的是「当前文件夹 <实例目录>」,
         // 行操作与 else 分支的本地扫描用的都是 _folder,列表必须与它们、与启动预检同源。
-        var raw = await Api.TryCallAsync<List<object?>>("get_version_rows", null, new { instance = _folder, include_hidden = false });
+        var raw = await Api.TryCallAsync<List<object?>>("get_version_rows", null, new { instance = folder, include_hidden = false });
         var list = new List<Ver>();
-        if (raw is { Count: > 0 })
+        if (raw != null)
         {
             foreach (var item in raw)
             {
@@ -310,8 +323,9 @@ public sealed class LibraryPage : PageBase
         }
         else
         {
-            list = await Task.Run(() => ScanLocalVersionsAsync(_folder));
+            list = await Task.Run(() => ScanLocalVersionsAsync(folder));
         }
+        if (generation != _versionGeneration || folder != _folder) return;
         _vers = list;
     }
 
@@ -468,11 +482,12 @@ public sealed class LibraryPage : PageBase
     {
         if (_folder == name) return;
         _folder = name;
+        _vers.Clear();
+        RenderGroups();
         UpdateFolderPath();
         PaintFolders();
         Run(async () =>
         {
-            await EnsureCurrentAsync();
             await ReloadVersionsAsync();
             RenderFolders();
             RenderGroups();
@@ -680,24 +695,34 @@ public sealed class LibraryPage : PageBase
         RenderGroups();
     }
 
+    private bool _launchRequested;
+
     private async Task LaunchVerAsync(string inst, string ver)
     {
-        await SetDefaultInstanceAsync(inst);
-        _defaultInstance = inst;
-        NavRequested?.Invoke("launch");
-        Toast(I18nCore.Tr("已设为默认"), $"{inst} · {ver}（启动逻辑 M3 落地）", ToastKind.Info);
+        if (_launchRequested) return;
+        _launchRequested = true;
+        try
+        {
+            if (TopLevel.GetTopLevel(this) is TipCL.App.Shell.MainWindow win)
+            {
+                win.PreferLaunch(inst, ver);
+                if (win.CurrentPage is TipCL.App.Pages.Launch.LaunchPage launch)
+                    await launch.LaunchNowAsync(inst, ver);
+            }
+            else
+            {
+                TipCL.App.Pages.Launch.LaunchPage.Prefer(inst, ver);
+                NavRequested?.Invoke("launch");
+            }
+        }
+        finally { _launchRequested = false; }
     }
 
     // ———————————————— 页内切换：实例详情 ————————————————
 
-    private async Task OpenDetailAsync(string? focusVer = null)
+    private Task OpenDetailAsync(string? focusVer = null)
     {
-        if (string.IsNullOrEmpty(_folder)) return;
-        if (_folder != _defaultInstance)
-        {
-            await SetDefaultInstanceAsync(_folder);
-            _defaultInstance = _folder;
-        }
+        if (string.IsNullOrEmpty(_folder)) return Task.CompletedTask;
         var found = _instances.FirstOrDefault(i => i.Name == _folder);
         var info = new InstanceDetailPage.InstInfo
         {
@@ -710,24 +735,18 @@ public sealed class LibraryPage : PageBase
             if (_shell != null) Content = _shell;
             Run(LoadAsync);
         }, focusVer);
+        return Task.CompletedTask;
     }
 
     // ———————————————— 实例操作 ————————————————
 
     private async Task UninstallAsync(string inst, string ver)
     {
+        ExternalInstances.RequireManaged(new Instance(inst));
         if (!await Dlg.Confirm(I18nCore.Tr("卸载版本"), $"确定卸载「{ver}」？该版本目录下的独立模组与存档会一并删除。", I18nCore.Tr("卸载"), I18nCore.Tr("取消"), danger: true))
             return;
-        var done = await Api.TryCallAsync("uninstall_version", false, new { spec = $"{inst} / {ver}" });
-        if (!done)
-        {
-            // IApi 未实现 uninstall_version → 本地删除 versions/<id> 目录
-            await Task.Run(() =>
-            {
-                var dir = Path.Combine(new Instance(inst).VersionsDir(), ver);
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            });
-        }
+        // 后端拒绝或失败必须原样提示，不能再回落到直接删盘，绕过外部实例保护。
+        await Api.CallAsync<object>("uninstall_version", new { spec = $"{inst} / {ver}" });
         await LoadAsync();
         Toast(I18nCore.Tr("已卸载"), ver, ToastKind.Success);
     }
@@ -751,22 +770,27 @@ public sealed class LibraryPage : PageBase
             await LoadAsync();
             Toast(I18nCore.Tr("默认实例"), $"之后的启动将默认使用「{instance}」", ToastKind.Success);
         }));
-        Item(I18nCore.Tr("实例详情"), () => Run(() => OpenDetailAsync()));
+        Item(I18nCore.Tr("实例详情"), () => Run(async () =>
+        {
+            _folder = instance;
+            await OpenDetailAsync();
+        }));
         menu.Items.Add(new Separator());
         Item(I18nCore.Tr("重命名…"), () => Run(async () =>
         {
             string? text = await Dlg.Prompt(I18nCore.Tr("重命名实例"), I18nCore.Tr("新名称"), instance);
             if (!string.IsNullOrWhiteSpace(text) && text != instance)
             {
-                await Api.CallAsync<object>("rename_instance", new { name = instance, new_name = text });
+                await Api.CallAsync<object>("rename_instance", new { instance, name = instance, new_name = text });
                 await LoadAsync();
             }
         }));
-        Item(I18nCore.Tr("删除实例"), () => Run(async () =>
+        bool isExternal = ExternalInstances.Find(instance) != null;
+        Item(isExternal ? I18nCore.Tr("移除关联") : I18nCore.Tr("删除实例"), () => Run(async () =>
         {
-            if (!await Dlg.Confirm(I18nCore.Tr("删除实例"), $"「{instance}」下的版本、模组、存档都会被删除，且不可恢复。", I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true))
+            if (!await Dlg.Confirm(isExternal ? I18nCore.Tr("移除关联") : I18nCore.Tr("删除实例"), isExternal ? I18nCore.Tr("仅从 TipCL 移除关联，保留原启动器全部文件。") : $"「{instance}」下的版本、模组、存档都会被删除，且不可恢复。", isExternal ? I18nCore.Tr("移除关联") : I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true))
                 return;
-            await Api.CallAsync<object>("delete_instance", new { name = instance });
+            await Api.CallAsync<object>("delete_instance", new { instance, name = instance });
             await LoadAsync();
             Toast(I18nCore.Tr("已删除"), instance, ToastKind.Success);
         }));

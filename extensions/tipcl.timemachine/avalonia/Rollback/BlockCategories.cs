@@ -284,6 +284,23 @@ public static class BlockCategories
             "purpur_block", "purpur_pillar", "bookshelf", "chiseled_bookshelf",
             "mud_bricks", "packed_mud", "dripstone_block");
 
+        // 1.12 及更早数字 ID 世界的旧名字（LegacyChunkCodec 产出的 minecraft:<1.12 名字>）：新版通配认不出，单独列。
+        // minecraft:grass 在 1.12 是草方块、在 1.13–1.20.2 是草丛，名字撞了，保持在装饰里（草方块↔泥土本来就按自然变化处理）。
+        Add(BlockCategory.Redstone,
+            "unpowered_repeater", "powered_repeater", "unlit_redstone_torch", "lit_redstone_lamp",
+            "unpowered_comparator", "powered_comparator", "daylight_detector_inverted", "noteblock", "piston_extension");
+        Add(BlockCategory.Farming, "reeds", "melon_block", "lit_pumpkin");
+        Add(BlockCategory.Decor,
+            "tallgrass", "double_plant", "red_flower", "yellow_flower", "waterlily", "deadbush", "standing_sign",
+            "standing_banner", "wall_banner", "bed", "carpet", "lit_furnace", "skull", "web");
+        Add(BlockCategory.Building,
+            "planks", "log", "log2", "stonebrick", "wool", "stained_glass", "stained_glass_pane", "hardened_clay",
+            "stained_hardened_clay", "brick_block", "nether_brick", "red_nether_brick", "quartz_block", "stone_slab", "stone_slab2",
+            "wooden_slab", "double_stone_slab", "double_stone_slab2", "double_wooden_slab", "purpur_slab", "purpur_double_slab",
+            "fence", "fence_gate", "trapdoor", "iron_trapdoor", "cobblestone_wall", "concrete", "concrete_powder", "end_bricks",
+            "red_sandstone", "sandstone");
+        Add(BlockCategory.Terrain, "snow_layer", "flowing_water", "flowing_lava", "lit_redstone_ore", "magma", "monster_egg");
+
         // 地形：自然方块与挖掘对象。放最后，前面没命中的自然方块落在这里。
         Add(BlockCategory.Terrain,
             "dirt", "grass_block", "stone", "cobblestone", "mossy_cobblestone",

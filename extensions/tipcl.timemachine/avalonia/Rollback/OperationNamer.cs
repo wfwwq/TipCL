@@ -15,7 +15,7 @@ public static class OperationNamer
     /// </summary>
     public static string Name(WorldOperation op, BlockStateTable table)
     {
-        if (op == null) return "改动 · 0 块";
+        if (op == null) return I18nCore.Tr("改动 · {n} 块").Replace("{n}", "0");
         if (!string.IsNullOrEmpty(op.Name)) return op.Name;
         if (table == null) table = BlockStateTable.Shared;
 
@@ -26,44 +26,91 @@ public static class OperationNamer
 
         int count = op.BlockCount;
         string number = count.ToString("N0", CultureInfo.InvariantCulture);
-        if (count == 0) return "改动 · " + number + " 块";
+        if (count == 0) return ChangeName(number);
 
         // 操作可能来自时间线反序列化，统计字段不一定齐；缺了就地从 Changes 算，命名永远不依赖调用顺序。
         OperationStats.Stats s = OperationStats.Compute(op, table);
         BlockCategory category = op.CategoryCounts.Count > 0 ? op.Category : s.Category;
         string primary = op.TopBlocks.Count > 0 ? op.TopBlocks[0].Key : (s.Top.Count > 0 ? s.Top[0].Key : "");
+        return Compose(op, category, primary, s.Placed, s.Removed, number);
+    }
+
+    /// <summary>
+    /// 只用统计字段（类别、主方块、放置/移除、块数/实体数/文件数）拼出的模板名，不看 <see cref="WorldOperation.Name"/>。
+    /// 发给 AI 命名时用它：Name 在多人日志会话里带「玩家名 · 」前缀和时间，不能外发。
+    /// </summary>
+    public static string TemplateName(WorldOperation op) => TemplateName(op, hideModNames: false);
+
+    /// <summary>
+    /// <paramref name="hideModNames"/> 为 true 时（发给 AI）：模组 / 数据包命名空间的方块与实体不带出注册名
+    /// （模组方块名可能是整合包作者、服务器、甚至玩家自己起的），只用通用的类别名。
+    /// </summary>
+    public static string TemplateName(WorldOperation op, bool hideModNames)
+    {
+        if (op == null) return ChangeName("0");
+        if (op.Category == BlockCategory.Entity) return EntityName(op, hideModNames);
+        if (op.Category == BlockCategory.PlayerData)
+            return I18nCore.Tr("玩家数据 · {n} 个文件").Replace("{n}", op.FileCount.ToString(CultureInfo.InvariantCulture));
+        int count = op.BlockCount;
+        string number = count.ToString("N0", CultureInfo.InvariantCulture);
+        if (count == 0) return ChangeName(number);
+        string primary = op.TopBlocks.Count > 0 ? op.TopBlocks[0].Key : "";
+        if (hideModNames && !IsVanilla(primary)) primary = "";
+        return Compose(op, op.Category, primary, op.Placed, op.Removed, number);
+    }
+
+    /// <summary>原版命名空间（没写命名空间的旧名字也算原版）。</summary>
+    public static bool IsVanilla(string? registryName)
+    {
+        string name = registryName ?? "";
+        int colon = name.IndexOf(':');
+        return colon < 0 || string.Equals(name.Substring(0, colon), "minecraft", StringComparison.Ordinal);
+    }
+
+    private static string Compose(WorldOperation op, BlockCategory category, string primary, int placed, int removed, string number)
+    {
         string? zh = ChineseName(primary);
         if (zh == "空气") zh = null;
+
+        if (OperationTags.Has(op, OperationTags.Container))
+        {
+            return zh == null
+                ? I18nCore.Tr("容器内容 · {n} 处").Replace("{n}", number)
+                : I18nCore.Tr("容器内容 · {zh} · {n} 处").Replace("{zh}", zh).Replace("{n}", number);
+        }
 
         switch (category)
         {
             case BlockCategory.Building:
-                if (s.Placed == 0 && s.Removed > 0) return "拆除 · " + number + " 块";
-                if (zh == null) return "改动 · " + number + " 块";
-                return "建造 · " + zh + "为主 · " + number + " 块";
+                if (placed == 0 && removed > 0) return I18nCore.Tr("拆除 · {n} 块").Replace("{n}", number);
+                if (zh == null) return ChangeName(number);
+                return I18nCore.Tr("建造 · {zh}为主 · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
 
             case BlockCategory.Farming:
-                return zh == null ? "改动 · " + number + " 块" : "农田 · " + zh + " · " + number + " 块";
+                return zh == null ? ChangeName(number) : I18nCore.Tr("农田 · {zh} · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
 
             case BlockCategory.Redstone:
-                return zh == null ? "改动 · " + number + " 块" : "红石 · " + zh + " · " + number + " 块";
+                return zh == null ? ChangeName(number) : I18nCore.Tr("红石 · {zh} · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
 
             case BlockCategory.Terrain:
-                if (s.Removed > s.Placed) return "挖掘 · " + number + " 块";
-                return zh == null ? "改动 · " + number + " 块" : "地形 · " + zh + " · " + number + " 块";
+                if (removed > placed) return I18nCore.Tr("挖掘 · {n} 块").Replace("{n}", number);
+                return zh == null ? ChangeName(number) : I18nCore.Tr("地形 · {zh} · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
 
             case BlockCategory.Decor:
-                return zh == null ? "改动 · " + number + " 块" : "布置 · " + zh + " · " + number + " 块";
+                return zh == null ? ChangeName(number) : I18nCore.Tr("布置 · {zh} · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
 
             default:
-                return zh == null ? "改动 · " + number + " 块" : "改动 · " + zh + " · " + number + " 块";
+                return zh == null ? ChangeName(number) : I18nCore.Tr("改动 · {zh} · {n} 块").Replace("{zh}", zh).Replace("{n}", number);
         }
     }
 
+    private static string ChangeName(string number) => I18nCore.Tr("改动 · {n} 块").Replace("{n}", number);
+
     /// <summary>实体操作用「实体 · 僵尸 · 3 只」；认不出的类型归到「生物」。</summary>
-    private static string EntityName(WorldOperation op)
+    private static string EntityName(WorldOperation op, bool hideModNames = false)
     {
         string raw = op.TopBlocks.Count > 0 ? op.TopBlocks[0].Key : "";
+        if (hideModNames && !IsVanilla(raw)) raw = "";
         string type = raw.Length > 0 ? I18nCore.Tr(EntityZh(raw)) : I18nCore.Tr("生物");
         int count = Math.Max(1, op.EntityCount);
         return I18nCore.Tr("实体 · {type} · {n} 只")

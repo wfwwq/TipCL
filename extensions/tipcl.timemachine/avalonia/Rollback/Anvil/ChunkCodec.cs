@@ -25,6 +25,12 @@ public sealed class SectionData
     /// 不能拿最后一段的写法套全块（否则整段被写成字符串，游戏解析不了带属性的状态）。
     /// </summary>
     public PaletteStyle Style = PaletteStyle.Name;
+
+    /// <summary>
+    /// 这一段是否要在 Encode 时重写。Decode 出来的段默认 false（原 NBT 原样保留，包括认不出的
+    /// palette 条目）；SetBlock 真正改了值才置 true。手工 new 出来的段默认 true。
+    /// </summary>
+    public bool Dirty = true;
 }
 
 /// <summary>解出来的区块：保留原始 NBT 树，Sections / BlockEntities 是便于读写的视图。</summary>
@@ -70,7 +76,7 @@ public sealed class DecodedChunk
         return pi < s.PaletteIds.Length ? s.PaletteIds[pi] : AirId;
     }
 
-    /// <summary>写区块内某个方块；缺 section 时新建一个整段空气的 section。</summary>
+    /// <summary>写区块内某个方块；缺 section 时新建一个整段空气的 section。值没变就什么都不做。</summary>
     public void SetBlock(int lx, int ly, int lz, int id)
     {
         if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
@@ -78,9 +84,13 @@ public sealed class DecodedChunk
         if (!Sections.TryGetValue(sy, out SectionData? s))
         {
             // 新段沿用区块的默认写法；不能落回 Name，否则 26.x 的区块会被塞进 {"Name":...}。
-            s = new SectionData { Y = sy, PaletteIds = new[] { AirId }, Blocks = new ushort[4096], Style = Style };
+            s = new SectionData { Y = sy, PaletteIds = new[] { AirId }, Blocks = new ushort[4096], Style = Style, Dirty = true };
             Sections.Add(sy, s);
         }
+
+        int index = ((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15);
+        int old = s.Blocks[index];
+        if (old < s.PaletteIds.Length && s.PaletteIds[old] == id) return;
 
         int pi = Array.IndexOf(s.PaletteIds, id);
         if (pi < 0)
@@ -93,7 +103,27 @@ public sealed class DecodedChunk
             s.PaletteIds[^1] = id;
             pi = s.PaletteIds.Length - 1;
         }
-        s.Blocks[((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15)] = (ushort)pi;
+        s.Blocks[index] = (ushort)pi;
+        s.Dirty = true;
+        _written.Add(BlockEntityKey(lx & 15, ly, lz & 15));
+    }
+
+    private readonly HashSet<long> _written = new HashSet<long>();
+
+    /// <summary>SetBlock 真正改动过的格子数（写后修补据此安排流体刻）。</summary>
+    public int WrittenCount => _written.Count;
+
+    /// <summary>改动过的格子（区块内 x/z 0..15、绝对 y）。</summary>
+    public IEnumerable<(int X, int Y, int Z)> WrittenPositions()
+    {
+        foreach (long key in _written)
+        {
+            int x = (int)((key >> 38) & 511);
+            int z = (int)((key >> 26) & 511);
+            int y = (int)((key >> 12) & 4095);
+            if (y >= 2048) y -= 4096;
+            yield return (x, y, z);
+        }
     }
 
     /// <summary>读方块实体 NBT（无压缩大端）；x/y/z 是绝对坐标。</summary>
@@ -163,14 +193,17 @@ public static class ChunkCodec
                 if (palette == null || palette.Count == 0) continue;
 
                 int[] ids = new int[palette.Count];
+                bool brokenString = false;
                 for (int i = 0; i < palette.Count; i++)
                 {
                     ids[i] = table.Intern(StateOf(palette[i]));
+                    // 旧实现写坏的段：字符串条目里带属性（26.3 读成空气），解码后标脏，下次写回顺手修成复合写法。
+                    if (palette[i] is NbtString ps && ps.Value.IndexOf('[') >= 0) brokenString = true;
                 }
 
                 ushort[] blocks = UnpackLongs(states.GetLongArray("data"), ids.Length);
                 PaletteStyle style = SectionStyleOf(palette[0]);
-                chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks, Style = style };
+                chunk.Sections[y] = new SectionData { Y = y, PaletteIds = ids, Blocks = blocks, Style = style, Dirty = brokenString };
                 sawString |= style == PaletteStyle.String;
                 sawName |= style == PaletteStyle.Name;
                 sawId |= style == PaletteStyle.Id;
@@ -195,7 +228,11 @@ public static class ChunkCodec
         return chunk;
     }
 
-    /// <summary>把 Sections 写回区块 NBT：只重写 block_states，其余键（biomes / BlockLight / SkyLight …）原样保留。</summary>
+    /// <summary>
+    /// 把 Sections 写回区块 NBT：只重写改动过（<see cref="SectionData.Dirty"/>）的段的 block_states，
+    /// 未改动的段连同认不出的 palette 条目原样保留；其余键（biomes / BlockLight / SkyLight …）都不动。
+    /// 新建的段从相邻段（或同区块任意段）复制 biomes，避免游戏按平原补。
+    /// </summary>
     public static NbtCompound Encode(DecodedChunk chunk, BlockStateTable table)
     {
         if (chunk == null) throw new ArgumentNullException(nameof(chunk));
@@ -210,35 +247,64 @@ public static class ChunkCodec
             sections = new NbtList(NbtTagType.Compound);
             root.Set("sections", sections);
         }
+        if (sections.Count == 0 && sections.ElementType == NbtTagType.End) sections.ElementType = NbtTagType.Compound;
 
-        HashSet<int> existing = new HashSet<int>();
+        Dictionary<int, NbtCompound> existing = new Dictionary<int, NbtCompound>();
         foreach (NbtTag t in sections.Items)
         {
             if (t is not NbtCompound sec) continue;
             int y = SectionY(sec);
-            existing.Add(y);
-            if (!chunk.Sections.TryGetValue(y, out SectionData? data)) continue;
+            existing[y] = sec;
+            if (!chunk.Sections.TryGetValue(y, out SectionData? data) || !data.Dirty) continue;
             NbtCompound states = sec.GetCompound("block_states") ?? new NbtCompound();
             // 按段写回：同一区块里复合段与字符串段可以共存（26.3 就是如此）。
             WriteStates(states, data, table, data.Style);
             sec.Set("block_states", states);
         }
 
+        List<int> added = new List<int>();
         foreach (KeyValuePair<int, SectionData> kv in chunk.Sections)
         {
-            if (existing.Contains(kv.Key)) continue;
-            if (kv.Key < sbyte.MinValue || kv.Key > sbyte.MaxValue)
+            if (!existing.ContainsKey(kv.Key)) added.Add(kv.Key);
+        }
+        added.Sort();
+        foreach (int y in added)
+        {
+            SectionData data = chunk.Sections[y];
+            if (y < sbyte.MinValue || y > sbyte.MaxValue)
             {
-                throw new InvalidDataException("section Y 超出 byte 范围: " + kv.Key);
+                throw new InvalidDataException("section Y 超出 byte 范围: " + y);
             }
             NbtCompound sec = new NbtCompound();
-            sec.Set("Y", new NbtByte((sbyte)kv.Key));
+            sec.Set("Y", new NbtByte((sbyte)y));
             NbtCompound states = new NbtCompound();
-            WriteStates(states, kv.Value, table, kv.Value.Style);
+            WriteStates(states, data, table, data.Style);
             sec.Set("block_states", states);
+            NbtCompound? biomes = NearestBiomes(existing, y);
+            if (biomes != null) sec.Set("biomes", biomes.Clone());
             sections.Add(sec);
+            existing[y] = sec;
         }
         return root;
+    }
+
+    /// <summary>离 y 最近的、带 biomes 的段（同距离取下面那段）；都没有返回 null。</summary>
+    private static NbtCompound? NearestBiomes(Dictionary<int, NbtCompound> sections, int y)
+    {
+        NbtCompound? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (KeyValuePair<int, NbtCompound> kv in sections)
+        {
+            if (kv.Value.GetCompound("biomes") is not NbtCompound biomes) continue;
+            if (biomes.GetList("palette") is not NbtList palette || palette.Count == 0) continue;
+            int distance = Math.Abs(kv.Key - y) * 2 + (kv.Key > y ? 1 : 0);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = biomes;
+            }
+        }
+        return best;
     }
 
     // ————— 内部 —————
@@ -333,6 +399,7 @@ public static class ChunkCodec
                 throw new InvalidDataException("方块状态 id " + id + " 不在 intern 表里");
             }
             string canonical = table.Get(id);
+            if (canonical == UnrecognizedState) throw UnrecognizedEntry(data.Y);
             palette.Add(actual switch
             {
                 PaletteStyle.String => (NbtTag)new NbtString(canonical),
@@ -369,27 +436,45 @@ public static class ChunkCodec
         return false;
     }
 
+    /// <summary>
+    /// 认不出的 palette 条目（既没有 Name / "" / id）解码成这个占位状态，不再兜底成空气：
+    /// 没改动的段原样保留它；要改写的段里还留着它就拒绝写回（见 <see cref="UnrecognizedEntry"/>）。
+    /// </summary>
+    public const string UnrecognizedState = "tipcl:unrecognized_palette_entry";
+
+    internal static InvalidDataException UnrecognizedEntry(int sectionY)
+        => new InvalidDataException(I18nCore.Tr("区块第 {y} 段里有认不出的方块条目，为免写成空气，拒绝改写这一段")
+            .Replace("{y}", sectionY.ToString(CultureInfo.InvariantCulture)));
+
     private static string StateOf(NbtTag tag)
     {
-        if (tag is NbtString str) return str.Value;
-        if (tag is not NbtCompound c) throw new InvalidDataException("palette 项既不是 Compound 也不是 String");
+        if (tag is NbtString str) return str.Value.Length == 0 ? UnrecognizedState : str.Value;
+        if (tag is not NbtCompound c) return UnrecognizedState;
         string name = c.GetString("Name", "");
         if (name.Length == 0 && c.Get("") is NbtString bare) name = bare.Value;
-        if (name.Length == 0) name = c.GetString("id", "minecraft:air");
+        if (name.Length == 0) name = c.GetString("id", "");
+        if (name.Length == 0) return UnrecognizedState;
         List<KeyValuePair<string, string>>? props = null;
         if ((c.GetCompound("Properties") ?? c.GetCompound("properties")) is NbtCompound pc && pc.Count > 0)
         {
             props = new List<KeyValuePair<string, string>>(pc.Count);
             foreach (KeyValuePair<string, NbtTag> kv in pc)
             {
-                props.Add(new KeyValuePair<string, string>(kv.Key, ScalarText(kv.Value)));
+                string? text = ScalarText(kv.Value);
+                // 值不是标量、或含规范串的分隔符：还原不回去，当认不出的条目（不改写就原样保留）。
+                if (text == null || HasDelimiter(kv.Key) || HasDelimiter(text)) return UnrecognizedState;
+                props.Add(new KeyValuePair<string, string>(kv.Key, text));
             }
         }
+        if (HasDelimiter(name)) return UnrecognizedState;
         return BlockStateTable.Canonical(name, props);
     }
 
-    /// <summary>属性值理论上都是字符串；遇到数字类型也按本文形式接住，避免整档解析失败。</summary>
-    private static string ScalarText(NbtTag tag)
+    private static bool HasDelimiter(string s)
+        => s.IndexOf('[') >= 0 || s.IndexOf(']') >= 0 || s.IndexOf(',') >= 0 || s.IndexOf('=') >= 0;
+
+    /// <summary>属性值理论上都是字符串；遇到数字类型也按本文形式接住；其它类型返回 null。</summary>
+    private static string? ScalarText(NbtTag tag)
     {
         switch (tag)
         {
@@ -400,7 +485,7 @@ public static class ChunkCodec
             case NbtLong l: return l.Value.ToString(CultureInfo.InvariantCulture);
             case NbtFloat f: return f.Value.ToString("R", CultureInfo.InvariantCulture);
             case NbtDouble d: return d.Value.ToString("R", CultureInfo.InvariantCulture);
-            default: throw new InvalidDataException("不支持的属性值类型 " + tag.Type);
+            default: return null;
         }
     }
 

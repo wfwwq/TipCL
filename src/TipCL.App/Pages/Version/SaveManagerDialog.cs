@@ -22,6 +22,7 @@ using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Plugins;
 using UiClass = TipCL.App.Ui.Ui;
 using PluginFacade = TipCL.App.Common.Plugins.PluginRuntime;
@@ -45,6 +46,9 @@ public sealed class SaveManagerDialog
     private SaveGroup? _group;
     private string _world = "";
     private int _detailToken;
+    private int _reloadToken;
+    private bool _closed;
+    private bool _actionsBusy;
     private Window? _owner;
 
     private SaveManagerDialog(string? instance, string? version, string? world)
@@ -75,6 +79,9 @@ public sealed class SaveManagerDialog
         finally
         {
             alive = false;
+            dlg._closed = true;
+            dlg._detailToken++;
+            dlg._reloadToken++;
             PluginFacade.Changed -= onPluginsChanged;
         }
     }
@@ -86,7 +93,7 @@ public sealed class SaveManagerDialog
     private Control Build()
     {
         _search.TextChanged += (_, _) => RenderTree();
-        var import = U.Btn(I18nCore.Tr("导入存档"), BtnKind.Soft, (_, _) => _ = Run(ImportAsync, I18nCore.Tr("导入失败")), "Import");
+        var import = U.Btn(I18nCore.Tr("导入存档"), BtnKind.Soft, (_, _) => _ = RunAction(ImportAsync, I18nCore.Tr("导入失败")), "Import");
         var media = U.Btn(I18nCore.Tr("截图 / 日志"), BtnKind.Chip, (_, _) =>
         {
             SaveGroup? g = _group ?? _groups.FirstOrDefault();
@@ -108,7 +115,7 @@ public sealed class SaveManagerDialog
         _batchButtons.Add(Chip(I18nCore.Tr("导出所选"), BatchExportAsync, I18nCore.Tr("导出失败")));
         _batchButtons.Add(Chip(I18nCore.Tr("复制所选到…"), () => CopyToAsync(CheckedItems()), I18nCore.Tr("复制失败")));
         var batchDelete = UiClass.Btn(I18nCore.Tr("删除所选"), BtnKind.Danger);
-        batchDelete.Click += (_, _) => _ = Run(() => DeleteAsync(CheckedItems()), I18nCore.Tr("删除失败"));
+        batchDelete.Click += (_, _) => _ = RunAction(() => DeleteAsync(CheckedItems()), I18nCore.Tr("删除失败"));
         _batchButtons.Add(batchDelete);
         var clear = UiClass.Btn(I18nCore.Tr("取消勾选"), BtnKind.Ghost);
         clear.Click += (_, _) =>
@@ -141,9 +148,13 @@ public sealed class SaveManagerDialog
 
     private async Task ReloadAsync(bool applyFocus)
     {
+        int token = ++_reloadToken;
+        _detailToken++;
         _tree.Children.Clear();
         _tree.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
-        _groups = await Task.Run(() => SaveManager.Groups());
+        var groups = await Task.Run(() => SaveManager.Groups());
+        if (_closed || token != _reloadToken) return;
+        _groups = groups;
         SaveGroup? keep = _group;
         _group = null;
         if (applyFocus && _focusInstance.Length > 0)
@@ -225,7 +236,7 @@ public sealed class SaveManagerDialog
             RenderTree();
             _ = Run(ShowDetailAsync, I18nCore.Tr("读取失败"));
         }, 7);
-        if (_group != null && _group.Key == g.Key && _world == folder) row.Background = UiClass.Brush("B.LineSoft");
+        if (_group != null && _group.Key == g.Key && _world == folder) row.Dyn(Border.BackgroundProperty, "B.LineSoft");
         row.Name = "SaveWorldRow";
         return row.Mk(6, 0, 0, 0);
     }
@@ -234,7 +245,7 @@ public sealed class SaveManagerDialog
     {
         int n = _checked.Count;
         _batchText.Text = n == 0 ? I18nCore.Tr("勾选左侧存档可批量操作") : I18nCore.Tr("已选 {n} 个存档").Replace("{n}", n.ToString(CultureInfo.InvariantCulture));
-        foreach (Button b in _batchButtons) b.IsEnabled = n > 0;
+        foreach (Button b in _batchButtons) b.IsEnabled = n > 0 && !_actionsBusy;
     }
 
     private List<(SaveGroup Group, string Folder)> CheckedItems()
@@ -261,7 +272,7 @@ public sealed class SaveManagerDialog
         }
         _detail.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
         WorldSummary s = await Task.Run(() => SaveManager.Describe(g.GameDir, folder));
-        if (token != _detailToken) return;
+        if (_closed || token != _detailToken) return;
         bool renamed = !_cache.TryGetValue(CheckKey(g, folder), out WorldSummary? old) || old.DisplayName != s.DisplayName;
         _cache[CheckKey(g, folder)] = s;
         if (renamed) RenderTree();
@@ -269,7 +280,7 @@ public sealed class SaveManagerDialog
         RenderDetail(g, s, size);
         long bytes = await Task.Run(() => SaveManager.DirSize(s.Path));
         s.Bytes = bytes;
-        if (token == _detailToken) size.Text = GlobalModsDialog.SizeText(bytes);
+        if (!_closed && token == _detailToken) size.Text = GlobalModsDialog.SizeText(bytes);
     }
 
     private void RenderDetail(SaveGroup g, WorldSummary s, TextBlock size)
@@ -311,9 +322,41 @@ public sealed class SaveManagerDialog
         _detail.Children.Add(UiClass.Sep());
         if (TimelineUi.Open() is { } timeline)
         {
-            _detail.Children.Add(timeline.Card(g, s, ShowDetailAsync, _owner));
+            int current = _detailToken;
+            _detail.Children.Add(timeline.Card(g, s, ShowDetailAsync, _owner,
+                () => !_closed && current == _detailToken, RunAction));
             _detail.Children.Add(UiClass.Sep());
         }
+        // Recovery of interrupted ordinary restores belongs to the launcher.
+        var interrupted = UiClass.V(2);
+        _detail.Children.Add(interrupted);
+        int detailToken = _detailToken;
+        _ = Run(async () =>
+        {
+            string instName = g.Instance, versionId = g.VersionId, folder = s.Folder;
+            List<string> left = await Task.Run(() =>
+            {
+                var inst = new Instance(instName);
+                var names = new List<string>();
+                try
+                {
+                    foreach (object o in Saves.InterruptedRestores(inst, versionId.Length == 0 ? null! : versionId))
+                    {
+                        if (o is not PyDict d) continue;
+                        string target = Py.S(d.Get("target"));
+                        string prev = Py.S(d.Get("previous"));
+                        if (prev.Length > 0 && (target.Length == 0 || string.Equals(target, folder, StringComparison.OrdinalIgnoreCase))) names.Add(prev);
+                    }
+                }
+                catch (Exception)
+                {
+                }
+                return names;
+            });
+            if (_closed || detailToken != _detailToken) return;
+            foreach (string n in left)
+                interrupted.Children.Add(UiClass.Txt(I18nCore.Tr("有一次存档还原中途被打断，留下了原存档：{name}（没有删除，请确认后自行处理）").Replace("{name}", n), 12, false, "B.WarnInk").Wrap());
+        }, I18nCore.Tr("读取失败"));
         _detail.Children.Add(UiClass.Txt(I18nCore.Tr("操作"), 13, bold: true));
         _detail.Children.Add(Actions(g, s));
     }
@@ -331,8 +374,8 @@ public sealed class SaveManagerDialog
         Add(Chip(I18nCore.Tr("复制到…"), () => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("复制失败")));
         Add(Chip(I18nCore.Tr("备份"), async () =>
         {
-            await _api.CallAsync<string>("backup_save", new { instance = g.Instance, name = s.Folder, version = g.VersionId });
-            ToastHost.Show(I18nCore.Tr("已开始备份"), s.DisplayName);
+            await Task.Run(() => Saves.BackupSave(new Instance(g.Instance), s.Folder, g.VersionId.Length == 0 ? null : g.VersionId));
+            ToastHost.Show(I18nCore.Tr("存档备份完成"), s.DisplayName, ToastKind.Success);
         }, I18nCore.Tr("备份失败")));
         Add(Chip(I18nCore.Tr("从备份恢复…"), () => RestoreAsync(g, s), I18nCore.Tr("还原失败")));
         Add(Chip(I18nCore.Tr("导出 zip…"), async () =>
@@ -349,7 +392,7 @@ public sealed class SaveManagerDialog
             pluginStrip.Children.Add(SavesDialog.PluginActionButton(g.Instance, g.VersionId, s.Folder, s.Path, action));
         if (pluginStrip.Children.Count > 0) wrap.Children.Add(pluginStrip);
         var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger);
-        del.Click += (_, _) => _ = Run(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("删除失败"));
+        del.Click += (_, _) => _ = RunAction(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("删除失败"));
         Add(del);
         return wrap;
     }
@@ -361,7 +404,7 @@ public sealed class SaveManagerDialog
         var folder = UiClass.Input("", s.Folder);
         var level = UiClass.Input("", s.LevelName);
         var err = UiClass.Small("");
-        err.Foreground = UiClass.Brush("B.Danger");
+        err.Dyn(TextBlock.ForegroundProperty, "B.Danger");
         var body = UiClass.V(10,
             UiClass.Field(I18nCore.Tr("文件夹名"), folder, I18nCore.Tr("磁盘上的目录名"), 96),
             UiClass.Field(I18nCore.Tr("世界名"), level, I18nCore.Tr("游戏里显示的名字（level.dat）"), 96),
@@ -412,7 +455,7 @@ public sealed class SaveManagerDialog
         string backup = Py.S(rows[Math.Max(0, pick.SelectedIndex)].Get("name"));
         if (overwrite.IsChecked == true)
         {
-            PyDict restored = await SavesRestore.RestoreAsync(g.Instance, g.VersionId, backup);
+            PyDict restored = await SavesRestore.RestoreAsync(g.Instance, g.VersionId, backup, s.Folder);
             ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, backup), ToastKind.Success);
         }
         else
@@ -431,11 +474,12 @@ public sealed class SaveManagerDialog
             await Dlg.Alert(title, I18nCore.Tr("没有其他可用的存档目录。给版本开启「存档隔离」后，它会有自己的存档目录。"), _owner);
             return null;
         }
-        var labels = _groups.Select(x => x.Instance + " · " + x.Label).ToList();
+        var targets = _groups.ToList();
+        var labels = targets.Select(x => x.Instance + " · " + x.Label).ToList();
         int idx = _group != null ? Math.Max(0, _groups.FindIndex(x => x.Key == _group.Key)) : 0;
         var pick = UiClass.Combo(labels, labels[idx], 420);
         if (!await Dlg.Ask(title, UiClass.V(8, UiClass.Muted(hint), pick), I18nCore.Tr("继续"), owner: _owner)) return null;
-        return _groups[Math.Max(0, pick.SelectedIndex)];
+        return targets[Math.Max(0, pick.SelectedIndex)];
     }
 
     private async Task CopyToAsync(List<(SaveGroup Group, string Folder)> items)
@@ -521,11 +565,19 @@ public sealed class SaveManagerDialog
             new[] { I18nCore.Tr("压缩包 (.zip)"), I18nCore.Tr("世界文件夹") }, 560, _owner);
         string? source = choice switch
         {
-            0 => await Dlg.PickFile(I18nCore.Tr("选择存档压缩包"), "*.zip"),
+            0 => await Dlg.PickFile(I18nCore.Tr("选择存档压缩包"), "*.zip", "*.mcworld"),
             1 => await Dlg.PickFolder(I18nCore.Tr("选择世界文件夹")),
             _ => null,
         };
         if (string.IsNullOrEmpty(source)) return;
+        bool bedrock = await Task.Run(() => BedrockWorlds.IsBedrockDirectory(source)
+            || (File.Exists(source) && BedrockWorlds.InspectArchive(source) != null));
+        if (bedrock)
+        {
+            await TipCL.App.Pages.Library.BedrockImportDialog.ShowAsync(source);
+            await ReloadAsync(false);
+            return;
+        }
         string dst = await Task.Run(() => SaveManager.Import(source, target.SavesDir));
         ToastHost.Show(I18nCore.Tr("已导入"), Path.GetFileName(dst), ToastKind.Success);
         _group = target;
@@ -539,8 +591,8 @@ public sealed class SaveManagerDialog
     {
         var items = CheckedItems();
         foreach ((SaveGroup g, string folder) in items)
-            await _api.CallAsync<string>("backup_save", new { instance = g.Instance, name = folder, version = g.VersionId });
-        ToastHost.Show(I18nCore.Tr("已开始备份"), I18nCore.Tr("{n} 个存档").Replace("{n}", items.Count.ToString(CultureInfo.InvariantCulture)));
+            await Task.Run(() => Saves.BackupSave(new Instance(g.Instance), folder, g.VersionId.Length == 0 ? null : g.VersionId));
+        ToastHost.Show(I18nCore.Tr("存档备份完成"), I18nCore.Tr("{n} 个存档").Replace("{n}", items.Count.ToString(CultureInfo.InvariantCulture)));
     }
 
     private async Task BatchExportAsync()
@@ -617,11 +669,26 @@ public sealed class SaveManagerDialog
         return pane;
     }
 
-    private static Button Chip(string text, Func<Task> act, string? err = null)
+    private Button Chip(string text, Func<Task> act, string? err = null)
     {
         var b = UiClass.Btn(text, BtnKind.Chip);
-        b.Click += (_, _) => _ = Run(act, err);
+        b.Click += (_, _) => _ = RunAction(act, err);
         return b;
+    }
+
+    private async Task RunAction(Func<Task> work, string? error = null)
+    {
+        if (_actionsBusy || _closed) return;
+        _actionsBusy = true;
+        _tree.IsEnabled = _detail.IsEnabled = false;
+        UpdateBatch();
+        try { await Run(work, error); }
+        finally
+        {
+            _actionsBusy = false;
+            _tree.IsEnabled = _detail.IsEnabled = true;
+            UpdateBatch();
+        }
     }
 
     internal static async Task Run(Func<Task> work, string? errTitle = null)

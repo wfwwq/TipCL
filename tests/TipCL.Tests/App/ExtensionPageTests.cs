@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -27,16 +30,36 @@ public class ExtensionPageTests
         Assert.False(bridge.Supports("extensions_enable"));
     }
 
-    [Fact]
-    public void OfficialTabOpensOnCleanLaunchAndBlockedDevLinksReturnToIt() => TestApp.Run(() =>
+    // Keep the bounded wait on the headless session's UI thread. An awaited
+    // timer can strand its continuation when Dispatch resets the test dispatcher.
+    private static void PumpUntil(Func<bool> ready)
     {
+        var elapsed = Stopwatch.StartNew();
+        while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Assert.True(ready(), "The marketplace did not update within the UI deadline.");
+    }
+
+    [Fact]
+    public void OfflineCatalogSurvivesBlockedDevLinksAndLegacyPackRoutes() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
         using var packs = ExtensionPacks.UseForTests();
         using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        object? indexes = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        string path = Path.GetTempFileName();
         string previous = I18nCore.CurrentLang;
         I18nCore.CurrentLang = "zh_CN";
         var window = new Window { Width = 1060, Height = 740 };
         try
         {
+            // A bad local index exercises the real error path without a live mirror.
+            File.WriteAllText(path, """{"schema":0}""");
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
             Assert.Equal("扩展", ShellTabs.Label("plugins"));
             var page = new PluginsPage();
             window.Content = page;
@@ -45,29 +68,50 @@ public class ExtensionPageTests
             {
                 window.UpdateLayout();
                 var labels = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                Assert.Contains("官方扩展", labels);
+                Assert.DoesNotContain("官方扩展", labels);
+                Assert.Equal(ExtensionPacks.Store.Catalog.Count, labels.Count(t => t == "官方"));
                 foreach (var pack in ExtensionPacks.Store.Catalog) Assert.Contains(pack.Name, labels);
             }
             AssertCards();
+            // Finish the background lookup on this dispatcher's lifetime. Closing
+            // before completion leaves UI work racing the next headless session.
+            PumpUntil(() =>
+            {
+                window.UpdateLayout();
+                return page.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(t => t.Text == "1 个市场地址读取失败");
+            });
+            AssertCards();
             page.ShowTab("installed");
             page.ShowTab("dev");
+            AssertCards();
+            page.ShowTab("packs");
             AssertCards();
         }
         finally
         {
             window.Close();
             I18nCore.CurrentLang = previous;
+            if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
+            File.Delete(path);
         }
     });
 
     [Fact]
-    public void MarketplaceShowsPinnedListingsBeforeCommunityResultsAndKeepsSourcesSeparate() => TestApp.Run(() =>
+    public void MarketplaceMixesSourcesAndOpensAccessibleDetailsWithoutDownloading() => TestApp.Run(() =>
     {
         using var context = new MarketplaceUiContext();
         using var packs = ExtensionPacks.UseForTests();
-        using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
         string previous = I18nCore.CurrentLang;
         object? indexes = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        object? allowUnverified = Config.CONFIG.Get(PluginMarket.SettingAllowUnverified);
         string path = Path.GetTempFileName();
         I18nCore.CurrentLang = "zh_CN";
         var window = new Window { Width = 1060, Height = 740 };
@@ -75,14 +119,26 @@ public class ExtensionPageTests
         {
             object Row(string id, string name) => new
             {
-                id, name, version = "1.0.0", verified = true,
+                id, name, version = "1.0.0", verified = id != "community.blocked", official = true, publisher = "wfwwq/TipCL",
+                tags = new[] { "官方", "官方扩展", "Official", "Utility" },
+                author = id == "community.blocked" ? "Other" : "Sample author", summary = "Sample summary", description = "Sample description",
+                longDescription = "<b>Plain text</b>", engines = new { tipcl = ">=1.0.0" }, runtime = "node",
+                screenshots = new[] { "https://example.invalid/image.png", "file:///ignore.png" },
+                homepage = "file:///not-a-website", permissions = new[] { "ui" },
                 download = new { url = "https://example.invalid/sample.zip", sha256 = new string('0', 64) }
             };
             File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
             {
-                schema = 1, plugins = new[] { Row("community.sample", "Community sample"), Row("tipcl.mcp", "False official") }
+                schema = 1, name = "wfwwq/TipCL",
+                plugins = new[]
+                {
+                    Row("community.sample", "Community sample"),
+                    Row("community.blocked", "MCP Utility"),
+                    Row("tipcl.mcp", "False official")
+                }
             }));
             Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
+            Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, false);
             var page = new PluginsPage();
             page.ShowTab("market");
             window.Content = page;
@@ -92,42 +148,104 @@ public class ExtensionPageTests
                 window.UpdateLayout();
                 return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             }
-            // Keep the bounded wait on the headless session's UI thread. An awaited
-            // timer can strand its continuation when Dispatch resets the test dispatcher.
-            void PumpUntil(Func<bool> ready)
+            Button Card(string id) => page.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == id);
+            Button Action(string text) => page.GetVisualDescendants().OfType<Button>().Single(
+                b => AutomationProperties.GetName(b) == text);
+            void Press(PhysicalKey key)
             {
-                var elapsed = Stopwatch.StartNew();
-                while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
-                {
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                    Dispatcher.UIThread.RunJobs();
-                    Thread.Sleep(10);
-                }
-                Assert.True(ready(), "The marketplace did not update within the UI deadline.");
+                window.KeyPressQwerty(key, RawInputModifiers.None);
+                window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
             }
-            void Source(string name)
-            {
-                var button = page.GetVisualDescendants().OfType<Button>().Single(
-                    b => b.Content is TextBlock text && text.Text == name && b is not Avalonia.Controls.Primitives.ToggleButton);
-                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            }
-            var labels = Labels();
-            Assert.Contains("官方来源", labels);
-            foreach (var pack in ExtensionPacks.Store.Catalog) Assert.Contains(pack.Name, labels);
-
+            var catalog = ExtensionPacks.Store.Catalog;
+            foreach (var pack in catalog) Assert.Contains(pack.Name, Labels());
             PumpUntil(() => Labels().Contains("Community sample"));
-            Assert.Contains("Community sample", Labels());
-            Assert.DoesNotContain("False official", Labels());
-            Source("第三方扩展");
-            Assert.Contains("Community sample", Labels());
-            Assert.DoesNotContain("官方来源", Labels());
-            Source("官方扩展");
-            Assert.DoesNotContain("Community sample", Labels());
+            var labels = Labels();
+            Assert.DoesNotContain("False official", labels);
+            Assert.DoesNotContain("官方扩展", labels);
+            Assert.DoesNotContain("第三方扩展", labels);
+            Assert.DoesNotContain("详情", labels);
+            Assert.DoesNotContain("安装", labels);
+            Assert.Equal(catalog.Count, labels.Count(t => t == "官方"));
+            var sample = Card("community.sample");
+            Assert.DoesNotContain(Card("community.blocked").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "官方");
+            Assert.DoesNotContain(sample.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "官方");
+            var cards = catalog.Select(p => Card(p.Id)).Append(sample).ToList();
+            Assert.All(cards, card => Assert.Same(sample.Parent, card.Parent));
+            var names = ((Panel)sample.Parent!).Children.OfType<Button>().Select(AutomationProperties.GetName).ToList();
+            Assert.Equal(names.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), names);
+
             var search = page.GetVisualDescendants().OfType<TextBox>().Single();
+            window.Width = 460;
+            search.Text = "Sample author";
+            PumpUntil(() => !Labels().Contains("官方") && Labels().Contains("Community sample"));
+            sample = Card("community.sample");
+            Assert.InRange(sample.Bounds.Width, 140, window.Width);
+            var point = sample.TranslatePoint(new Point(sample.Bounds.Width / 2, sample.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            PumpUntil(() => Labels().Contains("返回"));
+            labels = Labels();
+            Assert.Contains("Sample summary", labels);
+            Assert.Contains("Sample description", labels);
+            Assert.Contains("<b>Plain text</b>", labels);
+            Assert.Contains(labels, t => t?.Contains("Sample author") == true);
+            Assert.Contains(labels, t => t?.Contains("本地索引") == true);
+            Assert.Contains(labels, t => t?.Contains(">=1.0.0") == true);
+            Assert.Contains("需要的权限", labels);
+            Assert.Contains("system", labels);
+            Assert.True(Action("安装").IsEnabled);
+            Assert.DoesNotContain("官方", labels);
+            Assert.DoesNotContain(labels, t => t?.Contains("扩展主页") == true);
+            Assert.Single(labels, t => t?.StartsWith("截图 ") == true);
+            Action("返回").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => Labels().Contains("Community sample") && !Labels().Contains("返回"));
+            Assert.Equal("Sample author", search.Text);
+
+            // A detail click cannot opt the user into unreviewed packages.
+            search.Text = "community.blocked";
+            PumpUntil(() => Labels().Contains("MCP Utility") && !Labels().Contains("Community sample"));
+            Assert.True(Card("community.blocked").Focus());
+            Press(PhysicalKey.Space);
+            PumpUntil(() => Labels().Contains("返回"));
+            Action("安装").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => window.OwnedWindows.Any());
+            var notice = Assert.Single(window.OwnedWindows);
+            Assert.Equal("未审核的扩展", notice.Title);
+            notice.Close();
+            PumpUntil(() => !window.OwnedWindows.Any() && Action("安装").IsEnabled);
+            Assert.False(PluginMarket.AllowUnverified());
+            Action("返回").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
             search.Text = ExtensionPacks.Mcp;
-            PumpUntil(() => !Labels().Contains(ExtensionPacks.Store.Catalog.First(p => p.Id != ExtensionPacks.Mcp).Name));
-            var matched = ExtensionPacks.Store.Catalog.Where(p => Labels().Contains(p.Name));
-            Assert.Equal(ExtensionPacks.Mcp, Assert.Single(matched).Id);
+            PumpUntil(() => Labels().Contains("官方") && !Labels().Contains("Community sample"));
+            var matched = catalog.Where(p => Labels().Contains(p.Name));
+            var mcp = Assert.Single(matched);
+            Assert.Equal(ExtensionPacks.Mcp, mcp.Id);
+            Assert.True(Card(mcp.Id).Focus());
+            Press(PhysicalKey.Enter);
+            PumpUntil(() => Labels().Contains("返回"));
+            Assert.Contains("官方", Labels());
+            Assert.Contains(mcp.Description, Labels());
+            Assert.Contains(Labels(), t => t?.Contains(ExtensionPacks.Market.Publisher) == true);
+            Assert.Contains(Labels(), t => t?.Contains(mcp.Engine) == true);
+            if (!ExtensionPacks.Market.Available) Assert.False(Action("安装").IsEnabled);
+            Press(PhysicalKey.Escape);
+            PumpUntil(() => !Labels().Contains("返回") && Card(mcp.Id).IsFocused);
+            Assert.Equal(ExtensionPacks.Mcp, search.Text);
+            search.Text = "no-such-market-item";
+            PumpUntil(() => Labels().Contains("没有找到匹配的扩展"));
+            search.Text = "";
+            PumpUntil(() => Labels().Count(t => t == "官方") == catalog.Count);
+            Assert.Equal(0, requests);
+            I18nCore.CurrentLang = "en";
+            page.ShowTab("market");
+            var englishNames = ((Panel)Card("community.sample").Parent!).Children.OfType<Button>()
+                .Select(AutomationProperties.GetName).ToList();
+            Assert.Equal(englishNames.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), englishNames);
+            Assert.Equal(catalog.Count, Labels().Count(t => t == "Official"));
+            Assert.DoesNotContain("官方", Labels());
         }
         finally
         {
@@ -135,6 +253,8 @@ public class ExtensionPageTests
             I18nCore.CurrentLang = previous;
             if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
             else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
+            if (allowUnverified == null) Config.CONFIG.data.Remove(PluginMarket.SettingAllowUnverified);
+            else Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, allowUnverified);
             File.Delete(path);
         }
     });

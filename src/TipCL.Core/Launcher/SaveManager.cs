@@ -123,6 +123,14 @@ public static class SaveManager
     public static List<SaveGroup> GroupsOf(Instance instance, string instanceName)
     {
         List<SaveGroup> list = new List<SaveGroup>();
+        if (instance.IsExternal)
+        {
+            var group = new SaveGroup { Instance = instanceName, VersionId = Py.S(instance.Meta().Get("version")),
+                GameDir = instance.GameDataPath, Label = instanceName + " · " + I18nCore.Tr("原目录") };
+            group.Worlds = ListWorldFolders(group.SavesDir);
+            list.Add(group);
+            return list;
+        }
         SaveGroup shared = new SaveGroup
         {
             Instance = instanceName,
@@ -165,6 +173,7 @@ public static class SaveManager
         {
             string name = System.IO.Path.GetFileName(dir);
             if (name.Length == 0 || name.StartsWith(".", StringComparison.Ordinal)) continue;
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
             list.Add(name);
         }
         list.Sort(StringComparer.OrdinalIgnoreCase);
@@ -180,7 +189,7 @@ public static class SaveManager
 
     public static WorldSummary Describe(string gameDir, string folder, bool computeSize = false)
     {
-        string dir = System.IO.Path.Combine(gameDir, "saves", folder);
+        string dir = SaveSafety.Child(System.IO.Path.Combine(gameDir, "saves"), folder);
         WorldSummary s = new WorldSummary { Folder = folder, Path = dir, GameDir = gameDir };
         try
         {
@@ -193,8 +202,8 @@ public static class SaveManager
         {
             s.Error = ex.Message;
         }
-        try { s.Locked = WorldSessionLock.IsLocked(dir); } catch (Exception) { s.Locked = false; }
-        s.WorldId = Rollback.Companion.WorldId.TryRead(s.Path) ?? "";
+        try { s.Locked = WorldInUse.Check(dir, null, out _); } catch (Exception) { s.Locked = true; }
+        s.WorldId = Rollback.Companion.WorldId.TryRead(dir) ?? "";
         try { PlayerPack.Timeline?.Describe(s); } catch (Exception) { }
         if (computeSize) s.Bytes = DirSize(dir);
         return s;
@@ -319,18 +328,30 @@ public static class SaveManager
     {
         if (PlayerPack.Timeline == null) throw new InvalidOperationException("tipcl.timemachine");
         if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + worldDir);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("保存设置"), worldDir);
+        EnsureNotLocked(worldDir);
+        SaveSafety.RejectLink(worldDir);
         string dir = System.IO.Path.Combine(worldDir, "tipcl");
+        SaveSafety.RejectLink(dir);
         Directory.CreateDirectory(dir);
         string path = System.IO.Path.Combine(dir, TimeMachineConfigName);
-        // Preserve companion/extension fields written by newer versions; never
-        // replace a malformed file with a partial document.
-        PyDict data = !File.Exists(path) ? new PyDict()
-            : Utils.ReadJson(path) as PyDict ?? throw new InvalidDataException(TimeMachineConfigName);
-        data["enabled"] = enabled;
-        Utils.WriteJson(path, data);
+        SaveSafety.RejectLink(path);
+        PyDict config = File.Exists(path) ? Utils.ReadJson(path) as PyDict
+            ?? throw new InvalidDataException("时光机设置格式错误") : new PyDict();
+        config["enabled"] = enabled;
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            SaveSafety.WriteDurable(temp, System.Text.Encoding.UTF8.GetBytes(PyJson.Dumps(config, null, false)));
+            SaveSafety.Publish(temp, path);
+        }
+        finally { TryDeleteFile(temp); }
     }
 
-    /// <summary>时间线仓库目录（按 world-id 的新目录 + 按世界名的老目录）。只算路径，不创建。</summary>
+    /// <summary>
+    /// 时间线仓库目录：与 <see cref="SnapshotStore.ReadRoots"/> 同一套（按世界真实位置定位，版本隔离 = mods 时
+    /// versions/&lt;id&gt;/saves 是 junction，落到实例目录下的那一个；再加按世界名 / 旧游戏目录的只读回退目录）。只算路径，不创建。
+    /// </summary>
     public static List<string> TimelineRoots(string gameDir, string folder, string worldId)
     {
         string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
@@ -344,6 +365,17 @@ public static class SaveManager
     public static string SnapshotNow(string gameDir, string folder, Action<string, long, long>? progress = null)
         => (PlayerPack.Timeline ?? throw new InvalidOperationException("tipcl.timemachine"))
             .SnapshotNow(gameDir, folder, progress);
+
+    public static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(3);
+
+    // Location only: a world can live under a launcher-created junction.
+    internal static string TimelineDirectory(string worldDir, string gameDir)
+    {
+        string? saves = System.IO.Path.GetDirectoryName(WorldLocks.RealPath(worldDir));
+        if (!string.IsNullOrEmpty(saves) && string.Equals(System.IO.Path.GetFileName(saves), "saves", StringComparison.OrdinalIgnoreCase))
+            gameDir = System.IO.Path.GetDirectoryName(saves) ?? gameDir;
+        return System.IO.Path.Combine(gameDir, "backups", "timemachine");
+    }
 
     // ————— 改名 / 复制 / 导入 / 删除 —————
 
@@ -378,10 +410,11 @@ public static class SaveManager
         if (!Exists(System.IO.Path.Combine(savesDir, b))) return b;
         for (int i = 2; i < 1000; i++)
         {
-            string candidate = b + " (" + i.ToString(CultureInfo.InvariantCulture) + ")";
+            string suffix = " (" + i.ToString(CultureInfo.InvariantCulture) + ")";
+            string candidate = b.Substring(0, Math.Min(b.Length, 120 - suffix.Length)).TrimEnd() + suffix;
             if (!Exists(System.IO.Path.Combine(savesDir, candidate))) return candidate;
         }
-        return b + " " + Guid.NewGuid().ToString("N").Substring(0, 6);
+        return b.Substring(0, Math.Min(b.Length, 113)).TrimEnd() + " " + Guid.NewGuid().ToString("N").Substring(0, 6);
     }
 
     /// <summary>把任意文字变成可用的文件夹名（非法字符换成 _）。</summary>
@@ -392,77 +425,134 @@ public static class SaveManager
         n = new string(chars).Trim().TrimEnd('.').Trim();
         while (n.StartsWith(".", StringComparison.Ordinal)) n = n.Substring(1);
         if (n.Length == 0) n = "World";
-        if (n.Length > 120) n = n.Substring(0, 120).Trim();
+        if (n.Length > 120) n = n.Substring(0, 120).Trim().TrimEnd('.');
         if (ValidateFolderName(n).Length > 0) n = "_" + n;
         return n;
     }
 
     private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);
 
+    // On a case-insensitive volume two valid lookups may name a single directory.
+    // Count actual entries, not lookups: a case-sensitive volume can hold both names.
+    internal static bool HasSingleCaseMatch(string folder, IEnumerable<string> siblings) =>
+        siblings.Where(path => string.Equals(System.IO.Path.GetFileName(path), folder, StringComparison.OrdinalIgnoreCase))
+            .Take(2).Count() == 1;
+
+    /// <summary>
+    /// 世界正被游戏占用就抛 IOException。占用判定统一走 <see cref="WorldInUse.Check"/>：Linux 上 .NET 的 FileShare.None
+    /// 是 flock，与 Java 的 fcntl 锁互不冲突，光试开 session.lock 拦不住，还要扫 /proc。
+    /// </summary>
     public static void EnsureNotLocked(string worldDir)
     {
         bool locked;
-        try { locked = WorldSessionLock.IsLocked(worldDir); } catch (Exception) { locked = false; }
-        if (locked) throw new IOException(I18nCore.Tr("存档正被游戏占用（session.lock 锁不住），请先退出游戏"));
+        string reason = "";
+        try { locked = WorldInUse.Check(worldDir, null, out reason); }
+        catch (Exception ex) { throw new IOException("无法确认存档是否被占用，操作已取消", ex); }
+        if (locked)
+        {
+            string msg = I18nCore.Tr("存档正被占用，请先退出游戏");
+            throw new IOException(reason.Length > 0 ? msg + "（" + reason + "）" : msg);
+        }
+    }
+
+    /// <summary>
+    /// 存档管理的写操作（改名 / 删除 / 复制）先确认时光机没在用这个世界（整理时间线 / 回滚 / 拍快照）：
+    /// 等 <see cref="BusyTimeout"/> 仍忙就抛 TimeoutException（消息里带占用者的用途）。
+    /// 仅供预检；实际操作必须全程持锁。锁文件已移到世界目录之外，不影响改名或删除。
+    /// </summary>
+    public static void EnsureNotBusy(string worldDir, string purpose)
+    {
+        using (WorldLocks.Acquire(worldDir, purpose, BusyTimeout))
+        {
+        }
     }
 
     /// <summary>
     /// 改文件夹名（可选同时改 level.dat 里的世界名）。world-id 不变，时间线跟着走；
     /// 没有 world-id 的老世界先补 id，再把按旧名存的时间线挪到按 id 的目录。返回新路径。
+    /// 时光机正在用这个世界时等 <see cref="BusyTimeout"/>，仍忙就抛 TimeoutException。
     /// </summary>
     public static string Rename(string gameDir, string folder, string newFolder, string? newLevelName = null)
     {
         string savesDir = System.IO.Path.Combine(gameDir, "saves");
-        string src = System.IO.Path.Combine(savesDir, folder);
+        string src = SaveSafety.Child(savesDir, folder);
         if (!Directory.Exists(src)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + folder);
         string target = newFolder ?? "";
         string invalid = ValidateFolderName(target);
         if (invalid.Length > 0) throw new ArgumentException(invalid);
+        string dst = SaveSafety.Child(savesDir, target);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("改名"), src, dst);
         EnsureNotLocked(src);
-
+        SaveSafety.Files(src);
         bool sameFolder = string.Equals(folder, target, StringComparison.Ordinal);
-        string dst = System.IO.Path.Combine(savesDir, target);
         if (!sameFolder)
         {
             bool caseOnly = string.Equals(folder, target, StringComparison.OrdinalIgnoreCase);
-            if (!caseOnly && Exists(dst)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
+            bool destinationExists = Exists(dst);
+            if (destinationExists && (!caseOnly || !Directory.Exists(dst)
+                || !HasSingleCaseMatch(folder, Directory.EnumerateFileSystemEntries(savesDir))))
+                throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
 
             string id = Rollback.Companion.WorldId.TryRead(src) ?? "";
             if (id.Length == 0)
             {
                 // 只写世界里的 id，不碰全局登记表（下次启动 BeginSession 时会登记）
                 id = Guid.NewGuid().ToString("D");
-                if (!Rollback.Companion.WorldId.Write(src, id)) id = "";
+                if (!Rollback.Companion.WorldId.Write(src, id)) throw new IOException("无法保存世界身份，已取消改名");
             }
-            MoveLegacyTimeline(gameDir, folder, id);
+            MoveLegacyTimeline(gameDir, src, folder, id);
 
-            if (caseOnly)
+            if (caseOnly && (destinationExists || IsWindows))
             {
-                // Windows 上只改大小写时 Directory.Move 会报「源和目标相同」，绕一次临时名
-                string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                // Moving the source aside must also make its other spelling disappear.
+                string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N"));
                 Directory.Move(src, tmp);
-                Directory.Move(tmp, dst);
+                try
+                {
+                    SaveSafety.RejectLink(dst);
+                    if (Exists(dst)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
+                    Directory.Move(tmp, dst);
+                }
+                catch { Directory.Move(tmp, src); throw; }
             }
             else
             {
                 Directory.Move(src, dst);
             }
+            // 登记表改指新目录：否则之后从备份还原出旧名字时，旧目录会被当成原世界、改名后的这份被当成复制品
+            try { Rollback.Companion.WorldId.Moved(src, dst); } catch (Exception) { }
         }
-        if (newLevelName != null && newLevelName.Trim().Length > 0) SetLevelName(dst, newLevelName.Trim());
+        if (newLevelName != null && newLevelName.Trim().Length > 0)
+        {
+            try { SetLevelName(dst, newLevelName.Trim()); }
+            catch
+            {
+                if (!sameFolder)
+                {
+                    string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N"));
+                    Directory.Move(dst, tmp);
+                    Directory.Move(tmp, src);
+                    Rollback.Companion.WorldId.Moved(dst, src);
+                }
+                throw;
+            }
+        }
         return dst;
     }
 
-    /// <summary>按世界名存的老时间线 → 按 world-id 的目录（目标已存在就不动，SnapshotStore 仍会读老目录）。</summary>
-    private static void MoveLegacyTimeline(string gameDir, string folder, string worldId)
+    /// <summary>按世界名存的老时间线 → 按 world-id 的目录（目标已存在就不动，SnapshotStore 仍会读老目录）。仓库按世界真实位置定位。</summary>
+    private static void MoveLegacyTimeline(string gameDir, string worldDir, string folder, string worldId)
     {
         if (string.IsNullOrEmpty(worldId)) return;
         try
         {
-            string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
+            string root = TimelineDirectory(worldDir, gameDir);
             string legacy = System.IO.Path.Combine(root, SafeName(folder));
             string byId = System.IO.Path.Combine(root, SafeName(worldId));
             if (string.Equals(legacy, byId, PathCmp)) return;
             if (!Directory.Exists(legacy)) return;
+            SaveSafety.RejectLink(legacy);
+            SaveSafety.RejectLink(byId);
             if (Directory.Exists(byId))
             {
                 // 新目录已在用：老目录里没被搬过的清单（sessions/*.json）合并过去，对象按哈希去重
@@ -471,15 +561,15 @@ public static class SaveManager
             }
             Directory.Move(legacy, byId);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 时间线搬不动不阻止改名：世界本身已经安全改名，最坏情况是旧时间线留在原目录
+            throw new IOException("时间线迁移失败，已取消存档改名", ex);
         }
     }
 
     private static void MergeDir(string src, string dst)
     {
-        foreach (string file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+        foreach (string file in SaveSafety.Files(src))
         {
             string rel = file.Substring(src.Length).TrimStart(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
             string target = System.IO.Path.Combine(dst, rel);
@@ -492,8 +582,12 @@ public static class SaveManager
     /// <summary>改 level.dat 里的 Data.LevelName（gzip NBT 原样写回其余字段）。</summary>
     public static void SetLevelName(string worldDir, string levelName)
     {
+        SaveSafety.RejectLink(worldDir);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("改名"), worldDir);
+        EnsureNotLocked(worldDir);
         string path = System.IO.Path.Combine(worldDir, "level.dat");
-        if (!File.Exists(path)) return;
+        SaveSafety.RejectLink(path);
+        if (!File.Exists(path)) throw new FileNotFoundException("存档没有 level.dat", path);
         byte[] bytes = File.ReadAllBytes(path);
         bool gz = bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B;
         NbtTag root = gz ? NbtIo.ReadGzip(bytes) : NbtIo.Read(bytes);
@@ -501,9 +595,13 @@ public static class SaveManager
         if (data == null) throw new InvalidDataException(I18nCore.Tr("level.dat 里没有 Data"));
         data.Set("LevelName", new NbtString(levelName));
         byte[] outBytes = gz ? NbtIo.WriteGzip(root) : NbtIo.Write(root);
-        string tmp = path + ".tipcl-tmp";
-        File.WriteAllBytes(tmp, outBytes);
-        ReplaceFile(tmp, path);
+        string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            SaveSafety.WriteDurable(tmp, outBytes);
+            SaveSafety.Publish(tmp, path);
+        }
+        finally { TryDeleteFile(tmp); }
     }
 
     /// <summary>
@@ -515,6 +613,7 @@ public static class SaveManager
         Action<string, long, long>? progress = null)
     {
         if (!Directory.Exists(srcWorldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + srcWorldDir);
+        if (SaveSafety.Inside(srcWorldDir, dstSavesDir)) throw new IOException("不能把存档复制到自身目录内");
         Directory.CreateDirectory(dstSavesDir);
         string folder;
         if (string.IsNullOrWhiteSpace(newFolder))
@@ -528,11 +627,15 @@ public static class SaveManager
             folder = newFolder!;
             if (Exists(System.IO.Path.Combine(dstSavesDir, folder))) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + folder);
         }
-        string dst = System.IO.Path.Combine(dstSavesDir, folder);
+        string dst = SaveSafety.Child(dstSavesDir, folder);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("复制存档"), srcWorldDir, dst);
+        EnsureNotLocked(srcWorldDir);
         string staging = System.IO.Path.Combine(dstSavesDir, ".tipcl-copy-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         try
         {
             CopyTree(srcWorldDir, staging, progress);
+            ResetWorldId(staging);
+            if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(staging, newLevelName!.Trim());
             Directory.Move(staging, dst);
         }
         catch
@@ -540,29 +643,29 @@ public static class SaveManager
             TryDeleteDir(staging);
             throw;
         }
-        ResetWorldId(dst);
-        if (!string.IsNullOrWhiteSpace(newLevelName))
-        {
-            try { SetLevelName(dst, newLevelName!.Trim()); } catch (Exception) { }
-        }
         return dst;
     }
 
     /// <summary>复制品：去掉旧 world-id / 冲突说明，写一个新 id（不登记全局表，下次启动 BeginSession 会登记）。</summary>
     public static string ResetWorldId(string worldDir)
     {
+        SaveSafety.RejectLink(worldDir);
         string tipcl = System.IO.Path.Combine(worldDir, "tipcl");
-        TryDeleteFile(Rollback.Companion.WorldId.FilePath(worldDir));
-        TryDeleteFile(Rollback.Companion.WorldId.ConflictPath(worldDir));
-        if (!Directory.Exists(tipcl)) return "";
+        SaveSafety.RejectLink(tipcl);
+        string identity = Rollback.Companion.WorldId.FilePath(worldDir);
+        string conflict = Rollback.Companion.WorldId.ConflictPath(worldDir);
+        SaveSafety.RejectLink(identity);
+        SaveSafety.RejectLink(conflict);
+        if (File.Exists(conflict)) File.Delete(conflict);
         string id = Guid.NewGuid().ToString("D");
-        Rollback.Companion.WorldId.Write(worldDir, id);
+        if (!Rollback.Companion.WorldId.Write(worldDir, id)
+            || Rollback.Companion.WorldId.TryRead(worldDir) != id) throw new IOException("无法为新存档保存独立世界身份");
         return id;
     }
 
     private static void CopyTree(string src, string dst, Action<string, long, long>? progress)
     {
-        List<string> files = Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories).ToList();
+        List<string> files = SaveSafety.Files(src).ToList();
         long total = files.Count;
         long done = 0;
         Directory.CreateDirectory(dst);
@@ -574,7 +677,9 @@ public static class SaveManager
         {
             string rel = Rel(src, file);
             done++;
-            if (string.Equals(rel, WorldSessionLock.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
+            if (SaveSafety.Transient(rel)) continue;
+            // 时光机的跨进程忙碌标记不跟着复制（复制品不该显示「另一个启动器正在用」）
+            if (string.Equals(rel.Replace('\\', '/'), "tipcl/tm.lock", StringComparison.OrdinalIgnoreCase)) continue;
             string target = System.IO.Path.Combine(dst, rel);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
@@ -591,6 +696,8 @@ public static class SaveManager
     /// </summary>
     public static string Import(string source, string dstSavesDir, Action<string, long, long>? progress = null)
     {
+        if (BedrockWorlds.IsBedrockDirectory(source) || (File.Exists(source) && BedrockWorlds.InspectArchive(source) != null))
+            throw new InvalidDataException("这是基岩版世界，请使用基岩存档入口选择原格式迁入或转换为 Java；不能直接放入 Java saves");
         if (Directory.Exists(source))
         {
             if (!LooksLikeWorld(source)) throw new InvalidDataException(I18nCore.Tr("这个文件夹不是 Minecraft 世界（没有 level.dat）"));
@@ -600,17 +707,21 @@ public static class SaveManager
         Directory.CreateDirectory(dstSavesDir);
         using FileStream zipStream = File.OpenRead(source);
         using ZipArchive zip = new ZipArchive(zipStream, ZipArchiveMode.Read);
+        SaveSafety.ValidateArchive(zip);
         ZipArchiveEntry? level = zip.Entries
             .Where(e => string.Equals(System.IO.Path.GetFileName(e.FullName.Replace('\\', '/')), "level.dat", StringComparison.OrdinalIgnoreCase))
             .OrderBy(e => e.FullName.Replace('\\', '/').Count(c => c == '/'))
             .FirstOrDefault();
+        if (zip.Entries.Count(e => string.Equals(System.IO.Path.GetFileName(e.FullName.Replace((char)92, '/')), "level.dat", StringComparison.OrdinalIgnoreCase)) > 1)
+            throw new InvalidDataException("压缩包包含多个世界，请分别导入");
         if (level == null) throw new InvalidDataException(I18nCore.Tr("压缩包里没有 level.dat，不是 Minecraft 世界"));
         string levelPath = level.FullName.Replace('\\', '/');
         string prefix = levelPath.Substring(0, levelPath.Length - "level.dat".Length);
         string baseName = prefix.TrimEnd('/');
         baseName = baseName.Length > 0 ? baseName.Substring(baseName.LastIndexOf('/') + 1) : System.IO.Path.GetFileNameWithoutExtension(source);
         string folder = UniqueFolder(dstSavesDir, baseName);
-        string dst = System.IO.Path.Combine(dstSavesDir, folder);
+        string dst = SaveSafety.Child(dstSavesDir, folder);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("导入存档"), dst);
         string staging = System.IO.Path.Combine(dstSavesDir, ".tipcl-import-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         string stagingFull = System.IO.Path.GetFullPath(staging) + System.IO.Path.DirectorySeparatorChar;
         List<ZipArchiveEntry> entries = zip.Entries.Where(e => e.FullName.Replace('\\', '/').StartsWith(prefix, StringComparison.Ordinal)).ToList();
@@ -625,23 +736,24 @@ public static class SaveManager
                 string rel = e.FullName.Replace('\\', '/').Substring(prefix.Length);
                 if (rel.Length == 0) continue;
                 string target = System.IO.Path.GetFullPath(System.IO.Path.Combine(staging, rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
-                if (!target.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase))
+                if (!target.StartsWith(stagingFull, PathCmp))
                     throw new InvalidDataException(I18nCore.Tr("压缩包里有越界路径，已拒绝导入") + ": " + e.FullName);
                 if (rel.EndsWith("/", StringComparison.Ordinal))
                 {
                     Directory.CreateDirectory(target);
                     continue;
                 }
-                if (string.Equals(rel, WorldSessionLock.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
+                if (SaveSafety.Transient(rel)) continue;
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
                 using (Stream input = e.Open())
-                using (FileStream output = new FileStream(target, FileMode.Create, FileAccess.Write))
+                using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write))
                 {
                     input.CopyTo(output);
                 }
                 try { File.SetLastWriteTime(target, e.LastWriteTime.DateTime); } catch (Exception) { }
                 progress?.Invoke(rel, done, total);
             }
+            ResetWorldId(staging);
             Directory.Move(staging, dst);
         }
         catch
@@ -649,7 +761,6 @@ public static class SaveManager
             TryDeleteDir(staging);
             throw;
         }
-        ResetWorldId(dst);
         return dst;
     }
 
@@ -657,7 +768,9 @@ public static class SaveManager
     public static bool Delete(string worldDir, bool permanent = false)
     {
         if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + worldDir);
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("删除存档"), worldDir);
         EnsureNotLocked(worldDir);
+        SaveSafety.Files(worldDir);
         if (permanent)
         {
             Utils.RemoveTree(worldDir);
@@ -751,7 +864,7 @@ public static class SaveManager
         long total = 0;
         try
         {
-            foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            foreach (string f in SaveSafety.Files(dir))
             {
                 try { total += new FileInfo(f).Length; } catch (Exception) { }
             }
@@ -783,21 +896,6 @@ public static class SaveManager
     private static string NormalizeDir(string path)
     {
         try { return System.IO.Path.GetFullPath(path).TrimEnd('\\', '/'); } catch (Exception) { return path ?? ""; }
-    }
-
-    private static void ReplaceFile(string tmp, string path)
-    {
-        if (File.Exists(path))
-        {
-            string bak = path + ".tipcl-bak";
-            TryDeleteFile(bak);
-            File.Replace(tmp, path, bak);
-            TryDeleteFile(bak);
-        }
-        else
-        {
-            File.Move(tmp, path);
-        }
     }
 
     private static void TryDeleteFile(string path)

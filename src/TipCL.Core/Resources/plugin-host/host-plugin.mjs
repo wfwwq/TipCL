@@ -347,7 +347,7 @@ export function createContext(plugin, scope) {
   };
 
   const launcher = {
-    /** Call any BackendApi method. `kwargs` may also be an array of positional args. */
+    /** Call an allowed launcher method. Mutations also require user confirmation. `kwargs` may also be an array of positional args. */
     call(method, kwargs, args) {
       if (Array.isArray(kwargs)) return plugin.request('launcher.call', { method, args: kwargs });
       return plugin.request('launcher.call', { method, kwargs: kwargs ?? {}, ...(args ? { args } : {}) });
@@ -510,6 +510,7 @@ export function createContext(plugin, scope) {
     tools, presets, connection, attachments, launcher, events, hooks, config, ui, settings, tasks, worlds,
     /** Ask TipCL to unload and load this plugin again (DESIGN §4 `plugin.reload`); resolves once the request is accepted. */
     reload: () => plugin.request('plugin.reload', {}),
+    capabilities: () => plugin.request('host.capabilities', {}),
     /** @param {() => (void | (() => any))} setup @param {string} [label] */
     effect(setup, label) {
       let cleanup;

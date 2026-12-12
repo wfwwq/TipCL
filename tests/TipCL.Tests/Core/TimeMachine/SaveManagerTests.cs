@@ -1,8 +1,10 @@
 // 全局存档管理的核心逻辑（SaveManager）。全部在临时目录里构造，不碰真实 .minecraft 与 TipCL 目录。
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading.Tasks;
 using TipCL.Core.Launcher;
 using TipCL.Core;
 using TipCL.Core.Launcher.Rollback;
@@ -137,6 +139,7 @@ public class SaveManagerTests
             File.WriteAllText(config, original);
             using (global::TipCL.Tests.ExtensionScope.Use())
             {
+                Assert.Null(PlayerPack.Timeline);
                 Assert.Throws<InvalidOperationException>(() => SaveManager.SnapshotNow(game, "w"));
                 Assert.Throws<InvalidOperationException>(() => SaveManager.SetTimeMachineEnabled(world, false));
                 var result = global::TipCL.Core.Launcher.Ai.TimeMachineTools.Rollback(new PyDict(), instance.name);
@@ -155,6 +158,243 @@ public class SaveManagerTests
             }
         }
         finally { TryDelete(game); }
+    }
+
+    [Fact]
+    public async Task LaunchHandle_ReservesOnlyItsOwnWorld_AndNeverInjectsModPaths()
+    {
+        using var pack = ExtensionScope.Use(typeof(RollbackService).Assembly);
+        var capture = Assert.IsAssignableFrom<ITimelineCapture>(PlayerPack.Timeline);
+        string game = TempDir("capture");
+        object? original = Config.CONFIG.Get("timemachine.enabled");
+        try
+        {
+            var instance = new Instance("capture") { path = game };
+            string world = MakeWorld(game, "w");
+            string other = MakeWorld(game, "excluded");
+            SaveManager.SetTimeMachineEnabled(other, false);
+            string mods = Directory.CreateDirectory(Path.Combine(game, "mods")).FullName;
+            File.WriteAllText(Path.Combine(mods, "tipcl-companion-test.jar"), "inert");
+            var version = PyDict.Of("id", "fabric-loader-0.16.9-1.21.1", "inheritsFrom", "1.21.1");
+            var args = new List<string> { "java", "-Dfabric.addMods=user.jar", "main" };
+            ITimelineLaunch? Begin() => capture.BeginLaunch(instance, game, version, args, (_, _, _) => { }, _ => { }, () => false);
+            string pending = Path.Combine(RollbackService.TimeMachineRoot(game), "pending.json");
+
+            Config.CONFIG.Set("timemachine.enabled", false);
+            Assert.Null(Begin());
+            Assert.False(File.Exists(pending));
+            Assert.Equal(new[] { "java", "-Dfabric.addMods=user.jar", "main" }, args);
+
+            Config.CONFIG.Set("timemachine.enabled", true);
+            ITimelineLaunch first = Assert.IsAssignableFrom<ITimelineLaunch>(Begin());
+            try
+            {
+                Assert.Empty(first.Failures);
+                Assert.Equal(1, first.Worlds);
+                Assert.True(File.Exists(pending));
+                Assert.StartsWith("-Dtipcl.session=", args[1]);
+                Assert.Equal(new[] { "java", args[1], "-Dfabric.addMods=user.jar", "main" }, args);
+            }
+            finally { first.Discard(); }
+            Assert.False(File.Exists(pending));
+            args[1] = "-Dtipcl.session=existing";
+            ITimelineLaunch launch = Assert.IsAssignableFrom<ITimelineLaunch>(Begin());
+            try
+            {
+                Assert.Equal(new[] { "java", "-Dtipcl.session=existing", "-Dfabric.addMods=user.jar", "main" }, args);
+                Assert.Empty(launch.Recovered);
+                Assert.Equal(1, launch.Worlds);
+                using var hold = launch.ReserveEnd();
+                Assert.True(WorldLocks.IsBusy(world));
+                Assert.False(WorldLocks.IsBusy(other));
+                Assert.False(WorldLocks.TryAcquire(world, "unrelated", TimeSpan.Zero, out _));
+                var finished = await Task.Run(() => launch.End(_ => { }, hold, crashed: true));
+                Assert.Equal("w", Assert.Single(finished).WorldName);
+                Assert.False(WorldLocks.IsBusy(world));
+                Assert.False(File.Exists(pending));
+            }
+            finally { launch.Abandon(); }
+        }
+        finally
+        {
+            Config.CONFIG.Set("timemachine.enabled", original!);
+            TryDelete(game);
+        }
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("""{"worlds":[null]}""")]
+    [InlineData("""{"worlds":[{"world":"../w","snapshot":"base-1"}]}""")]
+    public void UnreadablePendingCapture_CannotBeSilentlyReplacedOrPruned(string pending)
+    {
+        using var pack = ExtensionScope.Use(typeof(RollbackService).Assembly);
+        string game = TempDir("pending");
+        try
+        {
+            MakeWorld(game, "w");
+            string root = Directory.CreateDirectory(RollbackService.TimeMachineRoot(game)).FullName;
+            string file = Path.Combine(root, "pending.json");
+            File.WriteAllText(file, pending);
+            var instance = new Instance("pending") { path = game };
+            Assert.Throws<InvalidDataException>(() => RollbackService.BeginLaunch(instance, game));
+            RollbackService.PruneOldSessions(game, new RollbackOptions());
+            Assert.Equal(pending, File.ReadAllText(file));
+            Assert.Empty(Directory.EnumerateDirectories(root));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
+    public void SnapshotCopy_IsIndependent_AndCorruptObjectsCannotPublishAnIncompleteWorld()
+    {
+        using var pack = ExtensionScope.Use(typeof(RollbackService).Assembly);
+        string game = TempDir("snapshot-copy");
+        try
+        {
+            string world = MakeWorld(game, "w");
+            string saves = Path.Combine(game, "saves");
+            File.WriteAllText(Path.Combine(world, "custom-data.txt"), "preserved");
+            string id = SaveManager.SnapshotNow(game, "w");
+            var store = RollbackService.StoreFor(game, "w");
+            SnapshotManifest manifest = Assert.IsType<SnapshotManifest>(store.LoadManifest(id));
+            Assert.True(manifest.FullCoverage);
+            string copy = store.RestoreCopy(id, saves, "copy");
+            Assert.Equal("preserved", File.ReadAllText(Path.Combine(copy, "custom-data.txt")));
+            Assert.False(File.Exists(Path.Combine(copy, "session.lock")));
+            Assert.NotNull(WorldId.TryRead(world));
+            Assert.NotNull(WorldId.TryRead(copy));
+            Assert.NotEqual(WorldId.TryRead(world), WorldId.TryRead(copy));
+            Assert.Equal("My World", LevelNameOf(copy));
+            Assert.Throws<IOException>(() => store.RestoreCopy(id, saves, "copy"));
+            File.WriteAllText(store.ResolveObjectPath(manifest.Files["custom-data.txt"].Sha), "corrupted");
+            Assert.Throws<IOException>(() => store.RestoreCopy(id, saves, "broken"));
+            Assert.Equal(2, Directory.GetDirectories(saves).Length);
+            Assert.Equal("preserved", File.ReadAllText(Path.Combine(world, "custom-data.txt")));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
+    public void InvalidOverwriteZip_CannotMoveOrReplaceOriginal()
+    {
+        using var pack = ExtensionScope.Use();
+        string game = TempDir("bad-zip");
+        try
+        {
+            string world = MakeWorld(game, "w");
+            var instance = new Instance("bad-zip") { path = game };
+            string root = Directory.CreateDirectory(Saves.BackupsDir(instance)).FullName;
+            using (ZipArchive zip = ZipFile.Open(Path.Combine(root, "bad.zip"), ZipArchiveMode.Create))
+            {
+                zip.CreateEntry("w/level.dat");
+                zip.CreateEntry("../outside");
+            }
+            Assert.Throws<InvalidDataException>(() => Saves.RestoreBackup(instance, "bad.zip", target_name: "w", overwrite: true));
+            Assert.Equal("My World", LevelNameOf(world));
+            Assert.Single(Directory.GetDirectories(Path.Combine(game, "saves")));
+            Assert.False(File.Exists(Path.Combine(game, "outside")));
+            Assert.False(WorldLocks.IsBusy(world));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Theory]
+    [InlineData("p")]
+    [InlineData("previous")]
+    public void InterruptedRestore_RecoversOnlyToVacantTarget_WithoutDroppingCandidate(string previous)
+    {
+        using var pack = ExtensionScope.Use();
+        string game = TempDir("interrupted");
+        try
+        {
+            string saves = Path.Combine(game, "saves");
+            string temp = Directory.CreateDirectory(Path.Combine(saves, ".restore-test")).FullName;
+            string candidate = Directory.CreateDirectory(Path.Combine(temp, "u")).FullName;
+            File.WriteAllText(Path.Combine(candidate, "keep"), "candidate");
+            File.WriteAllText(Path.Combine(temp, "restore.json"), """{"target":"w","started":42}""");
+            Directory.Move(MakeWorld(game, "original", "Original"), Path.Combine(temp, previous));
+            string current = MakeWorld(game, "w", "Current");
+            Assert.Equal(0, Saves.RecoverInterruptedRestores(saves));
+            Assert.Equal("Current", LevelNameOf(current));
+            Directory.Move(current, Path.Combine(saves, "new"));
+            Assert.Equal(1, Saves.RecoverInterruptedRestores(saves));
+            Assert.Equal(0, Saves.RecoverInterruptedRestores(saves));
+            Assert.Equal("Original", LevelNameOf(current));
+            Assert.Equal("candidate", File.ReadAllText(Path.Combine(candidate, "keep")));
+            Assert.False(Directory.Exists(Path.Combine(game, "backups", "timemachine")));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
+    public void LegacyIdentity_IsReadWithoutMutation_AndDamagedRegistryIsPreserved()
+    {
+        string game = TempDir("identity");
+        try
+        {
+            string world = MakeWorld(game, "w");
+            string file = WorldId.FilePath(world);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            string id = Guid.NewGuid().ToString("D");
+            File.WriteAllText(file + ".tmp", id);
+            string registry = Path.Combine(game, "world-ids.json");
+            const string damaged = """{"ids":"unreadable","keep":"original"}""";
+            File.WriteAllText(registry, damaged);
+
+            using (ExtensionScope.Use())
+            {
+                Assert.Equal(id, WorldId.TryRead(world));
+                Assert.False(File.Exists(file));
+                Assert.Equal(id, File.ReadAllText(file + ".tmp"));
+            }
+
+            Assert.Equal(id, WorldId.Ensure(world, registry));
+            Assert.Equal(id, File.ReadAllText(file).Trim());
+            Assert.Equal(damaged, File.ReadAllText(registry));
+            string changed = Guid.NewGuid().ToString("D");
+            Assert.True(WorldId.Write(world, changed));
+            Assert.Equal(changed, WorldId.TryRead(world));
+            Assert.Equal(id, File.ReadAllText(file + ".tmp"));
+            Assert.Equal(damaged, File.ReadAllText(registry));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
+    public void StaleConflictNote_CannotUndoANewerWorldIdentity()
+    {
+        string game = TempDir("stale-identity");
+        try
+        {
+            string world = MakeWorld(game, "w");
+            string registry = Path.Combine(game, "world-ids.json");
+            string current = Guid.NewGuid().ToString("D");
+            Assert.True(WorldId.Write(world, current));
+            File.WriteAllText(WorldId.ConflictPath(world),
+                $"原 id: {Guid.NewGuid():D}\n保留路径: {world}\n新 id: {Guid.NewGuid():D}\n");
+            Assert.Equal(current, WorldId.Ensure(world, registry));
+            Assert.Equal(current, WorldId.TryRead(world));
+            Assert.True(File.Exists(WorldId.ConflictPath(world)));
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // A world copied by hand can still include linked metadata.
+                string linked = MakeWorld(game, "linked");
+                Directory.CreateSymbolicLink(Path.Combine(linked, "tipcl"), Path.Combine(world, "tipcl"));
+                Assert.Null(WorldId.TryRead(linked));
+                Assert.False(WorldId.Write(linked, Guid.NewGuid().ToString("D")));
+                Assert.Equal(current, WorldId.TryRead(world));
+            }
+        }
+        finally { TryDelete(game); }
+    }
+
+    private static void WriteManifest(string directory, string id)
+    {
+        var manifest = new SnapshotManifest { Id = id, CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        File.WriteAllText(Path.Combine(directory, id + ".json"), PyJson.Dumps(manifest.ToJson()));
     }
 
     [Fact]
@@ -179,10 +419,14 @@ public class SaveManagerTests
             string legacy = Path.Combine(game, "backups", "timemachine", "w", "sessions");
             Directory.CreateDirectory(byId);
             Directory.CreateDirectory(legacy);
-            File.WriteAllText(Path.Combine(byId, "base-1.json"), "{}");
-            File.WriteAllText(Path.Combine(byId, "base-2.json"), "{}");
-            File.WriteAllText(Path.Combine(legacy, "base-2.json"), "{}");
-            File.WriteAllText(Path.Combine(legacy, "base-0.json"), "{}");
+            WriteManifest(byId, "base-1");
+            WriteManifest(byId, "base-2");
+            WriteManifest(legacy, "base-2");
+            WriteManifest(legacy, "base-0");
+            // Corrupt and incomplete manifests must not inflate a user's restorable snapshot count.
+            File.WriteAllText(Path.Combine(legacy, "broken.json"), "{}");
+            File.WriteAllText(Path.Combine(legacy, "missing.json"),
+                """{"id":"missing","files":{"level.dat":{"sha":"missing-object"}}}""");
             WorldSummary s = SaveManager.Describe(game, "w");
             Assert.Equal(id, s.WorldId);
             Assert.Equal(3, s.SnapshotCount);
@@ -231,6 +475,101 @@ public class SaveManagerTests
     }
 
     [Fact]
+    public void WorldBusy_UnknownHandlesFailClosedOnlyForPossibleGames()
+    {
+        string root = TempDir("proc");
+        try
+        {
+            string world = MakeWorld(root, "World");
+            string processes = Path.Combine(root, "processes");
+            Assert.True(WorldInUse.ScanProc(world, processes, out string reason));
+            Assert.NotEmpty(reason);
+
+            string proc = Directory.CreateDirectory(Path.Combine(processes, "90000001")).FullName;
+            string name = Path.Combine(proc, "comm");
+            // No fd directory: the game cannot safely be ruled out, even if an
+            // unrelated-looking launch argument would have suggested otherwise.
+            File.WriteAllText(name, "java");
+            File.WriteAllText(Path.Combine(proc, "cmdline"), "java -jar sample.jar");
+            Assert.True(WorldInUse.ScanProc(world, processes, out reason));
+            Assert.Contains("90000001", reason);
+            File.WriteAllText(name, "editor");
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            if (OperatingSystem.IsLinux())
+            {
+                File.CreateSymbolicLink(Path.Combine(proc, "exe"), Path.Combine(root, "bin", "java"));
+                Assert.True(WorldInUse.ScanProc(world, processes, out _));
+            }
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void WorldBusy_ReadableJavaHandlesAreSpecificToTheOpenedWorld()
+    {
+        string root = TempDir("handles");
+        try
+        {
+            string world = MakeWorld(root, "World");
+            string other = MakeWorld(root, "World-copy");
+            string processes = Path.Combine(root, "processes");
+            string proc = Path.Combine(processes, "90000002");
+            string fd = Directory.CreateDirectory(Path.Combine(proc, "fd")).FullName;
+            File.WriteAllText(Path.Combine(proc, "comm"), "java");
+            // A persistent entry without a link target is not a readable handle.
+            string unreadable = Path.Combine(fd, "6");
+            File.WriteAllText(unreadable, "");
+            Assert.True(WorldInUse.ScanProc(world, processes, out _));
+            File.Delete(unreadable);
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            if (!OperatingSystem.IsLinux()) return;
+            File.CreateSymbolicLink(Path.Combine(fd, "7"), Path.Combine(other, "level.dat"));
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            Assert.True(WorldInUse.ScanProc(other, processes, out string reason));
+            Assert.Contains("level.dat", reason);
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void CaseRename_RequiresExactlyOneMatchingEntry()
+    {
+        Assert.True(SaveManager.HasSingleCaseMatch("新名字X", new[] { "other", "新名字x" }));
+        Assert.False(SaveManager.HasSingleCaseMatch("新名字X", new[] { "新名字X", "新名字x" }));
+        Assert.False(SaveManager.HasSingleCaseMatch("新名字X", new[] { "other" }));
+    }
+
+    [Fact]
+    public void CaseRename_UsesVolumeSemanticsWithoutReplacingAnotherWorld()
+    {
+        string game = TempDir("case");
+        try
+        {
+            string saves = Path.Combine(game, "saves");
+            string src = MakeWorld(game, "WorldA", "Original");
+            string dst = Path.Combine(saves, "worlda");
+            if (Directory.Exists(dst))
+            {
+                Assert.Equal(dst, SaveManager.Rename(game, "WorldA", "worlda"));
+                Assert.Equal(dst, Assert.Single(Directory.GetDirectories(saves)));
+                Assert.Equal("Original", LevelNameOf(dst));
+            }
+            else
+            {
+                MakeWorld(game, "worlda", "Different");
+                Assert.Throws<IOException>(() => SaveManager.Rename(game, "WorldA", "worlda", "Unexpected"));
+                Assert.Equal("Original", LevelNameOf(src));
+                Assert.Equal("Different", LevelNameOf(dst));
+                Assert.Null(WorldId.TryRead(src));
+                Assert.Null(WorldId.TryRead(dst));
+                Assert.Equal(2, Directory.GetDirectories(saves).Length);
+            }
+            Assert.Empty(Directory.GetDirectories(saves, ".tipcl-rename-*"));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
     public void 重命名_改文件夹与世界名_时间线跟着world_id走()
     {
         using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
@@ -242,7 +581,7 @@ public class SaveManagerTests
             // 老世界没有 world-id，时间线按世界名存
             string legacySessions = Path.Combine(game, "backups", "timemachine", "old", "sessions");
             Directory.CreateDirectory(legacySessions);
-            File.WriteAllText(Path.Combine(legacySessions, "base-1.json"), "{}");
+            WriteManifest(legacySessions, "base-1");
 
             string dst = SaveManager.Rename(game, "old", "新名字", "New Name");
             Assert.False(Directory.Exists(w));
@@ -259,7 +598,10 @@ public class SaveManagerTests
             Assert.True(Directory.Exists(again));
             Assert.Equal("新名字x", Path.GetFileName(again));
             Assert.Equal(id, WorldId.TryRead(again));
-            _ = upper;
+            // Directory.Exists and the return string alone cannot prove that APFS
+            // actually recorded the requested spelling.
+            Assert.Equal(again, Assert.Single(Directory.GetDirectories(Path.Combine(game, "saves"))));
+            Assert.NotEqual(upper, again);
 
             MakeWorld(game, "other");
             Assert.Throws<IOException>(() => SaveManager.Rename(game, "新名字x", "other"));

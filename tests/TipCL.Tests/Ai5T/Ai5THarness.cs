@@ -38,42 +38,36 @@ internal sealed class FakeBackend : ToolRunner.IBackend
     /// <summary>执行过的后端方法(按调用开始顺序)。</summary>
     public readonly List<string> Methods = new();
 
-    /// <summary>每次调用开始时的毫秒时刻(判组内并行用)。</summary>
-    public readonly List<long> StartedAt = new();
+    /// <summary>与 Methods 一一对应:本次调用开始时,含自身在内的未完成调用数。</summary>
+    public readonly List<int> ActiveAtStart = new();
 
-    /// <summary>观测到的并发峰值(并行组执行会大于 1)。</summary>
-    public int MaxConcurrency;
-
-    /// <summary>每次后端调用的人为耗时(让并行组的重叠稳定可观测,不靠调度运气)。</summary>
-    public int DelayMs;
+    /// <summary>可选的异步会合点,等待时不占用线程池工作线程。</summary>
+    public Func<string, int, CancellationToken, Task>? BeforeReplyAsync;
 
     /// <summary>按方法名定制结果(返回 null 表示走默认值)。</summary>
     public Func<string, object?, object?>? Handle;
 
-    public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)
+    public async Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)
     {
-        int inflight = Interlocked.Increment(ref _inflight);
+        int active;
         lock (_gate)
         {
+            active = ++_inflight;
             Methods.Add(method);
-            StartedAt.Add(Environment.TickCount64);
-            if (inflight > MaxConcurrency)
-            {
-                MaxConcurrency = inflight;
-            }
+            ActiveAtStart.Add(active);
         }
         try
         {
-            if (DelayMs > 0)
+            if (BeforeReplyAsync is { } before)
             {
-                Thread.Sleep(DelayMs);
+                await before(method, active, ct).ConfigureAwait(false);
             }
             object? result = Handle?.Invoke(method, args) ?? Default(method);
-            return Task.FromResult(Convert<T>(result));
+            return Convert<T>(result);
         }
         finally
         {
-            Interlocked.Decrement(ref _inflight);
+            lock (_gate) _inflight--;
         }
     }
 

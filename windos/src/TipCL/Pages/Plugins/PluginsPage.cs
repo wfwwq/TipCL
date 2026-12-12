@@ -14,20 +14,17 @@ using TipCL.Core.Plugins;
 namespace TipCL.Pages.Plugins;
 
 /// <summary>
-/// 顶部页签「扩展」：官方扩展 / 已安装 / 扩展市场；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
+/// 顶部页签「扩展」：扩展市场 / 已安装；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
 /// 扩展设置是本页里的子视图（不是对话框：自定义设置页是 WebView，放进对话层会被 airspace 挡住）。
 /// </summary>
 public sealed partial class PluginsPage : PageBase
 {
 	private enum Tab
 	{
-		Packs,
 		Installed,
 		Market,
 		Dev
 	}
-
-	private readonly ToggleButton _tPacks;
 
 	private readonly ToggleButton _tInstalled;
 
@@ -50,7 +47,6 @@ public sealed partial class PluginsPage : PageBase
 
 	public PluginsPage()
 	{
-		_tPacks = TabBtn(I18n.L("官方扩展"), Tab.Packs);
 		_tInstalled = TabBtn(I18n.L("已安装"), Tab.Installed);
 		_tMarket = TabBtn(I18n.L("扩展市场"), Tab.Market);
 		Button more = Ui.IconBtn("\ue712", I18n.L("更多"));
@@ -78,7 +74,7 @@ public sealed partial class PluginsPage : PageBase
 		head.Add(new Border
 		{
 			Style = Ui.S("Seg.Rail"),
-			Child = Ui.H(0.0, _tPacks, _tInstalled, _tMarket),
+			Child = Ui.H(0.0, _tMarket, _tInstalled),
 			HorizontalAlignment = HorizontalAlignment.Left
 		}, 0);
 		head.Add(Ui.H(6.0, new PluginSlotHost(PluginSlotHost.PluginsToolbar, () => new Dictionary<string, object?> { ["tab"] = _tab.ToString().ToLowerInvariant() }), Ui.Btn(I18n.L("从文件安装"), BtnKind.Normal, delegate
@@ -123,7 +119,7 @@ public sealed partial class PluginsPage : PageBase
 		BuildMarketChrome();
 		if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) BuildDev();
 		HookDrop();
-		SelectTab(Tab.Packs);
+		SelectTab(Tab.Market);
 	}
 
 	/// <summary>把扩展 zip 或文件夹拖进扩展页 = 本地安装。</summary>
@@ -176,24 +172,20 @@ public sealed partial class PluginsPage : PageBase
 
 	private void SelectTab(Tab tab)
 	{
-		if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Packs;
+		if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Market;
 		_tab = tab;
-		_tPacks.IsChecked = tab == Tab.Packs;
 		_subView = false;
 		_tInstalled.IsChecked = tab == Tab.Installed;
 		_tMarket.IsChecked = tab == Tab.Market;
 		DisposeSubView();
 		switch (tab)
 		{
-		case Tab.Packs:
-			ShowPacks();
-			break;
 		case Tab.Installed:
 			_body.Content = _installedView;
 			break;
 		case Tab.Market:
 			_body.Content = _marketView;
-			if (!_marketLoaded && AppServices.Ready)
+			if (!_marketLoaded && IsLoaded && AppServices.Ready)
 			{
 				PageBase.Run(() => LoadMarketAsync(refresh: false), I18n.L("扩展市场加载失败"));
 			}
@@ -214,8 +206,7 @@ public sealed partial class PluginsPage : PageBase
 	{
 		SelectTab(name switch
 		{
-			"packs" => Tab.Packs,
-			"market" => Tab.Market,
+			"packs" or "market" => Tab.Market,
 			"dev" => Tab.Dev,
 			_ => Tab.Installed,
 		});
@@ -224,8 +215,7 @@ public sealed partial class PluginsPage : PageBase
 	protected override async Task LoadAsync()
 	{
 		await LoadInstalledAsync();
-		if (_tab == Tab.Packs) ShowPacks();
-		else if (_tab == Tab.Market)
+		if (_tab == Tab.Market)
 		{
 			await LoadMarketAsync(refresh: false);
 		}
@@ -239,8 +229,7 @@ public sealed partial class PluginsPage : PageBase
 	{
 		await PluginUi.RefreshAsync();
 		await LoadInstalledAsync();
-		if (_tab == Tab.Packs) ShowPacks();
-		else if (_tab == Tab.Market)
+		if (_tab == Tab.Market)
 		{
 			await LoadMarketAsync(refresh: true);
 		}

@@ -1,7 +1,7 @@
 name: TipCL 1.4.0 candidate
 on:
   push:
-    branches: [main, refactor/optional-extensions, release/v1.4.0-rc]
+    branches: [main, release/v1.4.0-rc]
   workflow_dispatch:
     inputs:
       candidate_sha:
@@ -80,6 +80,49 @@ jobs:
           path: dist/extensions/${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 7
+
+  converter:
+    if: needs.prepare.outputs.publish == 'false'
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Prepare the optional, hash-pinned converter separately from the clients
+        run: |
+          python3 -I tools/stage-bedrock-converter.py --output "$RUNNER_TEMP/component" \
+            --archive dist/component/TipCL-bedrock-converter-1.21.0.zip
+      - name: Verify actual offline LevelDB conversion through the Avalonia drop entry
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openjdk-21-jre-headless
+          export TIPCL_CHUNKER_TEST_JAR="$RUNNER_TEMP/component/tools/bedrock-converter/chunker-cli-1.21.0.jar"
+          export TIPCL_CHUNKER_TEST_WORLD="$RUNNER_TEMP/world.zip"
+          curl -fsS --proto '=https' --max-time 90 --retry 3 -o "$TIPCL_CHUNKER_TEST_WORLD" \
+            https://raw.githubusercontent.com/HiveGamesOSS/Chunker/50aaf6d82e8b68929279161b790d95fdddfe0a40/cli/src/test/resources/integration/worlds/BEDROCK_R20_80.zip
+          echo "7ea33be4ce3881c6256a379d48d1c4f6b575d645c46e861f0ea5ba73dd8acea3  $TIPCL_CHUNKER_TEST_WORLD" | sha256sum -c -
+          dotnet test tests/TipCL.Tests/TipCL.Tests.csproj -c Release -m:1 -nr:false -p:UseSharedCompilation=false \
+            --filter 'FullyQualifiedName~LauncherImportEntryTests.PinnedWorkerConvertsViaDropAndChecksEveryJavaChunk' \
+            --results-directory "$RUNNER_TEMP/world-test" --logger 'trx;LogFileName=world.trx'
+          python3 -I - "$RUNNER_TEMP/world-test/world.trx" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          if len(results) != 1 or results[0].get("outcome") != "Passed":
+              raise SystemExit("Actual conversion must run and pass, not skip")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc140-converter
+          path: dist/component/TipCL-bedrock-converter-1.21.0.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
   clients:
     needs: [prepare, packs]
@@ -171,7 +214,7 @@ jobs:
 
   assemble:
     runs-on: ubuntu-latest
-    needs: [prepare, clients]
+    needs: [prepare, clients, converter]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5

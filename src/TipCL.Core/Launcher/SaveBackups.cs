@@ -1,7 +1,8 @@
 // AI-perf-saves:存档回滚的「先备份当前状态再回滚」封装(复用 Saves 的 BackupSave / RestoreBackup)。
 // i18n:ignore-file —— 本文件的中文只在异常信息里(与 Saves.cs 同口径),由工具结果交给模型转述。
 //
-// Saves.RestoreBackup 本身只管「解包 + 换目录」,覆盖时把旧存档挪到临时目录、成功后**删掉**——
+// Saves.RestoreBackup 在覆盖前持锁自动备份；此封装提供纯读计划及恢复为副本时的附加备份。
+// 旧实现覆盖时只把旧存档挪到临时目录、成功后删掉——
 // 也就是说直接调它覆盖回滚,回滚前的那份存档就没了。界面(SavesDialog)与 AI 工具都应该先把当前
 // 同名存档打一份 zip,这里把两步收成一个入口,并把「会落到哪个目录」提前算好(确认卡预览与检查点
 // 要在执行前就知道目标路径,算法必须与执行时一致,所以执行时把算好的名字显式传给 RestoreBackup)。
@@ -15,18 +16,12 @@ namespace TipCL.Core.Launcher;
 public static class SaveBackups
 {
     private static string GameDir(Instance instance, object? version)
-        => Py.Truthy(version) ? VersionSettings.GameDir(instance, version) : instance.path;
+        => Py.Truthy(version) ? VersionSettings.GameDir(instance, version) : instance.GameDataPath;
 
     /// <summary>名字只能是目录下的一级子项(不许穿路径),与 Saves._safe_child 同规则。</summary>
     private static string SafeChild(string folder, string name, string what)
     {
-        PPath root = new PPath(folder).Resolve();
-        PPath child = (root / name).Resolve();
-        if (name.Length == 0 || !child.Parent.Equals(root))
-        {
-            throw new SaveError(Py.Fmt("非法{0}名: {1}", what, name));
-        }
-        return child.ToString();
+        return SaveSafety.Child(folder, name);
     }
 
     /// <summary>
@@ -83,9 +78,13 @@ public static class SaveBackups
         {
             throw new SaveError(Py.Fmt("备份不存在: {0}", backupName));
         }
+        if (overwrite) return Saves.RestoreBackup(instance, backupName, version, plan.Get("target"), true, onProgress);
+        // For restore-as-copy retain the historical pre-backup policy, under one source lock.
+        string current = Py.S(plan.Get("current_path"));
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("还原备份"), current);
         string safetyName = "";
         string safetyPath = "";
-        if (Py.Truthy(plan.Get("will_backup_current")))
+        if (Directory.Exists(current))
         {
             PyDict safety = Saves.BackupSave(instance, plan.Get("world"), version, onProgress);
             safetyName = Py.S(safety.Get("name"));

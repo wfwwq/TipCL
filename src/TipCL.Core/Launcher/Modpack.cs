@@ -413,6 +413,7 @@ public static class Modpack
 
 	private static void EnsureInstance(Instance instance)
 	{
+		ExternalInstances.RequireManaged(instance);
 		if (LocalFs.IsDir(instance.path))
 		{
 			instance.EnsureStandardDirs();

@@ -51,6 +51,9 @@ public sealed class TasksPage : PageBase
 
     private readonly TextBlock _summary = UiClass.Muted("");
 
+    private bool _rebuildPending;
+    private int _mountGeneration;
+
     public TasksPage() : base("tasks", I18nCore.Tr("下载任务"))
     {
         var clear = UiClass.Btn(I18nCore.Tr("清除已完成"), BtnKind.Chip, (_, _) =>
@@ -72,18 +75,34 @@ public sealed class TasksPage : PageBase
         {
             TaskStore.Added += OnTaskAdded;
             TaskStore.Updated += Sync;
-            TaskStore.Cleared += Rebuild;
+            TaskStore.Cleared += QueueRebuild;
             Rebuild();
         };
         DetachedFromVisualTree += delegate
         {
             TaskStore.Added -= OnTaskAdded;
             TaskStore.Updated -= Sync;
-            TaskStore.Cleared -= Rebuild;
+            TaskStore.Cleared -= QueueRebuild;
+            ++_mountGeneration;
+            _rebuildPending = false;
         };
     }
 
-    private void OnTaskAdded(TaskRow _) => Rebuild();
+    private void OnTaskAdded(TaskRow _) => QueueRebuild();
+
+    // Combine bursts of additions and removals, but never paint a detached or remounted page.
+    private void QueueRebuild()
+    {
+        if (_rebuildPending) return;
+        _rebuildPending = true;
+        int generation = _mountGeneration;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _mountGeneration) return;
+            _rebuildPending = false;
+            Rebuild();
+        });
+    }
 
     protected override void OnActivate() => Rebuild();
 
@@ -193,7 +212,7 @@ public sealed class TasksPage : PageBase
     {
         if (!_cards.TryGetValue(row.Id, out var card))
         {
-            Rebuild();
+            QueueRebuild();
             return;
         }
         card.Title.Text = row.Title;
@@ -208,7 +227,7 @@ public sealed class TasksPage : PageBase
         if (card.Expanded && (row.Finished || DateTime.UtcNow - card.LogPainted >= LogInterval))
         {
             card.LogPainted = DateTime.UtcNow;
-            card.Log.Text = row.Log.ToString();
+            card.Log.Text = row.LogText;
             card.Log.CaretIndex = card.Log.Text?.Length ?? 0;
         }
         _summary.Text = $"进行中 {TaskStore.RunningCount} · 共 {TaskStore.Rows.Count}";

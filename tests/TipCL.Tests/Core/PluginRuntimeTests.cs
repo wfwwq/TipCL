@@ -246,6 +246,9 @@ public class PluginRuntimeTests
 		Thread.Sleep(20);
 		Assert.Equal(host, NodeRuntime.ExtractHost(env.Dirs));
 		Assert.Equal(first, File.GetLastWriteTimeUtc(host));
+        string embedded = File.ReadAllText(host);
+        File.WriteAllText(host, "not the embedded host");
+        Assert.Equal(embedded, File.ReadAllText(NodeRuntime.ExtractHost(env.Dirs)));
 	}
 
 	[Fact]
@@ -431,6 +434,29 @@ public class PluginRuntimeTests
 		Assert.Equal(1, Volatile.Read(ref exits));
 		Assert.False(proc.Running);
 	}
+
+    [Fact]
+    public void SharedAndIsolatedRuntimeKeepIndependentHosts()
+    {
+        if (!RequireUnix()) return;
+        using var env = new Env();
+        env.Install("shared-test", "");
+        env.Install("isolated-test", "");
+        var state = new PluginStateStore(env.Dirs.StateFile);
+        state.Update("isolated-test", r => r.HostMode = "isolated");
+        using var runtime = FakeRuntime(env, OkFakeHost(env.Home, Path.Combine(env.Home, "unloaded.marker")));
+        Assert.True(Py.Truthy(runtime.Start("shared-test").Get("ok")));
+        Assert.True(Py.Truthy(runtime.Start("isolated-test").Get("ok")));
+        var shared = runtime.CurrentHost("shared-test");
+        var isolated = runtime.CurrentHost("isolated-test");
+        Assert.NotNull(shared);
+        Assert.NotNull(isolated);
+        Assert.NotEqual(shared.Pid, isolated.Pid);
+        runtime.Stop("isolated-test");
+        Assert.Null(runtime.CurrentHost("isolated-test"));
+        Assert.True(shared.Running);
+        Assert.True(runtime.IsLoaded("shared-test"));
+    }
 
 	[Fact]
 	public void RuntimeFakeHostLoadUnload()

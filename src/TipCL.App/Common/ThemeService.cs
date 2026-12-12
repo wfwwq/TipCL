@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 using UiFacade = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Common;
@@ -10,18 +13,25 @@ namespace TipCL.App.Common;
 /// 主题色动态派生（移植自 Windows 版 src/TipCL/Pages/SettingsPage.Themes.cs 的
 /// ApplyAccent/ApplyVisuals，纯 Color 数学；WPF ResourceDictionary 写法换成
 /// Avalonia Application.Resources 直接覆盖 B.* 键）。
-/// 由用户 hex 派生 24 个主题键 + 4 套背景预设（default/eye/warm/mist）。
+/// 由用户 hex 派生主题键 + 4 套背景预设（default/eye/warm/mist）。
 /// </summary>
 public static class ThemeService
 {
-    /// <summary>accent 派生的 24 键（照 Windows 版 SettingsPage.AccentKeys）。</summary>
+    /// <summary>accent 派生键；恢复默认色时从原始色板逐项还原。</summary>
     public static readonly string[] AccentKeys =
     {
         "C.Accent", "C.AccentStrong", "C.AccentText", "C.AccentDeep", "C.AccentLite",
         "B.Accent", "B.AccentStrong", "B.OnAccentStrong", "B.AccentText", "B.AccentTint",
-        "B.AccentDeep", "B.AccentLite", "B.AccentSoft", "B.AccentSoft2", "B.OnAccent",
+        "B.AccentDeep", "B.AccentLite", "B.AccentSoft", "B.AccentSoft2", "B.AccentBorder", "B.OnAccent",
+        "B.EditDropFill",
         "B.Glass", "B.GlassStrong", "B.GlassBorder", "B.Ok", "B.OnOk",
         "B.BannerFill", "B.OnBanner", "B.LogoFill", "B.OnLogo",
+    };
+
+    private static readonly string[] SliderAccentKeys =
+    {
+        "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed",
+        "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed",
     };
 
     private static readonly string[] BackgroundKeys = { "C.Canvas", "B.Canvas", "B.PageWash" };
@@ -51,20 +61,42 @@ public static class ThemeService
         try
         {
             bool isDark = dark ?? UiFacade.IsDark;
-            // 取当前 Palette 的原值，default 档直接回原值
+            // 不能从 Application 取默认值：该层已经被上一次 Apply 覆盖。
+            var palette = new ResourceInclude((Uri?)null)
+            {
+                Source = new Uri($"avares://TipCL.App/Themes/Palette.{(isDark ? "Dark" : "Light")}.axaml"),
+            };
+            // 按目标明暗从原始色板恢复，避免自定义色/背景粘住旧主题。
             bool isDefaultColor = string.Equals(color, DefaultAccent, StringComparison.OrdinalIgnoreCase);
-            Color paper = ResColor(app, "C.Paper") ?? (isDark ? Color.FromRgb(30, 30, 30) : Colors.White);
+            Color paper = palette.TryGetResource("C.Paper", null, out var paperValue) && paperValue is Color c
+                ? c : (isDark ? Color.FromRgb(30, 30, 30) : Colors.White);
             if (isDefaultColor)
             {
                 foreach (string key in AccentKeys)
                 {
-                    var v = Res(app, key);
-                    if (v != null) app.Resources[key] = v;
+                    if (palette.TryGetResource(key, null, out var v)) app.Resources[key] = v;
                 }
             }
             else
             {
                 ApplyAccent(app.Resources, Parse(color), paper, isDark);
+            }
+
+            // 覆盖色板内的默认绿；已有控件的 DynamicResource 会收到同一个主色画刷。
+            foreach (string key in SliderAccentKeys)
+                app.Resources[key] = app.Resources["B.Accent"];
+
+            // 仍使用 Fluent 模板的控件（单选框、菜单等）也必须使用同一主色。
+            if (app.Resources["C.Accent"] is Color fluentAccent)
+            {
+                foreach (var style in app.Styles)
+                {
+                    if (style is not FluentTheme fluent) continue;
+                    var variant = isDark ? ThemeVariant.Dark : ThemeVariant.Light;
+                    if (!fluent.Palettes.TryGetValue(variant, out var colors))
+                        fluent.Palettes[variant] = colors = new ColorPaletteResources();
+                    colors.Accent = fluentAccent;
+                }
             }
 
             switch (bg)
@@ -84,8 +116,7 @@ public static class ThemeService
                 default:
                     foreach (string key in BackgroundKeys)
                     {
-                        var v = Res(app, key);
-                        if (v != null) app.Resources[key] = v;
+                        if (palette.TryGetResource(key, null, out var v)) app.Resources[key] = v;
                     }
                     break;
             }
@@ -116,7 +147,7 @@ public static class ThemeService
         app.Resources["B.PageWash"] = gradient;
     }
 
-    /// <summary>由 accent 派生 24 键（照 Windows 版 SettingsPage.Themes.ApplyAccent 逐行移植）。</summary>
+    /// <summary>由 accent 派生语义颜色；状态色保留其独立含义。</summary>
     private static void ApplyAccent(IDictionary<object, object?> d, Color accent, Color paper, bool dark)
     {
         Color strong = EnsureWhiteSurface(accent, 4.8);
@@ -125,6 +156,7 @@ public static class ThemeService
         Color lite = Mix(baseAccent, Colors.White, dark ? 0.28 : 0.3);
         Color soft = Mix(paper, baseAccent, dark ? 0.16 : 0.105);
         Color soft2 = Mix(paper, baseAccent, dark ? 0.24 : 0.165);
+        textHi = EnsureTextContrast(textHi, soft2, dark, 4.8);
 
         d["C.Accent"] = baseAccent;
         d["C.AccentStrong"] = strong;
@@ -140,7 +172,9 @@ public static class ThemeService
         d["B.AccentLite"] = new SolidColorBrush(lite);
         d["B.AccentSoft"] = new SolidColorBrush(soft);
         d["B.AccentSoft2"] = new SolidColorBrush(soft2);
-        d["B.OnAccent"] = new SolidColorBrush(Colors.White);
+        d["B.AccentBorder"] = new SolidColorBrush(Mix(paper, baseAccent, dark ? 0.35 : 0.25));
+        d["B.EditDropFill"] = new SolidColorBrush(soft);
+        d["B.OnAccent"] = new SolidColorBrush(ContrastForeground(baseAccent));
 
         Color glass = Mix(paper, baseAccent, dark ? 0.1 : 0.07);
         Color glassStrong = Mix(paper, baseAccent, dark ? 0.07 : 0.045);
@@ -158,7 +192,7 @@ public static class ThemeService
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
         };
-        banner.GradientStops.Add(new GradientStop(Mix(strong, Colors.White, 0.06), 0.0));
+        banner.GradientStops.Add(new GradientStop(EnsureWhiteSurface(Mix(strong, Colors.White, 0.06), 4.5), 0.0));
         banner.GradientStops.Add(new GradientStop(strong, 0.52));
         banner.GradientStops.Add(new GradientStop(Mix(strong, Colors.Black, 0.18), 1.0));
         d["B.BannerFill"] = banner;
@@ -169,7 +203,7 @@ public static class ThemeService
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
         };
-        logo.GradientStops.Add(new GradientStop(Mix(strong, Colors.White, 0.08), 0.0));
+        logo.GradientStops.Add(new GradientStop(EnsureWhiteSurface(Mix(strong, Colors.White, 0.08), 4.5), 0.0));
         logo.GradientStops.Add(new GradientStop(Mix(strong, Colors.Black, 0.16), 1.0));
         d["B.LogoFill"] = logo;
         d["B.OnLogo"] = new SolidColorBrush(Colors.White);
@@ -262,9 +296,4 @@ public static class ThemeService
             (byte)(a.G + (b.G - a.G) * t),
             (byte)(a.B + (b.B - a.B) * t));
 
-    private static Color? ResColor(Application app, string key)
-        => app.TryGetResource(key, null, out var v) && v is Color c ? c : null;
-
-    private static object? Res(Application app, string key)
-        => app.TryGetResource(key, null, out var v) ? v : null;
 }

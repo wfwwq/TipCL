@@ -98,27 +98,10 @@ public interface IPluginHostApiHost
 public sealed class PluginHostApi
 {
 	/// <summary>launcher.call 唯一允许的方法集（其余一律 unsupported_method）。</summary>
-	public static readonly string[] LauncherMethods =
-	{
-		"list_instances", "get_instance", "create_instance", "delete_instance",
-		"launch_game", "list_versions", "scan_official_versions", "list_loader_versions", "mods_list",
-		"extension_capabilities",
-	};
+    public static readonly string[] LauncherMethods = PluginLauncherCatalog.Parameters.Keys.ToArray();
+    private static readonly Dictionary<string, string[]> LauncherParams = PluginLauncherCatalog.Parameters;
 
-	/// <summary>每个方法的位置参数顺序（名 → 顺序），供 ctx.launcher.call(m, [a, b]) 用。</summary>
-	private static readonly Dictionary<string, string[]> LauncherParams = new Dictionary<string, string[]>(StringComparer.Ordinal)
-	{
-		["list_instances"] = Array.Empty<string>(),
-		["extension_capabilities"] = Array.Empty<string>(),
-		["get_instance"] = new[] { "name" },
-		["create_instance"] = new[] { "name" },
-		["delete_instance"] = new[] { "name" },
-		["launch_game"] = new[] { "instance", "version" },
-		["list_versions"] = new[] { "instance" },
-		["scan_official_versions"] = Array.Empty<string>(),
-		["list_loader_versions"] = new[] { "mc_version", "loader" },
-		["mods_list"] = new[] { "instance", "version" },
-	};
+    private readonly Dictionary<string, string> _ownedTasks = new(StringComparer.Ordinal);
 
 	private readonly IPluginHostApiHost _host;
 
@@ -176,7 +159,7 @@ public sealed class PluginHostApi
 
 	public static bool IsLauncherMethod(string method)
 	{
-		return method != null && Array.IndexOf(LauncherMethods, method) >= 0;
+		return PluginLauncherCatalog.Supports(method);
 	}
 
 	/// <summary>
@@ -188,7 +171,10 @@ public sealed class PluginHostApi
 		prm ??= new PyDict();
 		switch (method)
 		{
-			case "launcher.call":
+			case "host.capabilities":
+                _host.RequireManifest(plugin);
+                return PluginLauncherCatalog.Capabilities();
+            case "launcher.call":
 				return LauncherCall(plugin, prm);
 
 			case "events.subscribe":
@@ -561,7 +547,26 @@ public sealed class PluginHostApi
 			throw new PluginRpcException("unsupported_method", "Linux 版还没有接上启动器方法：" + method);
 		}
 		PyDict args = MergeArgs(method, prm);
-		return backend.Call(method, args);
+		PluginLauncherCatalog.Validate(method, args);
+        if (method is "cancel_task" or "wait_task")
+        {
+            lock (_ownedTasks)
+                if (!_ownedTasks.TryGetValue(Py.S(args.Get("task_id")), out var owner) || owner != plugin)
+                    throw PluginRpcException.Denied(plugin, "task_owner");
+        }
+        if (PluginLauncherCatalog.Writes(method) && Ui?.Confirm(plugin,
+            PyDict.Of("title", I18nCore.Tr("写操作确认"), "text", plugin + " · " + method + "\n" + PyJson.Dumps(args))) != true)
+            throw PluginRpcException.Denied(plugin, "user_confirmation");
+        object result = backend.Call(method, args);
+        if (PluginLauncherCatalog.IsTaskSource(method) && result is string taskId && taskId.Length > 0)
+        {
+            lock (_ownedTasks)
+            {
+                if (_ownedTasks.Count >= 1024) _ownedTasks.Remove(_ownedTasks.Keys.First());
+                _ownedTasks[taskId] = plugin;
+            }
+        }
+        return PluginLauncherCatalog.PublicResult(method, result);
 	}
 
 	/// <summary>

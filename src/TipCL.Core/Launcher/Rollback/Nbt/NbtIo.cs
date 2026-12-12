@@ -27,14 +27,37 @@ public static class NbtIo
         return Read(data, offset, data.Length - offset);
     }
 
-    /// <summary>把流的剩余内容当作一棵 NBT 树读（会先整体读入内存，长度校验才可靠）。</summary>
+    /// <summary>
+    /// 解压/读入的总量上限（64 MiB）：区块、外置 .mcc、level.dat 都远小于它。
+    /// 超过就当坏数据（防 zip 炸弹把进程撑爆），调用方按「坏区块」处理。
+    /// </summary>
+    public const int MaxDecodedBytes = 64 << 20;
+
+    /// <summary>把流的剩余内容当作一棵 NBT 树读（会先整体读入内存，长度校验才可靠；总量不超过 <see cref="MaxDecodedBytes"/>）。</summary>
     public static NbtTag Read(Stream stream)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+        byte[] data = ReadAllCapped(stream, MaxDecodedBytes);
+        return Read(data, 0, data.Length);
+    }
+
+    /// <summary>读完流（通常是解压流），超过 <paramref name="max"/> 字节抛 InvalidDataException。</summary>
+    public static byte[] ReadAllCapped(Stream stream, int max)
     {
         if (stream == null) throw new ArgumentNullException(nameof(stream));
         using (MemoryStream ms = new MemoryStream())
         {
-            stream.CopyTo(ms);
-            return Read(ms.GetBuffer(), 0, checked((int)ms.Length));
+            byte[] buffer = new byte[81920];
+            long total = 0;
+            while (true)
+            {
+                int n = stream.Read(buffer, 0, buffer.Length);
+                if (n <= 0) break;
+                total += n;
+                if (total > max) throw new InvalidDataException("解压后数据超过 " + (max >> 20) + " MiB 上限，按坏数据处理"); // i18n:ignore(日志)
+                ms.Write(buffer, 0, n);
+            }
+            return ms.ToArray();
         }
     }
 
@@ -68,9 +91,11 @@ public static class NbtIo
         {
             throw new ArgumentException("NBT 根标签必须是 Compound(10)", nameof(root));
         }
-        stream.WriteByte((byte)NbtTagType.Compound);
-        WriteString(stream, "");
-        WriteCompoundPayload(stream, compound, 0);
+        Writer w = new Writer(stream);
+        w.U8((byte)NbtTagType.Compound);
+        w.Str("");
+        w.CompoundPayload(compound, 0);
+        w.Flush();
     }
 
     /// <summary>读 gzip 压缩的 NBT（level.dat）。</summary>
@@ -101,11 +126,7 @@ public static class NbtIo
     public static NbtTag ReadZlib(byte[] data)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
-        using (MemoryStream input = new MemoryStream(data, false))
-        using (ZLibStream zl = new ZLibStream(input, CompressionMode.Decompress))
-        {
-            return Read(zl);
-        }
+        return Read(ZlibChunk.Decompress(data, 0, data.Length));
     }
 
     /// <summary>写成 zlib 压缩的 NBT。</summary>
@@ -138,7 +159,7 @@ public static class NbtIo
 
         private void Need(int n)
         {
-            if (n < 0 || _p + n > _end) throw new InvalidDataException("NBT 越界");
+            if (n < 0 || (long)_p + n > _end) throw new InvalidDataException("NBT 越界");
         }
 
         public byte U8()
@@ -237,6 +258,8 @@ public static class NbtIo
                     {
                         throw new InvalidDataException("非空 List 的元素类型不能是 End");
                     }
+                    // every element takes at least 1 byte: reject absurd counts before allocating
+                    if (n > _end - _p) throw new InvalidDataException("NBT List length exceeds data");
                     NbtList list = new NbtList(et);
                     for (int i = 0; i < n; i++)
                     {
@@ -280,120 +303,192 @@ public static class NbtIo
 
     // ————— 写 —————
 
-    private static void WriteCompoundPayload(Stream s, NbtCompound c, int depth)
+    /// <summary>
+    /// 写端：先写进自己的 8 KiB 缓冲，满了再一次性交给流。基本值不再逐个分配数组、也不逐个调流，
+    /// 字符串直接编码进缓冲（net48 下 Stream.Write(Span) 是垃片，每次都会 new 数组）。
+    /// </summary>
+    private sealed class Writer
     {
-        if (depth > MaxDepth) throw new InvalidDataException("NBT 嵌套过深");
-        foreach (KeyValuePair<string, NbtTag> kv in c)
-        {
-            NbtTag tag = kv.Value ?? throw new InvalidDataException("NBT 键 " + kv.Key + " 的值为 null");
-            s.WriteByte((byte)tag.Type);
-            WriteString(s, kv.Key);
-            WritePayload(s, tag, depth + 1);
-        }
-        s.WriteByte(0);
-    }
+        private const int Capacity = 8192;
+        private readonly Stream _s;
+        private readonly byte[] _buf = new byte[Capacity];
+        private int _n;
 
-    private static void WritePayload(Stream s, NbtTag tag, int depth)
-    {
-        if (depth > MaxDepth) throw new InvalidDataException("NBT 嵌套过深");
-        Span<byte> buf = stackalloc byte[8];
-        switch (tag.Type)
+        public Writer(Stream s)
         {
-            case NbtTagType.Byte:
-                s.WriteByte((byte)(sbyte)((NbtByte)tag).Value);
-                break;
-            case NbtTagType.Short:
-                BinaryPrimitives.WriteInt16BigEndian(buf, ((NbtShort)tag).Value);
-                s.Write(buf.Slice(0, 2));
-                break;
-            case NbtTagType.Int:
-                BinaryPrimitives.WriteInt32BigEndian(buf, ((NbtInt)tag).Value);
-                s.Write(buf.Slice(0, 4));
-                break;
-            case NbtTagType.Long:
-                BinaryPrimitives.WriteInt64BigEndian(buf, ((NbtLong)tag).Value);
-                s.Write(buf.Slice(0, 8));
-                break;
-            case NbtTagType.Float:
-                BinaryPrimitives.WriteInt32BigEndian(buf, BitConverter.SingleToInt32Bits(((NbtFloat)tag).Value));
-                s.Write(buf.Slice(0, 4));
-                break;
-            case NbtTagType.Double:
-                BinaryPrimitives.WriteInt64BigEndian(buf, BitConverter.DoubleToInt64Bits(((NbtDouble)tag).Value));
-                s.Write(buf.Slice(0, 8));
-                break;
-            case NbtTagType.ByteArray:
+            _s = s;
+        }
+
+        public void Flush()
+        {
+            if (_n > 0) _s.Write(_buf, 0, _n);
+            _n = 0;
+        }
+
+        private void Ensure(int count)
+        {
+            if (_n + count > Capacity) Flush();
+        }
+
+        public void U8(byte v)
+        {
+            Ensure(1);
+            _buf[_n++] = v;
+        }
+
+        public void I16(short v)
+        {
+            Ensure(2);
+            _buf[_n++] = (byte)(v >> 8);
+            _buf[_n++] = (byte)v;
+        }
+
+        public void I32(int v)
+        {
+            Ensure(4);
+            _buf[_n++] = (byte)(v >> 24);
+            _buf[_n++] = (byte)(v >> 16);
+            _buf[_n++] = (byte)(v >> 8);
+            _buf[_n++] = (byte)v;
+        }
+
+        public void I64(long v)
+        {
+            I32((int)(v >> 32));
+            I32((int)v);
+        }
+
+        public void Bytes(byte[] a)
+        {
+            if (a.Length <= Capacity - _n)
             {
-                byte[] a = ((NbtByteArray)tag).Value;
-                BinaryPrimitives.WriteInt32BigEndian(buf, a.Length);
-                s.Write(buf.Slice(0, 4));
-                s.Write(a, 0, a.Length);
-                break;
+                Buffer.BlockCopy(a, 0, _buf, _n, a.Length);
+                _n += a.Length;
+                return;
             }
-            case NbtTagType.String:
-                WriteString(s, ((NbtString)tag).Value);
-                break;
-            case NbtTagType.List:
+            Flush();
+            _s.Write(a, 0, a.Length);
+        }
+
+        /// <summary>Java DataOutput.writeUTF 的 Modified UTF-8：U+0000 写 C0 80，增补平面按代理对各写 3 字节。</summary>
+        public void Str(string value)
+        {
+            value ??= "";
+            int len = 0;
+            foreach (char c in value)
             {
-                NbtList list = (NbtList)tag;
-                s.WriteByte((byte)list.ElementType);
-                BinaryPrimitives.WriteInt32BigEndian(buf, list.Items.Count);
-                s.Write(buf.Slice(0, 4));
-                for (int i = 0; i < list.Items.Count; i++)
+                len += c >= 0x0001 && c <= 0x007F ? 1 : c <= 0x07FF ? 2 : 3;
+            }
+            if (len > ushort.MaxValue)
+            {
+                throw new InvalidDataException("NBT 字符串超过 65535 字节（" + len + "）");
+            }
+            I16((short)(ushort)len);
+            foreach (char c in value)
+            {
+                Ensure(3);
+                if (c >= 0x0001 && c <= 0x007F)
                 {
-                    NbtTag item = list.Items[i];
-                    if (item == null) throw new InvalidDataException("NBT List 元素为 null");
-                    if (item.Type != list.ElementType)
+                    _buf[_n++] = (byte)c;
+                }
+                else if (c <= 0x07FF)
+                {
+                    _buf[_n++] = (byte)(0xC0 | ((c >> 6) & 0x1F));
+                    _buf[_n++] = (byte)(0x80 | (c & 0x3F));
+                }
+                else
+                {
+                    _buf[_n++] = (byte)(0xE0 | ((c >> 12) & 0x0F));
+                    _buf[_n++] = (byte)(0x80 | ((c >> 6) & 0x3F));
+                    _buf[_n++] = (byte)(0x80 | (c & 0x3F));
+                }
+            }
+        }
+
+        public void CompoundPayload(NbtCompound c, int depth)
+        {
+            if (depth > MaxDepth) throw new InvalidDataException("NBT 嵌套过深");
+            foreach (KeyValuePair<string, NbtTag> kv in c)
+            {
+                NbtTag tag = kv.Value ?? throw new InvalidDataException("NBT 键 " + kv.Key + " 的值为 null");
+                U8((byte)tag.Type);
+                Str(kv.Key);
+                Payload(tag, depth + 1);
+            }
+            U8(0);
+        }
+
+        private void Payload(NbtTag tag, int depth)
+        {
+            if (depth > MaxDepth) throw new InvalidDataException("NBT 嵌套过深");
+            switch (tag.Type)
+            {
+                case NbtTagType.Byte:
+                    U8((byte)((NbtByte)tag).Value);
+                    break;
+                case NbtTagType.Short:
+                    I16(((NbtShort)tag).Value);
+                    break;
+                case NbtTagType.Int:
+                    I32(((NbtInt)tag).Value);
+                    break;
+                case NbtTagType.Long:
+                    I64(((NbtLong)tag).Value);
+                    break;
+                case NbtTagType.Float:
+                    I32(BitConverter.SingleToInt32Bits(((NbtFloat)tag).Value));
+                    break;
+                case NbtTagType.Double:
+                    I64(BitConverter.DoubleToInt64Bits(((NbtDouble)tag).Value));
+                    break;
+                case NbtTagType.ByteArray:
+                {
+                    byte[] a = ((NbtByteArray)tag).Value;
+                    I32(a.Length);
+                    Bytes(a);
+                    break;
+                }
+                case NbtTagType.String:
+                    Str(((NbtString)tag).Value);
+                    break;
+                case NbtTagType.List:
+                {
+                    NbtList list = (NbtList)tag;
+                    U8((byte)list.ElementType);
+                    I32(list.Items.Count);
+                    for (int i = 0; i < list.Items.Count; i++)
                     {
-                        throw new InvalidDataException("NBT List 元素类型不一致：声明 " + list.ElementType + "，实际 " + item.Type);
+                        NbtTag item = list.Items[i];
+                        if (item == null) throw new InvalidDataException("NBT List 元素为 null");
+                        if (item.Type != list.ElementType)
+                        {
+                            throw new InvalidDataException("NBT List 元素类型不一致：声明 " + list.ElementType + "，实际 " + item.Type);
+                        }
+                        Payload(item, depth + 1);
                     }
-                    WritePayload(s, item, depth + 1);
+                    break;
                 }
-                break;
-            }
-            case NbtTagType.Compound:
-                WriteCompoundPayload(s, (NbtCompound)tag, depth);
-                break;
-            case NbtTagType.IntArray:
-            {
-                int[] a = ((NbtIntArray)tag).Value;
-                BinaryPrimitives.WriteInt32BigEndian(buf, a.Length);
-                s.Write(buf.Slice(0, 4));
-                for (int i = 0; i < a.Length; i++)
+                case NbtTagType.Compound:
+                    CompoundPayload((NbtCompound)tag, depth);
+                    break;
+                case NbtTagType.IntArray:
                 {
-                    BinaryPrimitives.WriteInt32BigEndian(buf, a[i]);
-                    s.Write(buf.Slice(0, 4));
+                    int[] a = ((NbtIntArray)tag).Value;
+                    I32(a.Length);
+                    for (int i = 0; i < a.Length; i++) I32(a[i]);
+                    break;
                 }
-                break;
-            }
-            case NbtTagType.LongArray:
-            {
-                long[] a = ((NbtLongArray)tag).Value;
-                BinaryPrimitives.WriteInt32BigEndian(buf, a.Length);
-                s.Write(buf.Slice(0, 4));
-                for (int i = 0; i < a.Length; i++)
+                case NbtTagType.LongArray:
                 {
-                    BinaryPrimitives.WriteInt64BigEndian(buf, a[i]);
-                    s.Write(buf.Slice(0, 8));
+                    long[] a = ((NbtLongArray)tag).Value;
+                    I32(a.Length);
+                    for (int i = 0; i < a.Length; i++) I64(a[i]);
+                    break;
                 }
-                break;
+                default:
+                    throw new InvalidDataException("未知 NBT 类型 " + tag.Type);
             }
-            default:
-                throw new InvalidDataException("未知 NBT 类型 " + tag.Type);
         }
-    }
-
-    private static void WriteString(Stream s, string value)
-    {
-        byte[] bytes = ModifiedUtf8.Encode(value ?? "");
-        if (bytes.Length > ushort.MaxValue)
-        {
-            throw new InvalidDataException("NBT 字符串超过 65535 字节（" + bytes.Length + "）");
-        }
-        Span<byte> buf = stackalloc byte[2];
-        BinaryPrimitives.WriteUInt16BigEndian(buf, (ushort)bytes.Length);
-        s.Write(buf);
-        s.Write(bytes, 0, bytes.Length);
     }
 
     /// <summary>Java DataInput.readUTF / DataOutput.writeUTF 的 Modified UTF-8。</summary>
@@ -439,32 +534,6 @@ public static class NbtIo
                 }
             }
             return new string(chars, 0, n);
-        }
-
-        public static byte[] Encode(string s)
-        {
-            using (MemoryStream ms = new MemoryStream(s.Length * 3))
-            {
-                foreach (char c in s)
-                {
-                    if (c >= 0x0001 && c <= 0x007F)
-                    {
-                        ms.WriteByte((byte)c);
-                    }
-                    else if (c <= 0x07FF)
-                    {
-                        ms.WriteByte((byte)(0xC0 | ((c >> 6) & 0x1F)));
-                        ms.WriteByte((byte)(0x80 | (c & 0x3F)));
-                    }
-                    else
-                    {
-                        ms.WriteByte((byte)(0xE0 | ((c >> 12) & 0x0F)));
-                        ms.WriteByte((byte)(0x80 | ((c >> 6) & 0x3F)));
-                        ms.WriteByte((byte)(0x80 | (c & 0x3F)));
-                    }
-                }
-                return ms.ToArray();
-            }
         }
     }
 }

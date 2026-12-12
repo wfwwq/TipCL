@@ -164,6 +164,8 @@ export interface ToolDefinition<A = any, V = any> {
   /** default 30 min on the TipCL side */
   timeoutMs?: number;
   label?: string;
+  sideEffect?: 'none' | 'read' | 'network' | 'write_local' | 'delete' | 'launch';
+  affectedPaths?: string[];
   /** turn the returned value into content parts (DSH `output.render`) */
   output?: { schema?: any; render?: (args: A, value: V) => ContentPart[] | Promise<ContentPart[]> };
   /** string → text; `{content, isError}` → used as is; anything else → JSON text (unless output.render) */
@@ -252,6 +254,9 @@ export interface PluginContext {
   effect(setup: () => void | Dispose | { dispose(): void }, label?: string): Dispose;
   /** Ask TipCL to unload and reload this plugin (`plugin.reload`). */
   reload(): Promise<void>;
+  capabilities(): Promise<{ sdkVersion: string; launcherMethods: string[]; nativeDotnetUi: boolean;
+    hostModes: string[]; migration: boolean; crossProcessServices: boolean;
+    lockedNpm: boolean; explicitEnable: boolean; confirmWrites: boolean }>;
   logger: { debug(...a: any[]): void; info(...a: any[]): void; warn(...a: any[]): void; error(...a: any[]): void };
   get(name: 'llm'): LlmService;
   get(name: 'credentials'): CredentialsService;

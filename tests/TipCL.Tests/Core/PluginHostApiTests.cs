@@ -269,6 +269,61 @@ public class PluginHostApiTests
 
 	// ───────────────────────────── launcher.call ─────────────────────────────
 
+    [Fact]
+    public void SdkAdvertisesOnlyWiredCallsWithoutGrantingThem()
+    {
+        using var rig = new Rig();
+        var info = Assert.IsType<PyDict>(rig.Api.Handle(rig.Plugin, "host.capabilities", new PyDict()));
+        Assert.Equal("2.0", info.Get("sdkVersion"));
+        Assert.False(Py.Truthy(info.Get("migration")));
+        var methods = Py.ListOr(info.Get("launcherMethods"));
+        Assert.Contains("extension_capabilities", methods);
+        Assert.Contains("list_saves", methods);
+        Assert.DoesNotContain("get_settings", methods);
+        Assert.Equal("permission_denied", CodeOf(() => rig.Api.Handle(rig.Plugin, "launcher.call", PyDict.Of("method", "list_saves"))));
+        Assert.Empty(rig.Launcher.Calls);
+    }
+
+    [Fact]
+    public void SdkRejectsSecretAndCommandFieldsBeforeReachingLauncher()
+    {
+        using var rig = new Rig(PluginPermissions.Launcher);
+        void Reject(string method, PyDict args)
+        {
+            Assert.Equal("invalid_args", CodeOf(() =>
+                rig.Api.Handle(rig.Plugin, "launcher.call", PyDict.Of("method", method, "kwargs", args))));
+        }
+        Reject("get_setting", PyDict.Of("key", "ai_api_key"));
+        Reject("save_version_settings", PyDict.Of("version", "1.20", "data", PyDict.Of("pre_launch", "unsupported")));
+        Reject("install_mod", PyDict.Of("name", "project", "extra", PyDict.Of("path", "unsupported")));
+        Reject("delete_mod", PyDict.Of("filename", "../other.jar"));
+        Assert.Empty(rig.Launcher.Calls);
+        Assert.Empty(rig.Ui.Confirms);
+        rig.Launcher.Answer = (_, _) => PyDict.Of("hidden", false, "login_account", "not-public");
+        var row = Assert.IsType<PyDict>(rig.Api.Handle(rig.Plugin, "launcher.call",
+            PyDict.Of("method", "get_version_settings", "args", Py.L("game", "1.20"))));
+        Assert.True(row.ContainsKey("hidden"));
+        Assert.False(row.ContainsKey("login_account"));
+    }
+
+    [Fact]
+    public void SdkAsksForEachWriteAndCanOnlyManageItsOwnTask()
+    {
+        using var rig = new Rig(PluginPermissions.Launcher);
+        PyDict request = PyDict.Of("method", "backup_save", "args", Py.L("game", "world", "1.20"));
+        rig.Ui.ConfirmAnswer = false;
+        Assert.Equal("permission_denied", CodeOf(() => rig.Api.Handle(rig.Plugin, "launcher.call", request)));
+        Assert.Empty(rig.Launcher.Calls);
+        rig.Ui.ConfirmAnswer = true;
+        rig.Launcher.Answer = (_, _) => "own-task";
+        Assert.Equal("own-task", rig.Api.Handle(rig.Plugin, "launcher.call", request));
+        var other = PyDict.Of("method", "cancel_task", "args", Py.L("unrelated"));
+        Assert.Equal("permission_denied", CodeOf(() => rig.Api.Handle(rig.Plugin, "launcher.call", other)));
+        rig.Api.Handle(rig.Plugin, "launcher.call", PyDict.Of("method", "cancel_task", "args", Py.L("own-task")));
+        Assert.Equal(2, rig.Launcher.Calls.Count);
+        Assert.Equal(3, rig.Ui.Confirms.Count);
+    }
+
 	[Fact]
 	public void LauncherCallRoutesWhitelistedMethods()
 	{

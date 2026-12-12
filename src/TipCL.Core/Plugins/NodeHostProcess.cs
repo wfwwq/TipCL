@@ -24,6 +24,24 @@ public sealed class NodeHostProcess : IDisposable
 	private Thread _errThread;
 
 	private int _exitedFlag;
+    private Timer _heartbeat;
+    private int _checkingHeartbeat;
+
+    public void EnableHeartbeat()
+    {
+        _heartbeat?.Dispose();
+        _heartbeat = new Timer(_ => {
+            if (!Running || Interlocked.Exchange(ref _checkingHeartbeat, 1) != 0) return;
+            try { Peer.Request("host.ping", new PyDict(), TimeSpan.FromSeconds(5)); }
+            catch
+            {
+                try { OnStderr?.Invoke("host", "宿主心跳超时，正在终止无响应进程"); } catch { }
+                Kill();
+            }
+            finally { Interlocked.Exchange(ref _checkingHeartbeat, 0); }
+        }, null, 10000, 10000);
+    }
+
 
 	public JsonRpcPeer Peer { get; private set; }
 
@@ -91,6 +109,14 @@ public sealed class NodeHostProcess : IDisposable
 			StandardInputEncoding = new UTF8Encoding(false),
 			WorkingDirectory = cwd ?? Path.GetDirectoryName(HostScript)
 		};
+		// Never pass launcher-only credentials, runtime preloads or package
+		// manager configuration through to a community code process.
+		var inherited = new Dictionary<string, string>();
+		foreach (string name in new[] { "PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR",
+			"APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" })
+			if (psi.Environment.TryGetValue(name, out var value)) inherited[name] = value;
+		psi.Environment.Clear();
+		foreach (var pair in inherited) psi.Environment[pair.Key] = pair.Value;
 		if (EnableSourceMaps)
 		{
 			psi.ArgumentList.Add("--enable-source-maps");
@@ -188,6 +214,7 @@ public sealed class NodeHostProcess : IDisposable
 
 	private void FireExit()
 	{
+        _heartbeat?.Dispose();
 		if (Interlocked.Exchange(ref _exitedFlag, 1) != 0)
 		{
 			return;
@@ -222,6 +249,7 @@ public sealed class NodeHostProcess : IDisposable
 	/// <summary>优雅退出：发 host.shutdown（宿主卸载全部扩展后退出），超时就杀。</summary>
 	public void Shutdown(TimeSpan timeout)
 	{
+        _heartbeat?.Dispose();
 		if (!Running)
 		{
 			return;

@@ -112,6 +112,8 @@ public static class Instances
 				list.Add(text);
 			}
 		}
+		foreach (string external in ExternalInstances.Names())
+			if (!list.Contains(external)) list.Add(external);
 		return list;
 	}
 
@@ -140,6 +142,7 @@ public static class Instances
 		{
 			return "";
 		}
+		if (ExternalInstances.Find(text) != null) return text;
 		if (SingleRootMode() && !LocalFs.IsFile(PPath.Join(RootDir(), text, ".instance.json")))
 		{
 			return "";
@@ -201,7 +204,9 @@ public static class Instances
 		return text2;
 	}
 
-	public static string GetInstancePath(object name)
+	public static string GetInstancePath(object name) => GetInstancePath(name, ExternalInstances.Find(name));
+
+	internal static string GetInstancePath(object name, PyDict external)
 	{
 		PPath pPath = new PPath(Config.CONFIG.instances_dir).Resolve();
 		if (!Py.Truthy(name) || Py.Str(name) == pPath.Name)
@@ -213,6 +218,7 @@ public static class Instances
 		{
 			throw new InstanceError(Py.Fmt("非法实例名: {0!r}", name));
 		}
+		if (external != null) return Py.S(external.Get("root"));
 		PPath pPath2 = (pPath / text).Resolve();
 		if (!pPath2.Parent.Equals(pPath))
 		{

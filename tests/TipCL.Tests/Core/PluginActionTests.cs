@@ -53,6 +53,7 @@ public class PluginActionTests
 				(string.IsNullOrEmpty(contributes) ? "" : ",\"contributes\":" + contributes) + "}");
 			File.WriteAllText(Path.Combine(dir, "package.json"), "{\"name\":\"" + id + "\",\"version\":\"1.0.0\"}");
 			File.WriteAllText(Path.Combine(dir, "main.js"), mainJs);
+            new PluginStateStore(Dirs.StateFile).Update(id, r => r.Enabled = true);
 		}
 
 		public void Dispose()
@@ -262,7 +263,7 @@ public class PluginActionTests
 		string withUi = "manifest-ok";
 		string noUi = "manifest-noui";
 		env.Install(withUi, "\"ui\"", "{\"actions\":[{\"id\":\"open\",\"slot\":\"saves.world.row\",\"label\":\"时光机（插件）\",\"order\":5}]}");
-		env.Install(noUi, "[]", "{\"actions\":[{\"id\":\"open\",\"slot\":\"saves.world.row\",\"label\":\"没有权限\"}]}");
+		env.Install(noUi, "", "{\"actions\":[{\"id\":\"open\",\"slot\":\"saves.world.row\",\"label\":\"没有权限\"}]}");
 		using PluginHost host = new PluginHost(env.Dirs, "1.3.0");
 
 		List<PyDict> rows = host.ActionsForSlot(PluginActions.SavesWorldRow);

@@ -16,10 +16,15 @@
 //     「跨 long」写法。
 //   * 值 = 该列最高方块的 Y − minY + 1，0 表示整列没有方块；minY 取区块的 yPos×16
 //     （26.3 主世界 −64）。列序 index = x + z×16。
-//   * 判定：WORLD_SURFACE = 非空气；MOTION_BLOCKING = 挡运动或是流体（水/岩浆，vanilla
-//     的 `blocksMotion() || !fluidState.isEmpty()`，实测水算挡路）；NO_LEAVES 再排除
-//     *_leaves；OCEAN_FLOOR = 挡运动且不是流体。方块形状只能按名字近似，口径与已知
-//     误差（列顶 ±1 格）见 BlockShapes.cs。
+//   * 判定：WORLD_SURFACE = 非空气；MOTION_BLOCKING = 挡运动或「流体状态非空」（vanilla 的
+//     `blocksMotion() || !fluidState.isEmpty()`：水/岩浆本身、waterlogged=true 的含水方块、海带/海草/
+//     气泡柱都算）；NO_LEAVES 再排除 *_leaves（含水树叶也排除）；OCEAN_FLOOR = 只看挡运动。方块形状只能
+//     按名字近似，口径与已知误差（列顶 ±1 格）见 BlockShapes.cs。
+//   * 为什么重算而不是删掉高度图让游戏补：原版加载时确实会对缺失的类型调用 Heightmap.primeHeightmaps
+//     重算，但这依赖各版本 ChunkSerializer/SerializableChunkData 的实现细节，手头没有逐版本核对过的依据，
+//     且客户端在区块发包前就要用到它；按名字重算在真实存档上逐列比对只差陈旧值（见下），风险更小。
+//     1.13–1.17 只覆盖已有的键（见 LegacyChunkCodec.PostWrite）。
+//   * 写回的流体（及区块内被拆掉一侧的邻格流体）安排 fluid_ticks，否则水要等方块更新才流动。
 //
 // 实测口径（96 个真实 full 区块、24576 列，DataVersion 3955/5023）：重算值与游戏写的高度图
 // 只有 1 列不同；那一列方块是 y=-60 的空气而存档高度图写 5（旧回滚留下的陈旧值），
@@ -58,10 +63,140 @@ public static class ChunkPostWrite
         {
             // 1.17 及更早：光照/高度图的键和打包方式都不同，交给旧格式修补
             LegacyChunkCodec.PostWrite(chunk);
-            return;
         }
-        ClearLight(chunk.Root);
-        RecomputeHeightmaps(chunk);
+        else
+        {
+            ClearLight(chunk.Root);
+            RecomputeHeightmaps(chunk);
+        }
+        ScheduleFluidTicks(chunk);
+    }
+
+    /// <summary>
+    /// 1.13+ 状态的四种高度图列顶（世界 Y；int.MinValue = 整列没有）。判定与原版 Heightmap.Types 一致：
+    /// WORLD_SURFACE = 非空气；MOTION_BLOCKING = 挡运动 || 流体状态非空（含水方块、海带/海草/气泡柱都算）；
+    /// NO_LEAVES 再排除树叶（含水树叶也排除）；OCEAN_FLOOR = 只看挡运动。
+    /// </summary>
+    internal static void ComputeColumns(DecodedChunk chunk, int[] surface, int[] motion, int[] noLeaves, int[] oceanFloor)
+    {
+        BlockStateTable table = chunk.Table ?? BlockStateTable.Shared;
+        foreach (SectionData section in chunk.Sections.Values)
+        {
+            int baseY = section.Y * 16;
+            int[] ids = section.PaletteIds;
+            // 每个 palette 项一次性算好标志位：1=非空气 2=挡运动 4=流体 8=树叶
+            byte[] flags = new byte[ids.Length];
+            for (int p = 0; p < ids.Length; p++)
+            {
+                string state = table.Get(ids[p]);
+                string name = table.NameOf(ids[p]);
+                if (BlockShapes.IsAir(name)) continue;
+                int f = 1;
+                if (BlockShapes.BlocksMotion(name)) f |= 2;
+                if (BlockShapes.HasFluid(state)) f |= 4;
+                if (BlockShapes.IsLeaves(name)) f |= 8;
+                flags[p] = (byte)f;
+            }
+            int count = Math.Min(4096, section.Blocks.Length);
+            for (int i = 0; i < count; i++)
+            {
+                int pi = section.Blocks[i];
+                if (pi >= flags.Length) continue;
+                int f = flags[pi];
+                if (f == 0) continue;
+
+                int col = (i & 15) + (((i >> 4) & 15) << 4);
+                int y = baseY + (i >> 8);
+                if (y > surface[col]) surface[col] = y;
+                if ((f & 6) == 0) continue;
+                if (y > motion[col]) motion[col] = y;
+                if ((f & 8) == 0 && y > noLeaves[col]) noLeaves[col] = y;
+                if ((f & 2) != 0 && y > oceanFloor[col]) oceanFloor[col] = y;
+            }
+        }
+    }
+
+    // ————— 流体刻 —————
+
+    /// <summary>
+    /// 写回的格子（及其区块内的 6 个邻格）里有流体，就给它安排一个流体刻，否则回滚出来的水/岩浆
+    /// 要等旁边有方块更新才会流动（典型：回滚拆掉的堤坝，水面悬在半空）。键名按格式：
+    /// 1.18+ 根级 fluid_ticks、1.13–1.17 Level.LiquidTicks、1.12 及更早 Level.TileTicks（流动水/岩浆方块刻）。
+    /// 相邻区块里的流体不在这里处理（不改动没写回的区块）。返回新加的刻数。
+    /// </summary>
+    public static int ScheduleFluidTicks(DecodedChunk chunk)
+    {
+        if (chunk == null) throw new ArgumentNullException(nameof(chunk));
+        if (chunk.WrittenCount == 0) return 0;
+        List<(int X, int Y, int Z)> cells = new List<(int X, int Y, int Z)>();
+        int[] dx = { 0, 1, -1, 0, 0, 0, 0 };
+        int[] dy = { 0, 0, 0, 1, -1, 0, 0 };
+        int[] dz = { 0, 0, 0, 0, 0, 1, -1 };
+        foreach ((int X, int Y, int Z) w in chunk.WrittenPositions())
+        {
+            for (int k = 0; k < dx.Length; k++) cells.Add((w.X + dx[k], w.Y + dy[k], w.Z + dz[k]));
+        }
+        return ScheduleFluidTicksAt(chunk, cells);
+    }
+
+    /// <summary>
+    /// 给区块内指定格子（区块内 x/z 0..15、绝对 y；越界的忽略）里的流体安排流体刻，已经有刻的格子不重复加。
+    /// 给「写回格贴着区块边、邻格在相邻区块」用：调用方算出相邻区块里贴边的那些格子传进来。返回新加的刻数。
+    /// </summary>
+    public static int ScheduleFluidTicksAt(DecodedChunk chunk, IEnumerable<(int X, int Y, int Z)> cells)
+    {
+        if (chunk == null) throw new ArgumentNullException(nameof(chunk));
+        if (cells == null) throw new ArgumentNullException(nameof(cells));
+        NbtCompound holder = chunk.Format == ChunkFormat.Modern ? chunk.Root : chunk.Root.GetCompound("Level") ?? chunk.Root;
+        if (holder.Get("xPos") is not NbtInt xPos || holder.Get("zPos") is not NbtInt zPos) return 0;
+        BlockStateTable table = chunk.Table ?? BlockStateTable.Shared;
+        string key = chunk.Format switch
+        {
+            ChunkFormat.Modern => "fluid_ticks",
+            ChunkFormat.Flattened => "LiquidTicks",
+            _ => "TileTicks",
+        };
+        // 1.7 及更早的 TileTicks.i 是数字 ID（1.8 起两种都认）；没有 DataVersion 的旧档按数字写。
+        bool numericId = chunk.Format == ChunkFormat.Numeric && chunk.DataVersion == 0;
+
+        HashSet<long> seen = new HashSet<long>();
+        List<(int X, int Y, int Z, string Id)> ticks = new List<(int X, int Y, int Z, string Id)>();
+        foreach ((int x, int y, int z) in cells)
+        {
+            if (x < 0 || x > 15 || z < 0 || z > 15) continue;
+            if (!chunk.Sections.ContainsKey(y >> 4)) continue;
+            string? id = BlockShapes.FluidTickId(table.Get(chunk.GetBlock(x, y, z)), chunk.Format);
+            if (id == null || !seen.Add(DecodedChunk.BlockEntityKey(x, y, z))) continue;
+            ticks.Add((xPos.Value * 16 + x, y, zPos.Value * 16 + z, id));
+        }
+        if (ticks.Count == 0) return 0;
+
+        NbtList list = holder.GetList(key) ?? new NbtList(NbtTagType.Compound);
+        if (list.Count == 0) list.ElementType = NbtTagType.Compound;
+        if (list.ElementType != NbtTagType.Compound) return 0; // 不认识的写法，别动
+        HashSet<long> already = new HashSet<long>();
+        foreach (NbtTag t in list.Items)
+        {
+            if (t is NbtCompound c) already.Add(DecodedChunk.BlockEntityKey(c.GetInt("x"), c.GetInt("y"), c.GetInt("z")));
+        }
+        int added = 0;
+        foreach ((int X, int Y, int Z, string Id) t in ticks)
+        {
+            if (!already.Add(DecodedChunk.BlockEntityKey(t.X, t.Y, t.Z))) continue;
+            NbtCompound c = new NbtCompound();
+            if (numericId) c.Set("i", new NbtInt(t.Id.EndsWith("lava", StringComparison.Ordinal) ? 10 : 8));
+            else c.Set("i", new NbtString(t.Id));
+            c.Set("x", new NbtInt(t.X));
+            c.Set("y", new NbtInt(t.Y));
+            c.Set("z", new NbtInt(t.Z));
+            // 原版流动间隔：水 5 刻、岩浆 30 刻（下界 10）；早一点晚一点都只是开始流动的时机。
+            c.Set("t", new NbtInt(t.Id.EndsWith("lava", StringComparison.Ordinal) ? 30 : 5));
+            c.Set("p", new NbtInt(0));
+            list.Add(c);
+            added++;
+        }
+        holder.Set(key, list);
+        return added;
     }
 
     /// <summary>
@@ -107,7 +242,6 @@ public static class ChunkPostWrite
     public static void RecomputeHeightmaps(DecodedChunk chunk)
     {
         if (chunk == null) throw new ArgumentNullException(nameof(chunk));
-        BlockStateTable table = chunk.Table ?? BlockStateTable.Shared;
         int minY = MinY(chunk);
         int bits = PackingBits(chunk);
 
@@ -116,33 +250,7 @@ public static class ChunkPostWrite
         int[] motionNoLeaves = NewColumns();
         int[] surface = NewColumns();
         int[] oceanFloor = NewColumns();
-
-        foreach (SectionData section in chunk.Sections.Values)
-        {
-            int baseY = section.Y * 16;
-            int[] ids = section.PaletteIds;
-            string[] names = new string[ids.Length];
-            for (int p = 0; p < ids.Length; p++) names[p] = table.NameOf(ids[p]);
-            int count = Math.Min(4096, section.Blocks.Length);
-            for (int i = 0; i < count; i++)
-            {
-                int pi = section.Blocks[i];
-                if (pi >= names.Length) continue;
-                string name = names[pi];
-                if (BlockShapes.IsAir(name)) continue;
-
-                int col = (i & 15) + (((i >> 4) & 15) << 4);
-                int y = baseY + (i >> 8);
-                if (y > surface[col]) surface[col] = y;
-
-                bool blocks = BlockShapes.BlocksMotion(name);
-                bool fluid = BlockShapes.IsFluid(name);
-                if (!blocks && !fluid) continue;
-                if (y > motion[col]) motion[col] = y;
-                if (!BlockShapes.IsLeaves(name) && y > motionNoLeaves[col]) motionNoLeaves[col] = y;
-                if (blocks && y > oceanFloor[col]) oceanFloor[col] = y;
-            }
-        }
+        ComputeColumns(chunk, surface, motion, motionNoLeaves, oceanFloor);
 
         NbtCompound? heightmaps = chunk.Root.GetCompound(HeightmapsKey)
                                   ?? chunk.Root.GetCompound(LegacyHeightmapsKey);

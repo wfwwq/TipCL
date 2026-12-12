@@ -233,20 +233,58 @@ public static class LaunchCore
             PluginHostBridge.PublishIfAny("game.log", PyDict.Of("instance", instName, "line", line));
         }
         // 时光机:游戏打开世界前先把基线快照拍完(之后只复制变化过的 region,很快)。
-        // 拍不出来不能挡住启动 —— 失败只记一行日志。
+        // 拍不出来不能挡住启动 —— 失败只记一行日志。上一局还在后台整理 / 回滚正在写回时这里会等它。
         var tmSessionWorlds = 0;
+        ITimelineLaunch tmLaunch = null;
         try
         {
-            tmSessionWorlds = PlayerPack.Timeline?.BeginSession(
-                inst, gameDir, versionJson0, lc.cmd, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t)) ?? 0;
-            if (tmSessionWorlds > 0) Log(I18nCore.Tr("时光机: 已为") + " " + tmSessionWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
+            var capture = PlayerPack.Timeline as ITimelineCapture;
+            tmLaunch = capture?.BeginLaunch(
+                inst, gameDir, versionJson0, lc.cmd, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t),
+                Log, () => ct.IsCancellationRequested);
+            if (tmLaunch != null)
+            {
+                tmSessionWorlds = tmLaunch.Worlds;
+                if (tmSessionWorlds > 0) Log(I18nCore.Tr("时光机: 已为") + " " + tmSessionWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
+                foreach (var f in tmLaunch.Failures)
+                {
+                    string msg = I18nCore.Tr("时光机: 世界「{world}」这次没有拍基线：{reason}").Replace("{world}", f.Key).Replace("{reason}", f.Value);
+                    Log("[时光机] ⚠ " + msg); // i18n:ignore(日志前缀)
+                    api.RaiseEvent(new ApiEvent { Event = "timemachine_warning", Message = f.Key, Text = msg });
+                }
+                foreach (string w in tmLaunch.Warnings)
+                {
+                    Log("[时光机] ⚠ " + w); // i18n:ignore(日志前缀)
+                    api.RaiseEvent(new ApiEvent { Event = "timemachine_warning", Message = "", Text = w });
+                }
+                foreach (var s in tmLaunch.Recovered)
+                {
+                    Log(I18nCore.Tr("时光机: 已补整理上一局未完成的时间线") + " (" + s.WorldName + ")");
+                    api.RaiseEvent(new ApiEvent { Event = "timemachine_sessions", Message = s.WorldName, Text = s.Id, Current = s.OperationCount });
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception exTm)
         {
             Log("[时光机] " + I18nCore.Tr("基线快照失败,已跳过: ") + exTm.Message); // i18n:ignore(日志前缀)
         }
 
-        var gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
+        GameProcess gp;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
+        }
+        catch (Exception)
+        {
+            // 游戏没起来：这一局拍的基线不再等它结束
+            tmLaunch?.Discard();
+            throw;
+        }
         lock (_gameLock) _gameProc = gp.proc;
         // AI3-moddev:按启动任务 id 登记这个进程(run_test_launch 只关自己那次 launch_game 拉起的进程,
         // 开了「允许多开」时不误关用户正在玩的别的实例)。任务在登记前已被取消(测试启动超时 / 用户点了取消)
@@ -259,21 +297,46 @@ public static class LaunchCore
         }
         long pid = 0;
         try { pid = gp.proc.Id; } catch (Exception) { }
-        api.RaiseEvent(new ApiEvent { Event = "game_started", Message = instName, Text = version, Current = pid });
-        TipCL.Core.Plugins.PluginHooks.Fire("launch.after", PyDict.Of("instance", instName, "version", version, "pid", pid));
-        gp.StartReaders();
+        try
+        {
+            api.RaiseEvent(new ApiEvent { Event = "game_started", Message = instName, Text = version, Current = pid });
+            TipCL.Core.Plugins.PluginHooks.Fire("launch.after", PyDict.Of("instance", instName, "version", version, "pid", pid));
+            gp.StartReaders();
+        }
+        catch (Exception)
+        {
+            // RC-19：游戏已经起来了、还没进入等待就出错：这一局不能一直被当成「仍在运行」。
+            // 基线与 pending 留着，下次启动按遗留会话补整理（游戏还开着世界就继续留着）。
+            tmLaunch?.Abandon();
+            throw;
+        }
 
         PlaytimeTracker playtime = null;
         try { playtime = new PlaytimeTracker(instName, version); }
         catch (Exception) { playtime = null; }
         playtime?.Start();
-        object exitCode;
+        object exitCode = null;
+        // RC-15：只有崩溃分析判定崩溃才把会话记成 Crashed（固定保留）。分析在退出之后才做，
+        // 后台整理线程等它的结论；等不到（出错 / 超时）才退回按退出码判断（用户点停止不算）。
+        var tmCrashSignal = tmSessionWorlds > 0
+            ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
+        bool tmCrashFallback = false;
+        bool tmWaited = false;
         try
         {
             exitCode = await Task.Run(() => (object)gp.Wait(), CancellationToken.None).ConfigureAwait(false);
+            tmWaited = true;
         }
         finally
         {
+            // 时光机:在「游戏已退出」之前同步占住这一局的世界(后台整理线程接手),中间不留空档让回滚 / 重新启动插进来。
+            IDisposable tmHold = null;
+            if (tmSessionWorlds > 0 && tmLaunch != null)
+            {
+                try { tmHold = tmLaunch.ReserveEnd(); }
+                catch (Exception) { tmHold = null; }
+            }
             if (playtime != null)
             {
                 try
@@ -291,39 +354,85 @@ public static class LaunchCore
             api.RaiseEvent(new ApiEvent { Event = "game_exited", Message = instName, Text = version, Current = pid });
 
             // 时光机:退出后算 diff、聚类成「操作」并落时间线。放后台,别让「游戏已退出」等它。
-            if (tmSessionWorlds > 0)
+            // 整理完无论有没有操作都推一次 timemachine_sessions(界面据此刷新「正在整理」状态)。
+            if (tmSessionWorlds > 0 && tmLaunch != null)
             {
-                Task.Run(() =>
+                try { tmCrashFallback = !ct.IsCancellationRequested && (exitCode == null || Py.Int(exitCode) != 0L); }
+                catch (Exception) { tmCrashFallback = !ct.IsCancellationRequested; }
+                // 等待本身出错（不会走到下面的崩溃分析）：直接按退出码的结论
+                if (!tmWaited) tmCrashSignal?.TrySetResult(tmCrashFallback);
+                var launchForEnd = tmLaunch;
+                var holdForEnd = tmHold;
+                var crashTask = tmCrashSignal.Task;
+                bool crashFallback = tmCrashFallback;
+                _ = Task.Run(async () =>
                 {
+                    IReadOnlyList<TimelineReport> tmSessions = Array.Empty<TimelineReport>();
                     try
                     {
-                        PlayerPack.Timeline?.EndSession(inst, gameDir,
+                        bool tmCrashed = crashFallback;
+                        try
+                        {
+                            tmCrashed = await crashTask.WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+                        }
+                        catch (TimeoutException) { }
+                        tmSessions = launchForEnd.End(
                             l => api.RaiseEvent(new ApiEvent { Event = "log", Message = l }),
-                            (world, id, count) => api.RaiseEvent(new ApiEvent
-                            {
-                                Event = "timemachine_sessions", Message = world, Text = id, Current = count
-                            }), null);
+                            holdForEnd, tmCrashed);
+                        foreach (var tmS in tmSessions)
+                        {
+                            if (tmS.OperationCount == 0) continue;
+                            string msg = I18nCore.Tr("时光机:") + " " + tmS.WorldName + " " + tmS.OperationCount + " " + I18nCore.Tr("个操作") + " (" + tmS.ChangeCount + " " + I18nCore.Tr("块") + ")";
+                            api.RaiseEvent(new ApiEvent { Event = "log", Message = msg });
+                        }
                     }
                     catch (Exception exTm)
                     {
                         api.RaiseEvent(new ApiEvent { Event = "log", Message = "[时光机] " + exTm.Message });
                     }
+                    finally
+                    {
+                        try { holdForEnd?.Dispose(); } catch (Exception) { }
+                        foreach (var tmS in tmSessions)
+                        {
+                            api.RaiseEvent(new ApiEvent
+                            {
+                                Event = "timemachine_sessions",
+                                Message = tmS.WorldName,
+                                Text = tmS.Id,
+                                Current = tmS.OperationCount,
+                            });
+                        }
+                        if (tmSessions.Count == 0)
+                        {
+                            api.RaiseEvent(new ApiEvent { Event = "timemachine_sessions", Message = "", Text = "", Current = 0 });
+                        }
+                    }
                 });
             }
         }
-        ct.ThrowIfCancellationRequested();
-
-        Log("游戏已退出，退出码 " + Py.Str(exitCode));
-        LaunchFlow.RunHook(Py.Str(Py.Or(settings.Get("post_launch"), "")), gameDir, Log);
-        PyDict crash = Crash.AnalyzeLaunch(inst, exitCode, gp.LastLines(), gp.started_at, cancelled: false, version, new object[] { gameDir });
-        TipCL.Core.Plugins.PluginHooks.Fire("game.exit", PyDict.Of(
-            "instance", instName, "version", version, "code", exitCode, "crashed", Py.Truthy(crash.Get("is_crash"))));
-        if (Py.Truthy(crash.Get("is_crash")))
+        try
         {
-            Log("[崩溃分析] " + Py.Str(Py.Or(crash.Get("summary"), crash.Get("headline"))));
-            throw new GameCrashError(crash);
+            if (ct.IsCancellationRequested) tmCrashSignal?.TrySetResult(false); // 用户点了停止：不算崩溃
+            ct.ThrowIfCancellationRequested();
+
+            Log("游戏已退出，退出码 " + Py.Str(exitCode));
+            LaunchFlow.RunHook(Py.Str(Py.Or(settings.Get("post_launch"), "")), gameDir, Log);
+            PyDict crash = Crash.AnalyzeLaunch(inst, exitCode, gp.LastLines(), gp.started_at, cancelled: false, version, new object[] { gameDir });
+            tmCrashSignal?.TrySetResult(Py.Truthy(crash.Get("is_crash")));
+            TipCL.Core.Plugins.PluginHooks.Fire("game.exit", PyDict.Of(
+                "instance", instName, "version", version, "code", exitCode, "crashed", Py.Truthy(crash.Get("is_crash"))));
+            if (Py.Truthy(crash.Get("is_crash")))
+            {
+                Log("[崩溃分析] " + Py.Str(Py.Or(crash.Get("summary"), crash.Get("headline"))));
+                throw new GameCrashError(crash);
+            }
+            progress.Log(I18nCore.Tr("游戏已退出"));
         }
-        progress.Log(I18nCore.Tr("游戏已退出"));
+        finally
+        {
+            tmCrashSignal?.TrySetResult(tmCrashFallback);
+        }
     }
 
     /// <summary>带进度/取消的 DownloadManager（对齐 Windows 版 _dm）。</summary>

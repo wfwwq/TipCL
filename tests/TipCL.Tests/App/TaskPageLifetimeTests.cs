@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using TipCL.App.Common;
 using TipCL.App.Pages;
 using Xunit;
@@ -55,6 +56,33 @@ public class TaskPageLifetimeTests
             page.ShellDetach();
             window.Close();
             TaskStore.Finish(row, true);
+            TaskStore.Remove(id);
+        }
+    });
+
+    [Fact]
+    public void PendingRebuildCannotReplaceFreshCardsAfterRemount() => TestApp.Run(() =>
+    {
+        var page = new TasksPage();
+        var window = new Window { Width = 900, Height = 660, Content = page };
+        string id = Guid.NewGuid().ToString("N");
+        try
+        {
+            window.Show();
+            TaskStore.Add(id, id);
+            window.Content = null;
+            window.Content = page;
+            window.UpdateLayout();
+            TextBlock Title() => page.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == id);
+            var mounted = Title();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Same(mounted, Title());
+        }
+        finally
+        {
+            window.Close();
+            if (TaskStore.Get(id) is { } row) TaskStore.Finish(row, true);
             TaskStore.Remove(id);
         }
     });

@@ -105,7 +105,15 @@ public class Ai5TScenarioTests
     public async Task 场景03_一轮多工具_分组符合Scheduler且结果顺序正确()
     {
         using var h = new Ai5THarness();
-        h.Backend.DelayMs = 60; // 让并行组的重叠稳定可观测(不依赖调度运气)
+        // 等三个读调用都进入假后端再返回。超时只用于让串行调度明确失败,不按时间差判断重叠。
+        var readsTogether = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Backend.BeforeReplyAsync = async (method, active, ct) =>
+        {
+            if (method == "install_mod" || readsTogether.Task.IsCompleted) return;
+            if (active == 3) readsTogether.TrySetResult(true);
+            try { await readsTogether.Task.WaitAsync(TimeSpan.FromSeconds(10), ct); }
+            catch (TimeoutException) { readsTogether.TrySetResult(false); }
+        };
 
         h.Model
             .Script(FakeReply.Calls(
@@ -129,16 +137,14 @@ public class Ai5TScenarioTests
             .ToList();
         List<List<ToolCall>> groups = Scheduler.Group(calls);
         Assert.Equal(new[] { 3, 1, 1 }, groups.Select(g => g.Count).ToArray());
-        Assert.True(h.Backend.MaxConcurrency >= 2,
-            "组内 3 个只读调用应当真的并行,观测到的并发峰值 = " + h.Backend.MaxConcurrency);
+        Assert.True(readsTogether.Task.IsCompletedSuccessfully && await readsTogether.Task,
+            "等待三个只读调用并行进入后端超时,各调用开始时的并发数: " + string.Join(", ", h.Backend.ActiveAtStart));
 
-        // 组内并行的三个都在 install_mod 之前起跑(没有偷偷串成一条线)
+        // 三个读真正重叠;写开始时前三个读均已结束,最后的读开始时写也已结束。
         Assert.Equal(5, h.Backend.Methods.Count);
-        int installAt = h.Backend.Methods.IndexOf("install_mod");
-        Assert.Equal(3, installAt);
-        Assert.True(h.Backend.StartedAt[installAt] - h.Backend.StartedAt[0] >= 30,
-            "前三个只读调用应当同组并行(间隔 " + (h.Backend.StartedAt[installAt] - h.Backend.StartedAt[0]) + " ms)");
-        Assert.True(h.Backend.StartedAt[4] > h.Backend.StartedAt[installAt]);
+        Assert.Equal(3, h.Backend.Methods.IndexOf("install_mod"));
+        Assert.Equal("get_installed_mod_entries", h.Backend.Methods[4]);
+        Assert.Equal(new[] { 1, 2, 3, 1, 1 }, h.Backend.ActiveAtStart);
 
         // 结果顺序:回填进对话的 tool 消息与 tool_call 顺序一一对应
         List<string> results = run.StreamRequests[1].ToolResults;

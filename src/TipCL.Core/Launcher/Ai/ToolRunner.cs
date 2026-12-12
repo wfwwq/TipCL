@@ -84,7 +84,7 @@ public sealed partial class ToolRunner
 
     private PermissionVerdict ApplyDontAsk(string tool, PermissionVerdict verdict)
     {
-        if (verdict.decision != "ask" || !Py.Truthy(Config.CONFIG.Get("ai_permission_dont_ask")))
+        if (verdict.decision != "ask" || TimeMachineTools.IsWriteTool(tool) || !Py.Truthy(Config.CONFIG.Get("ai_permission_dont_ask")))
             return verdict;
         return ToolMeta.Get(tool)?.side_effect == "delete"
             ? new PermissionVerdict("deny", DontAskDeleteReason)
@@ -103,6 +103,14 @@ public sealed partial class ToolRunner
             return new PermissionVerdict("deny", "当前是「只看不动」模式，不能执行这类操作");
         }
         string rule = RuleFor(tool, args);
+        // A real world cannot be restored from an AI conversation. A permissive
+        // mode, a saved rule or an earlier prompt never approves the next write.
+        if (TimeMachineTools.IsWriteTool(tool) && ToolMeta.Get(tool) != null)
+        {
+            return rule == "deny"
+                ? new PermissionVerdict("deny", "这条操作被你的规则禁止")
+                : new PermissionVerdict("ask", TimeMachinePreview.ConfirmReason);
+        }
         if (rule.Length > 0)
         {
             // 规则三条理由与 Windows 版逐字相同
@@ -253,7 +261,11 @@ public sealed partial class ToolRunner
     public bool IsAllowedAlways(string name) { lock (_alwaysAllowed) return _alwaysAllowed.Contains(name); } // AI2-stability:界面线程与 Agent 线程都会碰,加锁
 
     /// <summary>手动授权(页面「一直允许」按钮 / 测试用)。</summary>
-    public void AllowAlways(string name) { lock (_alwaysAllowed) _alwaysAllowed.Add(name); }
+    public void AllowAlways(string name)
+    {
+        if (TimeMachineTools.IsWriteTool(name)) return;
+        lock (_alwaysAllowed) _alwaysAllowed.Add(name);
+    }
 
     /// <summary>
     /// 执行一次工具调用。返回值是回给模型的文本(工具消息的 content)。
@@ -281,7 +293,7 @@ public sealed partial class ToolRunner
         bool readOnly = ToolMeta.Get(call.name)!.@readonly;
         var dev = DeveloperTools.Current;
         bool requirePrompt = !readOnly && dev?.ForceAsk(call, Instance) == true;
-        if (!readOnly && (ForceConfirmWrites || !IsAllowedAlways(call.name) || requirePrompt))
+        if (!readOnly && (ForceConfirmWrites || TimeMachineTools.IsWriteTool(call.name) || !IsAllowedAlways(call.name) || requirePrompt))
         {
             PermissionVerdict verdict = ExternalWriteGate(Decide(call.name, call.args));
             if (requirePrompt && verdict.decision != "deny")

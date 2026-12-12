@@ -30,37 +30,96 @@ public sealed partial class PluginsPage
     private static string Tr(string key) => I18nCore.Tr(key);
 #endif
 
-    private const string OfficialTag = "\u001fTipCL:official";
-    private const string CommunityTag = "\u001fTipCL:community";
     private readonly HashSet<string> _installingPacks = new HashSet<string>();
 
-    // A community index may supply a display name or tags, never a reserved identity.
-    private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(
-        p => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
+    private static string PackState(ExtensionPackStatus status) =>
+        !status.Installed ? Tr("未安装") : status.Problem.Length != 0 ? Tr("需要修复") :
+        status.Enabled ? Tr("已启用") : Tr("已禁用");
 
-    private static bool IsSourceTag(string tag) => tag == OfficialTag || tag == CommunityTag;
-    private static bool CommunityTagAllowed(string tag) => !IsSourceTag(tag) &&
-        tag != Tr("官方扩展") && tag != Tr("第三方扩展");
-
-    private void ShowPacks()
+    private static string PackGuide(string id) => id switch
     {
-        var list = U.V(10);
-        list.Margin = new Thickness(22, 4, 22, 18);
-        AddPackCards(list, ExtensionPacks.Market.Listings);
-#if NETFRAMEWORK
-        _body.Content = Ui.Scroll(list);
-#else
-        _body.Content = new ScrollViewer { Content = list };
-#endif
-    }
+        ExtensionPacks.Layout => Tr("在页面空白处右键打开布局编辑器，或从设置中管理布局方案。"),
+        ExtensionPacks.Wallpaper => Tr("在壁纸设置中选择动态壁纸、场景和显示时段。"),
+        ExtensionPacks.TimeMachine => Tr("从存档管理进入时光机，先预览变化，再选择要回到的时间点。"),
+        ExtensionPacks.DevTools => Tr("从「扩展 → 更多 → 开发者」查看日志或连接开发目录。"),
+        ExtensionPacks.Mcp => Tr("从设置中打开 MCP。只开启本次需要的连接，用完即可关闭。"),
+        ExtensionPacks.PhoneSync => Tr("在手机同步设置中配对设备。开始同步前，请在手机上启动兼容的服务。"),
+        _ => ""
+    };
 
-    private bool ShowMarketPacks(string query)
+    private void FillPackDetail(Panel body, ExtensionPack pack)
     {
-        if (_tag.Length != 0 && _tag != OfficialTag) return false;
-        var packs = ExtensionPacks.Market.Search(query).ToList();
-        if (packs.Count == 0) return false;
-        AddPackCards(_marketHost, packs);
-        return true;
+        var market = ExtensionPacks.Market;
+        var status = ExtensionPacks.Store.Status(pack.Id);
+        string name = English ? pack.NameEn : pack.Name;
+        body.Children.Add(U.Small("v" + pack.Version + "  ·  " + pack.Id + "  ·  " + PackState(status) +
+            (status.RestartRequired ? "  ·  " + Tr("重启后生效") : "")).Wrap());
+        body.Children.Add(U.Small(Tr("来源") + ": " + market.Publisher).Wrap());
+        body.Children.Add(U.Small("TipCL " + pack.Engine + "  ·  API " + pack.HostApi + "  ·  " +
+            string.Join(" / ", pack.Platforms) + (pack.Compatible ? "" : "  ·  " + Tr("不兼容"))).Wrap());
+
+        bool available = market.Available && pack.Compatible && pack.Sha256.Length == 64;
+        bool busy = _installingPacks.Contains(pack.Id);
+        var actions = new WrapPanel();
+        Uri? download = market.DownloadUri(pack);
+        bool local = market.Connected || market.Adjacent(pack) != null;
+        bool remote = !local && download != null;
+        bool needsCatalog = !local && !remote && available;
+        bool installing = !status.Installed || status.Problem.Length > 0;
+        if (installing)
+        {
+            var label = busy ? Tr("正在安装…") : remote ? Tr("下载并安装") : needsCatalog ? Tr("连接离线目录") :
+                status.Installed ? Tr("重新安装") : Tr("安装");
+            var install = U.Btn(label, BtnKind.Primary, async delegate
+            {
+                if (needsCatalog) await ConnectCatalogAsync();
+                else await InstallMarketPackAsync(pack, remote);
+            });
+            install.IsEnabled = available && !busy;
+            AddAction(actions, install);
+        }
+        if (status.Installed && !busy)
+        {
+            if (status.Enabled || (available && status.Problem.Length == 0))
+                AddAction(actions, U.Btn(status.Enabled ? Tr("禁用") : Tr("启用"), BtnKind.Soft, async delegate
+                {
+                    await ChangePackAsync(() => ExtensionPacks.Store.SetEnabled(pack.Id, !status.Enabled));
+                }));
+            AddAction(actions, U.Btn(Tr("卸载"), BtnKind.Normal, async delegate
+            {
+                if (await Dlg.Ask(string.Format(Tr("卸载「{0}」？"), name),
+                    U.Txt(Tr("仅删除扩展包和缓存，保留设置与存档。")).Wrap(), Tr("卸载"), danger: true))
+                    await ChangePackAsync(() => ExtensionPacks.Store.Uninstall(pack.Id));
+            }));
+        }
+        body.Children.Add(actions);
+        if (!available) body.Children.Add(U.Small(Tr("此构建没有匹配的官方扩展包。")).Wrap());
+        if (status.HasSavedData && !status.Enabled) body.Children.Add(U.Small(Tr("配置已保留。")));
+        if (status.Problem.Length != 0) body.Children.Add(U.Small(status.Problem).Wrap());
+        body.Children.Add(U.Txt(English ? pack.DescriptionEn : pack.Description).Wrap());
+        string guide = PackGuide(pack.Id);
+        if (guide.Length > 0) body.Children.Add(U.Muted(guide).Wrap());
+        body.Children.Add(U.Small(Tr("使用同一版本发布的 .tipclx 文件。安装后默认关闭，启用或停用后请重启。卸载不会删除配置和存档。")).Wrap());
+
+        if (market.Available && !busy)
+        {
+            var sources = new WrapPanel();
+            if (market.Connected)
+                AddAction(sources, U.Btn(Tr("断开离线目录"), BtnKind.Chip,
+                    async delegate { await ChangePackAsync(market.Disconnect); }));
+            else
+            {
+                if (!market.OnlineSource && market.BuildUrl != null)
+                    AddExternalLink(sources, Tr("获取离线目录"), market.BuildUrl);
+                if (!needsCatalog || !installing)
+                    AddAction(sources, U.Btn(Tr("连接离线目录"), BtnKind.Chip, async delegate { await ConnectCatalogAsync(); }));
+            }
+            if (sources.Children.Count > 0) body.Children.Add(sources);
+        }
+        body.Children.Add(U.Small(pack.FileName + "  ·  " + market.CatalogFile).Wrap());
+        if (pack.Capabilities.Count > 0) body.Children.Add(U.Small(string.Join(" · ", pack.Capabilities)).Wrap());
+        if (pack.Sha256.Length == 64) body.Children.Add(U.Small("SHA-256: " + pack.Sha256).Wrap());
+        if (download != null) body.Children.Add(U.Small(download.AbsoluteUri).Wrap());
     }
 
     private async Task ConnectCatalogAsync()
@@ -73,109 +132,9 @@ public sealed partial class PluginsPage
         if (!string.IsNullOrEmpty(path)) await ChangePackAsync(() => ExtensionPacks.Market.Connect(path));
     }
 
-    private void AddPackCards(Panel list, IEnumerable<ExtensionPack> packs)
-    {
-        var market = ExtensionPacks.Market;
-        bool connected = market.Connected;
-        var header = U.H(8, U.Txt(Tr("官方扩展"), 15, bold: true), U.Tag(Tr("官方来源")),
-            U.Small(market.Publisher + " · " + ExtensionPack.Target + " / " + ExtensionPack.Platform));
-        list.Children.Add(header);
-        if (market.Available)
-        {
-            var sources = U.H(8);
-            if (connected)
-            {
-                sources.Children.Add(U.Tag(Tr("离线目录")));
-                sources.Children.Add(U.Btn(Tr("断开离线目录"), BtnKind.Chip, async delegate
-                {
-                    await ChangePackAsync(market.Disconnect);
-                }));
-            }
-            else
-            {
-                if (market.BuildUrl != null && !market.OnlineSource)
-                {
-                    sources.Children.Add(U.Btn(Tr("获取离线目录"), BtnKind.Chip, delegate
-                    {
-#if NETFRAMEWORK
-                        Ui.OpenUrl(market.BuildUrl);
-#else
-                        OpenUrl(market.BuildUrl);
-#endif
-                    }));
-                    list.Children.Add(U.Small(Tr("请先登录 GitHub，再下载并解压同一构建的扩展包。")).Wrap());
-                }
-                sources.Children.Add(U.Btn(Tr("连接离线目录"), BtnKind.Chip, async delegate
-                {
-                    await ConnectCatalogAsync();
-                }));
-            }
-            sources.Children.Add(U.Small(market.CatalogFile));
-            list.Children.Add(sources);
-        }
-        list.Children.Add(U.Small(Tr("使用同一版本发布的 .tipclx 文件。安装后默认关闭，启用或停用后请重启。卸载不会删除配置和存档。")).Wrap());
-        foreach (var pack in packs)
-        {
-            var status = ExtensionPacks.Store.Status(pack.Id);
-            var name = English ? pack.NameEn : pack.Name;
-            var state = !status.Installed ? Tr("未安装") :
-                status.Problem.Length != 0 ? Tr("需要修复") : status.Enabled ? Tr("已启用") : Tr("已禁用");
-            var tags = U.H(8, U.Txt(name, 15, bold: true), U.Small("v" + pack.Version), U.Tag(state));
-            if (status.RestartRequired) tags.Children.Add(U.Tag(Tr("重启后生效"), "B.Warn", "B.WarnSoft"));
-            var body = U.V(8, tags, U.Muted(English ? pack.DescriptionEn : pack.Description).Wrap());
-            if (status.HasSavedData && !status.Enabled) body.Children.Add(U.Small(Tr("配置已保留。")));
-            if (status.Problem.Length != 0) body.Children.Add(U.Small(status.Problem).Wrap());
-            var actions = U.H(8);
-            bool available = pack.Compatible && pack.Sha256.Length == 64;
-            bool busy = _installingPacks.Contains(pack.Id);
-            Uri? download = market.DownloadUri(pack);
-            if (!status.Installed || status.Problem.Length > 0)
-            {
-                bool local = connected || market.Adjacent(pack) != null;
-                bool remote = !local && download != null;
-                bool needsCatalog = !local && !remote && market.Available;
-                var label = busy ? Tr("正在安装…") : remote ? Tr("下载并安装") : needsCatalog ? Tr("连接离线目录") :
-                    status.Installed ? Tr("重新安装") : Tr("安装");
-                var install = U.Btn(label, BtnKind.Primary, async delegate
-                {
-                    if (needsCatalog) await ConnectCatalogAsync();
-                    else await InstallMarketPackAsync(pack, remote);
-                });
-                install.IsEnabled = available && market.Available && !busy;
-                actions.Children.Add(install);
-            }
-            if (status.Installed && !busy)
-            {
-                if (status.Enabled || (available && status.Problem.Length == 0))
-                    actions.Children.Add(U.Btn(status.Enabled ? Tr("禁用") : Tr("启用"), BtnKind.Soft, async delegate
-                    {
-                        await ChangePackAsync(() => ExtensionPacks.Store.SetEnabled(pack.Id, !status.Enabled));
-                    }));
-                actions.Children.Add(U.Btn(Tr("卸载"), BtnKind.Normal, async delegate
-                {
-                    if (await Dlg.Ask(string.Format(Tr("卸载「{0}」？"), name),
-                        U.Txt(Tr("仅删除扩展包和缓存，保留设置与存档。")).Wrap(), Tr("卸载"), danger: true))
-                        await ChangePackAsync(() => ExtensionPacks.Store.Uninstall(pack.Id));
-                }));
-            }
-            actions.Children.Add(U.Btn(Tr("详情"), BtnKind.Ghost, async delegate
-            {
-                await Dlg.Alert(name, Tr("官方来源") + ": " + market.Publisher + "\n" + pack.FileName +
-                    "\nTipCL " + pack.Engine + " · API " + pack.HostApi + "\n" + string.Join(" · ", pack.Platforms) +
-                    "\n" + string.Join(" · ", pack.Capabilities) +
-                    "\nSHA-256: " + (available ? pack.Sha256 : Tr("此构建没有匹配的官方扩展包。")) +
-                    (download == null ? "" : "\n" + download.AbsoluteUri));
-            }));
-            body.Children.Add(actions);
-            if (!available) body.Children.Add(U.Small(Tr("此构建没有匹配的官方扩展包。")));
-            list.Children.Add(U.Card(body, 16));
-        }
-    }
-
     private void RefreshPackCards()
     {
-        if (_tab == Tab.Packs) ShowPacks();
-        else if (_tab == Tab.Market) RenderMarket();
+        if (_tab == Tab.Market) RenderMarket();
     }
 
     private async Task InstallMarketPackAsync(ExtensionPack pack, bool remote)
@@ -206,7 +165,7 @@ public sealed partial class PluginsPage
 
     private async Task InstallPackAsync(string path, string? expectedId = null)
     {
-        SelectTab(Tab.Packs);
+        SelectTab(Tab.Market);
         await ChangePackAsync(() => ExtensionPacks.Store.Install(path, expectedId));
     }
 }

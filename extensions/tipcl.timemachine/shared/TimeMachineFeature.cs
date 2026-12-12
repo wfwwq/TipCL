@@ -10,7 +10,7 @@ using TipCL.Core.Launcher.Rollback.Companion;
 
 namespace TipCL.Extensions;
 
-internal sealed class TimeMachineFeature : ITimeMachineFeature
+internal sealed partial class TimeMachineFeature : ITimeMachineFeature
 {
     public bool AiNaming => RollbackOptions.FromConfig().AiNaming;
     public bool GameRunning() => TimelineTools.DefaultGameRunning();
@@ -48,6 +48,7 @@ internal sealed class TimeMachineFeature : ITimeMachineFeature
         }
     }
 
+#if NETFRAMEWORK
     public void Describe(WorldSummary s)
     {
         s.Format = WorldFormat.Probe(s.Path);
@@ -82,4 +83,9 @@ internal sealed class TimeMachineFeature : ITimeMachineFeature
         store.TakeSnapshot(store.WorldPath, id, store.Latest(), progress);
         return id;
     }
+#else
+    public void Describe(WorldSummary s) => TimelineSnapshots.Describe(s);
+    public string SnapshotNow(string gameDir, string folder, Action<string, long, long>? progress)
+        => TimelineSnapshots.SnapshotNow(gameDir, folder, progress);
+#endif
 }

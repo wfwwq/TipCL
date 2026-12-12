@@ -43,16 +43,19 @@ internal sealed class TimeMachineUi : ITimeMachineUi
         return UiClass.H(8, UiClass.Txt(I18nCore.Tr("时光机"), 13, bold: true).VCenter(), toggle);
     }
 
-    public Control Card(SaveGroup g, WorldSummary s, Func<Task> ShowDetailAsync, Window? _owner)
+    public Control Card(SaveGroup g, WorldSummary s, Func<Task> ShowDetailAsync, Window? _owner,
+        Func<bool> isCurrent, Func<Func<Task>, string?, Task> RunAction)
     {
         var sw = UiClass.Switch(s.TimeMachineWorld);
         sw.Name = "SaveTimeMachineSwitch";
+        sw.IsEnabled = !s.Locked && !WorldLocks.IsBusy(s.Path);
         sw.Click += (_, _) =>
         {
             bool on = sw.IsChecked == true;
-            _ = SaveManagerDialog.Run(async () =>
+            _ = RunAction(async () =>
             {
-                await Task.Run(() => SaveManager.SetTimeMachineEnabled(s.Path, on));
+                try { await Task.Run(() => SaveManager.SetTimeMachineEnabled(s.Path, on)); }
+                catch { sw.IsChecked = s.TimeMachineWorld; throw; }
                 ToastHost.Show(on ? I18nCore.Tr("已开启这个世界的时光机") : I18nCore.Tr("已关闭这个世界的时光机"), s.DisplayName, ToastKind.Success);
                 await ShowDetailAsync();
             }, I18nCore.Tr("保存失败"));
@@ -68,20 +71,34 @@ internal sealed class TimeMachineUi : ITimeMachineUi
             _ => I18nCore.Tr("仅整档快照"),
         };
         var lines = UiClass.V(4);
-        if (!s.TimeMachineGlobal) lines.Children.Add(UiClass.Small(I18nCore.Tr("时光机总开关已关闭（存档管理顶部「时光机」），这里的开关在总开关开启后生效")).Wrap());
+        if (!s.TimeMachineGlobal) lines.Children.Add(UiClass.Small(I18nCore.Tr("全局时光机已关闭（设置 → 时光机），这里的开关在全局开启后生效")).Wrap());
         string snaps = s.SnapshotCount > 0
             ? I18nCore.Tr("{n} 份快照 · 最近 {time}").Replace("{n}", s.SnapshotCount.ToString(CultureInfo.InvariantCulture)).Replace("{time}", SaveManagerDialog.FormatTime(s.LatestSnapshotAt * 1000))
             : I18nCore.Tr("还没有快照；开着时光机启动一次游戏，或点「立即快照」");
         lines.Children.Add(UiClass.H(6, UiClass.Tag(support), UiClass.Small(snaps).VCenter()));
         if (s.Format.Note.Length > 0) lines.Children.Add(UiClass.Small(s.Format.Note).Wrap());
+        // 时光机正在用这个世界（整理上一局的时间线 / 回滚）：写操作会被拒绝，提前说清楚
+        if (WorldLocks.IsBusy(s.Path))
+            lines.Children.Add(UiClass.Txt(TimeMachineText.BusyTitle(WorldLocks.BusyPurpose(s.Path)), 12, false, "B.Info").Wrap());
+        // 「精确记录」能不能用：按这个世界所在版本如实探测（与时光机对话框同一个 TimeMachineSource.ProbeCompanion）
+        var exact = UiClass.Small("").Wrap();
+        exact.Name = "SaveTimeMachineExact";
+        lines.Children.Add(exact);
+        _ = SaveManagerDialog.Run(async () =>
+        {
+            var availability = await Task.Run(() =>
+                TimeMachineSource.ProbeCompanion(new Instance(g.Instance), g.VersionId, s.Path));
+            if (!isCurrent()) return;
+            exact.Text = (availability.Available ? I18nCore.Tr("精确记录可用：") : I18nCore.Tr("精确记录不可用：")) + availability.Reason;
+        }, I18nCore.Tr("读取失败"));
 
         var open = UiClass.Btn(I18nCore.Tr("打开时间线"), BtnKind.Primary);
         open.Name = "OpenTimeMachine";
         open.IsEnabled = s.Format.Support != TimeMachineSupport.Snapshot || s.SnapshotCount > 0;
         open.Click += (_, _) => _ = SaveManagerDialog.Run(() => TimeMachineDialog.ShowAsync(g.Instance, g.VersionId, s.Folder, _owner), I18nCore.Tr("时光机打开失败"));
         var snap = UiClass.Btn(I18nCore.Tr("立即快照"), BtnKind.Chip);
-        snap.IsEnabled = !s.Locked;
-        snap.Click += (_, _) => _ = SaveManagerDialog.Run(async () =>
+        snap.IsEnabled = !s.Locked && !WorldLocks.IsBusy(s.Path);
+        snap.Click += (_, _) => _ = RunAction(async () =>
         {
             snap.IsEnabled = false;
             try
@@ -116,6 +133,7 @@ internal sealed class TimeMachineUi : ITimeMachineUi
     {
         string worldDir = Path.Combine(game, "saves", world);
         var store = new SnapshotStore(game, world, worldDir);
+        Directory.CreateDirectory(store.Root);
         File.WriteAllLines(store.StatesPath, TmStates);
 
         DateTimeOffset day1 = now.AddDays(-1).Date.AddHours(13).AddMinutes(50);

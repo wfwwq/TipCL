@@ -15,7 +15,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
-using TipCL.App.Common.Plugins;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Shell;
 using TipCL.App.Ui;
@@ -23,7 +22,7 @@ using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 
-using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
+using PluginsPage = TipCL.App.Pages.Plugins.PluginsPage;
 
 namespace TipCL.App.Common;
 
@@ -186,6 +185,20 @@ public static class FileDrop
 
     private static async Task<string> ApplyAsync(Control owner, string kind, List<string> paths, DropContext ctx)
     {
+        if (kind == FileKinds.World)
+        {
+            var javaPaths = new List<string>();
+            foreach (string source in paths)
+            {
+                bool bedrock = await Task.Run(() => BedrockWorlds.IsBedrockDirectory(source)
+                    || (File.Exists(source) && BedrockWorlds.InspectArchive(source) != null));
+                if (bedrock) await TipCL.App.Pages.Library.BedrockImportDialog.ShowAsync(source);
+                else javaPaths.Add(source);
+            }
+            if (javaPaths.Count == 0) return "";
+            paths = javaPaths;
+        }
+
         var window = TopLevel.GetTopLevel(owner) as MainWindow;
         switch (kind)
         {
@@ -194,13 +207,16 @@ public static class FileDrop
                 if (!await Dlg.Ask(I18nCore.Tr("安装第三方扩展？"),
                     U.Txt(I18nCore.Tr("仅安装你信任的扩展。第三方扩展可以访问文件、网络和本机程序。")).Wrap(),
                     I18nCore.Tr("安装"), danger: true)) return "";
+                var installed = new List<string>();
                 foreach (string path in paths)
                 {
-                    await Task.Run(() => PluginRuntime.InstallLocal(path, dev: false,
-                        null, line => AppLog.Info("[扩展安装] " + line)));
+                    try { if (!await PluginsPage.ReviewLocalInstallAsync(path, dev: false)) break; }
+                    catch (OperationCanceledException) { break; }
+                    installed.Add(Path.GetFileName(path));
+                    window?.RefreshPluginUi();
                 }
-                window?.RefreshPluginUi();
-                string names = string.Join(I18nCore.Tr("、"), paths.Select(Path.GetFileName));
+                if (installed.Count == 0) return "";
+                string names = string.Join(I18nCore.Tr("、"), installed);
                 return I18nCore.Tr("已安装 ") + names;
             }
             case FileKinds.Modpack:

@@ -173,6 +173,10 @@ public sealed class MarketItem
     public string Version = "";
     public string Author = "";
     public string Description = "";
+    public string Summary = "";
+    public string LongDescription = "";
+    public string Engine = "";
+    public bool Compatible = true;
     public string Icon = "";
     public string Homepage = "";
     public List<string> Tags = new List<string>();
@@ -199,6 +203,10 @@ public sealed class MarketItem
             Version = J.Str(e, "version"),
             Author = J.Str(e, "author"),
             Description = J.Str(e, "description"),
+            Summary = J.Str(e, "summary"),
+            LongDescription = J.Str(e, "longDescription"),
+            Engine = J.Str(J.Obj(e, "engines"), "tipcl"),
+            Compatible = J.Bool(e, "compatible", true),
             Icon = J.Str(e, "icon"),
             Homepage = J.Str(e, "homepage"),
             Tags = J.StrList(e, "tags"),

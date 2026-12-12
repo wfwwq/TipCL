@@ -6,6 +6,7 @@
 // 所以 backup_save / restore_save_backup 一律拒绝,让模型请用户先退出游戏。
 // 耗时的那几个(探测硬件要起 powershell / lspci、打包与解包存档)放到线程池跑,不占调用方线程。
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -50,6 +51,11 @@ public sealed partial class ToolRunner
                     return ToolErr(name, GameRunningError,
                         "游戏正在运行，存档文件还在被写入：请先退出游戏，再备份或回滚存档", "");
                 }
+                // Normal backups and restore remain available without the optional
+                // timeline assembly; probe the selected world, not arbitrary JVM arguments.
+                PyDict? blocked = await Task.Run(() =>
+                    SaveWriteBlock(name, args, current), ct).ConfigureAwait(false);
+                if (blocked != null) return blocked;
                 return await Task.Run(() => name == "backup_save"
                         ? PerfSavesTools.Backup(args, current)
                         : PerfSavesTools.Restore(args, current), ct)
@@ -59,6 +65,27 @@ public sealed partial class ToolRunner
             default:
                 return ToolErr(name, "unknown_tool", "没有这个工具: " + name, "");
         }
+    }
+
+    private static PyDict? SaveWriteBlock(string name, PyDict args, string current)
+    {
+        var inst = PerfSavesTools.ResolveInstance(args, current);
+        string? version = PerfSavesTools.Ver(args);
+        bool restoring = name == "restore_save_backup";
+        string folder = restoring
+            ? Saves.StripStamp(System.IO.Path.GetFileNameWithoutExtension(Py.S(args.Get("backup_name"))))
+            : Py.Strip(Py.S(args.Get("name")));
+        // A malformed name is handled by the normal input validation below.
+        if (SaveManager.ValidateFolderName(folder).Length != 0) return null;
+        string gameDir = string.IsNullOrEmpty(version) ? inst.GameDataPath : VersionSettings.GameDir(inst, version);
+        string world = SaveSafety.Child(System.IO.Path.Combine(gameDir, "saves"), folder);
+        if (Rollback.WorldLocks.IsBusy(world))
+            return PyDict.Of("ok", false, "error", "world_busy", "message", Rollback.WorldLocks.BusyPurpose(world));
+        if (LaunchedGames.Alive().Any(g => string.IsNullOrEmpty(g.Instance) || g.Instance == inst.name)
+            || Rollback.WorldInUse.Check(world, null, out _))
+            return PyDict.Of("ok", false, "error", restoring ? TimeMachineTools.NeedsGameClosed : GameRunningError,
+                "message", "游戏正在运行，存档文件还在被写入：请先退出游戏，再备份或回滚存档");
+        return null;
     }
 
     /// <summary>问宿主游戏是否在运行;宿主不支持或出错时按「没在运行」处理(不因为查询失败卡死备份)。</summary>

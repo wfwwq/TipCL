@@ -33,10 +33,6 @@ public static class SaveSync
 {
 	public const string LockFile = WorldSessionLock.LockFile;
 
-	private static readonly Dictionary<string, (long size, long ticks, string sha)> _fileCache = new Dictionary<string, (long, long, string)>();
-
-	private static readonly object _cacheLock = new object();
-
 	/// <summary>
 	/// 世界指纹：对世界目录下除 session.lock 外的每个文件生成一行 "相对路径\t大小\tsha256\n"，
 	/// 按相对路径的 UTF-16 码元顺序（C# string.CompareOrdinal / Java String.compareTo）排序后拼起来，
@@ -49,12 +45,14 @@ public static class SaveSync
 
 	public static string Manifest(string worldDir)
 	{
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("读取存档指纹"), worldDir);
+        SaveManager.EnsureNotLocked(worldDir);
 		string root = Path.GetFullPath(worldDir);
 		List<(string rel, string full)> files = new List<(string, string)>();
-		foreach (string f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+		foreach (string f in SaveSafety.Files(root))
 		{
 			string rel = f.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/');
-			if (rel == LockFile)
+			if (SaveSafety.Transient(rel))
 			{
 				continue;
 			}
@@ -72,32 +70,11 @@ public static class SaveSync
 
 	private static string FileSha(FileInfo fi)
 	{
-		long ticks = fi.LastWriteTimeUtc.Ticks;
-		lock (_cacheLock)
-		{
-			if (_fileCache.TryGetValue(fi.FullName, out var c) && c.size == fi.Length && c.ticks == ticks)
-			{
-				return c.sha;
-			}
-		}
-		string sha;
-		using (FileStream fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-		using (SHA256 h = SHA256.Create())
-		{
-			sha = Hex(h.ComputeHash(fs));
-		}
-		// 刚写过的文件不进缓存：修改时间精度有限，同一刻内改成同样大小会被误判为没变
-		if ((DateTime.UtcNow - fi.LastWriteTimeUtc).TotalSeconds > 3.0)
-		{
-			lock (_cacheLock)
-			{
-				if (_fileCache.Count > 50000)
-				{
-					_fileCache.Clear();
-				}
-				_fileCache[fi.FullName] = (fi.Length, ticks, sha);
-			}
-		}
+        // Restore can preserve both length and mtime. Metadata-only caching would then
+        // report the old fingerprint and silently skip a required synchronization.
+        string sha;
+        using (FileStream fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (SHA256 h = SHA256.Create()) sha = Hex(h.ComputeHash(fs));
 		return sha;
 	}
 
@@ -156,16 +133,17 @@ public static class SaveSync
 		return SyncDecision.Conflict;
 	}
 
-	public static bool IsLocked(string worldDir) => WorldSessionLock.IsLocked(worldDir);
+	/// <summary>游戏正在用这个世界时 session.lock 会被占住（Windows 上独占打开会失败）。</summary>
+	public static bool IsLocked(string worldDir)
+    {
+        try { return WorldSessionLock.IsLocked(worldDir); }
+        catch (Exception) { return true; }
+    }
 
 	/// <summary>世界文件夹名是否安全（不能带路径、不能是隐藏目录）。</summary>
 	public static bool SafeWorldName(string name)
 	{
-		if (string.IsNullOrWhiteSpace(name) || name.StartsWith(".") || name.Length > 200)
-		{
-			return false;
-		}
-		return name.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0' }) < 0 && name.Trim() == name;
+        return SaveManager.ValidateFolderName(name).Length == 0;
 	}
 
 	/// <summary>一个可同步的位置：实例，或开了版本隔离的某个版本。</summary>
@@ -182,40 +160,10 @@ public static class SaveSync
 
 	public static List<Target> Targets()
 	{
-		List<Target> list = new List<Target>();
-		foreach (object o in Instances.ListInstances())
-		{
-			string name = Py.Str(o);
-			Instance inst;
-			try
-			{
-				inst = new Instance(name);
-			}
-			catch (Exception)
-			{
-				continue;
-			}
-			list.Add(new Target { Instance = inst.name, SavesDir = Path.Combine(inst.path, "saves") });
-			try
-			{
-				string vdir = inst.VersionsDir();
-				if (Directory.Exists(vdir))
-				{
-					foreach (string v in Directory.GetDirectories(vdir).OrderBy((string x) => x, StringComparer.OrdinalIgnoreCase))
-					{
-						string saves = Path.Combine(v, "saves");
-						if (Directory.Exists(saves))
-						{
-							list.Add(new Target { Instance = inst.name, Version = Path.GetFileName(v), SavesDir = saves });
-						}
-					}
-				}
-			}
-			catch (Exception)
-			{
-			}
-		}
-		return list;
+        return SaveManager.Groups().Select(g => new Target
+        {
+            Instance = g.Instance, Version = g.VersionId, SavesDir = g.SavesDir
+        }).ToList();
 	}
 
 	public static Target FindTarget(string instance, string version)
@@ -238,7 +186,7 @@ public static class SaveSync
 		long mtime = 0L;
 		try
 		{
-			foreach (FileInfo fi in new DirectoryInfo(worldDir).EnumerateFiles("*", SearchOption.AllDirectories))
+			foreach (FileInfo fi in SaveSafety.Files(worldDir).Select(f => new FileInfo(f)))
 			{
 				bytes += fi.Length;
 			}
@@ -247,9 +195,9 @@ public static class SaveSync
 		catch (Exception)
 		{
 		}
-		bool locked = IsLocked(worldDir);
+		bool locked = IsLocked(worldDir) || Rollback.WorldLocks.IsBusy(worldDir);
 		PyDict d = PyDict.Of("name", Path.GetFileName(worldDir), "level_name", ld?.LevelName ?? "", "last_played", ld?.LastPlayed ?? 0L, "data_version", (long)(ld?.DataVersion ?? 0), "game_version", ld?.VersionName ?? "", "bytes", bytes, "mtime", mtime, "locked", locked);
-		if (withHash)
+		if (withHash && !locked)
 		{
 			d["hash"] = WorldHash(worldDir);
 		}
@@ -278,21 +226,23 @@ public static class SaveSync
 	/// <summary>把世界打成 zip（根目录为世界文件夹名，不含 session.lock）。</summary>
 	public static void ExportZip(string worldDir, Stream output)
 	{
+        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("导出存档"), worldDir);
+        SaveManager.EnsureNotLocked(worldDir);
 		string root = Path.GetFullPath(worldDir);
 		string top = Path.GetFileName(root);
 		using ZipArchive zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-		foreach (string f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+		foreach (string f in SaveSafety.Files(root))
 		{
 			string rel = f.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/');
-			if (rel == LockFile)
+			if (SaveSafety.Transient(rel))
 			{
 				continue;
 			}
 			ZipArchiveEntry e = zip.CreateEntry(top + "/" + rel, CompressionLevel.Optimal);
 			DateTime t = File.GetLastWriteTime(f);
-			e.LastWriteTime = t.Year < 1980 ? new DateTime(1980, 1, 1) : t;
+			e.LastWriteTime = t.Year < 1980 ? new DateTime(1980, 1, 1) : t.Year > 2107 ? new DateTime(2107, 12, 31) : t;
 			using Stream dst = e.Open();
-			using FileStream src = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			using FileStream src = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read);
 			src.CopyTo(dst);
 		}
 	}
@@ -303,6 +253,7 @@ public static class SaveSync
 		try
 		{
 			using ZipArchive zip = ZipFile.OpenRead(zipPath);
+            SaveSafety.ValidateArchive(zip);
 			bool level = false;
 			foreach (ZipArchiveEntry e in zip.Entries)
 			{
@@ -331,14 +282,17 @@ public static class SaveSync
 	/// </summary>
 	public static PyDict ImportZip(Target t, string world, string zipPath)
 	{
-		Instance inst = new Instance(t.Instance);
-		object ver = t.Version.Length == 0 ? null : t.Version;
-		string worldDir = Path.Combine(t.SavesDir, world);
-		PyDict backup = null;
-		if (Directory.Exists(worldDir))
-		{
-			backup = Saves.BackupSave(inst, world, ver);
-		}
+        if (!SafeWorldName(world)) throw new SaveError("非法存档名: " + world);
+        Target actual = FindTarget(t.Instance, t.Version) ?? throw new SaveError("同步目标已不存在");
+        if (!string.Equals(Rollback.WorldLocks.Key(actual.SavesDir), Rollback.WorldLocks.Key(t.SavesDir), SaveSafety.PathComparison))
+            throw new SaveError("同步目标路径已改变，请刷新后重试");
+        string error = CheckZip(zipPath);
+        if (error != null) throw new SaveError(error);
+        Instance inst = new Instance(actual.Instance);
+        object ver = actual.Version.Length == 0 ? null : actual.Version;
+        string worldDir = SaveSafety.Child(actual.SavesDir, world);
+        using IDisposable worldLock = SaveSafety.Lock(I18nCore.Tr("导入存档"), worldDir);
+        if (Directory.Exists(worldDir)) SaveManager.EnsureNotLocked(worldDir);
 		string bdir = Saves.BackupsDir(inst, ver);
 		Utils.EnsureDir(bdir);
 		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -351,9 +305,11 @@ public static class SaveSync
 		}
 		while (File.Exists(dest));
 		File.Move(zipPath, dest);
-		Saves.RestoreBackup(inst, Path.GetFileName(dest), ver, world, overwrite: true);
-		PyDict info = WorldInfo(worldDir);
-		info["backup"] = backup?.Get("name") ?? "";
+		PyDict restored = Saves.RestoreBackup(inst, Path.GetFileName(dest), ver, world, overwrite: true);
+		PyDict info = WorldInfo(worldDir, withHash: false);
+        info["locked"] = false;
+        info["hash"] = WorldHash(worldDir);
+		info["backup"] = restored.Get("safety_backup") ?? "";
 		info["received"] = Path.GetFileName(dest);
 		return info;
 	}

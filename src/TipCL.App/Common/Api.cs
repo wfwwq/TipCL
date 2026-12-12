@@ -318,6 +318,19 @@ public sealed class InProcessApi : IApi
             return inst;
         }
 
+        Instance NamedInstance(object name)
+        {
+            // An exact external link may be detached while its original disk is offline.
+            if (ExternalInstances.Find(name) != null)
+            {
+                var link = new Instance(name);
+                if (link.IsExternal) return link;
+                throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+            }
+            return InstancesApi.FindInstance(name)
+                ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+        }
+
         switch (method)
         {
             // —— 版本清单 ——
@@ -329,6 +342,9 @@ public sealed class InProcessApi : IApi
                 return LoaderMeta.ListLoaderVersions(Dm(), args.Get("mc_version") ?? args.Get("mc"), args.Get("loader"));
 
             // —— 实例 ——
+            case "refresh_external_instances":
+                RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                return PyDict.Of("ok", true);
             case "get_instances":
             {
                 var rows = new List<object>();
@@ -350,10 +366,10 @@ public sealed class InProcessApi : IApi
                 return PyDict.Of("name", inst.name, "path", inst.path);
             }
             case "rename_instance":
-                Inst().Rename(args.Get("new_name"));
+                NamedInstance(args.Get("instance") ?? args.Get("name")).Rename(args.Get("new_name"));
                 return PyDict.Of("ok", true);
             case "delete_instance":
-                Inst().Delete();
+                NamedInstance(args.Get("instance") ?? args.Get("name")).Delete();
                 return PyDict.Of("ok", true);
             case "get_installed_versions":
                 return Inst().InstalledIds();
@@ -373,9 +389,14 @@ public sealed class InProcessApi : IApi
                 var inst = Inst();
                 var urls = args.Get("urls") != null ? Mods.ModrinthDownloadUrls(args.Get("urls")) : new List<string> { Py.S(args.Get("url")) };
                 if (urls.Count == 0) throw new ValueError("没有可用的下载地址");
-                string modsDirDirect = Path.Combine(inst.path, "mods");
+                string modsDirDirect = Path.Combine(inst.GameDataPath, "mods");
                 Directory.CreateDirectory(modsDirDirect);
-                string dest = Path.Combine(modsDirDirect, Py.S(args.Get("filename")) is { Length: > 0 } fn ? fn : Path.GetFileName(urls[0].Split('?')[0]));
+                string filename = Py.S(args.Get("filename")) is { Length: > 0 } fn ? fn : Path.GetFileName(urls[0].Split('?')[0]);
+                if (filename is "" or "." or ".." || filename.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 ||
+                    filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                    throw new ValueError(I18nCore.Tr("文件名无效"));
+                string dest = Path.Combine(modsDirDirect, filename);
+                SaveSafety.RejectLink(dest);
                 MakeDm(ct, on_progress: (msg, cur, total) =>
                     RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }))
                     .Download(urls[0], dest);
@@ -410,12 +431,16 @@ public sealed class InProcessApi : IApi
             {
                 // 照 Windows save_settings:`data` 字典(或散开的 kwargs)合并进配置后**必须落盘**,
                 // 否则设置只在内存里生效,重启即丢。
-                if (args.Get("data") is PyDict data)
-                    foreach (var kv in data)
-                        Config.CONFIG.Set(kv.Key, kv.Value);
+                var changes = (args.Get("data") as PyDict)?.Copy() ?? new PyDict();
                 foreach (var kv in args)
-                    if (kv.Key != "data")
-                        Config.CONFIG.Set(kv.Key, kv.Value);
+                    if (kv.Key != "data") changes[kv.Key] = kv.Value;
+                // The UI sends these transient flags only after an explicit clear.
+                foreach (string key in new[] { "ai_api_key", "curseforge_api_key" })
+                {
+                    if (changes.Get(key + "_clear") is true) changes[key] = "";
+                    changes.Remove(key + "_clear");
+                }
+                foreach (var kv in changes) Config.CONFIG.Set(kv.Key, kv.Value);
                 Config.CONFIG.Save();
                 return PyDict.Of("ok", true);
             }
@@ -432,8 +457,8 @@ public sealed class InProcessApi : IApi
             case "open_instance_folder":
             {
                 var inst = Inst();
-                Crash.ShellOpen(inst.path);
-                return inst.path;
+                Crash.ShellOpen(inst.GameDataPath);
+                return inst.GameDataPath;
             }
             case "uninstall_version":
             {
@@ -443,7 +468,7 @@ public sealed class InProcessApi : IApi
                 string instName, ver;
                 if (idx >= 0) { instName = spec.Substring(0, idx); ver = spec.Substring(idx + 3); }
                 else { instName = Instances.EffectiveDefault(); ver = spec; }
-                new Installer(InstancesApi.EnsureInstance(instName)).UninstallVersion(Py.Strip(ver));
+                new Installer(NamedInstance(instName)).UninstallVersion(Py.Strip(ver));
                 return PyDict.Of("ok", true);
             }
             case "import_existing_folder":
@@ -597,6 +622,8 @@ public sealed class InProcessApi : IApi
             // —— M3-C0：游玩时长 / 运行状态（原 M2 桩转正）——
             case "is_game_running":
                 return LaunchCore.IsRunning;
+            case "timemachine_busy":
+                return TimeMachineBusy(args);
             case "get_playtime":
                 return Playtime.GetPlaytime(Py.Or(args.Get("instance"), Instances.EffectiveDefault()));
             case "get_all_playtime":
@@ -1096,14 +1123,9 @@ public sealed class InProcessApi : IApi
             case "get_saves_targets":
             {
                 var inst = Inst();
-                var rows = new List<object> { PyDict.Of("label", "大锅饭(所有版本共用)", "value", "") };
-                foreach (string ver in inst.InstalledIds())
-                {
-                    object iso = VersionSettings.Load(inst, ver).Get("isolation");
-                    if (Py.Eq(iso, "saves") || Py.Eq(iso, "all"))
-                        rows.Add(PyDict.Of("label", ver + " · 独立存档", "value", ver));
-                }
-                return rows;
+                return SaveManager.GroupsOf(inst, inst.name)
+                    .Select(group => (object)PyDict.Of("label", group.IsShared && !inst.IsExternal
+                        ? "大锅饭(所有版本共用)" : group.Label, "value", group.VersionId)).ToList();
             }
             case "open_mods_folder":
             {
@@ -1218,9 +1240,11 @@ public sealed class InProcessApi : IApi
                 try
                 {
                     Directory.CreateDirectory(PPath.Abs(full));
-                    string probe = Path.Combine(PPath.Abs(full), ".tipcl-write-test");
-                    File.WriteAllText(probe, "ok");
-                    File.Delete(probe);
+                    string probe = Path.Combine(PPath.Abs(full), ".tipcl-write-" + Guid.NewGuid().ToString("N"));
+                    using var output = new FileStream(probe, FileMode.CreateNew, FileAccess.Write,
+                        FileShare.None, 1, FileOptions.DeleteOnClose);
+                    output.WriteByte(1);
+                    output.Flush();
                 }
                 catch (Exception ex)
                 {
@@ -1232,7 +1256,7 @@ public sealed class InProcessApi : IApi
                 return Config.CONFIG.instances_dir;
             }
             case "game_root_path":
-                return Inst().path;
+                return Inst().GameDataPath;
             case "open_media":
                 return Crash.OpenPath(args.Get("path"));
             case "instance_java_label":
@@ -1431,10 +1455,11 @@ public sealed class InProcessApi : IApi
                     Saves.BackupSave(Inst(), args.Get("name"), args.Get("version"),
                         (m, c, t) => prog.Report(m, c, t));
                     prog.Log("存档备份完成");
+                    RaiseEvent(new ApiEvent { Event = "ui_changed" });
                     return Task.CompletedTask;
                 }).Id;
             case "list_save_backups":
-                return Saves.ListBackups(Inst(), args.Get("save_name"), args.Get("version"));
+                return Saves.ListBackups(Inst(), Py.Or(args.Get("name"), args.Get("save_name")), args.Get("version"));
             case "restore_save_backup":
             {
                 PyDict r = Saves.RestoreBackup(Inst(), args.Get("backup_name"), args.Get("version"),
@@ -1444,6 +1469,7 @@ public sealed class InProcessApi : IApi
             }
             case "delete_save_backup":
                 Saves.DeleteBackup(Inst(), args.Get("backup_name"), args.Get("version"));
+                RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
 
             // —— M4-H P4:反馈页 / 崩溃界面 / 首启向导 ——
@@ -1538,7 +1564,7 @@ public sealed class InProcessApi : IApi
 
     /// <summary>实例 + 版本 → mods 目录(照 Windows BackendApi._mods_folder)。</summary>
     private static string ModsFolder(Instance inst, object version = null!)
-        => Py.Truthy(version) ? VersionSettings.ModsDir(inst, version) : PPath.Join(inst.path, "mods");
+        => Py.Truthy(version) ? VersionSettings.ModsDir(inst, version) : PPath.Join(inst.GameDataPath, "mods");
 
     private static List<object> ContentNames(Instance inst, string subdir, object version = null!)
         => Mods.ListContentFiles(inst, subdir, version).Select((string p) => (object)new PPath(p).Name).ToList();
@@ -1774,6 +1800,24 @@ public sealed class InProcessApi : IApi
         PyDict r = VersionSettings.SetIsolation(inst, version, mode, seed);
         RaiseEvent(new ApiEvent { Event = "ui_changed" });
         return r;
+    }
+
+    // Ordinary saves and the optional timeline share the same lock registry.
+    // Enumerate only actual save folders. A supplied name never becomes a path.
+    private static PyDict TimeMachineBusy(PyDict args)
+    {
+        var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
+        object version = args.Get("version");
+        string gameDir = Py.Truthy(version) ? VersionSettings.GameDir(inst, version) : inst.GameDataPath;
+        string requested = Py.S(Py.Or(args.Get("world"), ""));
+        foreach (var name in TipCL.Core.Plugins.PluginWorlds.WorldNames(gameDir))
+        {
+            if (name.StartsWith(".", StringComparison.Ordinal) || requested.Length > 0 && requested != name) continue;
+            string dir = Path.Combine(gameDir, "saves", name);
+            if (TipCL.Core.Launcher.Rollback.WorldLocks.IsBusy(dir))
+                return PyDict.Of("busy", true, "purpose", TipCL.Core.Launcher.Rollback.WorldLocks.BusyPurpose(dir), "world", name);
+        }
+        return PyDict.Of("busy", false, "purpose", "", "world", requested);
     }
 
     /// <summary>

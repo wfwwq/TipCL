@@ -47,6 +47,7 @@ public class SavesPluginActionTests : IDisposable
     {
         PluginRuntime.ActionSink = null;
         PluginActions.UnregisterPlugin(_id);
+        PluginRuntime.Host.StateStore.Remove(_id);
         TestApp.Run(() =>
         {
             try { InProcessApi.Instance.CallAsync<object>("delete_instance", new { name = _inst }).GetAwaiter().GetResult(); } catch (Exception) { }
@@ -57,6 +58,7 @@ public class SavesPluginActionTests : IDisposable
 
     private void WritePlugin()
     {
+        PluginRuntime.Host.StateStore.Update(_id, r => r.Enabled = true);
         string dir = _dirs.PluginDir(_id);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, PluginManifest.FileName),

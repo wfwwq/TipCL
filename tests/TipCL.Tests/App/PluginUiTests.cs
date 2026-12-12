@@ -33,6 +33,7 @@ public class PluginUiTests : IDisposable
 
     private void WritePlugin(string contributesJson, string runtime = "node", string runtimeExtra = "")
     {
+        PluginRuntime.Host.StateStore.Update(_id, r => r.Enabled = true);
         string dir = _dirs.PluginDir(_id);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, PluginManifest.FileName),

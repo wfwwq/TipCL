@@ -13,13 +13,24 @@ public static class ChangeClusterer
     private const int CellShift = 2;
     private const int CellSize = 1 << CellShift;
 
-    /// <summary>聚类入口。返回的操作 Id 形如 op-1…op-N，全局唯一化留给调用方。</summary>
+    /// <summary>timemachine.cluster_gap 的上限：邻格扫描是 (2·range+1)³，配置成几百会让聚类卡死。</summary>
+    public const int MaxClusterGap = 16;
+
+    /// <summary>timemachine 合并半径的上限（同理）。</summary>
+    public const int MaxMergeRadius = 32;
+
+    /// <summary>
+    /// 聚类入口。返回的操作 Id 形如 op-1…op-N，全局唯一化留给调用方。
+    /// 「只有容器内容变了」的方块实体变化先拆出去，单独成「容器内容」操作（默认不勾选），
+    /// 不并进附近的建造操作、也不进零散桶：回滚房子不该顺带把箱子里的东西也回滚（物品会丢失或复制）。
+    /// </summary>
     public static List<WorldOperation> Cluster(IReadOnlyList<BlockChange> changes, BlockStateTable table, RollbackOptions options)
     {
         if (table == null) table = BlockStateTable.Shared;
         if (options == null) options = new RollbackOptions();
 
         List<BlockChange> list = new List<BlockChange>();
+        List<BlockChange> containers = new List<BlockChange>();
         if (changes != null)
         {
             foreach (BlockChange c in changes)
@@ -27,10 +38,12 @@ public static class ChangeClusterer
                 if (c == null) continue;
                 // 方块和方块实体都没变的记录不算变化。
                 if (c.Before == c.After && !c.BeChanged) continue;
-                list.Add(c);
+                if (BlockEntityNoise.IsContainerOnly(c, table)) containers.Add(c);
+                else list.Add(c);
             }
         }
-        if (list.Count == 0) return new List<WorldOperation>();
+        List<WorldOperation> containerOps = ClusterContainers(containers, table);
+        if (list.Count == 0) return Number(containerOps, table, new List<WorldOperation>());
 
         int air = table.Air;
         int n = list.Count;
@@ -49,7 +62,7 @@ public static class ChangeClusterer
         Dictionary<CellKey, List<int>> buckets = BuildBuckets(list, dim, n);
         UnionFind parent = new UnionFind(n);
         UnionFind sub = new UnionFind(n);
-        int gap = Math.Max(0, options.ClusterGap);
+        int gap = Math.Min(MaxClusterGap, Math.Max(0, options.ClusterGap));
         int range = Math.Max(1, (gap + CellSize - 1) / CellSize);
         for (int i = 0; i < n; i++)
         {
@@ -124,7 +137,7 @@ public static class ChangeClusterer
 
         // 第三步：小于 MergeMinBlocks 的碎片并进 MergeRadius 内最近的「大」操作；附近没有就归零散桶。
         int mergeMin = Math.Max(0, options.MergeMinBlocks);
-        int radius = Math.Max(0, options.MergeRadius);
+        int radius = Math.Min(MaxMergeRadius, Math.Max(0, options.MergeRadius));
         List<WorldOperation> bigOps = new List<WorldOperation>();
         List<WorldOperation> smallOps = new List<WorldOperation>();
         foreach (WorldOperation op in ops)
@@ -151,7 +164,8 @@ public static class ChangeClusterer
                 string d = op.Dimension ?? Dimensions.Overworld;
                 if (!scatter.TryGetValue(d, out WorldOperation? bucket))
                 {
-                    bucket = new WorldOperation { Dimension = d, Name = "零散改动" };
+                    bucket = new WorldOperation { Dimension = d, Name = I18nCore.Tr("零散改动") };
+                    OperationTags.Add(bucket, OperationTags.Scatter);
                     scatter[d] = bucket;
                     scatterOrder.Add(d);
                     scatterSet.Add(bucket);
@@ -173,10 +187,59 @@ public static class ChangeClusterer
         {
             if (op.Changes.Count == 0) continue;
             OperationStats.Apply(op, table);
-            op.Id = "op-" + (result.Count + 1);
             result.Add(op);
         }
+        return Number(containerOps, table, result);
+    }
+
+    /// <summary>容器内容操作排在后面，然后统一编号 op-1…op-N。</summary>
+    private static List<WorldOperation> Number(List<WorldOperation> containerOps, BlockStateTable table, List<WorldOperation> result)
+    {
+        foreach (WorldOperation op in containerOps)
+        {
+            OperationStats.Apply(op, table);
+            result.Add(op);
+        }
+        for (int i = 0; i < result.Count; i++) result[i].Id = "op-" + (i + 1);
         return result;
+    }
+
+    /// <summary>容器之间的连通距离（格）：同一个仓库房间里的箱子算一次「整理仓库」。</summary>
+    private const int ContainerGap = 8;
+
+    private static List<WorldOperation> ClusterContainers(List<BlockChange> containers, BlockStateTable table)
+    {
+        List<WorldOperation> ops = new List<WorldOperation>();
+        if (containers.Count == 0) return ops;
+        UnionFind uf = new UnionFind(containers.Count);
+        for (int i = 0; i < containers.Count; i++)
+        {
+            for (int j = i + 1; j < containers.Count; j++)
+            {
+                if (!string.Equals(containers[i].Dimension, containers[j].Dimension, StringComparison.Ordinal)) continue;
+                if (Chebyshev(containers[i], containers[j]) <= ContainerGap) uf.Union(i, j);
+            }
+        }
+        Dictionary<int, WorldOperation> byRoot = new Dictionary<int, WorldOperation>();
+        for (int i = 0; i < containers.Count; i++)
+        {
+            int root = uf.Find(i);
+            if (!byRoot.TryGetValue(root, out WorldOperation? op))
+            {
+                op = new WorldOperation
+                {
+                    Dimension = containers[i].Dimension,
+                    DefaultSelected = false,
+                    Confidence = Confidence.Low,
+                };
+                OperationTags.Add(op, OperationTags.Container);
+                OperationTags.AddNote(op, I18nCore.Tr("只有容器里的物品变了，方块本身没动。回滚会把容器内容恢复到会话前：期间放进去的东西会消失、拿走的东西会回来（可能造成物品丢失或复制），所以默认不勾选。"));
+                byRoot[root] = op;
+                ops.Add(op);
+            }
+            op.Changes.Add(containers[i]);
+        }
+        return ops;
     }
 
     private static Dictionary<CellKey, List<int>> BuildBuckets(List<BlockChange> list, int[] dim, int n)
@@ -276,7 +339,8 @@ public static class ChangeClusterer
     /// 伙伴修复：门上下半、床两头、高花上下半、大箱子左右半、活塞与活塞头、整片下界门，
     /// 必须落在同一个操作里。按坐标配对，跨操作合并；零散桶里的成员只搬单条，不整体合并。
     /// </summary>
-    internal static void RepairPartnerOperations(List<WorldOperation> ops, BlockStateTable table, ISet<WorldOperation>? scatter)
+    /// <summary>public 是刻意的：net8 测试宿主是另一个程序集，仓库没有 InternalsVisibleTo。</summary>
+    public static void RepairPartnerOperations(List<WorldOperation> ops, BlockStateTable table, ISet<WorldOperation>? scatter)
     {
         if (ops == null || table == null || ops.Count == 0) return;
         int air = table.Air;
@@ -362,6 +426,8 @@ public static class ChangeClusterer
             {
                 merged.Name = ops[oi].Name;
             }
+            // 标签（零散桶等）跟着走：零散桶不会被合并，这里只是不让重建丢掉它们。
+            foreach (string tag in ops[oi].Tags) OperationTags.Add(merged, tag);
         }
 
         int cursor = 0;

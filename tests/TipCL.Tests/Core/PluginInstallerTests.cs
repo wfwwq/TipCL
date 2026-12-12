@@ -81,7 +81,10 @@ public class PluginInstallerTests : IDisposable
         Assert.Equal("market", rec!.Source);
         Assert.Equal("1.0.0", rec.Version);
         Assert.Equal("https://market.example/index.json", rec.Market);
-        Assert.True(rec.Enabled);
+        // Staging bytes alone never grants runtime authority.
+        Assert.False(rec.Enabled);
+        Assert.True(rec.RequiresConsent);
+        Assert.Empty(rec.GrantedPermissions);
         Assert.False(string.IsNullOrEmpty(rec.InstalledAt));
     }
 
@@ -203,7 +206,10 @@ public class PluginInstallerTests : IDisposable
         Assert.NotNull(rec);
         Assert.Equal("dev", rec!.Source);
         Assert.Equal(Path.GetFullPath(dir), rec.DevPath);
-        Assert.True(rec.Enabled);
+        // Staging bytes alone never grants runtime authority.
+        Assert.False(rec.Enabled);
+        Assert.True(rec.RequiresConsent);
+        Assert.Empty(rec.GrantedPermissions);
     }
 
     [Fact]

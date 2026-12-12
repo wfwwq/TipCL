@@ -21,7 +21,7 @@ public static class Worlds
 		{
 			return PPath.Join(VersionSettings.GameDir(instance, version_id), "saves");
 		}
-		return PPath.Join(instance.path, "saves");
+		return PPath.Join(instance.GameDataPath, "saves");
 	}
 
 	public static PyDict InstallWorld(DownloadManager dm, PyDict extra, Instance instance, Action<string, long, long> on_progress = null, object version_id = null)
@@ -103,6 +103,8 @@ public static class Worlds
 
 	private static PyDict _extract_world(string archive, string dest_root)
 	{
+        if (BedrockWorlds.InspectArchive(archive) != null || Path.GetExtension(archive).Equals(".mcworld", StringComparison.OrdinalIgnoreCase))
+            throw new WorldError(I18nCore.Tr("基岩世界必须经过基岩存档入口选择迁入或转换，不能直接解压进 Java saves"));
 		PPath pPath = new PPath(archive);
 		if (Py.Lower(pPath.Suffix) != ".zip")
 		{

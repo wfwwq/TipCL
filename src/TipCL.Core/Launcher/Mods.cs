@@ -502,6 +502,7 @@ public static class Mods
 	/// </summary>
 	public static string InstanceGameDir(Instance instance)
 	{
+		if (instance.IsExternal) return instance.GameDataPath;
 		string version = ResolveVersion(instance);
 		if (version.Length == 0)
 		{
@@ -617,7 +618,7 @@ public static class Mods
 
 	public static void DeleteMod(Instance instance, object filename, string mods_dir = null)
 	{
-		string text = _mod_file_at(Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.path, "mods"), filename);
+		string text = _mod_file_at(Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.GameDataPath, "mods"), filename);
 		if (!LocalFs.IsFile(text))
 		{
 			throw new ModError(Py.Fmt("模组文件不存在: {0}", filename));
@@ -627,7 +628,7 @@ public static class Mods
 
 	public static string SetModEnabled(Instance instance, object filename, bool enabled, string mods_dir = null)
 	{
-		string mods_dir2 = (Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.path, "mods"));
+		string mods_dir2 = (Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.GameDataPath, "mods"));
 		PPath pPath = new PPath(_mod_file_at(mods_dir2, filename));
 		if (!pPath.IsFile())
 		{
@@ -676,7 +677,7 @@ public static class Mods
 		{
 			return PPath.Join(VersionSettings.GameDir(instance, version_id), subdir);
 		}
-		return PPath.Join(instance.path, subdir);
+		return PPath.Join(instance.GameDataPath, subdir);
 	}
 
 	public static List<string> ListContentFiles(Instance instance, string subdir, object version_id = null)
@@ -829,7 +830,7 @@ public static class Mods
 
 	public static string _resolve_mods_dir(Instance instance, string mods_dir = null)
 	{
-		string obj = (Py.Truthy(mods_dir) ? PPath.Norm(mods_dir) : PPath.Join(instance.path, "mods"));
+		string obj = (Py.Truthy(mods_dir) ? PPath.Norm(mods_dir) : PPath.Join(instance.GameDataPath, "mods"));
 		Utils.EnsureDir(obj);
 		return obj;
 	}
@@ -1305,7 +1306,7 @@ public static class Mods
 	public static PyDict InstallCfContent(DownloadManager dm, object addon_id, Instance instance, string subdir, object mc_version = null, string api_key = null, Action<string, long, long> on_progress = null, object file_id = null, string dest_dir = null)
 	{
 		instance.EnsureStandardDirs();
-		string text = (Py.Truthy(dest_dir) ? dest_dir : PPath.Join(instance.path, subdir));
+		string text = (Py.Truthy(dest_dir) ? dest_dir : PPath.Join(instance.GameDataPath, subdir));
 		Utils.EnsureDir(text);
 		List<object> list = Iter(Py.Or(CfDetail(dm, addon_id, api_key)["latestFiles"], new List<object>()));
 		if (list.Count == 0)

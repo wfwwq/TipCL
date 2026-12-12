@@ -45,6 +45,7 @@ public static class VersionSettings
 	public static string _file(Instance instance, object version_id)
 	{
 		string name = Utils.SafeVersionId(version_id);
+		if (instance.IsExternal) return PPath.Join(ExternalInstances.StateDirectory(instance), name + ".json");
 		string text = Utils.SafeChildPath(instance.VersionsDir(), name);
 		return PPath.Join(text, "tipcl.json");
 	}
@@ -64,6 +65,11 @@ public static class VersionSettings
 		if (!IsIsoLabel(obj))
 		{
 			obj = ISOLATION_NONE;
+		}
+		if (instance.IsExternal)
+		{
+			var external = instance.External;
+			obj = LauncherDiscovery.SamePath(instance.path, Py.S(external.Get("game_dir"))) ? ISOLATION_NONE : ISOLATION_ALL;
 		}
 		dEFAULTS["isolation"] = obj;
 		return dEFAULTS;
@@ -104,6 +110,7 @@ public static class VersionSettings
 
 	public static PyDict SetIsolation(Instance instance, object version_id, object mode, bool seed = false)
 	{
+		ExternalInstances.RequireManaged(instance);
 		if (!IsIsoLabel(mode))
 		{
 			throw new ValueError(Py.Fmt("未知的隔离模式: {0!r}", mode));
@@ -160,6 +167,7 @@ public static class VersionSettings
 	public static string GameDir(Instance instance, object version_id, PyDict settings = null)
 	{
 		Utils.SafeVersionId(version_id);
+		if (instance.IsExternal) return ExternalInstances.GameDirectory(instance, version_id);
 		settings = (Py.Truthy(settings) ? settings : Load(instance, version_id));
 		object a = Py.Or(settings["isolation"], "none");
 		if (Py.Eq(a, "all") || Py.Eq(a, "saves") || Py.Eq(a, "mods"))
@@ -331,6 +339,7 @@ public static class VersionSettings
 
 	public static string ApplyIsolation(Instance instance, object version_id, PyDict settings = null)
 	{
+		if (instance.IsExternal) return ExternalInstances.GameDirectory(instance, version_id);
 		settings = (Py.Truthy(settings) ? settings : Load(instance, version_id));
 		string text = GameDir(instance, version_id, settings);
 		Utils.EnsureDir(text);
