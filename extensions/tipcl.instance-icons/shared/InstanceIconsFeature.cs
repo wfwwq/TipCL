@@ -33,6 +33,16 @@ public sealed class InstanceIconsFeature : IInstanceIcons
     private static readonly SemaphoreSlim Edits = new SemaphoreSlim(1);
     private static bool Active => ExtensionPacks.IsEnabled(ExtensionPacks.InstanceIcons);
 
+    // One window can close while its dispatcher still has a render pending. Never
+    // tie the shared I/O permits to that dispatcher. Only the callers below resume
+    // on the UI context, after the worker has already returned its permit.
+    private static async Task<T> WorkAsync<T>(SemaphoreSlim gate, Func<T> work, CancellationToken token = default)
+    {
+        await gate.WaitAsync(token).ConfigureAwait(false);
+        try { return await Task.Run(work, token).ConfigureAwait(false); }
+        finally { gate.Release(); }
+    }
+
     IDisposable IInstanceIcons.Bind(Border target, string name, string path) => new Slot(target, name, path);
 
     void IInstanceIcons.AppendMenu(ContextMenu menu, string name, string path, Action<Func<Task>> run, Action changed)
@@ -67,11 +77,10 @@ public sealed class InstanceIconsFeature : IInstanceIcons
     internal static async Task ChangeAsync(string name, string path, string? selected, long generation, Action changed)
     {
         if (!Active || generation != InstanceIcons.Generation) return;
-        await Edits.WaitAsync();
         bool applied;
         try
         {
-            applied = await Task.Run(() =>
+            applied = await WorkAsync(Edits, () =>
             {
                 if (!Active || generation != InstanceIcons.Generation) return false;
                 byte[]? pixels = selected == null ? null : InstanceIconImage.Import(selected);
@@ -86,7 +95,6 @@ public sealed class InstanceIconsFeature : IInstanceIcons
             // Do not send filesystem paths or decoder diagnostics to toast/log handlers.
             throw new IOException(I18nCore.Tr("无法更新实例图标。请检查实例目录和写入权限，选择本地 PNG 或 JPEG（不超过 5 MiB、单边 4096、总像素 4194304）。"));
         }
-        finally { Edits.Release(); }
         if (applied && generation == InstanceIcons.Generation && Active) changed();
     }
 
@@ -113,10 +121,7 @@ public sealed class InstanceIconsFeature : IInstanceIcons
         {
             try
             {
-                await Workers.WaitAsync(token);
-                byte[]? pixels;
-                try { pixels = await Task.Run(() => InstanceIconStore.For(name, path).Read(), token); }
-                finally { Workers.Release(); }
+                var pixels = await WorkAsync(Workers, () => InstanceIconStore.For(name, path).Read(), token);
                 if (pixels == null || token.IsCancellationRequested || !Active) return;
 #if NETFRAMEWORK
                 var bitmap = BitmapSource.Create(Side, Side, 96, 96, PixelFormats.Pbgra32, null, pixels, Side * 4);

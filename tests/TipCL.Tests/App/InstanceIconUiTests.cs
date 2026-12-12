@@ -48,6 +48,60 @@ public class InstanceIconUiTests
         task.GetAwaiter().GetResult();
     }
 
+    private sealed class PausedDispatcher : SynchronizationContext
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<Action> Pending = new();
+        public override void Post(SendOrPostCallback d, object? state) => Pending.Enqueue(() => d(state));
+    }
+
+    [Fact]
+    public void ClosingAWindowCannotStarveIconReadsOrEditsInAnotherWindow() => InSession(() =>
+    {
+        using var f = new ImportFixture();
+        using var on = ExtensionPacks.UseForTests(typeof(InstanceIconsFeature).Assembly);
+        var row = Add(f, "live-row");
+        var edited = Add(f, "edit-row");
+        string image = Raster(f);
+        Store(row).Write(InstanceIconImage.Import(image));
+        IInstanceIcons feature = new InstanceIconsFeature();
+        var stale = new[] { new Border(), new Border() };
+        var blocked = new PausedDispatcher();
+        var previous = SynchronizationContext.Current;
+        var mounts = new List<IDisposable>();
+        Task pending;
+        try
+        {
+            // Two pending renders account for the complete worker budget. The previous
+            // dispatcher will not process another continuation until we explicitly drain it.
+            SynchronizationContext.SetSynchronizationContext(blocked);
+            foreach (var target in stale)
+                mounts.Add(feature.Bind(target, row.name, row.path));
+            pending = InstanceIconsFeature.ChangeAsync(edited.name, edited.path, image, InstanceIcons.Generation, () => { });
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => blocked.Pending.Count +
+                stale.Count(b => b.Child is Rectangle) + (pending.IsCompleted ? 1 : 0) >= 3, TimeSpan.FromSeconds(5)));
+            foreach (var mount in mounts) mount.Dispose();
+            mounts.Clear();
+
+            var current = new Border();
+            using var attached = feature.Bind(current, row.name, row.path);
+            Pump(() => current.Child is Rectangle);
+            Finish(InstanceIconsFeature.ChangeAsync(edited.name, edited.path, null, InstanceIcons.Generation, () => { }));
+            Assert.Null(Store(edited).Read());
+        }
+        finally
+        {
+            foreach (var mount in mounts) mount.Dispose();
+            while (blocked.Pending.TryDequeue(out var resume)) resume();
+        }
+        Finish(pending);
+        Assert.All(stale, border => Assert.Null(border.Child));
+    });
+
     [Fact]
     public void LiveRefreshLeavesTheActualLibraryAndSearchMounted() => InSession(() =>
     {
