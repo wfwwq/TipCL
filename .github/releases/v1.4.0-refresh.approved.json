@@ -1,0 +1,16 @@
+{
+  "action": "replace-assets-keep-tag-and-legacy-pins",
+  "archiveSha256": "f0a08d6f05616b527fe5212dabb117f7a3d275d877ffd9a5fe882efb3cc8f63b",
+  "artifact": 16609127462,
+  "bytes": 400743334,
+  "originalSums": "fefcb6944a2cca68fc009e7d61ab71ef410cf197cb1c5813d9c6eb64dce848cd",
+  "parent": "db54e9cf059c50895855e9db871e8b16d3651018",
+  "release": 479231063,
+  "run": 48955731049,
+  "source": "2a957e2e6a53dd724633f7b8cc2d055f1649eb88",
+  "staging": "595eece2515e4ff8097008230c807ea115995b89",
+  "sums": "b923fe48e39b37739db529236fac92b3ce15dda48ff7c8e6ee1d6872590b6a25",
+  "tag": "v1.4.0",
+  "tagCommit": "697d8384b0b1895697b0b320c445f7eba8cb93a3",
+  "wpf": "6efa967eccf2cc581f0fc4504eb110c3c47e28de2456811e33ae239cb1fbcd7a"
+}
