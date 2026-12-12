@@ -23,8 +23,11 @@ using Xunit;
 namespace TipCL.Tests.Core;
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class AiContentTests
+public class AiContentTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ContentTools).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private sealed class NullApi : ToolRunner.IBackend
     {
         public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)

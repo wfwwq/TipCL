@@ -67,14 +67,14 @@ public class AI6LaunchFullPageTests
 		Assert.Equal(4, LaunchZone.HeroRowSpan(LaunchZone.HeroWideShort, Fit));
 
 		List<ZoneItem> one = new List<ZoneItem> { I("hero", LaunchZone.HeroType, LaunchZone.HeroWideFill) };
-		Assert.Equal(LaunchZone.HeroWideShort, LaunchZone.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
+		Assert.Equal(LaunchZone.HeroWideShort, LaunchZoneEditing.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
 		one[0] = I("hero", LaunchZone.HeroType, LaunchZone.HeroWideShort);
-		Assert.Equal(LaunchZone.HeroHalfFill, LaunchZone.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
+		Assert.Equal(LaunchZone.HeroHalfFill, LaunchZoneEditing.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
 		one[0] = I("hero", LaunchZone.HeroType, LaunchZone.HeroHalfFill);
-		Assert.Equal(LaunchZone.HeroHalfShort, LaunchZone.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
+		Assert.Equal(LaunchZone.HeroHalfShort, LaunchZoneEditing.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
 		// 循环回到第一档
 		one[0] = I("hero", LaunchZone.HeroType, LaunchZone.HeroHalfShort);
-		Assert.Equal(LaunchZone.HeroWideFill, LaunchZone.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
+		Assert.Equal(LaunchZone.HeroWideFill, LaunchZoneEditing.NextSize(one, "hero", 14, LaunchZone.MaxFitRows, Fit, null, out string? _));
 	}
 
 	[Fact]
@@ -108,18 +108,18 @@ public class AI6LaunchFullPageTests
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
 		// 可选字段:没隐藏时不写 "hidden"(旧版读它 = 不存在 = 显示)
-		Assert.DoesNotContain("hidden", LaunchZone.ToJson(d));
+		Assert.DoesNotContain("hidden", LaunchZoneEditing.ToJson(d));
 		List<ZoneItem> hidden = d.Select((ZoneItem i) => (i.Type == LaunchZone.HeroType) ? Hide(i) : i).ToList();
-		string json = LaunchZone.ToJson(hidden);
+		string json = LaunchZoneEditing.ToJson(hidden);
 		Assert.Contains("\"hidden\":true", json);
-		List<ZoneItem>? back = LaunchZone.FromJson(json);
+		List<ZoneItem>? back = LaunchZoneEditing.FromJson(json);
 		Assert.NotNull(back);
 		// 存档里已经有 hero 项(即便是收起来的),读回来不许自作聪明地再加一个
 		Assert.Equal(1, back!.Count((ZoneItem i) => i.Type == LaunchZone.HeroType));
 		Assert.True(back.First((ZoneItem i) => i.Type == LaunchZone.HeroType).Hidden);
-		Assert.Equal(json, LaunchZone.ToJson(back));
+		Assert.Equal(json, LaunchZoneEditing.ToJson(back));
 		// 布局码照旧可用
-		Assert.Equal(json, LaunchZone.ToJson(LaunchZone.FromCodeOrJson(LaunchZone.ToCode(hidden))!));
+		Assert.Equal(json, LaunchZoneEditing.ToJson(LaunchZoneEditing.FromCodeOrJson(LaunchZoneEditing.ToCode(hidden))!));
 	}
 
 	// ————— ② 容量不再有硬上限 —————
@@ -169,7 +169,7 @@ public class AI6LaunchFullPageTests
 			new KeyValuePair<string, bool>("log", false),
 			new KeyValuePair<string, bool>("custom:w-1", false)
 		};
-		List<ZoneItem> z = LaunchZone.FromLegacy(legacy, (string id) => (id == "custom:w-1") ? "playtime" : null);
+		List<ZoneItem> z = LaunchZoneEditing.FromLegacy(legacy, (string id) => (id == "custom:w-1") ? "playtime" : null);
 		ZonePack p = LaunchZone.PackFit(z, 14, Fit);
 		// 主区域在左(10 列 × 6 行),游戏时长 4×2 在右上,后续 2×1 依次填右边那 4 列 —— 和 R35 的组件区一致
 		Assert.Equal("hero@0,0,10x6 m1@10,0,4x2 m0@10,2,2x1 m2@12,2,2x1 m3@10,3,2x1 m4@12,3,2x1", Cells(p, z));
@@ -180,13 +180,13 @@ public class AI6LaunchFullPageTests
 	[Fact]
 	public void NoSavedZoneFallsBackToDefaults()
 	{
-		List<ZoneItem> z = LaunchZone.FromLegacy(null, null);
+		List<ZoneItem> z = LaunchZoneEditing.FromLegacy(null, null);
 		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
 		Assert.Empty(LaunchZone.PackFit(z, 14, Fit).Over);
 		// 设置 → 布局 的「已自定义」判定:默认存档写出去再读回来,必须仍然等于默认
-		string json = LaunchZone.ToJson(LaunchZone.Defaults());
-		Assert.Equal(json, LaunchZone.ToJson(LaunchZone.FromJson(json)!));
-		Assert.Equal(json, LaunchZone.ToJson(z));
+		string json = LaunchZoneEditing.ToJson(LaunchZone.Defaults());
+		Assert.Equal(json, LaunchZoneEditing.ToJson(LaunchZoneEditing.FromJson(json)!));
+		Assert.Equal(json, LaunchZoneEditing.ToJson(z));
 	}
 
 	// (c) UiPrefs.LaunchZone 是有内容的老 JSON(8 种老类型 + ref),没有 hero 项
@@ -198,7 +198,7 @@ public class AI6LaunchFullPageTests
 			+ "{\"id\":\"b\",\"type\":\"server\",\"size\":\"s\"},"
 			+ "{\"id\":\"c\",\"type\":\"note\",\"size\":\"m\",\"text\":\"x\"},"
 			+ "{\"id\":\"d\",\"type\":\"ref\",\"ref\":\"custom:w-1\",\"size\":\"s\"}]}";
-		List<ZoneItem>? z = LaunchZone.FromJson(old);
+		List<ZoneItem>? z = LaunchZoneEditing.FromJson(old);
 		Assert.NotNull(z);
 		Assert.Equal("hero:hf play:l server:s note:m ref:s", string.Join(" ", z!.Select((ZoneItem i) => i.Type + ":" + i.Size)));
 		Assert.Equal("custom:w-1", z[4].Ref);
@@ -208,9 +208,9 @@ public class AI6LaunchFullPageTests
 		Assert.Equal(10, p.Out["a"].X);
 		// 写出去会补上 hero 项(旧 JSON 的字节会变,但这只发生在编辑器「完成」时,见 LoadZoneItems),
 		// 读-写-读必须稳定:不会每次读都多塞一个 hero
-		string again = LaunchZone.ToJson(z);
-		List<ZoneItem>? twice = LaunchZone.FromJson(again);
-		Assert.Equal(again, LaunchZone.ToJson(twice!));
+		string again = LaunchZoneEditing.ToJson(z);
+		List<ZoneItem>? twice = LaunchZoneEditing.FromJson(again);
+		Assert.Equal(again, LaunchZoneEditing.ToJson(twice!));
 		Assert.Equal(1, twice!.Count((ZoneItem i) => i.Type == LaunchZone.HeroType));
 	}
 
@@ -218,11 +218,11 @@ public class AI6LaunchFullPageTests
 	public void BrokenItemsStillDoNotRuinTheZone()
 	{
 		// FromJson 的既有容错:坏数据只丢那一条;补 hero 之后仍然可用
-		List<ZoneItem>? z = LaunchZone.FromJson("{\"kind\":\"tipcl-launch-zone\",\"items\":[{\"type\":\"canvas\"},{\"id\":\"r\",\"type\":\"ref\"},{\"id\":\"n\",\"type\":\"note\",\"size\":\"q\"}]}");
+		List<ZoneItem>? z = LaunchZoneEditing.FromJson("{\"kind\":\"tipcl-launch-zone\",\"items\":[{\"type\":\"canvas\"},{\"id\":\"r\",\"type\":\"ref\"},{\"id\":\"n\",\"type\":\"note\",\"size\":\"q\"}]}");
 		Assert.NotNull(z);
 		Assert.Equal("hero:hf note:s", string.Join(" ", z!.Select((ZoneItem i) => i.Type + ":" + i.Size)));
-		Assert.Null(LaunchZone.FromJson("{\"kind\":\"tipcl-page-layout\",\"items\":[]}"));
-		Assert.Null(LaunchZone.FromCodeOrJson("TCLZ1:@@@"));
+		Assert.Null(LaunchZoneEditing.FromJson("{\"kind\":\"tipcl-page-layout\",\"items\":[]}"));
+		Assert.Null(LaunchZoneEditing.FromCodeOrJson("TCLZ1:@@@"));
 		// 老存档里主区域写的是 s / m / l 也不怕:统一归到四档之一
 		Assert.Equal(LaunchZone.HeroWideFill, LaunchZone.NormSize(LaunchZone.HeroType, "l"));
 		Assert.Equal(LaunchZone.HeroHalfFill, LaunchZone.NormSize(LaunchZone.HeroType, "m"));
@@ -256,6 +256,6 @@ public class AI6LaunchFullPageTests
 		ZonePack narrow = LaunchZone.PackFit(d, 8, Fit);
 		Assert.Equal(narrow.Out["hero"].W, LaunchZone.HeroCols(LaunchZone.HeroHalfFill, 8));
 		List<ZoneItem> same = new List<ZoneItem> { I("h", LaunchZone.HeroType, LaunchZone.HeroWideFill) };
-		Assert.Equal(LaunchZone.HeroWideShort, LaunchZone.NextSize(same, "h", 8, LaunchZone.MaxFitRows, Fit, null, out string? _));
+		Assert.Equal(LaunchZone.HeroWideShort, LaunchZoneEditing.NextSize(same, "h", 8, LaunchZone.MaxFitRows, Fit, null, out string? _));
 	}
 }

@@ -247,13 +247,31 @@ public static class FileDrop
     /// <summary>整合包:确认名字后装成一个新版本(照参考版 FileDrop.ImportModpackAsync)。</summary>
     public static async Task ImportModpackAsync(Control owner, string path)
     {
+        IReadOnlyList<FullClientArchive.Choice> clients;
+        try { clients = await Task.Run(() => FullClientArchive.Probe(path)); }
+        catch (ModpackError ex) { await Dlg.Alert(FullClientArchive.Title, ex.Message); return; }
         string suggest = Path.GetFileNameWithoutExtension(path.TrimEnd('/', '\\'));
-        var name = TiCLInput(suggest);
-        var body = U.V(8,
-            U.Txt(suggest, 14, bold: true).Wrap(),
-            U.Small(path).Wrap(),
-            U.Field(I18nCore.Tr("装成版本"), name, "会建成一个新版本,原有版本不受影响", 78));
-        if (!await Dlg.Ask(I18nCore.Tr("安装整合包"), body, I18nCore.Tr("开始安装"))) return;
+        if (clients.Count > 0) suggest = FullClientArchive.SuggestName(suggest);
+        ComboBox? picker = clients.Count > 0 ? TipCL.App.Ui.Ui.Combo(clients.Select(c => c.Label), width: 330) : null;
+        var name = picker == null ? TiCLInput(suggest) : U.Input(FullClientArchive.Text("新实例名", "New instance"), suggest, 320);
+        if (picker != null)
+        {
+            var body = U.V(8,
+                U.Small(path).Wrap(),
+                U.Field(I18nCore.Tr("版本"), picker, null, 92),
+                U.Field(FullClientArchive.Text("新实例名", "New instance"), name, null, 92),
+                U.Txt(FullClientArchive.Warning).Wrap());
+            if (!await Dlg.Ask(FullClientArchive.Title, body, FullClientArchive.Text("信任并导入", "Trust and import"), width: 520)
+                || picker.SelectedIndex < 0) return;
+        }
+        else
+        {
+            var body = U.V(8,
+                U.Txt(suggest, 14, bold: true).Wrap(),
+                U.Small(path).Wrap(),
+                U.Field(I18nCore.Tr("装成版本"), name, "会建成一个新版本,原有版本不受影响", 78));
+            if (!await Dlg.Ask(I18nCore.Tr("安装整合包"), body, I18nCore.Tr("开始安装"))) return;
+        }
         string target = (name.Text ?? "").Trim();
         if (target.Length == 0) target = suggest;
         var extra = new Dictionary<string, object?>
@@ -262,6 +280,7 @@ public static class FileDrop
             ["name"] = target,
             ["source"] = I18nCore.Tr("本地"),
             ["kind"] = "modpack",
+            ["client_member"] = picker == null ? "" : clients[picker.SelectedIndex].Member,
         };
         await InProcessApi.Instance.CallAsync<string>("install_modpack", new { name = target, source = I18nCore.Tr("本地"), extra });
         (TopLevel.GetTopLevel(owner) as MainWindow)?.Navigate("tasks");

@@ -34,8 +34,11 @@ public class ToolsRollbackTests : IDisposable
 
 	private readonly string? _layoutDir;
 
+	private global::System.IDisposable? _pack;
+
 	public ToolsRollbackTests()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		_inst = Instances.GetInstancePath(InstName);
 		Directory.CreateDirectory(PPath.Join(_inst, "mods"));
 		Directory.CreateDirectory(PPath.Join(_inst, "saves"));
@@ -47,6 +50,7 @@ public class ToolsRollbackTests : IDisposable
 
 	public void Dispose()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = _layoutDir;
 		LayoutStoreV2.ResetCache();
 		_home.Dispose();

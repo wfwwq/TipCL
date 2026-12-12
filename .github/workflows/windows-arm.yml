@@ -47,6 +47,16 @@ jobs:
         run: dotnet build src/TipCL.App/TipCL.App.csproj -c Release --nologo
 
       # 原生 arm64:自己带的运行时,不依赖机器上装了什么
+      - name: Build pinned avalonia extension packages
+        run: python tools/package-extensions.py avalonia
+
+      - name: Upload optional extensions (win-arm64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-extensions-win-arm64
+          path: dist/extensions/avalonia/*.tipclx
+          if-no-files-found: error
+
       - name: publish win-arm64 (self-contained)
         run: >
           dotnet publish src/TipCL.App/TipCL.App.csproj -c Release -r win-arm64

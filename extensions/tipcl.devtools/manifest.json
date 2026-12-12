@@ -18,5 +18,14 @@
   "capabilities": [
     "extensions.develop",
     "tools.local"
-  ]
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.App.Pages.Plugins.DeveloperPanel",
+      "TipCL.Core.Launcher.Ai.DeveloperModule"
+    ],
+    "wpf": [
+      "TipCL.Pages.Plugins.DeveloperPanel"
+    ]
+  }
 }

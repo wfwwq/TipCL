@@ -27,12 +27,19 @@ public static class ExtensionPacks
 
     public static bool IsEnabled(string id) => TestAssemblies.Value?.ContainsKey(id) ?? (Store.Active(id) != null);
 
+    /// <summary>For ctx.launcher.call("extension_capabilities"). No file paths, credentials,
+    /// disabled packages, diagnostic text, or lifecycle operations are exposed.</summary>
+    public static List<object> Capabilities() => Store.Catalog.Where(pack => IsEnabled(pack.Id))
+        .Select(pack => (object)PyDict.Of("id", pack.Id, "version", pack.Version, "hostApi", (long)pack.HostApi,
+            "capabilities", pack.Capabilities.Cast<object>().ToList())).ToList();
+
     internal static Assembly Load(string id) => TestAssemblies.Value?[id] ??
         Loaded.GetOrAdd(id, key => new Lazy<Assembly>(() => Store.Active(key).Load())).Value;
 
     public static Type? ResolveType(string id, string typeName)
     {
-        if (!IsEnabled(id)) return null;
+        if (!IsEnabled(id) || !Store.Catalog.Single(pack => pack.Id == id).EntryPoints.Contains(typeName))
+            return null;
         try
         {
             return Load(id).GetType(typeName, throwOnError: true);

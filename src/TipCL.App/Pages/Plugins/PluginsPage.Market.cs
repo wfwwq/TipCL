@@ -59,9 +59,9 @@ public sealed partial class PluginsPage
         // PageBase.ScrollBody(18,14,18,16),Linux 原来是自己给的 15,4,15,16。默认(非编辑态)渲染与 Linux 旧版一致。
         _marketView = new BlockHost("plugins:market", new List<BlockSpec>
         {
-            new BlockSpec { Id = "toolbar", Title = "搜索栏", Content = top },
-            new BlockSpec { Id = "tags", Title = "标签", Content = _tagBar },
-            new BlockSpec { Id = "list", Title = "扩展列表", Content = _marketHost },
+            new BlockSpec { Id = "toolbar", Title = I18nCore.Tr("搜索栏"), Content = top },
+            new BlockSpec { Id = "tags", Title = I18nCore.Tr("标签"), Content = _tagBar },
+            new BlockSpec { Id = "list", Title = I18nCore.Tr("扩展列表"), Content = _marketHost },
         }, null, MarketDefaultPage());
     }
 
@@ -90,7 +90,7 @@ public sealed partial class PluginsPage
             await Dispatcher.UIThread.InvokeAsync(delegate
             {
                 _marketHost.Children.Clear();
-                _marketHost.Children.Add(U.Muted("正在读取市场……"));
+                _marketHost.Children.Add(U.Muted(I18nCore.Tr("正在读取市场……")));
             });
         }
         List<MarketItem> items = new List<MarketItem>();
@@ -145,7 +145,7 @@ public sealed partial class PluginsPage
         foreach (var kv in entries) _entries[kv.Key] = kv.Value;
         await Dispatcher.UIThread.InvokeAsync(delegate
         {
-            _marketInfo.Text = errors.Count > 0 ? $"{errors.Count} 个市场地址读取失败" : "";
+            _marketInfo.Text = errors.Count > 0 ? string.Format(I18nCore.Tr("{0} 个市场地址读取失败"), errors.Count) : "";
             ToolTip.SetTip(_marketInfo, errors.Count > 0 ? string.Join("\n", errors) : null);
             RenderTags();
             RenderMarket();
@@ -185,7 +185,7 @@ public sealed partial class PluginsPage
         if (_market.Count == 0)
         {
             var empty = U.Empty("◇", I18nCore.Tr("还没有配置插件市场"), I18nCore.Tr("填一个或多个插件市场的索引地址（index.json），就能在这里浏览和安装插件。"));
-            empty.Children.Add(U.Btn("编辑市场地址", BtnKind.Primary, async delegate
+            empty.Children.Add(U.Btn(I18nCore.Tr("编辑市场地址"), BtnKind.Primary, async delegate
             {
                 var next = await PluginSettingsCard.EditIndexesDialogAsync(PluginSettingsCard.ParseIndexes(Config.CONFIG.Get(PluginMarket.SettingIndexes)));
                 if (next != null) await LoadMarketAsync(refresh: true);
@@ -253,8 +253,8 @@ public sealed partial class PluginsPage
             VerifiedTag(m.Verified),
             m.Runtime == "dotnet" ? U.Tag(".NET") : null);
         var metaParts = new List<string>();
-        if (m.Author.Length > 0) metaParts.Add("作者 " + m.Author);
-        if (m.Downloads > 0) metaParts.Add(m.Downloads.ToString("N0") + " 下载");
+        if (m.Author.Length > 0) metaParts.Add(I18nCore.Tr("作者 ") + m.Author);
+        if (m.Downloads > 0) metaParts.Add(m.Downloads.ToString("N0") + I18nCore.Tr(" 下载"));
         if (m.Size > 0) metaParts.Add(Fmt.Size(m.Size));
         var desc = U.Muted(m.Description).Wrap();
         desc.MaxHeight = 40;
@@ -292,7 +292,7 @@ public sealed partial class PluginsPage
         icon.Width = 44;
         icon.Height = 44;
         var headParts = new List<string>();
-        if (m.Author.Length > 0) headParts.Add("作者 " + m.Author);
+        if (m.Author.Length > 0) headParts.Add(I18nCore.Tr("作者 ") + m.Author);
         headParts.Add(m.Id);
         if (m.Size > 0) headParts.Add(Fmt.Size(m.Size));
         body.Children.Add(U.H(12, icon.VTop(), U.V(3,
@@ -365,7 +365,7 @@ public sealed partial class PluginsPage
             frame[!Border.BorderBrushProperty] = Res.Bind("B.LineSoft");
             frame[!Border.BackgroundProperty] = Res.Bind("B.Paper2");
 
-            var pending = U.Small("加载中...").Center();
+            var pending = U.Small(I18nCore.Tr("加载中...")).Center();
             frame.Child = pending;
             frame.Cursor = new Cursor(StandardCursorType.Hand);
             frame.PointerReleased += (_, _) => OpenUrl(link);
@@ -401,8 +401,8 @@ public sealed partial class PluginsPage
             }
             // 加载失败(网络/防盗链):如实说明并给浏览器入口,不显示破图
             var fallback = U.V(4,
-                U.Txt("图片加载失败", 11.5, false, "B.InkMuted").Center(),
-                U.Txt("点击用浏览器打开", 11, false, "B.AccentText").Center()).Center();
+                U.Txt(I18nCore.Tr("图片加载失败"), 11.5, false, "B.InkMuted").Center(),
+                U.Txt(I18nCore.Tr("点击用浏览器打开"), 11, false, "B.AccentText").Center()).Center();
             frame.Child = fallback;
             ToolTip.SetTip(frame, url);
         });
@@ -416,15 +416,15 @@ public sealed partial class PluginsPage
         PyDict? entry = _entries.TryGetValue(m.Id, out var e) ? e : null;
         if (entry == null)
         {
-            ToastHost.Show(I18nCore.Tr("安装失败"), "市场条目已经过期,请刷新后重试。", ToastKind.Warning);
+            ToastHost.Show(I18nCore.Tr("安装失败"), I18nCore.Tr("市场条目已经过期,请刷新后重试。"), ToastKind.Warning);
             return;
         }
         bool verified = Py.Truthy(entry.Get("verified"));
         if (!verified && !PluginMarket.AllowUnverified())
         {
             bool go = await Dlg.Confirm(I18nCore.Tr("未审核的插件"),
-                $"「{m.DisplayName}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。" +
-                "\n\n现在打开并继续安装?");
+                string.Format(I18nCore.Tr("「{0}」没有经过市场审核。安装未审核扩展需要先打开「允许安装未审核扩展」。"), m.DisplayName) +
+                I18nCore.Tr("\n\n现在打开并继续安装?"));
             if (!go) return;
             Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, true);
             Config.CONFIG.Save();
@@ -432,7 +432,7 @@ public sealed partial class PluginsPage
         List<string> perms = EffectivePermissionsOf(Py.ListOr(entry.Get("permissions")).Select(Py.S).ToList(), Py.S(Py.Or(entry.Get("runtime"), "node")), verified);
         if (!await ConfirmPermissionsAsync(m, perms, verified)) return;
 
-        ToastHost.Show(m.Updatable ? "正在更新" : "正在安装", m.DisplayName);
+        ToastHost.Show(m.Updatable ? I18nCore.Tr("正在更新") : I18nCore.Tr("正在安装"), m.DisplayName);
         string err = "";
         try
         {
@@ -463,13 +463,13 @@ public sealed partial class PluginsPage
             U.H(8, U.Txt(m.DisplayName, 15, bold: true), m.Version.Length > 0 ? U.Tag("v" + m.Version) : null, VerifiedTag(verified)));
         if (!verified)
         {
-            body.Children.Add(U.Small("这个扩展没有经过市场审核,来源和代码都没人检查过。").Wrap());
+            body.Children.Add(U.Small(I18nCore.Tr("这个扩展没有经过市场审核,来源和代码都没人检查过。")).Wrap());
         }
         if (perms.Contains(PluginPermissions.System))
         {
-            body.Children.Add(U.Pane(U.Txt("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只安装你信任的来源。", 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
+            body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只安装你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
         }
-        body.Children.Add(U.Muted("它需要这些权限:"));
+        body.Children.Add(U.Muted(I18nCore.Tr("它需要这些权限:")));
         body.Children.Add(new ScrollViewer
         {
             Content = PluginPermsView.List(perms),

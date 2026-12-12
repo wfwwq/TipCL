@@ -4,6 +4,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using TipCL.Core.Launcher;
+using TipCL.Core;
+using TipCL.Core.Launcher.Rollback;
 using TipCL.Core.Launcher.Rollback.Companion;
 using TipCL.Core.Launcher.Rollback.Nbt;
 using Xunit;
@@ -120,8 +122,44 @@ public class SaveManagerTests
     }
 
     [Fact]
+    public void DisabledTimeMachine_PreservesSettingsAndLeavesZipBackupAndRestoreAvailable()
+    {
+        string game = TempDir("no-pack");
+        try
+        {
+            MakeWorld(game, "w");
+            var instance = new Instance("no-pack") { path = game };
+            string world = Path.Combine(game, "saves", "w");
+            string config = Path.Combine(world, "tipcl", SaveManager.TimeMachineConfigName);
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            const string original = "{\"enabled\":true,\"other\":\"preserved\"}";
+            File.WriteAllText(config, original);
+            using (global::TipCL.Tests.ExtensionScope.Use())
+            {
+                Assert.Throws<InvalidOperationException>(() => SaveManager.SnapshotNow(game, "w"));
+                Assert.Throws<InvalidOperationException>(() => SaveManager.SetTimeMachineEnabled(world, false));
+                var result = global::TipCL.Core.Launcher.Ai.TimeMachineTools.Rollback(new PyDict(), instance.name);
+                Assert.Equal("extension_disabled", result.Get("error"));
+                Assert.Equal(original, File.ReadAllText(config));
+                var zip = Saves.BackupSave(instance, "w");
+                Saves.RestoreBackup(instance, zip["name"], target_name: "restored");
+                Assert.Equal(original, File.ReadAllText(Path.Combine(game, "saves", "restored", "tipcl", SaveManager.TimeMachineConfigName)));
+                Assert.False(Directory.Exists(Path.Combine(game, "backups", "timemachine")));
+            }
+            using (global::TipCL.Tests.ExtensionScope.Use(typeof(RollbackService).Assembly))
+            {
+                SaveManager.SetTimeMachineEnabled(world, false);
+                Assert.False(SaveManager.IsTimeMachineEnabledFor(world));
+                Assert.Equal("preserved", ((PyDict)Utils.ReadJson(config)).Get("other"));
+            }
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
     public void 时光机_世界级开关与快照统计()
     {
+        using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
         string game = TempDir("tm");
         try
         {
@@ -194,6 +232,7 @@ public class SaveManagerTests
     [Fact]
     public void 重命名_改文件夹与世界名_时间线跟着world_id走()
     {
+        using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
         string game = TempDir("ren");
         try
         {

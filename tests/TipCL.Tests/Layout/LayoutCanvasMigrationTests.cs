@@ -282,7 +282,7 @@ public class LayoutCanvasMigrationTests
 			// 渲染侧的三条推导入口都只作用在副本上
 			LayoutEngine.CanvasGridView(page);
 			LayoutCanvasMigration.ToGridPage(page);
-			TestApp.Run(delegate
+			TestApp.RunWithLayout(delegate
 			{
 				GridCanvasPanel panel = new GridCanvasPanel();
 				panel.SetLayout(page.Mode, page.Cols, page.RowH, page.Gap, page);
@@ -300,7 +300,7 @@ public class LayoutCanvasMigrationTests
 		LayoutStoreV2.Save(Fixture());
 		byte[] bytes0 = File.ReadAllBytes(store.V2File);
 		LayoutStoreV2.ResetCache();
-		TestApp.Run(delegate
+		TestApp.RunWithLayout(delegate
 		{
 			foreach (string pageId in PageIds())
 			{
@@ -329,7 +329,7 @@ public class LayoutCanvasMigrationTests
 		LayoutStoreV2.Save(fixture);
 		LayoutStoreV2.ResetCache();
 		LayoutV2 before = LayoutStoreV2.Load();
-		TestApp.Run(delegate
+		TestApp.RunWithLayout(delegate
 		{
 			foreach (string pageId in PageIds())
 			{
@@ -367,7 +367,7 @@ public class LayoutCanvasMigrationTests
 	[Fact]
 	public void PanelDerivesGridFromCanvasAndApplyToCommitsGrid()
 	{
-		TestApp.Run(delegate
+		TestApp.RunWithLayout(delegate
 		{
 			PageLayoutV2 page = Fixture().Layout.Pages[PageB];
 			string before = Json(page);
@@ -394,8 +394,11 @@ public class LayoutCanvasMigrationTests
 	{
 		public string Dir { get; } = Path.Combine(Path.GetTempPath(), "tipcl_lcm_" + Guid.NewGuid().ToString("N"));
 
+		private global::System.IDisposable? _pack;
+
 		public Store()
 		{
+			_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 			Directory.CreateDirectory(Dir);
 			LayoutStoreV2.DirOverride = Dir;
 			LayoutStoreV2.V1Bridge = new LinuxV1Bridge();
@@ -412,6 +415,7 @@ public class LayoutCanvasMigrationTests
 
 		public void Dispose()
 		{
+			_pack?.Dispose();
 			LayoutStoreV2.DirOverride = null;
 			LayoutStoreV2.V1Bridge = null;
 			PageLayoutStore.DirOverride = null;

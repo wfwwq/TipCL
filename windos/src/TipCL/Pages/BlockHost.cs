@@ -173,7 +173,7 @@ public static class BlockHostRules
 //   真源是 ui_layout_v2.json(LayoutStoreV2),v1 由 v2 单向写通;BlockSpec / 构造签名 / Root / Changed 均未变。
 public sealed class BlockHost : UserControl
 {
-	private readonly LayoutEditor _editor;
+	private readonly ILayoutSurface _editor;
 
 	// 主题刷新的稳定委托引用(静态事件必须能对称 -=,所以缓存一份而不是每次都新建闭包)
 	private readonly Action _themeRefresh;
@@ -197,7 +197,8 @@ public sealed class BlockHost : UserControl
 	public BlockHost(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage, BlockNativeLayout? native)
 	{
 		PageId = pageId ?? "";
-		_editor = new LayoutEditor(pageId, specs, contentMargin, defaultPage, native);
+		_editor = LayoutExtension.Open()?.Create(pageId, specs ?? Array.Empty<BlockSpec>(), contentMargin, defaultPage, native)
+			?? new DefaultLayout(pageId, specs ?? Array.Empty<BlockSpec>(), contentMargin, defaultPage, native);
 		_themeRefresh = _editor.RefreshThemeVisuals;
 		_storeRefresh = OnLayoutStoreChanged;
 		_editor.Changed += delegate
@@ -211,7 +212,7 @@ public sealed class BlockHost : UserControl
 		// 第八轮曾放宽到 ≥1,原因是当时启动页宿主里只有一块;现在启动页宿主里有 5 块,不受影响。
 		// 只剩「下载与网络」「反馈与关于」这类单块页:整页就是一块,没什么可排的。
 		// 菜单项在打开前按状态重建:常态 =「自定义布局...」;编辑态 =「完成编辑」「重置本页」。
-		if (BlockHostRules.OffersLayoutMenu(_specCount))
+		if (_editor.CanEdit && BlockHostRules.OffersLayoutMenu(_specCount))
 		{
 			ContextMenu contextMenu = new ContextMenu();
 			contextMenu.Items.Add(new MenuItem
@@ -279,7 +280,7 @@ public sealed class BlockHost : UserControl
 	{
 		get
 		{
-			return BlockHostRules.OffersLayoutMenu(_specCount);
+			return _editor.CanEdit && BlockHostRules.OffersLayoutMenu(_specCount);
 		}
 	}
 
@@ -392,7 +393,7 @@ public sealed class BlockHost : UserControl
 	// 自己刚提交过的那一次跳过(编辑器已经重排过了,避免同一次改动渲染两遍)。
 	private void OnLayoutStoreChanged()
 	{
-		LayoutEditor editor = _editor;
+		ILayoutSurface editor = _editor;
 		if (editor.IsSaving)
 		{
 			return;
@@ -430,7 +431,7 @@ public sealed class BlockHost : UserControl
 	public event Action? Changed;
 
 	/// <summary>内部编辑器(调试与宿主内测试用)。</summary>
-	internal LayoutEditor Editor
+	internal ILayoutSurface Editor
 	{
 		get
 		{

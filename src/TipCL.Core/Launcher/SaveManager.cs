@@ -193,7 +193,7 @@ public static class SaveManager
         {
             s.Error = ex.Message;
         }
-        try { s.Locked = SaveSync.IsLocked(dir); } catch (Exception) { s.Locked = false; }
+        try { s.Locked = WorldSessionLock.IsLocked(dir); } catch (Exception) { s.Locked = false; }
         s.WorldId = Rollback.Companion.WorldId.TryRead(s.Path) ?? "";
         try { PlayerPack.Timeline?.Describe(s); } catch (Exception) { }
         if (computeSize) s.Bytes = DirSize(dir);
@@ -321,7 +321,13 @@ public static class SaveManager
         if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + worldDir);
         string dir = System.IO.Path.Combine(worldDir, "tipcl");
         Directory.CreateDirectory(dir);
-        Utils.WriteJson(System.IO.Path.Combine(dir, TimeMachineConfigName), PyDict.Of("enabled", enabled));
+        string path = System.IO.Path.Combine(dir, TimeMachineConfigName);
+        // Preserve companion/extension fields written by newer versions; never
+        // replace a malformed file with a partial document.
+        PyDict data = !File.Exists(path) ? new PyDict()
+            : Utils.ReadJson(path) as PyDict ?? throw new InvalidDataException(TimeMachineConfigName);
+        data["enabled"] = enabled;
+        Utils.WriteJson(path, data);
     }
 
     /// <summary>时间线仓库目录（按 world-id 的新目录 + 按世界名的老目录）。只算路径，不创建。</summary>
@@ -396,7 +402,7 @@ public static class SaveManager
     public static void EnsureNotLocked(string worldDir)
     {
         bool locked;
-        try { locked = SaveSync.IsLocked(worldDir); } catch (Exception) { locked = false; }
+        try { locked = WorldSessionLock.IsLocked(worldDir); } catch (Exception) { locked = false; }
         if (locked) throw new IOException(I18nCore.Tr("存档正被游戏占用（session.lock 锁不住），请先退出游戏"));
     }
 
@@ -568,7 +574,7 @@ public static class SaveManager
         {
             string rel = Rel(src, file);
             done++;
-            if (string.Equals(rel, SaveSync.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(rel, WorldSessionLock.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
             string target = System.IO.Path.Combine(dst, rel);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
@@ -626,7 +632,7 @@ public static class SaveManager
                     Directory.CreateDirectory(target);
                     continue;
                 }
-                if (string.Equals(rel, SaveSync.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(rel, WorldSessionLock.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
                 using (Stream input = e.Open())
                 using (FileStream output = new FileStream(target, FileMode.Create, FileAccess.Write))

@@ -52,6 +52,14 @@ internal static class TestApp
     public static void Run(Action body) =>
         Session.Dispatch(body, CancellationToken.None).GetAwaiter().GetResult();
 
+    // The headless dispatcher runs on its own thread, not the calling fixture's
+    // async context. Explicitly activate layout only for tests exercising the pack.
+    public static void RunWithLayout(Action body) => Run(() =>
+    {
+        using var layout = ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
+        body();
+    });
+
     /// <summary>
     /// 异步测试体版本,同样阻塞等待。返回的 Task 必然已完成:表达式体的 <c>void</c> 测试方法
     /// 会静默丢弃返回值,所以等待不能交给调用方。

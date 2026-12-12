@@ -533,6 +533,7 @@ public sealed class PluginMarket
 	/// </summary>
 	public string InstallPackage(TaskContext ctx, string package, InstallOptions opt)
 	{
+		if (opt.Source == "dev") AdvancedExtensions.RequireDevTools();
 		bool isZip = File.Exists(package);
 		PluginManifest m = isZip ? ReadZipManifest(package).manifest : PluginManifest.LoadDir(package);
 		string prefix = isZip ? ReadZipManifest(package).prefix : "";

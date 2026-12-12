@@ -101,7 +101,8 @@ public static class LayoutTools
     public static bool Handles(string? name) => name == GetName || name == ApplyName;
 
     /// <summary>分发。</summary>
-    public static string Run(string name, PyDict? args) => name == GetName ? Get() : Apply(args);
+    public static string Run(string name, PyDict? args) => !Handles(name) || !OptionalTools.Available(name)
+        ? "布局扩展未启用" : name == GetName ? Get() : Apply(args);
 
     /// <summary>布局摘要(AI 看的紧凑格式,不含整份方案快照)。</summary>
     public static string Get() => PyJson.Dumps(Summary(LayoutStoreV2.Load()), 2, ensureAscii: false);

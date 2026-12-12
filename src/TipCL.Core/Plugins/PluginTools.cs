@@ -107,7 +107,7 @@ public static class PluginTools
 		{
 			return null;
 		}
-		if (name.StartsWith("mcp_", StringComparison.Ordinal) || BuiltinNames().Contains(name))
+		if (OptionalTools.Owner(name).Length != 0 || name.StartsWith("mcp_", StringComparison.Ordinal) || BuiltinNames().Contains(name))
 		{
 			return "builtin";
 		}

@@ -10,7 +10,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using FileMemory = TipCL.Core.Launcher.Ai.FileMemory;
-using McpServer = TipCL.Core.Launcher.Ai.McpServer;
 using TipCL.Models;
 using TipCL.Pages.Ai;
 using TipCL.Services;

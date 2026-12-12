@@ -35,4 +35,13 @@
     <ProjectReference Include="$(AppProject)" />
   </ItemGroup>
 
+  <!-- 单元测试显式引用可选组件。启动器没有这些 ProjectReference。 -->
+  <ItemGroup>
+    <ProjectReference Include="../../extensions/tipcl.devtools/avalonia/TipCL.DevTools.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.layout/avalonia/TipCL.Layout.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.timemachine/avalonia/TipCL.TimeMachine.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.wallpaper/avalonia/TipCL.Wallpaper.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.mcp/avalonia/TipCL.Mcp.csproj" />
+    <ProjectReference Include="../../extensions/tipcl.phone-sync/avalonia/TipCL.PhoneSync.csproj" />
+  </ItemGroup>
 </Project>

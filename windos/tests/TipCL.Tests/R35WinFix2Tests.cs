@@ -72,7 +72,7 @@ public class R35WinFix2Tests
 	[Fact]
 	public void StackDragMoveUpdatesLivePointerNotAnchor()
 	{
-		string src = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string src = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		string move = Between(src, "private void OnDragMove(", "// ————————————— stack 浮起跟手");
 		Assert.Contains("_stackPointerYLive = y;", move);
 		Assert.DoesNotContain("_stackPointerY = y;", move);
@@ -86,7 +86,7 @@ public class R35WinFix2Tests
 	[Fact]
 	public void EditModeCardHasTransparentHitShieldBelowHandles()
 	{
-		string le = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string le = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		string ctor = Between(le, "public LayoutCard(LayoutEditor host, BlockSpec spec, UIElement? content)", "public void ReleaseContent()");
 		int shield = ctor.IndexOf("grid.Add(_editShield", StringComparison.Ordinal);
 		int handles = ctor.IndexOf("grid.Add(_handleLayer", StringComparison.Ordinal);
@@ -98,7 +98,7 @@ public class R35WinFix2Tests
 		Assert.Contains("_bodyWrap.IsHitTestVisible = !edit;", setEdit);
 		Assert.Contains("_editShield.Visibility = (edit ? Visibility.Visible : Visibility.Collapsed);", setEdit);
 		// 透明底才参与命中测试(null 底不参与)
-		string v3 = Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs");
+		string v3 = Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs");
 		string decl = Between(v3, "internal readonly Border _editShield", "};");
 		Assert.Contains("Background = Brushes.Transparent", decl);
 	}
@@ -243,7 +243,7 @@ public class R35WinFix2Tests
 	[Fact]
 	public void AddDrawerListsEachWidgetTypeOnce()
 	{
-		string v3 = Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs");
+		string v3 = Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs");
 		string drawer = Between(v3, "private void RefreshV3Drawer()", "private static string WidgetDescription(");
 		Assert.DoesNotContain("I18n.L(\"你建过的", drawer);
 		Assert.Contains("AddCustomBlock(reuse)", drawer);
@@ -269,7 +269,7 @@ public class R35WinFix2Tests
 	[Fact]
 	public void SelectionIsClearedAfterADrop()
 	{
-		string le = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string le = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		string endDrag = Between(le, "private void EndDrag(UIElement src", "private void CancelDrag(");
 		Assert.Contains("ClearSelectionAfterDrop();", endDrag);
 		string endBox = Between(le, "private void EndBoxGesture(", "private void CompactState(");

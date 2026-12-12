@@ -133,6 +133,13 @@ jobs:
 
       # 打包产物自检:上面跑的是 bin/Release 里的构建,这里验的是 .app 里那份
       # (self-contained 的原生库/Avalonia.Native 有没有被正确打进去)。
+      - name: Upload optional extensions (macos)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tipcl-extensions-macos
+          path: dist/extensions/avalonia/*.tipclx
+          if-no-files-found: error
+
       - name: 打包产物自检(.app 内的可执行文件真的能渲染)
         run: |
           set -uo pipefail

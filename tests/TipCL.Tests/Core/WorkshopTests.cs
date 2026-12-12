@@ -52,6 +52,7 @@ public class WorkshopMatrixTests
     [Fact]
     public void KeywordsBringInTheWorkshopTools()
     {
+        using var packs = ExtensionScope.Use(typeof(ModDevOps).Assembly);
         List<string> names = Tools.SelectToolSchemas(new List<object>
         {
             PyDict.Of("role", "user", "content", "帮我写个模组,要 Fabric 1.20.1 的"),
@@ -427,8 +428,11 @@ public class WorkshopServiceTests
 
 /// <summary>进程执行器：只允许工坊目录 + 工具链里的可执行文件；超时要杀。</summary>
 [Collection(GlobalStateCollection.Name)]
-public class WorkshopRunnerTests
+public class WorkshopRunnerTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     /// <summary>给脚本补可执行位；Windows 上没有这个概念（CA1416 也要求显式判平台）。</summary>
     private static void MakeExecutable(string path)
     {

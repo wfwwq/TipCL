@@ -51,7 +51,7 @@ public sealed class RollbackService
         public bool Companion;
     }
 
-    private static string NewSessionId()
+    internal static string NewSessionId()
         => "s" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4);
 
     private static string PendingPath(string gameDir) => Path.Combine(TimeMachineRoot(gameDir), PendingName);
@@ -61,6 +61,10 @@ public sealed class RollbackService
     /// 之后只复制变化的文件。返回拍了几个世界。
     /// </summary>
     public static int BeginSession(Instance instance, string gameDir, Action<string, long, long>? progress = null)
+        => BeginSession(instance, gameDir, progress, null);
+
+    internal static int BeginSession(Instance instance, string gameDir, Action<string, long, long>? progress,
+        string? linkedSession)
     {
         if (!Enabled) return 0;
         RollbackOptions options = RollbackOptions.FromConfig();
@@ -90,7 +94,7 @@ public sealed class RollbackService
                     SnapshotId = id,
                     StartedAt = startedAt,
                     WorldId = worldId,
-                    SessionId = NewSessionId(),
+                    SessionId = linkedSession ?? NewSessionId(),
                 });
             }
             catch (Exception)

@@ -149,7 +149,7 @@ public static class Preflight
 			List<string> list3 = source.Where((string p) => Py.Lower(new PPath(p).Suffix) == ".jar").ToList();
 			string vl = Py.Lower(text);
 			bool flag = new string[6] { "forge", "fabric", "quilt", "neoforge", "optifine", "liteloader" }.Any((string t) => vl.Contains(t));
-			if (list3.Count > 0 && text.Length > 0 && !flag)
+			if (list3.Count > 0 && text.Length > 0 && !flag && FullClientArchive.LoaderOf(pyDict).Length == 0)
 			{
 				list.Add(_item("warn", "vanilla_mods", "原版版本不会加载模组", "mods 里有 " + list3.Count + " 个 jar，但当前版本名像原版。请安装 Fabric/Forge 等加载器。"));
 			}

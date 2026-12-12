@@ -34,8 +34,11 @@ public class PreviewCoverageTests : IDisposable
 
 	private readonly string? _layoutDir;
 
+	private global::System.IDisposable? _pack;
+
 	public PreviewCoverageTests()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		_api = new BackendApi(new EventBus());
 		_inst = Instances.GetInstancePath(InstName);
 		Directory.CreateDirectory(PPath.Join(_inst, "mods"));
@@ -47,6 +50,7 @@ public class PreviewCoverageTests : IDisposable
 
 	public void Dispose()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = _layoutDir;
 		LayoutStoreV2.ResetCache();
 		_home.Dispose();

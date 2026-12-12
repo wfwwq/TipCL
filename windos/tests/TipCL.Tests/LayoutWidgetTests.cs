@@ -22,8 +22,11 @@ public class LayoutWidgetTests
 {
 	private readonly string _tmp = Path.Combine(Path.GetTempPath(), "tipcl_widget_tests_" + Guid.NewGuid().ToString("N"));
 
+	private IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge();   // 与 App.OnStartup 同装配:v1 走 PageLayoutStore 语义
 		PageLayoutStore.DirOverride = _tmp;
@@ -33,6 +36,7 @@ public class LayoutWidgetTests
 
 	private void Release()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;
@@ -289,6 +293,7 @@ public class LayoutWidgetTests
 	[Fact]
 	public void ToolSchemasAreRegisteredAndParse()
 	{
+		using var packs = ExtensionScope.Use(System.Reflection.Assembly.Load("TipCL.Layout"));
 		List<object> schemas = ExtraTools.Schemas(); // 合并了 LayoutTools.Schemas(),也验证 schema JSON 合法
 		List<string> names = schemas.Select((object s) => Tools.SchemaName(s)).ToList();
 		Assert.Contains("layout_get", names);

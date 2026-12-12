@@ -33,8 +33,10 @@ public class AiContent3Tests : IDisposable
 
     public AiContent3Tests() => ContentIds.ClearCache();
 
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ContentTools).Assembly);
     public void Dispose()
     {
+        _extensions.Dispose();
         ContentIds.ClearCache();
         foreach (string p in _cleanup)
         {

@@ -32,8 +32,11 @@ public class AiToolsTimeMachineTests : IDisposable
     private readonly Func<bool> _savedProbe = TimeMachineTools.GameRunningProbe;
     private readonly object? _savedEnabled;
 
+    private global::System.IDisposable? _pack;
+
     public AiToolsTimeMachineTests()
     {
+        _pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
         _gameDir = Instances.GetInstancePath(_instName);
         Directory.CreateDirectory(_gameDir);
         File.WriteAllText(Path.Combine(_gameDir, ".instance.json"), "{}");
@@ -48,6 +51,7 @@ public class AiToolsTimeMachineTests : IDisposable
 
     public void Dispose()
     {
+        _pack?.Dispose();
         TimeMachineTools.GameRunningProbe = _savedProbe;
         Config.CONFIG.Set("timemachine.enabled", _savedEnabled!);
         try { Directory.Delete(_gameDir, true); } catch (Exception) { }
@@ -189,7 +193,7 @@ public class AiToolsTimeMachineTests : IDisposable
             Assert.Contains(name, names);
             Assert.NotNull(ToolMeta.Get(name));
             // MCP 的 tools/list 现读 Tools.Schemas + ToolMeta,不在隐藏表里就自动可见(无需在 Mcp.cs 另写一份)
-            Assert.True(McpServer.IsExposed(name), name + " 应该出现在 MCP 工具列表里");
+            Assert.False(McpServer.IsExposed(name), name + " 不应通过 MCP 暴露");
         }
 
         Assert.True(ToolMeta.Get("list_world_sessions")!.@readonly);

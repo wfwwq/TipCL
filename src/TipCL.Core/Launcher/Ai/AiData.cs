@@ -2,6 +2,7 @@
 // 系统提示词与 Windows 版逐字相同,只把 `__LANG_RULE__` 占位符留到取用时替换;
 // 工具清单(CORE_TOOLS / KEYWORD_TOOLS)按 Linux 侧真实能力裁剪(见 DECISIONS D-24)。
 using System;
+using System.Linq;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -9,7 +10,7 @@ namespace TipCL.Core.Launcher.Ai;
 public static class AiData
 {
     /// <summary>Windows 版原文(逐字照搬,含 `__LANG_RULE__` 占位)。</summary>
-    public const string SYSTEM_PROMPT =
+    public static string SYSTEM_PROMPT =>
         "你是 TipCL 启动器里的游戏助手,服务对象是不太懂 Minecraft 的小白。\n\n" +
         "# 身份\n" +
         "- 你在启动器本地运行,通过工具读写本机实例、下载、启动、读日志。\n" +
@@ -27,7 +28,7 @@ public static class AiData
         "8. 查看/下载 Java,创建实例,启动游戏。\n" +
         "9. 读实例的运行日志与崩溃现场,按现象给排查顺序。\n" +
         // AI-timemachine:能力说明只写这几件(§14):列会话 / 列操作 / 预览 / 回滚 / 撤销回滚
-        "10. 时光机（选择性回档）:按操作回滚存档里的方块改动（建筑、农田、挖掘……），回滚前整档备份，回滚本身也能撤销。先用 list_world_sessions 找会话、list_operations 挑操作，preview_rollback 预览后再 rollback_operations；置信度 Low 的操作先向用户说明，游戏运行中请用户先退出游戏。\n\n" + // i18n:ignore(AI-timemachine:给模型看的提示词,同 perf-saves 口径)
+        (OptionalTools.Available("list_world_sessions") ? "10. 时光机（选择性回档）:按操作回滚存档里的方块改动（建筑、农田、挖掘……），回滚前整档备份，回滚本身也能撤销。先用 list_world_sessions 找会话、list_operations 挑操作，preview_rollback 预览后再 rollback_operations；置信度 Low 的操作先向用户说明，游戏运行中请用户先退出游戏。\n\n" : "\n") + // i18n:ignore(AI-timemachine:给模型看的提示词,同 perf-saves 口径)
         "# 工具规矩\n" +
         "- 先 get_launcher_state,除非用户已经说清实例和版本。\n" +
         "- 多步任务要边干边说:每换一个阶段、或查到什么值得说的发现,先用一两句话告诉用户(写了什么、查到了什么、下一步干什么),再继续调工具。界面会把你的话和工具调用按时间顺序交错显示,别把所有话攒到最后一起说。\n" +
@@ -61,11 +62,11 @@ public static class AiData
         "- 只改用户要的项。写之前用一句人话说「会把某某改成某某」。\n" +
         "- 路径只能在该实例的 config 下。不要碰 saves、账号文件。\n\n" +
         // AI-acct-layout-mp:账号 / 皮肤 / 联机 / 排版(Linux 追加段,Windows 版只在「你能做的事」里写了一句「陶瓦联机开房/加入,账号管理和换皮肤」)
-        "# 账号 / 联机 / 界面布局\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
+        "# 账号 / 联机\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
         "- 账号:先 list_accounts 看现有账号;加离线账号用 add_offline_account,切换用 switch_account。不要向用户索要或复述密码、令牌。\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
         "- 换皮肤只对离线账号有效:用户附了 png 图片时,消息末尾会给出本地路径,直接传给 set_skin 的 path;粗手臂 classic,细手臂 slim。\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
         "- 联机:「开个房」用 multiplayer host,拿到房间号就发给用户;还没有房间号时提醒先在游戏里打开单人世界并「对局域网开放」,再用 multiplayer status 查。加入朋友的房间用 multiplayer join。\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
-        "- 改界面布局:先 layout_get 看现状再 layout_apply;改完说清改了什么、备份方案叫什么(可在 设置 → 布局 切回)。网页/按钮区块写入后默认关闭,要用户自己去开。\n\n" + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
+        (OptionalTools.Available("layout_get") ? "- 改界面布局:先 layout_get 看现状再 layout_apply;改完说清改了什么、备份方案叫什么(可在 设置 → 布局 切回)。网页/按钮区块写入后默认关闭,要用户自己去开。\n\n" : "\n") + // i18n:ignore(AI-integration:给模型看的提示词/关键词,同 perf-saves 口径)
         "# 说话方式\n" +
         "- 先结论后步骤。\n" +
         "- 需要用户选时用 ask_user,不要甩一长串纯文字。\n" +
@@ -90,21 +91,7 @@ public static class AiData
         "- 清单确认后按计划卡一步步做,每步完成用 update_plan 更新:create_instance → install_game(同一 mc_version + loader)→ install_mods_batch(把确认的模组一次列全,整批只确认一次)→ scan_mod_conflicts + preflight_check → (用户愿意时)launch_game 试启动并 get_latest_log 看日志 → export_modpack。每一步写操作都要等用户确认,被拒绝就停下来问。\n" + // i18n:ignore(AI2-modpack:给模型看的提示词)
         "- 导出前先 check_modpack_distribution,把「可链接 / 需打包 / 禁止分发」三类讲清楚:禁止分发的先替换、禁用或用 exclude 排除才能导出;来源不明的本地 jar 可能侵权,默认不打包,只有用户明确同意才传 allow_bundled_jars=true。\n" + // i18n:ignore(AI2-modpack:给模型看的提示词)
         "- 要不要把当前 config(配置预设)/ 资源包 / 光影 / 数据包打进包由用户决定(include_overrides);不要编造预设,只打包实例里真实存在的文件。" + // i18n:ignore(AI2-modpack:给模型看的提示词)
-        // AI2-content:数据包 / 资源包 / KubeJS 脚本的使用指引(Windows 版没有对应段落)
-        "\n\n# 数据包 / 资源包 / KubeJS 脚本\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 改配方、战利品、进度、函数:优先 create_datapack 写数据包(写在某个存档的 datapacks 下);只有实例装了 KubeJS、又需要动态逻辑(按条件改配方、监听事件)时才用 write_kubejs_script。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 改物品名 / 翻译、方块模型、换贴图:create_resourcepack;贴图只能用用户附带的 png(消息末尾给出的本地路径),不要自己生成图片。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 工具说 MC 版本推断不出或不在对照表里时,问用户确认版本,不要自己编格式号;已有同名包要改时传 update=true。校验报错就按报错改内容再试。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 写完提醒用户:数据包在游戏里 /reload,资源包按 F3+T,服务端脚本 /reload、启动脚本要重启游戏;用户说没生效时用 validate_content 查加载报错。\n" + // i18n:ignore(AI2-content:给模型看的提示词)
-        "- 不要用 fs_write 写脚本或数据包。" + // i18n:ignore(AI2-content:给模型看的提示词)
-        // AI-workshop:内置 AI 自己写 / 编译模组的流程(Linux 侧新增;Windows 版没有这个能力)
-        "\n\n# 模组工坊(自己写模组)\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 用户说「写个模组 / 做个模组」:先 mod_workshop_info 看支持哪些加载器与 MC 版本,组合不支持就用 ask_user 问清;然后 mod_workshop_create(loader / mc_version / mod_id)。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 源码在工程 src/main/java/com/example/<mod_id>/,用 fs_write 改;资源在 src/main/resources(fabric.mod.json / mods.toml 已生成,改 id、依赖或入口类时一起改)。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 写完用 mod_workshop_build 编译:默认返回 task_id,用 get_task_status(task_id, wait_seconds=60) 反复查;失败时 result.log_tail 是 Gradle 报错,照着改代码再编。同一个错误连改两轮还不过就停下来,把报错和判断告诉用户,不要无限重试。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 编译成功后 result.jar 是产物;装进实例用 mod_workshop_install(project, instance)。装进日常实例风险更高,先解释再执行。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 首次构建要下 JDK 与 Gradle(约 320 MB,几分钟),提前告诉用户;占硬盘多时用 mod_workshop_clean。\n" + // i18n:ignore(AI-workshop:给模型看的提示词)
-        "- 不要承诺「一定能做出复杂模组」:带界面/渲染/mixin 的功能要如实说可能编不过。"; // i18n:ignore(AI-workshop:给模型看的提示词)
+        (DeveloperTools.Current?.Prompt ?? "");
 
     /// <summary>把 `__LANG_RULE__` 换成当前语言的规矩(照 Windows 版 BackendApi 的取用方式)。</summary>
     public static string SystemPrompt(string? langRule = null)
@@ -141,8 +128,12 @@ public static class AiData
     };
 
     /// <summary>按用户用词追加的工具(与 Windows 版同一张表,去掉 Linux 侧没有的能力)。</summary>
-    public static readonly (string[] keys, string[] extra)[] KEYWORD_TOOLS =
+    public static (string[] keys, string[] extra)[] KEYWORD_TOOLS =>
+        Keywords.Where(x => x.extra.All(OptionalTools.Available)).ToArray();
+
+    private static readonly (string[] keys, string[] extra)[] Keywords =
     {
+        (new[] { "手机", "平板", "安卓", "phone", "android" }, new[] { PhoneTools.Name }),
         (new[] { "版本", "快照", "version", "snapshot", "release", "更新到", "升级到" },
             new[] { "search_versions", "list_installed_versions", "install_game" }),
         (new[] { "整合包", "modpack", "难必安", "RLCraft" }, new[] { "search_modpacks", "install_modpack" }),
@@ -184,7 +175,7 @@ public static class AiData
             new[] { "create_resourcepack", "validate_content" }),
         (new[] { "kubejs", "KubeJS", "Kubejs", "脚本" }, new[] { "write_kubejs_script", "create_datapack", "validate_content" }), // i18n:ignore(AI2-content:关键词)
         (new[] { "没生效", "不生效", "加载失败", "加载错误", "/reload", "F3+T", "Couldn't parse", "Failed to load" }, new[] { "validate_content" }), // i18n:ignore(AI2-content:关键词)
-        // AI2-moddev-mcp:模组开发测试环境(给外部编程工具经 MCP 用;AI-workshop 起内置助手也能自己写/编译,这里只做测试环境)
+        // AI2-moddev-mcp:模组开发测试环境(AI-workshop 起内置助手也能自己写/编译,这里只做测试环境)
         (new[] { "测试实例", "本地 jar", "本地jar", "自己编译", "开发模组", "测试启动", "任务进度", "dev 实例", "moddev" }, // i18n:ignore(给模型看的关键词)
             new[] { "create_test_instance", "install_local_mod", "revert_local_mod", "run_test_launch", "get_task_status" }),
         // AI-workshop:用户要「自己写一个模组」时带上工坊工具(以及查进度)

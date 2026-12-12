@@ -493,8 +493,11 @@ public class LayoutEditorTests
 
 	private readonly string _tmp = Path.Combine(Path.GetTempPath(), "tipcl_l2_editor_tests_" + Guid.NewGuid().ToString("N"));
 
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new LinuxV1Bridge();   // 与 App 启动同装配:v1 走 PageLayoutStore 语义
 		PageLayoutStore.DirOverride = _tmp;
@@ -505,6 +508,7 @@ public class LayoutEditorTests
 
 	private void Release()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;
@@ -598,8 +602,11 @@ public class LayoutEditorUiTests
 	{
 		public string Dir { get; } = Path.Combine(Path.GetTempPath(), "tipcl_led_ui_" + Guid.NewGuid().ToString("N"));
 
+		private global::System.IDisposable? _pack;
+
 		public Store()
 		{
+			_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 			Directory.CreateDirectory(Dir);
 			LayoutStoreV2.DirOverride = Dir;
 			LayoutStoreV2.V1Bridge = new LinuxV1Bridge();
@@ -616,6 +623,7 @@ public class LayoutEditorUiTests
 
 		public void Dispose()
 		{
+			_pack?.Dispose();
 			LayoutStoreV2.DirOverride = null;
 			LayoutStoreV2.V1Bridge = null;
 			PageLayoutStore.DirOverride = null;
@@ -822,7 +830,7 @@ public class LayoutEditorUiTests
 	public void EnterEditConvertsStackToTemporaryGridAndExitWithoutTouchingWritesNothing()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led:stack", StackPage("a", "b"), Spec("a", "块甲"), Spec("b", "块乙"));
 			Assert.False(host.Editor.IsEditing);
@@ -850,7 +858,7 @@ public class LayoutEditorUiTests
 	public void ExitAfterRealChangePersistsGridLayout()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led:stack2", StackPage("a", "b"), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -873,7 +881,7 @@ public class LayoutEditorUiTests
 	public void DraggingCardOntoNeighbourSwapsColumnsAndPersists()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:drag", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -906,7 +914,7 @@ public class LayoutEditorUiTests
 	public void DraggingFarRightClampsToLastColumn()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 8, 0, 4, 1));
 			using Host host = new Host("led:clamp", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -925,7 +933,7 @@ public class LayoutEditorUiTests
 	public void SingleClickOnCardChangesNothingOnDisk()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:click", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -948,7 +956,7 @@ public class LayoutEditorUiTests
 	public void EscapeDuringDragRollsBackWithoutPersisting()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:esc", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -979,7 +987,7 @@ public class LayoutEditorUiTests
 	public void DraggingRightEdgeWidensByColumns()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 2, 1), ("b", 6, 0, 4, 1));
 			using Host host = new Host("led:edge", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -1002,7 +1010,7 @@ public class LayoutEditorUiTests
 	public void DraggingBottomEdgeOnAutoRowPageWritesFixedPixelHeightAndKeepsContent()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// row_h = 0 → 自动行高:此时"拖高度"必须落成固定像素高 HeightPx(否则怎么拖都不变)
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 6, 1), ("b", 0, 2, 6, 1));
@@ -1031,7 +1039,7 @@ public class LayoutEditorUiTests
 	public void FoldAllHasNoToolbarEntryInV3AndFoldingStillDoesNotWriteLayout()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:fold", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -1065,7 +1073,7 @@ public class LayoutEditorUiTests
 	public void HideCardThenRestoreFromTrayKeepsOriginalSlot()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led:hide", StackPage("a", "b", "c"), Spec("a", "块甲"), Spec("b", "块乙"), Spec("c", "块丙"));
 			host.EnterEdit();
@@ -1101,7 +1109,7 @@ public class LayoutEditorUiTests
 	public void ToolbarHintIsEllipsizedAndCarriesFullTooltip()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// v3:编辑条上的短提示按排法给(网格 = 「拖动换位置 · 拖右边缘改宽度」),悬停显示 §1.A.10 全文
 			const string Hint = "拖动换位置 · 拖右边缘改宽度";
@@ -1140,7 +1148,7 @@ public class LayoutEditorUiTests
 	public void V3_SingleBlockPagesOfferNoEditEntry()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 运行时只有一块 ⇒ 不提供编辑(右键菜单不出「自定义布局...」,设置页卡片不给「编辑」)
 			using (Host one = new Host("led:v3single", null, Spec("a", "块甲")))
@@ -1167,7 +1175,7 @@ public class LayoutEditorUiTests
 	public void V3_LegacyCanvasPageIsShownAsGridAndDiskStaysCanvasUntilEdited()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			const string Id = "led:v3canvas";
 			PageLayoutV2 saved = LayoutEditorTests.CanvasPage("a", "b");
@@ -1205,7 +1213,7 @@ public class LayoutEditorUiTests
 	public void ResetPageRestoresFactoryLayoutAndPersists()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:reset", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -1232,7 +1240,7 @@ public class LayoutEditorUiTests
 		// 第三批(对照 Windows 6c520ca):用户在网格页上拖过、拉过像素高,页上还有一个自建块。
 		// 「重置本页」必须真的回到出厂(白名单 stack,几何 / height_px 全清),而自建块的数据不能丢。
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			LayoutContentRegistry.Clear();
 			PageLayoutV2 saved = GridPage(12, ("a", 6, 2, 6, 1), ("b", 0, 0, 3, 1), ("custom:note-x", 0, 4, 5, 1));
@@ -1271,7 +1279,7 @@ public class LayoutEditorUiTests
 	public void SetBlockHiddenAndMutatePagePersistWithoutEnteringEditMode()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1));
 			using Host host = new Host("led:api", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -1296,7 +1304,7 @@ public class LayoutEditorUiTests
 	public void MissingCustomBlockFallsBackToUnavailablePlaceholder()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			LayoutContentRegistry.Clear();
 			using Host host = new Host("led:custom", StackPage("custom:w-none"), Spec("a", "块甲"));

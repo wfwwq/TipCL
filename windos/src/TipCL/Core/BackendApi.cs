@@ -1317,19 +1317,22 @@ public partial class BackendApi
 
 	private object _install_modpack_impl(TaskContext ctx, object name, object source, PyDict extra)
 	{
-		Instance instance = _instance(extra["instance"]);
+		string? member = extra["client_member"] as string;
+		Instance instance = string.IsNullOrEmpty(member) ? _instance(extra["instance"]) : new Instance();
 		DownloadManager downloadManager = _dm(ctx);
 		object o = Py.Or(extra["path"], name);
 		Action<string, long, long> on_progress = downloadManager.on_progress;
 		string text = Py.Lower(Py.S(source));
-		ctx.Log(I18nCore.Tr("整合包安装引擎：按声明的 Forge/Fabric 版本直装（不依赖残缺的 Maven 列表）"));
+		if (string.IsNullOrEmpty(member)) ctx.Log(I18nCore.Tr("整合包安装引擎：按声明的 Forge/Fabric 版本直装（不依赖残缺的 Maven 列表）"));
 		PyDict pyDict;
 		if (text.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(o)))
 		{
 			string text2 = PPath.Norm(Py.Str(o));
 			ctx.Log("从本地文件安装: " + text2);
-			ctx.Log("实例: " + instance.name + "  路径: " + instance.path);
-			pyDict = Modpack.InstallAuto(downloadManager, text2, instance, on_progress, downloadManager.cancel);
+			if (string.IsNullOrEmpty(member)) ctx.Log("实例: " + instance.name + "  路径: " + instance.path);
+			pyDict = Modpack.InstallAuto(downloadManager, text2, instance, on_progress, downloadManager.cancel,
+				version_name: string.IsNullOrEmpty(member) ? null : name, clientMember: member);
+			if (Py.Eq(pyDict["source"], "full-client")) return FullClientArchive.Summary(pyDict);
 		}
 		else
 		{
@@ -3331,7 +3334,7 @@ public partial class BackendApi
 		int tmWorlds = 0;
 		try
 		{
-			tmWorlds = PlayerPack.Timeline?.BeginSession(inst, text5, delegate(string m, long d, long t)
+			tmWorlds = PlayerPack.Timeline?.BeginSession(inst, text5, pyDict5, launchCommand.cmd, delegate(string m, long d, long t)
 			{
 				ctx.Progress(d, t, I18nCore.Tr("时光机快照") + ": " + m);
 			}) ?? 0;
@@ -3579,6 +3582,7 @@ public partial class BackendApi
 
 	public PyDict get_layout()
 	{
+		RequireLayoutExtension();
 		(LayoutDoc doc, string profile, PyDict profiles) tuple = UiLayout.LayoutSnapshot();
 		LayoutDoc item = tuple.doc;
 		string item2 = tuple.profile;
@@ -3593,12 +3597,14 @@ public partial class BackendApi
 
 	public PyDict save_layout(object doc, object profile = null)
 	{
+		RequireLayoutExtension();
 		var (flag, text) = UiLayout.SaveCurrent(UiLayout.ParseDoc(doc) ?? throw new ValueError(I18nCore.Tr("不是有效的布局文档")), profile as string);
 		return PyDict.Of("profile", text, "saved", flag);
 	}
 
 	public PyDict save_layout_profile(object name, object doc = null)
 	{
+		RequireLayoutExtension();
 		string text = Py.Strip(Py.AsStr(Py.Or(name, ""), "strip"));
 		if (text.Length == 0)
 		{
@@ -3623,12 +3629,14 @@ public partial class BackendApi
 
 	public PyDict activate_layout_profile([Def("")] object name = null)
 	{
+		RequireLayoutExtension();
 		UiLayout.ActivateProfile(Py.AsStr(Py.Or(name, ""), "strip"));
 		return get_layout();
 	}
 
 	public PyDict delete_layout_profile(object name)
 	{
+		RequireLayoutExtension();
 		if (!UiLayout.DeleteProfile(Py.AsStr(Py.Or(name, ""), "strip")))
 		{
 			throw new ValueError(Py.Fmt(I18nCore.Tr("布局方案「{0}」不存在"), name));
@@ -3638,12 +3646,14 @@ public partial class BackendApi
 
 	public PyDict reset_layout()
 	{
+		RequireLayoutExtension();
 		UiLayout.ResetToDefault();
 		return get_layout();
 	}
 
 	public PyDict import_layout(object doc)
 	{
+		RequireLayoutExtension();
 		UiLayout.SaveActiveDoc(UiLayout.ParseDoc(doc) ?? throw new ValueError(I18nCore.Tr("不是有效的布局文件")));
 		return get_layout();
 	}

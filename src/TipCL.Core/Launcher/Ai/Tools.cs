@@ -112,17 +112,17 @@ public static class Tools
                 object parsed = PyJson.Loads(sb.ToString());
                 cached = Py.ListOr(parsed);
                 // AI-logs-fs:日志 / 文件 / 打开文件夹几个工具的 schema 放在自己的文件里(AiFsTools.SchemaJson),这里只接上
+                cached.Add(PhoneTools.Schema());
                 cached.AddRange(AiFsTools.Schemas());
                 cached.AddRange(PerfSavesTools.Schemas()); // AI-perf-saves:卡顿优化 + 存档备份的 7 个工具
                 // AI-acct-layout-mp:账号 / 皮肤 / 联机 / 排版 7 条(表数据在 AcctLayoutMpTools)
-                cached.AddRange(AcctLayoutMpTools.Schemas());
+                cached.AddRange(AcctLayoutMpTools.AllSchemas());
                 cached.AddRange(ModpackTools.Schemas()); // AI2-modpack:整合包制作 4 条(表数据在 ModpackTools)
-                cached.AddRange(ContentTools.Schemas()); // AI2-content:数据包 / 资源包 / KubeJS / 加载检查 4 条
-                cached.AddRange(ModDevSchemas.Schemas()); // AI2-moddev-mcp:模组开发测试环境 5 个工具
-                cached.AddRange(WorkshopSchemas.Schemas()); // AI-workshop:模组工坊 5 个工具
                 _schemas = cached;
             }
-            return cached;
+            var available = cached.Where(x => OptionalTools.Available(SchemaName(x))).ToList();
+            if (DeveloperTools.Current is { } dev) available.AddRange(dev.Schemas());
+            return available;
         }
     }
 
@@ -223,11 +223,7 @@ public static class Tools
         {
             return modpackLabel; // AI2-modpack:整合包工具的标签走词表(I18nCore.Tr)
         }
-        if (ContentPreview.Label(key, args) is { } contentLabel)
-        {
-            return contentLabel; // AI2-content:标签走词表(I18nCore.Tr)
-        }
-        if (ModDevText.Label(key, args) is { } modDevLabel)
+        if (DeveloperTools.Current?.Label(key, args) is { } modDevLabel)
         {
             return modDevLabel; // AI2-moddev-mcp:本包工具的标签走词表(I18nCore.Tr)
         }
@@ -810,10 +806,8 @@ public static class Tools
         {
             return ModpackTools.AffectedPaths(name, args, instance); // AI2-modpack:导出 = 新文件;批量安装 = mods 目录
         }
-        if (ModDevSchemas.Handles(name))
-        {
-            return ModDevOps.AffectedPathsFor(name, args, instance); // AI2-moddev-mcp
-        }
+        if (DeveloperTools.Current?.AffectedPaths(name, args, instance) is { } devPaths)
+            return devPaths;
         string instName = Py.S(Py.Or(args.Get("instance"), instance));
         string root;
         try
@@ -887,11 +881,6 @@ public static class Tools
             // AI-logs-fs:fs_write 的目标按工具自己的路径守卫解析(与执行、预览是同一份真实路径)
             case "fs_write":
                 return AiFsTools.AffectedPaths(args, instance);
-            // AI2-content:只快照计划里真会变的文件(与执行、预览同一份计划,见 ContentTools.AffectedPaths)
-            case "create_datapack":
-            case "create_resourcepack":
-            case "write_kubejs_script":
-                return ContentTools.AffectedPaths(name, args, instance);
             // AI-timemachine:rollback_operations / undo_rollback 不进检查点 —— 时光机自己会整档备份 + 登记撤销会话,
             // 再把整个存档塞进检查点只会撞 512MB 上限。返回默认的空清单。
             default:

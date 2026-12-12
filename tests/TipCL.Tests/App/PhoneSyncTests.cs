@@ -127,7 +127,7 @@ public class PhoneSyncPanelTests
         // R3:断言前先把上个用例可能留下的静态模态状态重置掉,让它不依赖全局泄漏
         ResetLeakedDlgState();
         Assert.False(Dlg.AnyOpen);
-        SettingsPage.OpenPhoneSyncPanel();
+        PhoneSyncSettings.OpenPhoneSyncPanel();
         Assert.False(Dlg.AnyOpen);
     });
 

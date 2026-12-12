@@ -176,8 +176,11 @@ public class LayoutEditorV3UiTests
 	{
 		public string Dir { get; } = Path.Combine(Path.GetTempPath(), "tipcl_led_v3_" + Guid.NewGuid().ToString("N"));
 
+		private global::System.IDisposable? _pack;
+
 		public Store()
 		{
+			_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 			Directory.CreateDirectory(Dir);
 			LayoutStoreV2.DirOverride = Dir;
 			LayoutStoreV2.V1Bridge = new LinuxV1Bridge();
@@ -189,6 +192,7 @@ public class LayoutEditorV3UiTests
 
 		public void Dispose()
 		{
+			_pack?.Dispose();
 			LayoutStoreV2.DirOverride = null;
 			LayoutStoreV2.V1Bridge = null;
 			PageLayoutStore.DirOverride = null;
@@ -321,7 +325,7 @@ public class LayoutEditorV3UiTests
 	public void EditBarHasNoSnapAutoPackOrFoldAllAndNoBlockIds()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:bar", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -346,7 +350,7 @@ public class LayoutEditorV3UiTests
 	public void CustomBlockLabelShowsWidgetTitleWithComponentSuffixAndNeverTheId()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			const string PageId = "led3:custom";
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 4, 1), ("custom:w_note1", 4, 0, 4, 1), ("custom:w_clock9", 8, 0, 4, 1));
@@ -379,7 +383,7 @@ public class LayoutEditorV3UiTests
 	public void UndoRedoButtonsFollowTheHistoryStack()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:undo", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -405,7 +409,7 @@ public class LayoutEditorV3UiTests
 	public void EscapeClosesTheDrawerFirstThenLeavesEditMode()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:esc", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -430,7 +434,7 @@ public class LayoutEditorV3UiTests
 	public void DrawerShowsDashedEmptyStateAndRestoringFlashesTheBlock()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:drawer", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -459,7 +463,7 @@ public class LayoutEditorV3UiTests
 	public void GridHandlesRightAndBottomAppearOnlyWhenSelected()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:handles", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -479,7 +483,7 @@ public class LayoutEditorV3UiTests
 	public void DraggingShowsColumnShadeAndHidesItOnRelease()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:shade", GridPage(12, ("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), Spec("a", "块甲"), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -503,7 +507,7 @@ public class LayoutEditorV3UiTests
 	public void DraggingRightEdgeRespectsTheBlocksMinCols()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("led3:mincols", GridPage(12, ("a", 0, 0, 8, 1), ("b", 0, 1, 4, 1)), Spec("a", "块甲", minCols: 6), Spec("b", "块乙"));
 			host.EnterEdit();
@@ -527,7 +531,7 @@ public class LayoutEditorV3UiTests
 	public void LaunchPageUsesWhiteTranslucentOutlines()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			Color dark = ((ISolidColorBrush)LayoutCard.OutlineBrush(dark: true, hover: false)).Color;
 			Assert.Equal(255, dark.R);

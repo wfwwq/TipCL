@@ -6,6 +6,7 @@ using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Launcher.Rollback;
+using TipCL.Core.Launcher.Rollback.Companion;
 
 namespace TipCL.Extensions;
 
@@ -18,8 +19,9 @@ internal sealed class TimeMachineFeature : ITimeMachineFeature
         => name == "preview_undo" ? TimelineTools.PreviewUndo(args, instance)
             : (PyDict)TimelineTools.Run(name, args, instance);
 
-    public int BeginSession(Instance instance, string gameDir, Action<string, long, long> progress)
-        => RollbackService.BeginSession(instance, gameDir, progress);
+    public int BeginSession(Instance instance, string gameDir, PyDict version, List<string> command,
+        Action<string, long, long> progress)
+        => CompanionHandshake.Begin(instance, gameDir, version, command, progress);
 
     public void EndSession(Instance instance, string gameDir, Action<string> log,
         Action<string, string, int> report, Func<PyDict?>? settings)

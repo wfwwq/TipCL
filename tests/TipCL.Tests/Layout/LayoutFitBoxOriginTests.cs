@@ -13,7 +13,7 @@ public class LayoutFitBoxOriginTests
 	[Fact]
 	public void ScaledContentIsAnchoredTopLeftAndFitsInside()
 	{
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 一条"矮而宽"的内容(自然宽 400,高 40)塞进 240 宽的 FitBox → 等比缩到 0.6(高于下限 0.55)
 			Border wide = new Border { Width = 400.0, Height = 40.0 };

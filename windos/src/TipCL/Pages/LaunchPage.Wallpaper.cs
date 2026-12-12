@@ -33,10 +33,6 @@ public sealed partial class LaunchPage
 
 	private readonly TextBlock _zWpHint = new TextBlock();
 
-	private FrameworkElement? _zLibDock;
-
-	private FrameworkElement? _zWpDock;
-
 	private string _zWpCurrent = "";
 
 	private bool _zWpBusy;
@@ -89,7 +85,7 @@ public sealed partial class LaunchPage
 		return dst;
 	}
 
-	private FrameworkElement BuildWallpaperDock()
+	internal FrameworkElement BuildWallpaperDock()
 	{
 		TextBlock h3 = ZText(I18n.L("更改壁纸"), 15.0, bold: true);
 		h3.FontWeight = FontWeights.ExtraBold;

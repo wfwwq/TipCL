@@ -56,7 +56,7 @@ public sealed class PluginHostPage : PageBase
         {
             (TopLevel.GetTopLevel(this) as TipCL.App.Shell.MainWindow)?.Navigate("plugins");
         });
-        var empty = U.Empty("◇", I18nCore.Tr("这个插件页面已经不可用"), "插件可能被禁用、卸载,或者它的文件已经被删掉。");
+        var empty = U.Empty("◇", I18nCore.Tr("这个插件页面已经不可用"), I18nCore.Tr("扩展可能被禁用、卸载,或者它的文件已经被删掉。"));
         empty.Children.Add(U.H(0, manage));
         _frame.Child = empty;
     }
@@ -79,9 +79,9 @@ public sealed class PluginHostPage : PageBase
         body.Children.Add(U.H(8,
             U.Txt(_c.Label.Length > 0 ? _c.Label : _c.Id, 16, bold: true),
             U.Tag(PluginUi.PluginName(_c.Plugin))));
-        body.Children.Add(U.Small($"扩展页面 · {_c.Plugin} / {_c.Id}"));
+        body.Children.Add(U.Small(string.Format(I18nCore.Tr("扩展页面 · {0} / {1}"), _c.Plugin, _c.Id)));
         body.Children.Add(U.Card(U.V(8,
-            U.Section("这个页面由扩展提供"),
+            U.Section(I18nCore.Tr("这个页面由扩展提供")),
             U.Muted(Explain()).Wrap())));
         _frame.Child = new ScrollViewer
         {

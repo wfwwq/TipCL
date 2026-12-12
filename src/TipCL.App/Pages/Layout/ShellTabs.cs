@@ -209,6 +209,7 @@ public static class ShellTabs
 	/// <summary>读当前外壳(shell);读失败一律回默认 —— 界面不能因为读布局而空掉。</summary>
 	public static ShellLayout CurrentShell()
 	{
+		if (!TipCL.Core.Launcher.PlayerPack.LayoutAvailable) return new ShellLayout();
 		try
 		{
 			LayoutV2 doc = LayoutStoreV2.Load();

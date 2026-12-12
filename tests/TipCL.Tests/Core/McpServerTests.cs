@@ -21,8 +21,11 @@ using Xunit;
 namespace TipCL.Tests.Core;
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class McpServerTests
+public class McpServerTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(McpServer).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private sealed class FakeApi : ToolRunner.IBackend
     {
         public readonly List<string> Methods = new();
@@ -58,6 +61,16 @@ public class McpServerTests
 
     // ───────────────────────── 协议面(不起端口) ─────────────────────────
 
+    [Theory]
+    [InlineData("list_instances", "{}")]
+    [InlineData("list_saves", """{"instance":"Example","version":"1.21.1"}""")]
+    public void SimpleFieldsPassTheListScopeFilter(string name, string args)
+    {
+        using var doc = JsonDocument.Parse("{\"arguments\":" + args + "}");
+        Assert.True(McpListArguments.TryRead(name, doc.RootElement, out var filtered));
+        Assert.Equal(args, filtered);
+    }
+
     [Fact]
     public void Initialize_EchoesClientVersion_OrFallsBackToTheReferenceVersion()
     {
@@ -81,8 +94,9 @@ public class McpServerTests
         var tools = resp.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
         var names = tools.Select(t => t.GetProperty("name").GetString() ?? "").ToList();
         // 动态:schema 表里每个对外工具都在,顺序一致;隐藏表里的一个都不在
-        var expected = Tools.Names().Where(n => !McpServer.HiddenTools.Contains(n)).ToList();
-        Assert.Equal(expected, names);
+        var expected = new[] { "list_instances", "list_installed_versions", "list_mods", "list_saves" };
+        Assert.All(names, n => Assert.True(McpServer.IsExposed(n)));
+        Assert.Equal(expected.OrderBy(x => x), names.OrderBy(x => x));
         foreach (string hidden in new[] { "ask_user", "dispatch_subagent", "update_plan", "remember", "forget" })
         {
             Assert.DoesNotContain(hidden, names);
@@ -181,32 +195,35 @@ public class McpServerTests
         JsonElement list = await Post(Rpc(2, "tools/list"));
         var names = list.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
         Assert.Contains("list_instances", names);
-        Assert.Contains("install_mod", names);
+        Assert.DoesNotContain("install_mod", names);
         Assert.DoesNotContain("ask_user", names);
 
-        // 只读工具:直接执行,不弹确认
-        JsonElement read = await Post(Rpc(3, "tools/call", "{\"name\":\"list_instances\",\"arguments\":{}}"));
-        Assert.False(IsError(read));
-        Assert.Contains("survival", ToolText(read));
-        Assert.Contains("get_instances", api.Methods);
-        Assert.Empty(confirms);
-
-        // 写工具:弹确认,用户拒绝 ⇒ isError + permission_denied,门面没被调用
-        JsonElement refused = await Post(Rpc(4, "tools/call", "{\"name\":\"enable_mod\",\"arguments\":{\"filename\":\"a.jar\"}}"));
-        Assert.True(IsError(refused));
-        Assert.Contains("permission_denied", ToolText(refused));
-        Assert.DoesNotContain("enable_mod", api.Methods);
-        Assert.Equal("enable_mod|" + ToolRunner.ExternalWriteReason, Assert.Single(confirms));
-
-        // 用户同意 ⇒ 才执行;「以后都允许」不生效(下一次照样问)
+        // Even a read must be approved each time. The chat's yolo setting and
+        // an "always" response are not permission to expose a later request.
+        string readRequest = Rpc(3, "tools/call", "{\"name\":\"list_instances\",\"arguments\":{}}");
+        JsonElement denied = await Post(readRequest);
+        Assert.True(IsError(denied));
+        Assert.Contains("permission_denied", ToolText(denied));
+        Assert.Empty(api.Methods);
+        Assert.Single(confirms);
         approve = true;
-        JsonElement ok1 = await Post(Rpc(5, "tools/call", "{\"name\":\"enable_mod\",\"arguments\":{\"filename\":\"a.jar\"}}"));
-        JsonElement ok2 = await Post(Rpc(6, "tools/call", "{\"name\":\"enable_mod\",\"arguments\":{\"filename\":\"a.jar\"}}"));
-        Assert.False(IsError(ok1));
-        Assert.False(IsError(ok2));
-        Assert.Equal(2, api.Methods.Count(m => m == "enable_mod"));
+        for (int i = 0; i < 2; ++i)
+        {
+            var read = await Post(readRequest);
+            Assert.False(IsError(read));
+            Assert.Contains("survival", ToolText(read));
+        }
+        Assert.Equal(2, api.Methods.Count(m => m == "get_instances"));
         Assert.Equal(3, confirms.Count);
-        Assert.Equal(new[] { "list_instances", "enable_mod", "enable_mod", "enable_mod" }, called);
+        Assert.Equal(new[] { "list_instances", "list_instances", "list_instances" }, called);
+        foreach (string tool in new[] { "enable_mod", "fs_read", "fs_write", "launch_game", "phone_sync", "get_task_status", "install_local_mod", "mod_workshop_build" })
+        {
+            var refused = await Post(Rpc(4, "tools/call", JsonSerializer.Serialize(new { name = tool })));
+            Assert.True(IsError(refused));
+            Assert.Contains("permission_denied", ToolText(refused));
+        }
+        Assert.Equal(3, confirms.Count);
+        Assert.Equal(2, api.Methods.Count);
 
         // 安全口径:外站 Origin 403;GET 405;别的路径 404
         using (var evil = new HttpRequestMessage(HttpMethod.Post, server.Url) { Content = new StringContent(Rpc(7, "tools/list"), Encoding.UTF8, "application/json") })
@@ -259,13 +276,13 @@ public class McpServerTests
     }
 
     [Fact]
-    public async Task Http_WriteWithoutConfirmCallback_IsDeniedHonestly()
+    public async Task Http_ReadWithoutConfirmCallback_IsDeniedHonestly()
     {
         var api = new FakeApi();
         using var server = new McpHttpServer { RunnerFactory = () => new ToolRunner(api) { PermissionMode = "default" } };
         Assert.True(server.Start(0), server.LastError);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        using var content = new StringContent(Rpc(1, "tools/call", "{\"name\":\"delete_instance\",\"arguments\":{\"name\":\"default\"}}"), Encoding.UTF8, "application/json");
+        using var content = new StringContent(Rpc(1, "tools/call", "{\"name\":\"list_instances\",\"arguments\":{}}"), Encoding.UTF8, "application/json");
         using HttpResponseMessage resp = await http.PostAsync(server.Url, content);
         JsonElement body = Parse(await resp.Content.ReadAsStringAsync());
         Assert.True(IsError(body));

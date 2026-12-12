@@ -88,6 +88,7 @@ public sealed class PluginInstaller
 	public PluginManifest InstallPackage(string package, string source, string market, string expectId, string expectVersion,
 		IList<string> granted = null, Action<string> log = null)
 	{
+		if (source == "dev") AdvancedExtensions.RequireDevTools();
 		bool isZip = File.Exists(package);
 		bool isDir = !isZip && Directory.Exists(package);
 		if (!isZip && !isDir)
@@ -149,6 +150,7 @@ public sealed class PluginInstaller
 	/// <summary>链接开发文件夹(不复制,记 devPath)。</summary>
 	public PluginManifest LinkDev(string dir, IList<string> granted = null)
 	{
+		AdvancedExtensions.RequireDevTools();
 		PluginManifest m = PluginManifest.LoadDir(dir);
 		CheckManifest(m, null, null);
 		_store.Update(m.Id, delegate (PluginRecord r)

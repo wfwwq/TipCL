@@ -22,6 +22,9 @@ internal static class PlayerPack
         }
     }
 
+    internal static bool LayoutAvailable =>
+        ExtensionPacks.ResolveType(ExtensionPacks.Layout, "TipCL.Extensions.LayoutPack") != null;
+
     internal static ITimeMachineFeature? Timeline =>
         Open<ITimeMachineFeature>(ExtensionPacks.TimeMachine, "TimeMachineFeature");
 }

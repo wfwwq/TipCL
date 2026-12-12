@@ -231,31 +231,17 @@ public class AiPermissionAliasModeTests
         }
     }
 
-    // ───────────────────────── MCP 那一支(Linux 独有)─────────────────────────
-
-    /// <summary>
-    /// MCP 工具走 Linux 独有的 McpVerdict:bypassPermissions 与 yolo 同等放行(参考版没有这一支)。
-    /// 断言方式是不接确认回调跑一次 —— ask 会在「界面没接确认回调」处被拒,放行则继续往下走到路由失败。
-    /// </summary>
-    [Fact]
-    public async Task McpTools_BypassPermissionsAllowsLikeYolo()
+    [Theory]
+    [InlineData("yolo")]
+    [InlineData("bypassPermissions")]
+    [InlineData("default")]
+    [InlineData("plan")]
+    public async Task LegacyCommandToolsAreUnavailableInEveryChatMode(string mode)
     {
-        foreach (string mode in new[] { "yolo", "bypassPermissions" })
-        {
-            var call = new ToolCall("m1", "mcp_demo_echo", new PyDict());
-            string text = await Runner(mode).RunAsync(call);
-            // 放行 ⇒ 走到路由阶段(没有 server,于是报「没有叫 ... 的 MCP 工具」),
-            // 但绝不会是权限那一档的拒绝
-            Assert.NotEqual(ToolCallStatus.DENIED, call.status);
-            Assert.DoesNotContain("permission_denied", text);
-        }
-        var asked = new ToolCall("m2", "mcp_demo_echo", new PyDict());
-        string askedText = await Runner("default").RunAsync(asked);
-        Assert.Equal(ToolCallStatus.DENIED, asked.status);
-        Assert.Contains("permission_denied", askedText);
-
-        var planned = new ToolCall("m3", "mcp_demo_echo", new PyDict());
-        await Runner("plan").RunAsync(planned);
-        Assert.Equal(ToolCallStatus.DENIED, planned.status);
+        var call = new ToolCall("m1", "mcp_demo_echo", new PyDict());
+        string text = await Runner(mode).RunAsync(call);
+        Assert.Equal(ToolCallStatus.FAILED, call.status);
+        Assert.True(ToolRunner.IsUnknownTool(call));
+        Assert.Contains("unknown_tool", text);
     }
 }

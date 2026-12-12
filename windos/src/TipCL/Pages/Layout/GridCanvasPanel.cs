@@ -581,7 +581,7 @@ public sealed class GridCanvasPanel : Panel
 		{
 			return;
 		}
-		Color accent = LayoutEditor.AccentColor();
+		Color accent = (Application.Current?.TryFindResource("B.Accent") as SolidColorBrush)?.Color ?? Color.FromRgb(46, 155, 107);
 		SolidColorBrush brush = new SolidColorBrush(Color.FromArgb(38, accent.R, accent.G, accent.B));
 		brush.Freeze();
 		Pen pen = new Pen(brush, 0.6);
@@ -1046,7 +1046,7 @@ public sealed class GridCanvasPanel : Panel
 	// 子元素的块 id:优先 LayoutCard 的 Spec.Id,退到 Tag(测试宿主里的假元素用 Tag)
 	private static string IdOf(UIElement element)
 	{
-		if (element is LayoutCard card)
+		if (element is ILayoutGridCard card)
 		{
 			return card.Spec?.Id ?? "";
 		}
@@ -1095,7 +1095,7 @@ internal sealed class DropPlaceholder : Border
 	/// <summary>按当前主题重取配色(占位框在构造时固化过配色,主题切换后必须刷新)。</summary>
 	public void ApplyTheme()
 	{
-		Color accent = LayoutEditor.AccentColor();
+		Color accent = (Application.Current?.TryFindResource("B.Accent") as SolidColorBrush)?.Color ?? Color.FromRgb(46, 155, 107);
 		if (Background != null && accent == _accent)
 		{
 			return;

@@ -39,13 +39,16 @@ public sealed class ToolMetaInfo
 /// <summary>工具元信息表(名字 → 风险/副作用)。</summary>
 public static class ToolMeta
 {
-    private static Dictionary<string, ToolMetaInfo>? _map;
+    private static readonly Lazy<Dictionary<string, ToolMetaInfo>> Catalog =
+        new(() => Definitions.ToDictionary(m => m.name));
 
     /// <summary>
     /// Linux 侧的真实工具集。风险分级沿用 Windows 版的判据:
     /// none(不动任何东西)/ read(读文件)/ network(联网)/ write_local(写本机)/ delete / launch。
     /// </summary>
-    public static readonly ToolMetaInfo[] ALL =
+    public static ToolMetaInfo[] ALL => Definitions.Where(x => OptionalTools.Available(x.name)).ToArray();
+
+    private static readonly ToolMetaInfo[] Definitions =
     {
         new("ask_user", true, "none", "low", false),
         new("get_launcher_state", true, "none", "low", false),
@@ -99,6 +102,7 @@ public static class ToolMeta
         new("get_system_info", true, "read", "low", false),
         new("diagnose_lag", true, "read", "low", false),
         new("tune_jvm", false, "write_local", "medium", false),
+        new(PhoneTools.Name, true, "read", "medium", false),
         new("list_saves", true, "read", "low", false),
         new("backup_save", false, "write_local", "low", false),
         new("list_save_backups", true, "read", "low", false),
@@ -155,27 +159,15 @@ public static class ToolMeta
         new("mod_workshop_clean", false, "delete", "high", false),
     };
 
-    public static Dictionary<string, ToolMetaInfo> Map
-    {
-        get
-        {
-            Dictionary<string, ToolMetaInfo>? map = _map;
-            if (map == null)
-            {
-                map = ALL.ToDictionary((ToolMetaInfo m) => m.name);
-                _map = map;
-            }
-            return map;
-        }
-    }
+    public static Dictionary<string, ToolMetaInfo> Map => ALL.ToDictionary(m => m.name);
 
     public static ToolMetaInfo? Get(object? name)
     {
-        if (name is not string key)
+        if (name is not string key || !OptionalTools.Available(key))
         {
             return null;
         }
-        if (Map.TryGetValue(key, out ToolMetaInfo? value))
+        if (Catalog.Value.TryGetValue(key, out ToolMetaInfo? value))
         {
             return value;
         }

@@ -6,8 +6,11 @@ using Xunit;
 
 namespace TipCL.Tests;
 
-public class McpServerTests
+public class McpServerTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(McpServer).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
 	private static JsonElement Call(string json)
 	{
 		string resp = McpServer.Dispatch(json);
@@ -31,7 +34,10 @@ public class McpServerTests
 		JsonElement tools = Call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").GetProperty("result").GetProperty("tools");
 		string all = tools.GetRawText();
 		Assert.Contains("\"list_mods\"", all);
-		Assert.Contains("\"diagnose_lag\"", all);
+		Assert.Contains("\"list_instances\"", all);
+		Assert.DoesNotContain("\"diagnose_lag\"", all);
+		Assert.DoesNotContain("\"fs_read\"", all);
+		Assert.DoesNotContain("\"install_mod\"", all);
 		foreach (string hidden in new[] { "ask_user", "dispatch_subagent", "update_plan", "remember", "forget" })
 		{
 			Assert.DoesNotContain("\"" + hidden + "\"", all);

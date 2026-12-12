@@ -200,7 +200,7 @@ public static class BlockHostRules
 /// </summary>
 public sealed class BlockHost : UserControl
 {
-    private readonly LayoutEditor _editor;
+    private readonly ILayoutSurface _editor;
 
     // [R35 lin-l5] 页面交给宿主的内置块数(只数页面自己的块,不含文档里的自建 / 插件块;口径同 Windows _specCount)
     private readonly int _specCount;
@@ -226,7 +226,8 @@ public sealed class BlockHost : UserControl
         _ui = Dispatcher.UIThread;
         _specCount = specs?.Count ?? 0;
         // R35 lin-int:L5 带来的第 5 条警告(CS8604,specs 可能为 null)—— 显式给空表,行为不变(编辑器本来就判 null)
-        _editor = new LayoutEditor(pageId, specs ?? System.Array.Empty<BlockSpec>(), contentMargin, defaultPage);
+        _editor = LayoutExtension.Open()?.Create(pageId, specs ?? Array.Empty<BlockSpec>(), contentMargin, defaultPage)
+            ?? new DefaultLayout(pageId, specs ?? Array.Empty<BlockSpec>(), contentMargin, defaultPage);
         _themeRefresh = _editor.RefreshThemeVisuals;
         _storeRefresh = OnLayoutStoreChanged;
         _editor.Changed += delegate
@@ -289,7 +290,7 @@ public sealed class BlockHost : UserControl
         {
             return;
         }
-        LayoutEditor editor = _editor;
+        ILayoutSurface editor = _editor;
         if (editor.IsSaving)
         {
             return;
@@ -330,7 +331,7 @@ public sealed class BlockHost : UserControl
         {
             _editor.EnterEdit();
             // [v3] §1.A.10:提示文案换成效果图那一句(拖动调顺序 / 网格拖右边缘改宽 / 悬停看块名与隐藏删除)
-            LayoutFx.ShowToast(I18nCore.Tr("已进入自定义布局"), LayoutEditor.FullHint(), ToastKind.Success);
+            LayoutFx.ShowToast(I18nCore.Tr("已进入自定义布局"), LayoutExtension.Open()?.Hint ?? "", ToastKind.Success);
         }
         SyncEditing();
         return true;
@@ -340,7 +341,7 @@ public sealed class BlockHost : UserControl
     /// [R35 lin-l5] 右键是否给「自定义布局...」(≥2 块且不是入口表里标了单块的页,D-81 Q5;规则见 <see cref="BlockHostRules"/>)。
     /// 只数页面交给宿主的内置块(含默认隐藏的),口径同 Windows BlockHost.OffersLayoutMenu。
     /// </summary>
-    public bool OffersLayoutMenu => BlockHostRules.OffersLayoutMenu(PageId, _specCount);
+    public bool OffersLayoutMenu => _editor.CanEdit && BlockHostRules.OffersLayoutMenu(PageId, _specCount);
 
     /// <summary>页面交给宿主的内置块数(测试 / 诊断用)。</summary>
     public int SpecCount => _specCount;
@@ -392,5 +393,5 @@ public sealed class BlockHost : UserControl
     public event Action? Changed;
 
     /// <summary>内部编辑器(调试与宿主内测试用)。</summary>
-    internal LayoutEditor Editor => _editor;
+    internal ILayoutSurface Editor => _editor;
 }

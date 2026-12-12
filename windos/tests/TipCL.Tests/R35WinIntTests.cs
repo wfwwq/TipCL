@@ -67,7 +67,7 @@ public class R35WinIntTests
 		Assert.False(library.SingleBlock);
 		Assert.Equal("", library.Hint);
 		Assert.Equal("实例库", library.Label);
-		Assert.Contains("PageCardEntries()", Src("src/TipCL/Pages/SettingsLayoutPage.cs"));
+		Assert.Contains("PageCardEntries()", Src("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs"));
 	}
 
 	// ————— GOAL §5.4 方案:AI 备份显示成「AI 改布局前 · 时间」,真实名字不变 —————
@@ -113,7 +113,7 @@ public class R35WinIntTests
 		PageLayoutV2 grid = new PageLayoutV2 { Mode = LayoutSchema.ModeGrid };
 		Assert.Same(grid, LayoutCanvasCompat.AsGrid(grid));
 		// 编辑器装载走的也是这一份
-		string editor = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string editor = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		Assert.Contains("LayoutCanvasMigration.ToGridPage(canvasPage", editor);
 	}
 
@@ -123,15 +123,15 @@ public class R35WinIntTests
 	public void DangerWidgetSwitchHasSingleSource()
 	{
 		// 运行时读写要碰 MainWindow(WPF),net8 测试宿主加载不了 → 按源码断言:别名直接转发到唯一真源
-		string prefs = Src("src/TipCL/Pages/Layout/LayoutEditPrefs.cs");
+		string prefs = Src("../extensions/tipcl.layout/wpf/LayoutEditPrefs.cs");
 		Assert.Contains("public static bool AllowDangerWidgets", prefs);
 		Assert.Contains("return LayoutSettingsPrefs.DangerWidgetsEnabled;", prefs);
 		Assert.Contains("LayoutSettingsPrefs.DangerWidgetsEnabled = value;", prefs);
 		Assert.Equal("layout.v3.danger_widgets", LayoutSettingsPrefs.DangerWidgetsKey);
 		// 默认关:存储缺键时的内存兜底是 false
-		Assert.Contains("private static bool _fallback;", Src("src/TipCL/Pages/Layout/LayoutSettingsPrefs.cs"));
+		Assert.Contains("private static bool _fallback;", Src("../extensions/tipcl.layout/wpf/LayoutSettingsPrefs.cs"));
 		// 抽屉按这个开关过滤网页 / 按钮
-		Assert.Contains("if (LayoutSettingsPrefs.DangerWidgetsEnabled)", Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs"));
+		Assert.Contains("if (LayoutSettingsPrefs.DangerWidgetsEnabled)", Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs"));
 	}
 
 	// ————— GOAL §5.2:界面不再提供「自动靠拢」开关;build13 起网格固定为「不上浮」(拖到哪停在哪) —————
@@ -139,7 +139,7 @@ public class R35WinIntTests
 	[Fact]
 	public void EditorNoLongerReadsOrWritesAutoPackPreference()
 	{
-		string editor = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string editor = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		Assert.Contains("private static bool AutoPackOn => false;", editor);
 		Assert.DoesNotContain("CompactCells(pinned, false, LayoutEditPrefs.AutoPack)", editor);
 		Assert.DoesNotContain("CompactCells(pinned, swapX, LayoutEditPrefs.AutoPack)", editor);
@@ -152,7 +152,7 @@ public class R35WinIntTests
 	{
 		// L5 ← 快照:右键入口门槛用 BlockHostRules,菜单体按编辑态重建
 		string host = Src("src/TipCL/Pages/BlockHost.cs");
-		Assert.Contains("if (BlockHostRules.OffersLayoutMenu(_specCount))", host);
+		Assert.Contains("if (_editor.CanEdit && BlockHostRules.OffersLayoutMenu(_specCount))", host);
 		Assert.Contains("RebuildContextMenu(contextMenu);", host);
 		Assert.Contains("internal bool OffersLayoutMenu", host);
 		Assert.Contains("public bool CanEdit", host);
@@ -161,7 +161,7 @@ public class R35WinIntTests
 		Assert.Contains("h.OffersLayoutMenu || h.IsEditing", hooks);
 		Assert.Contains("return BlockHostRules.OffersLayoutMenu(count);", hooks);
 		// L3 合并事项 1:卡片按画布实际模式出手柄
-		string editor = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string editor = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		Assert.Contains("card.SetBoxMode(_box.Mode);", editor);
 		// L0 合并事项 1 / 2:落点框浅底跟主题色;截图钩子接正式入口
 		Assert.Contains("d[\"B.EditDropFill\"] = new SolidColorBrush(color5);", Src("src/TipCL/Pages/SettingsPage.Themes.cs"));
@@ -171,11 +171,11 @@ public class R35WinIntTests
 		Assert.Contains("h.Editor.DevSelect(id)", shot);
 		Assert.Contains("h.Editor.OpenAddDrawer();", shot);
 		// L5 越界需求:启动页编辑态压暗英雄区 + 「主区域固定」
-		string v3 = Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs");
+		string v3 = Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs");
 		Assert.Contains("public event Action<bool>? EditingChanged;", v3);
 		// R35 启动页 v3:编辑态压暗 / 「主区域固定」改由组件区 ZoneSetMode 驱动(R35LaunchV3Tests 守卫)
 		// 设置页 ↔ 编辑态
-		string settings = Src("src/TipCL/Pages/SettingsLayoutPage.cs");
+		string settings = Src("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs");
 		Assert.Contains("LayoutShellHooks.BeginEditPage(pageId);", settings);
 		Assert.Contains("LayoutShellHooks.CanEditPage(pageId);", settings);
 	}
@@ -185,7 +185,7 @@ public class R35WinIntTests
 	[Fact]
 	public void CardChromeUsesV3TokensAndBothEdgeGrips()
 	{
-		string v3 = Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs");
+		string v3 = Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs");
 		Assert.Contains("_host.BeginBoxResize(this, \"e\", e);", v3);
 		Assert.Contains("_host.BeginBoxResize(this, \"s\", e);", v3);
 		Assert.Contains("I18n.L(\"拖动改高度 · 双击恢复自动高度\")", v3);

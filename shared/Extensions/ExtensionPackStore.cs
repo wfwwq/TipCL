@@ -13,6 +13,7 @@ public sealed class ExtensionPackStatus
     public ExtensionPack Manifest { get; internal set; }
     public bool Installed { get; internal set; }
     public bool Enabled { get; internal set; }
+    public bool HasSavedData { get; internal set; }
     public bool Active { get; internal set; }
     public string Problem { get; internal set; } = "";
     public bool RestartRequired => Active != Enabled;
@@ -25,6 +26,7 @@ public sealed class ExtensionPackStatus
 public sealed class ExtensionPackStore
 {
     private readonly string _directory;
+    private readonly string _home;
     public IReadOnlyList<ExtensionPack> Catalog { get; }
     private readonly object _gate = new object();
     private readonly Dictionary<string, VerifiedPack> _active = new Dictionary<string, VerifiedPack>();
@@ -33,7 +35,8 @@ public sealed class ExtensionPackStore
     internal ExtensionPackStore(PluginDirs dirs, IReadOnlyList<ExtensionPack> catalog)
     {
         Catalog = catalog;
-        _directory = Path.Combine(dirs.Home, "extensions", ExtensionPack.Target);
+        _home = dirs.Home;
+        _directory = Path.Combine(_home, "extensions", ExtensionPack.Target);
         foreach (var pack in Catalog)
         {
             if (!File.Exists(Marker(pack))) continue;
@@ -59,12 +62,28 @@ public sealed class ExtensionPackStore
         lock (_gate) _failures[id] = message;
     }
 
+    // Presence only: don't deserialize phone pairing secrets or MCP command settings.
+    private bool HasSavedData(string id) => id switch
+    {
+        ExtensionPacks.Layout => File.Exists(Path.Combine(_home, "ui_layout_v2.json")) ||
+            File.Exists(Path.Combine(_home, "ui_page_layouts.json")),
+        ExtensionPacks.Wallpaper => Directory.Exists(Path.Combine(_home, "wallpapers", "dynamic")),
+        ExtensionPacks.Mcp => File.Exists(Path.Combine(_home, "mcp_server.json")),
+        ExtensionPacks.PhoneSync => File.Exists(Path.Combine(_home, "phone_link.json")),
+        ExtensionPacks.TimeMachine => Directory.Exists(Path.Combine(_home, "timemachine")),
+        _ => false
+    };
+
     public ExtensionPackStatus Status(string id)
     {
         lock (_gate)
         {
             var pack = Find(id);
-            var status = new ExtensionPackStatus { Manifest = pack, Installed = File.Exists(Archive(pack)), Active = Active(id) != null };
+            var status = new ExtensionPackStatus
+            {
+                Manifest = pack, Installed = File.Exists(Archive(pack)),
+                Active = Active(id) != null, HasSavedData = HasSavedData(id)
+            };
             try
             {
                 if (status.Installed)

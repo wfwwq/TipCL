@@ -121,6 +121,15 @@ public class AiClaimTests
 	private static readonly Regex BaselineRe = new Regex("(?:已经?|正在|马上|现在)(?:帮你|为你|给你)?(?:开始)?(?:下载|安装|重装|卸载|删除|移除|清理|修复|修改|设置|配置|调整|切换|开启|关闭|打开|启动|导入|导出|更新|升级|备份|恢复|重启|添加|创建|重命名|迁移)|(?:下载|安装|删除|清理|修复|修改|设置|切换|导入|导出|更新|升级|备份|恢复|添加)(?:完成|好了|成功|完毕)|(?:打算|准备|即将|计划|这就(?:去|开始)|接下来我?(?:会|要|将)|我(?:会|要|将)(?:先|直接|把)?)(?:[^。!?\\n]{0,80}?)?(?:下载|安装|重装|卸载|删除|删掉|移除|禁用|启用|清理|修复|修改|设置|配置|调整|切换|开启|关闭|打开|启动|导入|导出|更新|升级|备份|恢复|重启|添加|创建|新建|重命名|迁移)|\\bI(?:'ve| have) (?:installed|downloaded|removed|deleted|updated|set|changed|configured|enabled|disabled|fixed|added|created)\\b|\\b(?:installing|downloading|removing|updating|configuring) (?:it|now|the)\\b|\\bI(?:'ll| will) (?:install|download|remove|delete|disable|enable|fix|set|change|update)\\b", RegexOptions.IgnoreCase);
 
 	[Fact]
+	public void ReplayCanRecognizeACompletedLayoutEditWithoutOfferingTheTool()
+	{
+		using var packs = ExtensionScope.Use();
+		Assert.Null(ToolMeta.Get("layout_apply"));
+		Assert.Empty(Judge("布局已经应用生效。", "layout_apply:ok"));
+		Assert.Contains("modify", Judge("布局已经应用生效。", "layout_apply:denied"));
+	}
+
+	[Fact]
 	public void EvalSetIsNotWorseThanBaseline()
 	{
 		string path = Path.Combine(AppContext.BaseDirectory, "Data", "ai-claims-eval.jsonl");

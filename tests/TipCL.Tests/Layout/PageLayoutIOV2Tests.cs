@@ -31,8 +31,11 @@ public class PageLayoutIOV2Tests
 {
 	private readonly string _tmp = Path.Combine(Path.GetTempPath(), "tipcl_linio_" + Guid.NewGuid().ToString("N"));
 
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		Directory.CreateDirectory(_tmp);
 		LayoutStoreV2.DirOverride = _tmp;
 		// 与 App 启动同装配(生产实现:SaveV1 只写文件,不刷 PageLayoutStore 的进程内快照)
@@ -44,6 +47,7 @@ public class PageLayoutIOV2Tests
 
 	private void Release()
 	{
+		_pack?.Dispose();
 		PageLayoutIO.SaveFileDialog = null;
 		PageLayoutIO.PickFileDialog = null;
 		PageLayoutIO.Toast = null;
@@ -667,7 +671,7 @@ public class PageLayoutIOV2Tests
 			Assert.NotNull(warm);
 			Assert.False(warm!.Blocks.Single((BlockState b) => b.Id == "list").Hidden);
 
-			TestApp.Run(() =>
+			TestApp.RunWithLayout(() =>
 			{
 				LayoutEditor editor = new LayoutEditor("tasks", new List<BlockSpec>
 				{

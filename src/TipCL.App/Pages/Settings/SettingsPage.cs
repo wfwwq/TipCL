@@ -5,6 +5,7 @@
 // 所有控件变更 → QueueSave → 500ms 防抖 DispatcherTimer → save_settings 全量字典（照
 // Windows 版 SaveAsync ~L1549 的键表）；文本框 LostFocus/回车才存，防半截路径。
 using System;
+using TipCL.Core.Plugins;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -32,6 +33,14 @@ namespace TipCL.App.Pages.Settings;
 
 public sealed partial class SettingsPage : PageBase
 {
+    internal const int LayoutView = 7;
+    internal const string LayoutViewPageId = "settings:layout";
+    private ILayoutSettings? _layoutSettings;
+    public void OpenLayoutView() => Select(LayoutView);
+    public void OpenLayoutAdvanced() => _layoutSettings?.OpenLayoutAdvanced();
+    internal bool ApplyLayoutLive() => _layoutSettings?.ApplyLayoutLive() == true;
+    internal int LayoutLiveRefreshCount => _layoutSettings?.LayoutLiveRefreshCount ?? 0;
+
     private const string DefaultColor = ThemeService.DefaultAccent;
 
     private static readonly (string Key, string Label)[] IsoOpts =
@@ -220,8 +229,8 @@ public sealed partial class SettingsPage : PageBase
     private readonly List<(Border Pill, TextBlock Text)> _nav = new();
     // R32-LINMORE:7 → 8 —— 第 8 个内层视图「布局」对标 Windows SettingsPage.LayoutView(SettingsLayoutPage.cs)
     // PLUGIN-UI-EXT:8 → 9 —— 第 9 个内层视图「插件设置」(SettingsPage.PluginSettings.cs,对齐 Windows PluginSettingsView=8)
-    private readonly Control?[] _views = new Control?[9];
-    private readonly ContentControl _view = new() { Focusable = false };
+    internal readonly Control?[] _views = new Control?[9];
+    internal readonly ContentControl _view = new() { Focusable = false };
     private PageBase? _sub;
 
     // 页标题由基类 PageTitle（"设置"）承担
@@ -359,12 +368,11 @@ public sealed partial class SettingsPage : PageBase
                 aiLineRow,
                 aiBaseRow, aiKeyRow, aiModelRow, aiFallbackRow, aiCtxRow, aiMaxRow,
                 UiClass.Field(I18nCore.Tr("权限"), UiClass.Muted(I18nCore.Tr("在 AI 对话界面的输入框上方设置"))),
-                UiClass.Field("MCP Server", BuildMcpRow(), I18nCore.Tr("把 AI 助手的工具开放给本机的 Claude / Cursor 等外部 agent;只监听 127.0.0.1,写操作每次都会弹确认")),
                 AiPreflightField(),
                 UiClass.Field("", UiClass.Btn(I18nCore.Tr("测试 AI 连接"), BtnKind.Chip, (_, _) => Run(TestAiAsync, I18nCore.Tr("AI 连接失败"))).Left()))));
 
         // 「通用」= BlockHost("settings:general")，9 个区块（照 Windows 版 _views[0]）
-        var general = new BlockHost("settings:general", new List<BlockSpec>
+        var generalBlocks = new List<BlockSpec>
         {
             new() { Id = "appearance", Title = I18nCore.Tr("外观"), Content = UiClass.V(10, PTitle(I18nCore.Tr("通用")), Gt(I18nCore.Tr("外观")), appearanceCard) },
             new() { Id = "wallpaper", Title = I18nCore.Tr("壁纸"), Content = UiClass.V(10, Gt(I18nCore.Tr("壁纸")), wallpaperCard) },
@@ -374,9 +382,12 @@ public sealed partial class SettingsPage : PageBase
             new() { Id = "storage", Title = I18nCore.Tr("存储"), Content = UiClass.V(10, Gt(I18nCore.Tr("存储")), storageCard) },
             new() { Id = "ai", Title = I18nCore.Tr("AI 助手"), Content = UiClass.V(10, Gt(I18nCore.Tr("AI 助手")), aiCard) },
             new() { Id = "memory", Title = I18nCore.Tr("记忆"), Content = UiClass.V(10, Gt(I18nCore.Tr("记忆")), BuildMemoryCard()) },
-            // M5:手机同步入口先藏起来 —— 安卓侧同步服务还没做(面板与协议都还在,做完把下面这行放回来)。
-            // new() { Id = "phoneSync", Title = I18nCore.Tr("手机同步"), Content = UiClass.V(10, Gt(I18nCore.Tr("手机同步")), BuildPhoneSyncCard()) },
-        }).Root;
+        };
+        if (AdvancedExtensions.Create<Control>(ExtensionPacks.Mcp, "TipCL.App.Pages.Settings.McpSettings") is { } mcp)
+            generalBlocks.Add(new BlockSpec { Id = "mcp", Title = "MCP Server", Content = UiClass.V(10, Gt("MCP Server"), mcp) });
+        if (AdvancedExtensions.Create<Control>(ExtensionPacks.PhoneSync, "TipCL.App.Pages.Settings.PhoneSyncSettings") is { } phone)
+            generalBlocks.Add(new BlockSpec { Id = "phoneSync", Title = I18nCore.Tr("手机同步"), Content = UiClass.V(10, Gt(I18nCore.Tr("手机同步")), phone) });
+        var general = new BlockHost("settings:general", generalBlocks).Root;
 
         // 「下载与网络」= BlockHost("settings:network") 单块
         var networkCard = UiClass.Card(Rows(
@@ -397,7 +408,8 @@ public sealed partial class SettingsPage : PageBase
         _views[0] = general;
         _views[3] = network;
         // R32-LINMORE:「布局」是第 8 个视图(自带内容边距,见 SettingsPage.Layout.cs 的 BuildLayoutView)
-        _views[LayoutView] = BuildLayoutView();
+        _layoutSettings = LayoutExtension.Open()?.Settings(this);
+        _views[LayoutView] = _layoutSettings?.BuildLayoutView();
 
         // 左导航:0 通用 / 1 账号 / 2 Java / 3 下载与网络 / 4 服务器 / 5 游戏时长 / 6 反馈与关于 / 7 布局
         var nav = UiClass.V(2,
@@ -461,6 +473,7 @@ public sealed partial class SettingsPage : PageBase
         pill.PointerReleased += (_, e) => { Select(i); e.Handled = true; };
         pill.PointerEntered += (_, _) => { if (_navSelected != i) pill.Opacity = 0.75; };
         pill.PointerExited += (_, _) => pill.Opacity = 1;
+        if (i == LayoutView) pill.IsVisible = _layoutSettings != null;
         _nav.Add((pill, text));
         return pill;
     }
@@ -470,8 +483,9 @@ public sealed partial class SettingsPage : PageBase
     /// <summary>切到某个内层导航项(0 通用 / 1 账号 / 2 Java / 3 下载与网络 / 4 服务器 / 5 游戏时长 / 6 反馈与关于);冒烟脚本按 SMOKE_SETTINGS_TAB 调它。</summary>
     public void SelectTab(int i) => Select(i);
 
-    private void Select(int i)
+    internal void Select(int i)
     {
+        if (i == LayoutView && _layoutSettings == null) return;
         _navSelected = i;
         for (int k = 0; k < _nav.Count; k++)
         {
@@ -513,7 +527,7 @@ public sealed partial class SettingsPage : PageBase
         // —— 保证每次进来都读到最新的页签 / 区块 / 方案状态。
         if (i == LayoutView)
         {
-            _views[LayoutView] = BuildLayoutView();
+            _views[LayoutView] = _layoutSettings?.BuildLayoutView();
         }
         // PLUGIN-UI-EXT:「插件设置」每次进来按当前运行中插件的注册重建
         if (i == PluginSettingsView)
@@ -525,7 +539,7 @@ public sealed partial class SettingsPage : PageBase
 
     // ───────────────────────────── 构建小工具 ─────────────────────────────
 
-    private TextBlock PTitle(string t) => new()
+    internal TextBlock PTitle(string t) => new()
     {
         Text = t,
         FontSize = 21,
@@ -534,10 +548,10 @@ public sealed partial class SettingsPage : PageBase
         [!TextBlock.ForegroundProperty] = this.GetResourceObservable("B.Ink").ToBinding(),
     };
 
-    private static TextBlock Gt(string t) => UiClass.GroupTitle(t);
+    internal static TextBlock Gt(string t) => UiClass.GroupTitle(t);
 
     // settings2 贴图：设置行 = 上下行之间一条通到卡片两端的分隔线
-    private static StackPanel Rows(params Control[] rows)
+    internal static StackPanel Rows(params Control[] rows)
     {
         var p = UiClass.V(0);
         for (int i = 0; i < rows.Length; i++)

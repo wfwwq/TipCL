@@ -362,7 +362,8 @@ public sealed partial class PluginManager
 			p.State = "error";
 			p.Error = Py.ExcStr(ex);
 		}
-		if (r.Source == "dev")
+		// Keep existing links and their enabled status. Only the developer pack can watch for changes.
+		if (r.Source == "dev" && ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
 		{
 			WatchDev(p);
 		}

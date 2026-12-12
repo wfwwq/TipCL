@@ -697,6 +697,36 @@ public class SourceSelectionTests
     }
 
     [Fact]
+    public void CompanionHandshake_OneSessionPerProcess_RespectsExplicitProperties()
+    {
+        string root = NewTempRoot();
+        try
+        {
+            string gameDir = Path.Combine(root, "instance");
+            Instance instance = new Instance("tm-pair") { path = gameDir };
+            var version = PyDict.Of("id", "fabric-loader-0.16.9-1.21.1", "inheritsFrom", "1.21.1");
+            string mods = Path.Combine(gameDir, "mods");
+            Directory.CreateDirectory(mods);
+            File.WriteAllText(Path.Combine(mods, "tipcl-companion.jar"), "");
+            var command = new List<string> { "java", "main" };
+            Assert.Equal(0, CompanionHandshake.Begin(instance, gameDir, version, command));
+            Assert.Equal(2, command.Count);
+
+            WriteLevelDat(NewWorld(root, "one"));
+            WriteLevelDat(NewWorld(root, "two"));
+            Assert.Equal(2, CompanionHandshake.Begin(instance, gameDir, version, command));
+            Assert.Equal(3, command.Count);
+            foreach (string world in new[] { "one", "two" })
+                Assert.Equal("-Dtipcl.session=" + ReadPendingSession(gameDir, world), command[1]);
+
+            command[1] = "-Dtipcl.session=external";
+            CompanionHandshake.Begin(instance, gameDir, version, command);
+            Assert.Equal(new[] { "java", "-Dtipcl.session=external", "main" }, command);
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Fact]
     public void 整链_退出时自动选日志_时间线按worldid存()
     {
         string root = NewTempRoot();
@@ -713,7 +743,19 @@ public class SourceSelectionTests
             WriteChunk(worldDir, table, 0, 0, chunk => chunk.SetBlock(0, 64, 0, stone));
 
             Instance instance = new Instance("tm-hybrid-e2e") { path = gameDir };
-            Assert.Equal(1, RollbackService.BeginSession(instance, gameDir));
+            string mods = Path.Combine(gameDir, "mods");
+            Directory.CreateDirectory(mods);
+            var version = PyDict.Of("id", "fabric-loader-0.16.9-1.21.1", "inheritsFrom", "1.21.1");
+            Assert.False(CompanionHandshake.Installed(gameDir, version));
+            // Only JVM session correlation: no JAR is loaded by the launcher.
+            File.WriteAllText(Path.Combine(mods, "tipcl-companion-0.1.0.jar"), "");
+            Assert.True(CompanionHandshake.Installed(gameDir, version));
+            Assert.False(CompanionHandshake.Installed(gameDir, PyDict.Of("id", "1.21.1")));
+            Assert.False(CompanionHandshake.Installed(gameDir, PyDict.Of("id", "fabric-loader-0.14.1-1.21.1")));
+            var command = new List<string> { "java", "-Dfabric.addMods=user.jar", "main" };
+            Assert.Equal(1, CompanionHandshake.Begin(instance, gameDir, version, command));
+            string paired = ReadPendingSession(gameDir, worldName);
+            Assert.Equal(new[] { "java", "-Dtipcl.session=" + paired, "-Dfabric.addMods=user.jar", "main" }, command);
             string worldId = File.ReadAllText(Path.Combine(worldDir, "tipcl", "world-id")).Trim();
             Assert.True(Guid.TryParse(worldId, out _));
 

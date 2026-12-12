@@ -2,8 +2,8 @@
   "id": "tipcl.phone-sync",
   "name": "手机同步",
   "nameEn": "Phone sync",
-  "description": "实验性功能。需兼容的手机端服务，通过手动输入的局域网地址或已授权的 USB 连接同步。",
-  "descriptionEn": "Experimental. Requires a compatible phone service and a manually entered LAN address or authorized USB connection.",
+  "description": "实验性功能。通过手动输入的局域网地址或已授权的 USB 连接配对兼容的手机服务。经逐次确认后可向 AI 发送存档总数及大小。",
+  "descriptionEn": "Experimental. Pair with a compatible phone service over a manually entered LAN address or authorized USB. Confirm each time before sharing world count and total size with AI.",
   "version": "1.0.0",
   "hostApi": 1,
   "engines": {
@@ -18,6 +18,17 @@
   "capabilities": [
     "sync.files",
     "network.lan",
-    "usb"
-  ]
+    "usb",
+    "assistant.status"
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.App.Pages.Settings.PhoneSyncSettings",
+      "TipCL.Core.Launcher.Sync.PhoneAssistant"
+    ],
+    "wpf": [
+      "TipCL.Pages.PhoneSyncSettings",
+      "TipCL.Core.Launcher.Sync.PhoneAssistant"
+    ]
+  }
 }

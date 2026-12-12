@@ -18,7 +18,8 @@ namespace TipCL.Core.Launcher.Ai;
 public static class AcctLayoutMpTools
 {
     /// <summary>本包负责的全部工具名(声明顺序 = schema 顺序)。</summary>
-    public static readonly string[] Names =
+    public static string[] Names => AllNames.Where(OptionalTools.Available).ToArray();
+    private static readonly string[] AllNames =
     {
         "list_accounts", "add_offline_account", "switch_account", "set_skin", "multiplayer",
         LayoutTools.GetName, LayoutTools.ApplyName,
@@ -46,7 +47,8 @@ public static class AcctLayoutMpTools
     };
 
     /// <summary>按用户用词追加的工具(与 Windows ExtraTools.Keywords 的三行同值)。</summary>
-    public static readonly (string[] keys, string[] extra)[] Keywords =
+    public static (string[] keys, string[] extra)[] Keywords => AllKeywords.Where(x => x.extra.All(OptionalTools.Available)).ToArray();
+    private static readonly (string[] keys, string[] extra)[] AllKeywords =
     {
         (new[] { "联机", "开房", "房间", "朋友一起", "一起玩", "局域网", "陶瓦", "lan", "multiplayer" }, new[] { "multiplayer" }),
         (new[] { "皮肤", "账号", "账户", "披风", "离线", "skin", "account" }, new[] { "list_accounts", "add_offline_account", "switch_account", "set_skin" }),
@@ -64,7 +66,9 @@ public static class AcctLayoutMpTools
     private static List<object>? _schemas;
 
     /// <summary>本包全部 schema(账号/皮肤/联机 5 条 + 布局 2 条)。</summary>
-    public static List<object> Schemas()
+    public static List<object> Schemas() => AllSchemas().Where(x => OptionalTools.Available(Tools.SchemaName(x))).ToList();
+
+    internal static List<object> AllSchemas()
     {
         List<object>? cached = _schemas;
         if (cached == null)

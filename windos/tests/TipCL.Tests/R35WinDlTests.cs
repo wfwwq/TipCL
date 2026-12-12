@@ -79,7 +79,7 @@ public class R35WinDlTests
 		Assert.Equal(12.0, LayoutV3Compat.EditBarGap);
 		Assert.Equal(14.0, LayoutV3Compat.EditLabelRise);
 		Assert.Equal(18.0, LayoutV3Compat.EditCanvasTop);
-		string v3 = Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs");
+		string v3 = Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs");
 		// 编辑条:MinHeight 34 + 上下 5 + 描边 1 = 46
 		Assert.Contains("bar.MinHeight = 34.0;", v3);
 		Assert.Contains("_barHost.Padding = new Thickness(14.0, 5.0, 8.0, 5.0);", v3);
@@ -92,7 +92,7 @@ public class R35WinDlTests
 	[Fact]
 	public void EditorUsesEditPadForBothListAndGridHosts()
 	{
-		string ed = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string ed = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		Assert.Contains("_list.Margin = ContentPad(plan);", ed);
 		Assert.Contains("_box.Margin = ContentPad(_state.Plan());", ed);
 		Assert.DoesNotContain("_list.Margin = (_marginOverride ?? PadOf(plan));", ed);
@@ -125,7 +125,7 @@ public class R35WinDlTests
 		Assert.InRange(LayoutV3Compat.EditPreviewMaxHeight, 160.0, 400.0);
 		double firstTop = LayoutV3Compat.EditFirstBlockTop(14.0, LayoutV3Compat.EditCanvasTop);
 		Assert.True(firstTop + LayoutV3Compat.EditPreviewMaxHeight + 10.0 + 40.0 <= 552.0);
-		string ed = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string ed = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		Assert.Contains("if (_edit && !_fill)", ed);
 		Assert.Contains("max = Math.Min(max, LayoutV3Compat.EditPreviewMaxHeight);", ed);
 		int setEdit = ed.IndexOf("public void SetEdit(bool edit)", StringComparison.Ordinal);

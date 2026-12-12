@@ -182,13 +182,19 @@ public class Instance
 		return PPath.Join(path, "versions");
 	}
 
+	// Never mix a locally imported client's executable dependencies with other
+	// instances, even when sharing is enabled in the global settings.
+	private bool PrivateClient => !is_root && Meta()["private_client"] is true;
+
 	public string LibrariesDir()
 	{
+		if (Py.Truthy(Config.CONFIG.Get("shared_libraries")) && PrivateClient) return PPath.Join(path, "libraries");
 		return Config.CONFIG.LibrariesDir(path);
 	}
 
 	public string AssetsDir()
 	{
+		if (Py.Truthy(Config.CONFIG.Get("shared_assets")) && PrivateClient) return PPath.Join(path, "assets");
 		return Config.CONFIG.AssetsDir(path);
 	}
 

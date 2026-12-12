@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
+using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 
 namespace TipCL.App.Pages.Plugins;
@@ -287,11 +288,11 @@ public static class UiDispatch
     {
         string desc = c.Kind switch
         {
-            "page" => "该扩展提供了一个网页界面。Linux 版还没有内置网页视图，M3 接通扩展运行时后在应用内打开。",
-            "aiView" => "该扩展提供了一个 AI 对话视图。扩展运行时（M3）接通后可用。",
-            "dashCard" => "该扩展提供了首页卡片。扩展运行时（M3）接通后显示。",
-            "action" => "该扩展注册了动作按钮。扩展运行时（M3）接通后显示。",
-            "overlay" => "主窗口浮层不再移植（Windows 专用的点击穿透层，R3 已标砍）。",
+            "page" => I18nCore.Tr("该扩展提供了一个网页界面。Linux 版还没有内置网页视图，M3 接通扩展运行时后在应用内打开。"),
+            "aiView" => I18nCore.Tr("该扩展提供了一个 AI 对话视图。扩展运行时（M3）接通后可用。"),
+            "dashCard" => I18nCore.Tr("该扩展提供了首页卡片。扩展运行时（M3）接通后显示。"),
+            "action" => I18nCore.Tr("该扩展注册了动作按钮。扩展运行时（M3）接通后显示。"),
+            "overlay" => I18nCore.Tr("主窗口浮层不再移植（Windows 专用的点击穿透层，R3 已标砍）。"),
             // R32-DEGRADE-FIX:插件区块(kind = "block";块 id = plugin:<plugin>:<blockId>,
             // 消费方 = Pages/Layout/Widgets/PluginBlocks.cs:111 + WidgetRegistry 的内容工厂)。
             // 与 Windows 的区块口径一致:块造不出内容就显示「区块不可用」(Windows
@@ -299,12 +300,12 @@ public static class UiDispatch
             // 措辞直接用词表里既有的一条(本仓 zh_CN.json:56 / en.json:55,Windows 同键),
             // **不新造句子、不新造缺键**(R32-I18N-ACCEPT §2 的坑)。
             "block" => TipCL.Core.Launcher.I18nCore.Tr("区块不可用"),
-            _ => "该扩展注册了一块自定义界面，类型未知。",
+            _ => I18nCore.Tr("该扩展注册了一块自定义界面，类型未知。"),
         };
         Control? open = null;
         if (c.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || c.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            open = U.Btn("在浏览器打开", BtnKind.Soft, delegate
+            open = U.Btn(I18nCore.Tr("在浏览器打开"), BtnKind.Soft, delegate
             {
                 try
                 {
@@ -314,7 +315,7 @@ public static class UiDispatch
             });
         }
         var host = U.V(10,
-            U.Empty("⬒", c.Label.Length > 0 ? c.Label : "扩展界面", desc),
+            U.Empty("⬒", c.Label.Length > 0 ? c.Label : I18nCore.Tr("扩展界面"), desc),
             open);
         return host;
     }
@@ -358,7 +359,7 @@ public static class PluginPermsView
             any = true;
             host.Children.Add(U.RowCard(U.H(8, U.Txt(p, 12.5, bold: true), U.Small(PluginPermissions.Describe(p))).VCenter(), null, 8));
         }
-        if (!any) host.Children.Add(U.Muted("（无已知权限）"));
+        if (!any) host.Children.Add(U.Muted(I18nCore.Tr("（无已知权限）")));
         return host;
     }
 }

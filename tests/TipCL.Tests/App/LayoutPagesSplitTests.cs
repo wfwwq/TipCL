@@ -50,7 +50,7 @@ public class LayoutFillPureTests
 	}
 
 	[Fact]
-	public void FillPanelBoundFillBehavesLikeAutoStarAuto() => TestApp.Run(() =>
+	public void FillPanelBoundFillBehavesLikeAutoStarAuto() => TestApp.RunWithLayout(() =>
 	{
 		Border top = new Border { Height = 50.0 };
 		ScrollViewer middle = new ScrollViewer { Content = new Border { Height = 5000.0 } };
@@ -119,7 +119,7 @@ public class LayoutPagesSplitTests
 	public void AiPageIsBlockHostWithBoundedSelfScrollingChat()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("aisplit");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			AiPage page = new AiPage();
 			Window win = Show(page);
@@ -168,7 +168,7 @@ public class LayoutPagesSplitTests
 		LayoutEngine.ApplyPage(doc, AiPage.LayoutPageId, grid);
 		LayoutStoreV2.Save(doc);
 		LayoutStoreV2.ResetCache();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			AiPage page = new AiPage();
 			Window win = Show(page);
@@ -193,7 +193,7 @@ public class LayoutPagesSplitTests
 	public void InstallPageKeepsInstallBarOutsideTheDraggableArea()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("install");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			InstallPage page = new InstallPage("1.20.1", "正式版", () => { });
 			Window win = Show(page);
@@ -221,7 +221,7 @@ public class LayoutPagesSplitTests
 	public void VersionManageUsesSeparatePageIdWhenEmbedded()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("vm");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			VersionManagePage standalone = new VersionManagePage();
 			VersionManagePage embedded = new VersionManagePage(embedded: true);
@@ -246,7 +246,7 @@ public class LayoutPagesSplitTests
 	public void SettingsLayoutViewGroupsAreBlocks()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("setlayout");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			MainWindow win = new MainWindow();
 			win.Show();

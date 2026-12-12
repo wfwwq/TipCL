@@ -38,8 +38,11 @@ public class LayoutV2RpcTests : IDisposable
 	}
 
 	/// <summary>每个用例开头都重设一次:这几个是进程级静态(别的布局用例也碰),不假设没人动过。</summary>
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge();
 		PageLayoutStore.DirOverride = _tmp;
@@ -49,6 +52,7 @@ public class LayoutV2RpcTests : IDisposable
 
 	public void Dispose()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;
@@ -63,6 +67,21 @@ public class LayoutV2RpcTests : IDisposable
 		}
 		catch (Exception)
 		{
+		}
+	}
+
+	[Fact]
+	public void DisabledPackBlocksReadAndWriteRpcWithoutTouchingProfiles()
+	{
+		Assert.True(LayoutStoreV2.Save(LayoutV2.CreateDefault()));
+		var path = LayoutStoreV2.FilePath;
+		byte[] before = File.ReadAllBytes(path);
+		using (ExtensionScope.Use())
+		{
+			Assert.Throws<InvalidOperationException>(() => _api.layout_v2_get());
+			Assert.Throws<InvalidOperationException>(() => _api.layout_v2_apply(new PyDict()));
+			Assert.False(LayoutStoreV2.Save(LayoutV2.CreateDefault()));
+			Assert.Equal(before, File.ReadAllBytes(path));
 		}
 	}
 

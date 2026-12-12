@@ -102,12 +102,14 @@ public sealed class PluginHostApi
 	{
 		"list_instances", "get_instance", "create_instance", "delete_instance",
 		"launch_game", "list_versions", "scan_official_versions", "list_loader_versions", "mods_list",
+		"extension_capabilities",
 	};
 
 	/// <summary>每个方法的位置参数顺序（名 → 顺序），供 ctx.launcher.call(m, [a, b]) 用。</summary>
 	private static readonly Dictionary<string, string[]> LauncherParams = new Dictionary<string, string[]>(StringComparer.Ordinal)
 	{
 		["list_instances"] = Array.Empty<string>(),
+		["extension_capabilities"] = Array.Empty<string>(),
 		["get_instance"] = new[] { "name" },
 		["create_instance"] = new[] { "name" },
 		["delete_instance"] = new[] { "name" },

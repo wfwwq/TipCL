@@ -492,65 +492,15 @@ public class ArtifactsTests
 public class McpTests
 {
     [Fact]
-    public void ServerConfigsSkipsInvalidEntries()
+    public void LauncherAndServerDoNotContainLegacyProcessClient()
     {
-        var settings = PyDict.Of("ai_mcp_servers", new List<object>
+        foreach (var assembly in new[] { typeof(AiAgent).Assembly, typeof(McpServer).Assembly })
         {
-            PyDict.Of("name", "files", "command", "npx", "args", new List<object> { "-y", "server-files" },
-                "env", PyDict.Of("TOKEN", 123L)),
-            PyDict.Of("name", "bad name!", "command", "x"),
-            PyDict.Of("name", "no-command"),
-            PyDict.Of("command", "y"),
-            "不是字典",
-        });
-        List<PyDict> rows = Mcp.ServerConfigs(settings);
-        Assert.Single(rows);
-        Assert.Equal("files", Py.S(rows[0]["name"]));
-        Assert.Equal("npx", Py.S(rows[0]["command"]));
-        Assert.Equal(2, Py.ListOr(rows[0]["args"]).Count);
-        Assert.Equal("123", Py.S(((PyDict)rows[0]["env"]!).Get("TOKEN")));
-        Assert.Empty(Mcp.ServerConfigs(null));
-        Assert.Empty(Mcp.ServerConfigs(PyDict.Of("ai_mcp_servers", "不是数组")));
-    }
-
-    [Fact]
-    public void ConnectServersSkipsUnstartableCommand()
-    {
-        using var dirs = new AiServiceDirs();
-        List<McpClient> clients = Mcp.ConnectServers(PyDict.Of("ai_mcp_servers", new List<object>
-        {
-            PyDict.Of("name", "ghost", "command", "tipcl-no-such-mcp-server-" + Guid.NewGuid().ToString("N")),
-        }));
-        // 启动不了就不返回连接，也不抛（一轮对话不该因为一个 server 挂了就崩）
-        Assert.Empty(clients);
-        Assert.True(File.Exists(Path.Combine(Trace.TraceDir!, DateTime.Now.ToString("yyyyMMdd") + ".jsonl")));
-    }
-
-    [Fact]
-    public void RouteCallRejectsUnknownNamesAndNonMcpNames()
-    {
-        Assert.True(Mcp.IsMcpTool("mcp_files_read"));
-        Assert.False(Mcp.IsMcpTool("list_mods"));
-        Assert.Equal("", Mcp.RouteCall(new List<McpClient>(), "list_mods", new PyDict()));
-        McpError ex = Assert.Throws<McpError>(() => Mcp.RouteCall(new List<McpClient>(), "mcp_files_read", new PyDict()));
-        Assert.Contains("没有叫 mcp_files_read 的 MCP 工具", ex.Message);
-    }
-
-    [Fact]
-    public void ToolSchemasAreEmptyWithoutConnectedServers()
-    {
-        Assert.Empty(Mcp.McpToolSchemas(null));
-        Assert.Empty(Mcp.McpToolSchemas(new List<McpClient>()));
-        Mcp.CloseAll(null);
-    }
-
-    [Fact]
-    public void ClientNormalizesArgsAndExposesProtocolVersion()
-    {
-        var client = new McpClient("files", "npx", new List<object> { "-y", 42L }, PyDict.Of("A", 1L));
-        Assert.Equal("files", client.name);
-        Assert.Equal(new[] { "-y", "42" }, client.args.ToArray());
-        Assert.Equal("2024-11-05", McpClient.ProtocolVersion);
-        client.Close();
+            Assert.Null(assembly.GetType("TipCL.Core.Launcher.Ai.McpClient"));
+            Assert.Null(assembly.GetType("TipCL.Core.Launcher.Ai.Mcp"));
+        }
+        using var packs = ExtensionScope.Use(typeof(McpServer).Assembly);
+        Assert.DoesNotContain(Tools.Names(), n => n.StartsWith("mcp_", StringComparison.Ordinal));
+        Assert.False(McpServer.IsExposed("mcp_files_read"));
     }
 }

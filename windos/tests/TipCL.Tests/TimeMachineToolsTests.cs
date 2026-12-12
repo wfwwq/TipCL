@@ -30,8 +30,11 @@ public class TimeMachineToolsTests : IDisposable
 
 	private readonly Func<bool> _oldProbe;
 
+	private global::System.IDisposable? _pack;
+
 	public TimeMachineToolsTests()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
 		_api = new BackendApi(new EventBus());
 		Instances.CreateUniqueInstance(InstName);
 		_oldProbe = TimeMachineTools.GameRunningProbe;
@@ -39,6 +42,7 @@ public class TimeMachineToolsTests : IDisposable
 
 	public void Dispose()
 	{
+		_pack?.Dispose();
 		TimeMachineTools.GameRunningProbe = _oldProbe;
 		_home.Dispose();
 	}

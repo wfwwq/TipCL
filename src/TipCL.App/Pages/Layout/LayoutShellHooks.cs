@@ -74,7 +74,7 @@ public static class LayoutShellHooks
         }
         _win = win;
         ContentControl? pageHost = win.PageHostControl;
-        if (pageHost != null)
+        if (pageHost != null && LayoutExtension.Open() != null)
         {
             // 页面内容区:右键气泡链上先到 pageHost,弹完置 Handled ⇒ 窗口级那一遍自动让位
             _pageHandler = OnPageRightButtonUp;
@@ -82,7 +82,7 @@ public static class LayoutShellHooks
         }
         // 窗口级兜底:源不在 pageHost 可视子树里(弹层 / 逻辑父)但落点仍在页面矩形内的情况
         _windowHandler = OnWindowRightButtonUp;
-        win.AddHandler(InputElement.PointerReleasedEvent, _windowHandler, RoutingStrategies.Bubble, handledEventsToo: false);
+        if (LayoutExtension.Open() != null) win.AddHandler(InputElement.PointerReleasedEvent, _windowHandler, RoutingStrategies.Bubble, handledEventsToo: false);
         // 统一滚轮:窗口级 Tunnel(= WPF Preview),先于内层拿到事件,才能决定"接管并 Handled"或"放手"
         _wheelHandler = OnPreviewWheel;
         win.AddHandler(InputElement.PointerWheelChangedEvent, _wheelHandler, RoutingStrategies.Tunnel, handledEventsToo: false);
@@ -270,6 +270,7 @@ public static class LayoutShellHooks
     /// <summary>打开「布局设置」。</summary>
     public static void OpenLayoutSettings(Shell.MainWindow win)
     {
+        if (LayoutExtension.Open() == null) return;
         // 对齐 Windows LayoutShellHooks.OpenLayoutSettings(win.Navigate("settings") + SettingsPage.OpenLayoutView())。
         // [R32-LINMORE] 本树现在有真正的第 8 个内层视图「布局」:设置页可能已经在前台(Navigate 会早退),
         // 所以一律从 PageHost 的当前内容取页面实例,再调实例方法(与 Windows 的 win.GetPage("settings") 同义)。
@@ -290,6 +291,7 @@ public static class LayoutShellHooks
     /// </summary>
     public static bool CanEditPage(string pageKey)
     {
+        if (LayoutExtension.Open() == null) return false;
         if (string.IsNullOrEmpty(pageKey))
         {
             return false;
@@ -308,7 +310,7 @@ public static class LayoutShellHooks
                 return live.OffersLayoutMenu && live.Editor.CanEdit;
             }
         }
-        int? known = LayoutEditor.KnownBlockCount(pageKey);
+        int? known = LayoutExtension.Open()?.KnownBlockCount(pageKey);
         if (known.HasValue)
         {
             return known.Value >= 2;
@@ -326,6 +328,7 @@ public static class LayoutShellHooks
     /// </summary>
     public static bool BeginEditPage(string pageKey)
     {
+        if (LayoutExtension.Open() == null) return false;
         Shell.MainWindow? win = _win;
         if (win == null || string.IsNullOrEmpty(pageKey))
         {

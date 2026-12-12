@@ -36,8 +36,11 @@ public class LayoutCanvasMigrationTests : IDisposable
 	}
 
 	/// <summary>进程级静态,每个用例开头都重设一次(与 LayoutV2RpcTests 同一套隔离)。</summary>
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		Directory.CreateDirectory(_tmp);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge();
@@ -48,6 +51,7 @@ public class LayoutCanvasMigrationTests : IDisposable
 
 	public void Dispose()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;

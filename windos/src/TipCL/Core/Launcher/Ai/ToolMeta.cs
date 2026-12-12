@@ -50,15 +50,22 @@ public static class ToolMeta
 		new ToolMetaInfo("forget", ro: false, "write_local", "low", lr: false)
 	};
 
-	public static Dictionary<string, ToolMetaInfo> Map => _map ?? (_map = ALL.Concat(ExtraTools.Meta).ToDictionary((ToolMetaInfo m) => m.name));
+	public static Dictionary<string, ToolMetaInfo> Map => ALL.Concat(ExtraTools.Meta).ToDictionary(m => m.name);
+
+	private static Dictionary<string, ToolMetaInfo> AllTools => _map ?? (_map = ALL.Concat(ExtraTools.AllMeta).ToDictionary(m => m.name));
+
+	// Replay judges an existing successful run, not the tools available to a new conversation.
+	// Keep prior layout and rollback results classifiable after disabling the corresponding pack.
+	internal static string RecordedSideEffect(string name) =>
+		AllTools.TryGetValue(name, out var known) ? known.side_effect : Get(name)?.side_effect;
 
 	public static ToolMetaInfo Get(object name)
 	{
-		if (!(name is string key))
+		if (!(name is string key) || !OptionalTools.Available(key))
 		{
 			return null;
 		}
-		if (Map.TryGetValue(key, out ToolMetaInfo value))
+		if (AllTools.TryGetValue(key, out ToolMetaInfo value))
 		{
 			return value;
 		}

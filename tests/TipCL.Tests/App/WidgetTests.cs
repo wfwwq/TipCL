@@ -480,6 +480,7 @@ public class WidgetTests : IDisposable
     public void WidgetRegistry_FindWidget_IsNullSafeAndReadsLayoutDoc()
     {
         string dir = NewDir("find");
+        using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
         UseDir(dir);
         try
         {
@@ -520,11 +521,12 @@ public class WidgetTests : IDisposable
     public void WidgetRegistry_Build_UnknownCustomWidget_ShowsHonestPlaceholder()
     {
         string dir = NewDir("missing");
+        using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
         UseDir(dir);
         try
         {
             string blockId = "custom:gone-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            TestApp.Run(() =>
+            TestApp.RunWithLayout(() =>
             {
                 Control root = (Control)new WidgetRegistry().Build(blockId, "pages:launch")!;
                 Assert.NotNull(root);
@@ -547,7 +549,7 @@ public class WidgetTests : IDisposable
     public void WidgetRegistry_Build_PluginBlock_MissingContributionKeepsBlockWithNotice()
     {
         string plugin = "only-plugin-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // 插件被禁用 / 卸载:块**保留**,只换成「不可用」占位(绝不删用户数据)
             Control root = (Control)new WidgetRegistry().Build("plugin:" + plugin + ":card", "pages:launch")!;
@@ -567,6 +569,7 @@ public class WidgetTests : IDisposable
     public void WidgetRegistry_Build_KnownWidget_RendersByType_FromLayoutDoc()
     {
         string dir = NewDir("known");
+        using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
         UseDir(dir);
         try
         {
@@ -580,7 +583,7 @@ public class WidgetTests : IDisposable
                 settings: new Dictionary<string, object?> { ["format"] = "HH:mm" }));
             Assert.True(LayoutStoreV2.Save(doc));
 
-            TestApp.Run(() =>
+            TestApp.RunWithLayout(() =>
             {
                 WidgetRegistry registry = new WidgetRegistry();
 
@@ -607,7 +610,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void WidgetUI_Build_DispatchesByType_UnknownTypeReportedHonestly()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // null 定义
             Control fromNull = WidgetUI.Build(null!, "pages:launch");
@@ -653,7 +656,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void BasicWidgets_Note_EmptyGuides_LongTextTruncated()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // 空便签给引导
             Control empty = BasicWidgets.Note(MakeWidget("w-note1", LayoutSchema.WidgetNote));
@@ -676,7 +679,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void BasicWidgets_Clock_ShowsTimeAndSurvivesBadFormat()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             Control clock = BasicWidgets.Clock(MakeWidget("w-clock", LayoutSchema.WidgetClock,
                 settings: new Dictionary<string, object?> { ["format"] = "HH:mm" }));
@@ -707,7 +710,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void BasicWidgets_Divider_RendersSeparator()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             Control divider = BasicWidgets.Divider(MakeWidget("w-div", LayoutSchema.WidgetDivider));
             Assert.NotNull(divider);
@@ -720,7 +723,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void ShortcutWidget_GuidesOnEmptyInstance_RejectsOverlong_ConfiguredRendersHint()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // 没填实例
             Control empty = ShortcutWidget.Build(MakeWidget("w-sc1", LayoutSchema.WidgetShortcut, "快捷"));
@@ -755,7 +758,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void PlaytimeWidget_Build_RendersWithoutReadingRealData()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // 指定一个不存在的实例:只读,读不到就是 0 / 占位,不能抛
             Control one = PlaytimeWidget.Build(MakeWidget("w-pt1", LayoutSchema.WidgetPlaytime, "时长",
@@ -781,7 +784,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void DangerousWidgets_Web_Enabled_DegradesToOpenInBrowser_NoWebHostInTree()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             WidgetDef widget = MakeWidget("w-web", LayoutSchema.WidgetWeb, "农场",
                 new Dictionary<string, object?>
@@ -803,7 +806,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void DangerousWidgets_DisabledByDefault_KeepsSettingsAndShowsDisabledPlaceholder()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             WidgetDef widget = MakeWidget("w-web-off", LayoutSchema.WidgetWeb, "农场",
                 new Dictionary<string, object?> { ["url"] = "https://example.com" });
@@ -826,7 +829,7 @@ public class WidgetTests : IDisposable
     [Fact]
     public void DangerousWidgets_Button_Enabled_ParsesWhitelistAction_RejectsOtherwise()
     {
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // 白名单动作:标题 + 类型名 + kind:arg1
             WidgetDef ok = MakeWidget("w-btn1", LayoutSchema.WidgetButton, "去启动页",

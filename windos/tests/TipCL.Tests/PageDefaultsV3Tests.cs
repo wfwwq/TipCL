@@ -25,8 +25,11 @@ public class PageDefaultsV3Tests
 {
 	private readonly string _tmp = Path.Combine(Path.GetTempPath(), "tipcl_l5_defaults_" + Guid.NewGuid().ToString("N"));
 
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge();
 		PageLayoutStore.DirOverride = _tmp;
@@ -36,6 +39,7 @@ public class PageDefaultsV3Tests
 
 	private void Release()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;
@@ -249,7 +253,7 @@ public class PageDefaultsV3Tests
 	public void EditorStillPicksDefaultOnlyWhenDocHasNoPage()
 	{
 		// HostLoad 复刻的是这两行;LayoutEditor 里这条规则变了,这里的「两种情况」就不再代表真实行为,必须红
-		string editor = Src("src/TipCL/Pages/Layout/LayoutEditor.cs");
+		string editor = Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs");
 		int at = editor.IndexOf("private void LoadFromStore()", StringComparison.Ordinal);
 		Assert.True(at > 0);
 		string body = editor.Substring(at, Math.Min(2400, editor.Length - at));
@@ -258,7 +262,7 @@ public class PageDefaultsV3Tests
 		Assert.Contains("page = _defaultPage.Clone();", body);
 		Assert.Contains("LayoutEngine.LoadState(_pageId, page, _refs)", body);
 		// BlockHost 把 defaultPage 原样交给编辑器
-		Assert.Contains("new LayoutEditor(pageId, specs, contentMargin, defaultPage, native)", Src("src/TipCL/Pages/BlockHost.cs"));
+		Assert.Contains("new LayoutEditor(pageId, specs, contentMargin, defaultPage, native)", Src("../extensions/tipcl.layout/wpf/LayoutFeature.cs"));
 	}
 
 	[Theory]
@@ -397,7 +401,7 @@ public class PageDefaultsV3Tests
 		string src = Src("src/TipCL/Pages/BlockHost.cs");
 		int ctor = src.IndexOf("public BlockHost(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage, BlockNativeLayout? native)", StringComparison.Ordinal);
 		Assert.True(ctor > 0);
-		int gate = src.IndexOf("if (BlockHostRules.OffersLayoutMenu(_specCount))", ctor, StringComparison.Ordinal);
+		int gate = src.IndexOf("if (_editor.CanEdit && BlockHostRules.OffersLayoutMenu(_specCount))", ctor, StringComparison.Ordinal);
 		int menu = src.IndexOf("I18n.L(\"自定义布局...\")", ctor, StringComparison.Ordinal);
 		int other = src.IndexOf("else if (_specCount > 0)", ctor, StringComparison.Ordinal);
 		Assert.True(gate > ctor, "BlockHost 构造里没有 ≥2 块的门槛");

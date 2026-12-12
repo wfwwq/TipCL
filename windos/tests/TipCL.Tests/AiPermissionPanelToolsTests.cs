@@ -31,6 +31,7 @@ public class AiPermissionPanelToolsTests
 	[Fact]
 	public void PanelToolListCoversTheOldHardcodedThirtyFour()
 	{
+		using var packs = ExtensionScope.Use(typeof(TipCL.Extensions.LayoutPack).Assembly);
 		// 修之前的硬编码表:这 34 条本来就该在面板里能选到,多出来的 22 条(extra 工具等)是这次补上的
 		string[] old = new string[34]
 		{
@@ -48,12 +49,25 @@ public class AiPermissionPanelToolsTests
 	[Fact]
 	public void PanelToolListIncludesPreviouslyMissingExtraTools()
 	{
+		using var packs = ExtensionScope.Use(typeof(TipCL.Extensions.LayoutPack).Assembly);
 		string[] names = AiPermissionTools.Names();
 		Assert.Contains("fs_write", names);
 		Assert.Contains("tune_jvm", names);
 		Assert.Contains("layout_apply", names);
 		Assert.Contains("dispatch_subagent", names);
 		Assert.Contains("remember", names);
+	}
+
+	[Fact]
+	public void PanelToolListHidesAbsentExtensionsWithoutHidingCoreTools()
+	{
+		using var packs = ExtensionScope.Use();
+		string[] names = AiPermissionTools.Names();
+		Assert.DoesNotContain("layout_apply", names);
+		Assert.DoesNotContain("rollback_operations", names);
+		Assert.DoesNotContain("phone_sync", names);
+		Assert.Contains("backup_save", names);
+		Assert.Contains("get_crash_report", names);
 	}
 
 	[Fact]

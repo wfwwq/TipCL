@@ -171,6 +171,16 @@ jobs:
 
       # 发布参数与 tools/package.ps1 / tools/package.sh 同源:self-contained 单文件 + 压缩。
       # **不开 PublishTrimmed**(Core 的 System.Text.Json 反射路径与 Avalonia XAML 会被剪掉,M3 决策)。
+      - name: Build pinned avalonia extension packages
+        run: python3 tools/package-extensions.py avalonia
+
+      - name: Upload optional extensions (linux-x64)
+        uses: actions/upload-artifact@v6
+        with:
+          name: tipcl-extensions-linux-x64
+          path: dist/extensions/avalonia/*.tipclx
+          if-no-files-found: error
+
       - name: publish linux-x64 (single file)
         run: |
           dotnet publish src/TipCL.App -c Release -r linux-x64 -o dist/TipCL-linux-x64 \
@@ -485,6 +495,16 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "8.0.x"
+
+      - name: Build pinned avalonia extension packages
+        run: python tools/package-extensions.py avalonia
+
+      - name: Upload optional extensions (win-x64)
+        uses: actions/upload-artifact@v6
+        with:
+          name: tipcl-extensions-win-x64
+          path: dist/extensions/avalonia/*.tipclx
+          if-no-files-found: error
 
       - name: publish win-x64 (single file)
         shell: pwsh

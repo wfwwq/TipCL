@@ -33,7 +33,7 @@ public static class LayoutShellHooks
 		}
 		Uninstall();
 		_win = win;
-		win.PreviewMouseRightButtonUp += OnRightUp;
+		if (LayoutExtension.Open() != null) win.PreviewMouseRightButtonUp += OnRightUp;
 		win.PreviewMouseWheel += OnWheel;
 		win.Closed += OnClosed;
 	}
@@ -302,6 +302,7 @@ public static class LayoutShellHooks
 	/// </summary>
 	internal static void OpenLayoutSettings(bool advanced = false)
 	{
+		if (LayoutExtension.Open() == null) return;
 		try
 		{
 			MainWindow? main = (_win as MainWindow) ?? AppServices.Window;
@@ -334,6 +335,7 @@ public static class LayoutShellHooks
 	/// </summary>
 	public static bool CanEditPage(string pageKey)
 	{
+		if (LayoutExtension.Open() == null) return false;
 		if (string.IsNullOrEmpty(pageKey))
 		{
 			return false;
@@ -342,7 +344,7 @@ public static class LayoutShellHooks
 		{
 			return true; // 启动页:整页可自定义,由 LaunchPage 自己的组件区编辑态负责(右下「编辑组件」)
 		}
-		int count = LayoutEditor.SpecCountOf(pageKey);
+		int count = LayoutExtension.Open()?.KnownBlockCount(pageKey) ?? -1;
 		if (count >= 0)
 		{
 			return BlockHostRules.OffersLayoutMenu(count);
@@ -359,6 +361,7 @@ public static class LayoutShellHooks
 	/// </summary>
 	public static bool BeginEditPage(string pageKey)
 	{
+		if (LayoutExtension.Open() == null) return false;
 		try
 		{
 			if (!CanEditPage(pageKey))

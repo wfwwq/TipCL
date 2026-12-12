@@ -182,9 +182,9 @@ public class AiI18nUxEnglishUiTests
         {
             var page = new SettingsPage();
             MethodInfo pre = typeof(SettingsPage).GetMethod("AiPreflightField", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            MethodInfo mcp = typeof(SettingsPage).GetMethod("BuildMcpRow", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo mcp = typeof(TipCL.App.Pages.Settings.McpSettings).GetMethod("BuildMcpRow", BindingFlags.NonPublic | BindingFlags.Instance)!;
             var texts = I18nUxUiTexts.Of((Control)pre.Invoke(page, null)!);
-            texts.AddRange(I18nUxUiTexts.Of((Control)mcp.Invoke(page, null)!));
+            texts.AddRange(I18nUxUiTexts.Of((Control)mcp.Invoke(new TipCL.App.Pages.Settings.McpSettings(), null)!));
             Assert.Contains(texts, t => t.Contains("pre-launch", StringComparison.OrdinalIgnoreCase));
             I18nUxCjk.AssertNone(texts, "设置页预检 / MCP 两行");
         }));
@@ -403,7 +403,7 @@ public class AiI18nUxLayoutLiveTests
     public void LayoutView_RefreshesWhenTheLayoutIsChangedFromAnotherThread()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("i18nux-live");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             try
@@ -453,7 +453,7 @@ public class AiI18nUxLayoutLiveTests
     public void LayoutView_KeepsAnUnappliedJsonDraft()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("i18nux-draft");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             LayoutJsonWindow? json = null;
@@ -499,7 +499,7 @@ public class AiI18nUxLayoutLiveTests
     public void OpenPage_SplitRatio_TakesEffectImmediately()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("i18nux-split");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             try

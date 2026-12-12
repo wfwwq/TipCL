@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""i18n audit for the Linux/Avalonia tree (repo root: src/TipCL.App + src/TipCL.Core).
+r"""i18n audit for the Linux/Avalonia tree (repo root: src/TipCL.App + src/TipCL.Core + shared + non-WPF extensions).
 
 Why this exists
 ---------------
@@ -126,7 +126,7 @@ Criterion
                  through I18nCore.Tr when read (only in RUNTIME_TR_FILES, test-guarded).
 
 Denominator / direction - READ THIS BEFORE QUOTING A NUMBER
-  cjk_literals = DENOMINATOR: every CJK literal occurrence in src/TipCL.App + src/TipCL.Core.
+  cjk_literals = DENOMINATOR: every CJK literal occurrence in src/TipCL.App + src/TipCL.Core + shared + non-WPF extensions.
   wrapped      = literals that DO consult the word table  -> language switching can affect them.
   unwrapped    = literals that do NOT                      -> language switching cannot affect them.
   coverage     = wrapped / cjk_literals = the share that IS wired.
@@ -411,7 +411,7 @@ def callee_before(text: str, start: int):
 
 def iter_cs_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ("obj", "bin", ".git")]
+        dirnames[:] = [d for d in dirnames if d not in ("obj", "bin", ".git", "wpf")]
         for fn in sorted(filenames):
             if fn.endswith(".cs"):
                 yield os.path.join(dirpath, fn)
@@ -447,7 +447,7 @@ RUNTIME_TR_CALLEE = "(runtime-tr)"
 RUNTIME_TR_FILES = (
     "src/TipCL.Core/Launcher/Ai/Tools.cs",
     "src/TipCL.Core/Launcher/Ai/AiUiText.cs",
-    "src/TipCL.Core/Launcher/Rollback/OperationNamer.cs",
+    "extensions/tipcl.timemachine/avalonia/Rollback/OperationNamer.cs",
 )
 
 
@@ -673,7 +673,9 @@ def main(argv):
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.abspath(os.path.join(here, ".."))
     src_dirs = [os.path.join(root, "src", "TipCL.App"),
-                os.path.join(root, "src", "TipCL.Core")]
+                os.path.join(root, "src", "TipCL.Core"),
+                os.path.join(root, "shared"),
+                os.path.join(root, "extensions")]
     locales_dir = os.path.join(root, "src", "TipCL.Core", "Resources", "locales")
 
     as_json = "--json" in argv

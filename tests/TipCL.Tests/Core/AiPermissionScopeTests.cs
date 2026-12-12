@@ -100,6 +100,7 @@ public class AiPermissionScopeTests : IDisposable
     [InlineData("revert_local_mod")]
     public void RememberScope_RefusesDeleteAndDangerousTools(string tool)
     {
+        using var packs = ExtensionScope.Use(typeof(ContentTools).Assembly);
         Assert.False(ToolRunner.CanRememberAlways(tool), tool + " 不该给「本对话都允许」");
         Assert.False(ToolRunner.RememberScope(tool, ToolRunner.ScopeGlobal, "inst-a"), tool + " 不该被写进规则表");
         Assert.Empty(Rules());

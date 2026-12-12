@@ -298,7 +298,7 @@ public class PageDefaultsV3HostTests
     public void FourPages_NoDocEntry_RenderNewDefaults_DocEntry_FollowsDocExactly()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("v3defaults");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // —— 文档里没有这 4 页 ⇒ 新默认 ——
             Dictionary<string, BlockHost> fresh = BuildFour();
@@ -402,7 +402,7 @@ public class PageDefaultsV3HostTests
     public void SingleBlockPages_HaveNoLayoutMenu_MultiBlockPagesDo_RenamedTitles_LaunchHeroIsABlock()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("v3single");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             // —— Q5:单块页 ——
             var network = new BlockHost("settings:network", new List<BlockSpec>

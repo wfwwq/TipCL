@@ -61,7 +61,7 @@ public sealed partial class PluginsPage
                 Enabled = rec.Enabled,
                 Source = rec.Source,
                 DevPath = rec.DevPath,
-                Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? "开发文件夹不存在：" + rec.DevPath : "扩展目录缺失",
+                Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? I18nCore.Tr("开发文件夹不存在：") + rec.DevPath : I18nCore.Tr("扩展目录缺失"),
             });
         }
         _installed = list;
@@ -92,7 +92,7 @@ public sealed partial class PluginsPage
 
     /// <summary>「有更新」徽标的文案(有市场版本号就带上,便于一眼看出更新到哪一版)。</summary>
     internal static string UpdateBadgeText(PluginInfo p)
-        => p.MarketVersion.Length > 0 ? "有更新 → v" + p.MarketVersion : I18nCore.Tr("有更新");
+        => p.MarketVersion.Length > 0 ? I18nCore.Tr("有更新 → v") + p.MarketVersion : I18nCore.Tr("有更新");
 
     /// <summary>把市场索引里的版本信息贴到已安装列表上(有更新就显示徽标)。</summary>
     private void ApplyMarketBadges()
@@ -157,7 +157,7 @@ public sealed partial class PluginsPage
                 Enabled = rec?.Enabled ?? true,
                 Source = rec?.Source ?? "local",
                 DevPath = rec?.DevPath ?? "",
-                Error = "清单读取失败：" + ex.Message,
+                Error = I18nCore.Tr("清单读取失败：") + ex.Message,
             };
         }
     }
@@ -273,7 +273,7 @@ public sealed partial class PluginsPage
                 }
                 else
                 {
-                    ToastHost.Show(on ? "已启用" : I18nCore.Tr("已禁用"), p.DisplayName, ToastKind.Success);
+                    ToastHost.Show(on ? I18nCore.Tr("已启用") : I18nCore.Tr("已禁用"), p.DisplayName, ToastKind.Success);
                 }
             }
             catch (Exception ex)
@@ -317,7 +317,7 @@ public sealed partial class PluginsPage
         AddItem(menu, I18nCore.Tr("权限"), "⚿", delegate { ShowPermissions(p); });
         if (p.Source == "market")
         {
-            AddItem(menu, p.MarketVersion.Length > 0 ? "更新到 v" + p.MarketVersion : "从市场更新", "↑", async delegate { await UpdateFromMarketAsync(p); });
+            AddItem(menu, p.MarketVersion.Length > 0 ? I18nCore.Tr("更新到 v") + p.MarketVersion : I18nCore.Tr("从市场更新"), "↑", async delegate { await UpdateFromMarketAsync(p); });
         }
         AddItem(menu, I18nCore.Tr("打开数据目录"), "▤", delegate { OpenFolder(_dirs.DataDir(p.Id)); });
         AddItem(menu, I18nCore.Tr("查看日志"), "≡", delegate { _ = ShowLogAsync(p.Id, p.DisplayName); });
@@ -354,7 +354,7 @@ public sealed partial class PluginsPage
         foot.Add(U.H(6,
             U.Muted(p.Source == "dev" ? I18nCore.Tr("开发链接") : (p.Version.Length > 0 ? "v" + p.Version : "")).VCenter(),
             (p.State == "running" && p.Enabled) ? null : StateBadge(p),
-            p.UpdateAvailable ? U.Tag(UpdateBadgeText(p), "B.Warn", "B.WarnSoft").Tip("市场里有比本机更新的版本,在右侧菜单里更新") : null,
+            p.UpdateAvailable ? U.Tag(UpdateBadgeText(p), "B.Warn", "B.WarnSoft").Tip(I18nCore.Tr("市场里有比本机更新的版本,在右侧菜单里更新")) : null,
             p.Source == "dev" ? U.Tag(I18nCore.Tr("开发"), "B.Warn", "B.WarnSoft").Tip(p.DevPath) : null,
             p.Source == "local" ? U.Tag(I18nCore.Tr("本地")) : null,
             p.Runtime == "dotnet" ? U.Tag(".NET") : null).VCenter(), 0);
@@ -374,16 +374,16 @@ public sealed partial class PluginsPage
 
     private async Task UninstallAsync(PluginInfo p)
     {
-        var delData = new CheckBox { Content = U.Txt("同时删除数据（扩展数据目录）"), IsChecked = false };
+        var delData = new CheckBox { Content = U.Txt(I18nCore.Tr("同时删除数据（扩展数据目录）")), IsChecked = false };
         var body = U.V(10,
             U.Muted(p.Source == "dev" ? I18nCore.Tr("取消链接后开发文件夹本身不会被删除。") : I18nCore.Tr("会删除插件文件；之后可以从市场重新安装。")).Wrap(),
             delData);
         body.MinWidth = 360;
-        if (!await Dlg.Ask(p.Source == "dev" ? $"取消链接「{p.DisplayName}」？" : $"卸载「{p.DisplayName}」？", body)) return;
+        if (!await Dlg.Ask(p.Source == "dev" ? string.Format(I18nCore.Tr("取消链接「{0}」？"), p.DisplayName) : string.Format(I18nCore.Tr("卸载「{0}」？"), p.DisplayName), body)) return;
         try
         {
             PluginRuntime.Uninstall(p.Id, delData.IsChecked == true);
-            ToastHost.Show(p.Source == "dev" ? "已取消链接" : I18nCore.Tr("已卸载"), p.DisplayName, ToastKind.Success);
+            ToastHost.Show(p.Source == "dev" ? I18nCore.Tr("已取消链接") : I18nCore.Tr("已卸载"), p.DisplayName, ToastKind.Success);
         }
         catch (Exception ex)
         {
@@ -474,7 +474,7 @@ public sealed partial class PluginsPage
     private void ShowPermissions(PluginInfo p)
     {
         var perms = EffectivePermissionsOf(p.Granted.Count > 0 ? p.Granted : p.Permissions, p.Runtime, true);
-        _ = Dlg.Panel($"「{p.DisplayName}」的权限",
+        _ = Dlg.Panel(string.Format(I18nCore.Tr("「{0}」的权限"), p.DisplayName),
             new ScrollViewer { Content = PluginPermsView.List(perms), MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             560);
     }
@@ -494,7 +494,7 @@ public sealed partial class PluginsPage
         }
         if (entry == null)
         {
-            ToastHost.Show("市场里没有这个扩展", p.Id, ToastKind.Warning);
+            ToastHost.Show(I18nCore.Tr("市场里没有这个扩展"), p.Id, ToastKind.Warning);
             return;
         }
         try

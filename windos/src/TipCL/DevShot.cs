@@ -445,16 +445,16 @@ public static class DevShot
 		// 这里只会打印失败、不会抛异常；届时请给 LayoutEditor 加一个 internal 入口并接到 SelectHook。
 		try
 		{
-			LayoutEditor editor = host.Editor;
+			ILayoutSurface editor = host.Editor;
 			const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-			if (typeof(LayoutEditor).GetField("_cards", flags)?.GetValue(editor) is System.Collections.IDictionary cards && !cards.Contains(blockId))
+			if (editor.GetType().GetField("_cards", flags)?.GetValue(editor) is System.Collections.IDictionary cards && !cards.Contains(blockId))
 			{
 				Console.Error.WriteLine("DevShot: --select 的块 id 不在当前页：" + blockId);
 			}
-			if (typeof(LayoutEditor).GetField("_session", flags)?.GetValue(editor) is LayoutEditSession session)
+			if (editor.GetType().GetField("_session", flags)?.GetValue(editor) is LayoutEditSession session)
 			{
 				session.Select(blockId, false);
-				MethodInfo? refresh = typeof(LayoutEditor).GetMethod("UpdateSelectionVisual", flags, null, Type.EmptyTypes, null);
+				MethodInfo? refresh = editor.GetType().GetMethod("UpdateSelectionVisual", flags, null, Type.EmptyTypes, null);
 				if (refresh != null)
 				{
 					refresh.Invoke(editor, null);
@@ -492,19 +492,19 @@ public static class DevShot
 		// 合并后请把真正的入口接到 LayoutDrawerHook。
 		try
 		{
-			LayoutEditor editor = host.Editor;
+			ILayoutSurface editor = host.Editor;
 			const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 			foreach (string name in new string[3] { "OpenAddDrawer", "ShowAddDrawer", "OpenDrawer" })
 			{
-				MethodInfo? m = typeof(LayoutEditor).GetMethod(name, flags, null, Type.EmptyTypes, null);
+				MethodInfo? m = editor.GetType().GetMethod(name, flags, null, Type.EmptyTypes, null);
 				if (m != null)
 				{
 					m.Invoke(editor, null);
 					return true;
 				}
 			}
-			FieldInfo? open = typeof(LayoutEditor).GetField("_trayAddOpen", flags);
-			MethodInfo? refresh = typeof(LayoutEditor).GetMethod("RefreshTray", flags, null, Type.EmptyTypes, null);
+			FieldInfo? open = editor.GetType().GetField("_trayAddOpen", flags);
+			MethodInfo? refresh = editor.GetType().GetMethod("RefreshTray", flags, null, Type.EmptyTypes, null);
 			if (open != null && refresh != null)
 			{
 				open.SetValue(editor, true);

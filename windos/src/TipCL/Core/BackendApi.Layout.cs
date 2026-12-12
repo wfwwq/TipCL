@@ -33,9 +33,16 @@ namespace TipCL.Core;
 /// </summary>
 public partial class BackendApi
 {
+	private static void RequireLayoutExtension()
+	{
+		if (!Launcher.PlayerPack.LayoutAvailable)
+			throw new System.InvalidOperationException("tipcl.layout");
+	}
+
 	/// <summary>布局 v2 摘要(只读)。与 AI 工具 <c>layout_get</c> 返回同一份文本。</summary>
 	public object layout_v2_get()
 	{
+		RequireLayoutExtension();
 		return LayoutTools.Get();
 	}
 
@@ -46,6 +53,7 @@ public partial class BackendApi
 	/// </summary>
 	public object layout_v2_apply([VarKw] PyDict args)
 	{
+		RequireLayoutExtension();
 		return LayoutTools.Apply(args ?? new PyDict());
 	}
 }

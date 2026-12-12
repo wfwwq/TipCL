@@ -36,7 +36,7 @@ public class SettingsLayoutV3Tests
     [Fact]
     public void PageCards_ExcludeSingleBlockAndLayoutSelf_AndIncludeLibrary()
     {
-        List<LayoutBlockEntryCatalog.Entry> cards = SettingsPage.LayoutPageCardEntries();
+        List<LayoutBlockEntryCatalog.Entry> cards = LayoutSettings.LayoutPageCardEntries();
         Assert.DoesNotContain(cards, e => e.SingleBlock);
         Assert.DoesNotContain(cards, e => e.PageId == "settings:layout");
         Assert.Contains(cards, e => e.PageId == "library:main");
@@ -53,15 +53,15 @@ public class SettingsLayoutV3Tests
     [Fact]
     public void PageCards_DefaultSixComeFirstInGoalOrder()
     {
-        Assert.Equal(new[] { "launch", "download", "library:main", "multiplayer", "account", "ai" }, SettingsPage.LayoutDefaultCardPages);
-        List<LayoutBlockEntryCatalog.Entry> cards = SettingsPage.LayoutPageCardEntries();
-        Assert.Equal(SettingsPage.LayoutDefaultCardPages, cards.Take(6).Select(e => e.PageId).ToArray());
+        Assert.Equal(new[] { "launch", "download", "library:main", "multiplayer", "account", "ai" }, LayoutSettings.LayoutDefaultCardPages);
+        List<LayoutBlockEntryCatalog.Entry> cards = LayoutSettings.LayoutPageCardEntries();
+        Assert.Equal(LayoutSettings.LayoutDefaultCardPages, cards.Take(6).Select(e => e.PageId).ToArray());
     }
 
     [Fact]
     public void SingleBlockPages_AreListedSeparately()
     {
-        List<string> single = SettingsPage.LayoutSingleBlockEntries().Select(e => e.PageId).ToList();
+        List<string> single = LayoutSettings.LayoutSingleBlockEntries().Select(e => e.PageId).ToList();
         Assert.Contains("settings:network", single);
         Assert.Contains("feedback", single);
         Assert.Equal(LayoutBlockEntryCatalog.SingleBlockPageIds().OrderBy(s => s), single.OrderBy(s => s));
@@ -72,7 +72,7 @@ public class SettingsLayoutV3Tests
     {
         // 子视图(版本安装)保留找不到页面时的提示:BeginEditPage 找不到宿主时用它
         Assert.NotEqual("", LayoutBlockEntryCatalog.Find("install")!.NeedsContext);
-        Assert.Contains(SettingsPage.LayoutPageCardEntries(), e => e.PageId == "install");
+        Assert.Contains(LayoutSettings.LayoutPageCardEntries(), e => e.PageId == "install");
     }
 
     // ————— 2 「已自定义」= 存档里有这一页 —————
@@ -89,15 +89,15 @@ public class SettingsLayoutV3Tests
         LayoutStoreV2.ResetCache();
 
         LayoutV2 reloaded = LayoutStoreV2.Load();
-        foreach (LayoutBlockEntryCatalog.Entry entry in SettingsPage.LayoutPageCardEntries())
+        foreach (LayoutBlockEntryCatalog.Entry entry in LayoutSettings.LayoutPageCardEntries())
         {
-            Assert.Equal(reloaded.Layout.Pages.ContainsKey(entry.PageId), SettingsPage.IsPageCustomized(reloaded, entry.PageId));
+            Assert.Equal(reloaded.Layout.Pages.ContainsKey(entry.PageId), LayoutSettings.IsPageCustomized(reloaded, entry.PageId));
         }
-        Assert.True(SettingsPage.IsPageCustomized(reloaded, "download"));
-        Assert.True(SettingsPage.IsPageCustomized(reloaded, "library:main"));
-        Assert.False(SettingsPage.IsPageCustomized(reloaded, "launch"));
-        Assert.False(SettingsPage.IsPageCustomized(null, "launch"));
-        Assert.False(SettingsPage.IsPageCustomized(reloaded, null));
+        Assert.True(LayoutSettings.IsPageCustomized(reloaded, "download"));
+        Assert.True(LayoutSettings.IsPageCustomized(reloaded, "library:main"));
+        Assert.False(LayoutSettings.IsPageCustomized(reloaded, "launch"));
+        Assert.False(LayoutSettings.IsPageCustomized(null, "launch"));
+        Assert.False(LayoutSettings.IsPageCustomized(reloaded, null));
     }
 
     // ————— 3 方案卡片 —————
@@ -180,7 +180,7 @@ public class SettingsLayoutV3Tests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (int i = 0; i < 12 && dir != null; i++, dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "src", "TipCL.App", "Pages", "Settings", "SettingsPage.Layout.cs")))
+            if (File.Exists(Path.Combine(dir.FullName, "extensions", "tipcl.layout", "avalonia", "SettingsPage.Layout.cs")))
             {
                 return dir.FullName;
             }
@@ -196,7 +196,7 @@ public class SettingsLayoutV3Tests
         {
             return; // 没有源码树(只拿到二进制)时安静返回,与 LayoutV3I18nTests 同口径
         }
-        string text = File.ReadAllText(Path.Combine(root, "src", "TipCL.App", "Pages", "Settings", "SettingsPage.Layout.cs"));
+        string text = File.ReadAllText(Path.Combine(root, "extensions", "tipcl.layout", "avalonia", "SettingsPage.Layout.cs"));
         List<string> literals = LiteralOfTr.Matches(text).Select(m => m.Groups[1].Value).ToList();
         Assert.True(literals.Count > 100, "只扫到 " + literals.Count + " 条文案,源码路径可能变了");
         Regex banned = new Regex("ui_layout_v2|桥接|\\bL4\\b|\\bL6\\b|WP-L|#\\s*\\d", RegexOptions.Compiled);
@@ -236,7 +236,7 @@ public class SettingsLayoutV3Tests
     public void Headless_DefaultSixCards_AdvancedCollapsed_WidgetManageInside()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("v3view");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             try
@@ -245,7 +245,7 @@ public class SettingsLayoutV3Tests
                 // 默认 6 张卡片(每张一个「编辑」)
                 List<Button> edits = Named<Button>(layout, n => n.StartsWith("编辑页面布局:", StringComparison.Ordinal));
                 Assert.Equal(6, edits.Count);
-                int total = SettingsPage.LayoutPageCardEntries().Count;
+                int total = LayoutSettings.LayoutPageCardEntries().Count;
                 Assert.Contains(layout.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "显示全部 " + total + " 个页面");
 
                 // 「高级」标题在,内容默认折叠(组件管理 / 分栏 / 布局文件 都不可见)
@@ -270,7 +270,7 @@ public class SettingsLayoutV3Tests
     public void Headless_EyeHidesTabAtOnce_SettingsIsLocked()
     {
         using LayoutStoreDir dir = new LayoutStoreDir("v3tabs");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             try

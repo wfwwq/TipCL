@@ -17,5 +17,13 @@
   "assembly": "TipCL.Wallpaper",
   "capabilities": [
     "ui.appearance"
-  ]
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.Extensions.WallpaperFeature"
+    ],
+    "wpf": [
+      "TipCL.Extensions.WallpaperFeature"
+    ]
+  }
 }

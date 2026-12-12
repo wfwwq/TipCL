@@ -24,6 +24,7 @@ public sealed class ExtensionPack
     public int HostApi { get; }
     public IReadOnlyList<string> Platforms { get; }
     public IReadOnlyList<string> Capabilities { get; }
+    public IReadOnlyList<string> EntryPoints { get; }
     public string Sha256 { get; }
     public string FileName => Id + "-" + Version + "-" + Target + ".tipclx";
     public bool Compatible => HostApi == 1 && Platforms.Contains(Platform) && SemVer.Satisfies(AppInfo.APP_VERSION, Engine);
@@ -49,8 +50,10 @@ public sealed class ExtensionPack
         HostApi = m.GetProperty("hostApi").GetInt32();
         Platforms = Array.AsReadOnly(m.GetProperty("platforms").EnumerateArray().Select(x => x.GetString()).ToArray());
         Capabilities = Array.AsReadOnly(m.GetProperty("capabilities").EnumerateArray().Select(x => x.GetString()).ToArray());
+        EntryPoints = Array.AsReadOnly(m.GetProperty("entryPoints").GetProperty(Target)
+            .EnumerateArray().Select(x => x.GetString()).ToArray());
         Sha256 = pins.TryGetValue(Id, out var pin) ? pin : "";
-        if (!PluginManifest.IsValidId(Id) || !SemVer.IsValid(Version) || !SemVer.IsValidRange(Engine))
+        if (EntryPoints.Count == 0 || !PluginManifest.IsValidId(Id) || !SemVer.IsValid(Version) || !SemVer.IsValidRange(Engine))
             throw new InvalidDataException("Invalid extension manifest: " + Id);
     }
 
@@ -134,6 +137,7 @@ internal sealed class VerifiedPack
         var assembly = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(buffer);
 #endif
         if (assembly.GetName().Name != Manifest.AssemblyName) throw new InvalidDataException("Wrong extension assembly");
+        foreach (string type in Manifest.EntryPoints) assembly.GetType(type, throwOnError: true);
         return assembly;
     }
 

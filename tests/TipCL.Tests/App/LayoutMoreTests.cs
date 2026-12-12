@@ -37,8 +37,11 @@ internal sealed class LayoutStoreDir : IDisposable
 {
     public string Dir { get; }
 
+    private global::System.IDisposable? _pack;
+
     public LayoutStoreDir(string tag)
     {
+        _pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
         Dir = Path.Combine(Path.GetTempPath(), "tipcl_linmore_" + tag + "_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Dir);
         LayoutStoreV2.DirOverride = Dir;
@@ -49,6 +52,7 @@ internal sealed class LayoutStoreDir : IDisposable
 
     public void Dispose()
     {
+        _pack?.Dispose();
         LayoutStoreV2.DirOverride = null;
         LayoutStoreV2.V1Bridge = null;
         LayoutStoreV2.ResetCache();
@@ -666,7 +670,7 @@ public class SubViewBlockHostWiringTests
     // 实测会把共享无头会话推到「后续渲染路径拿不到平台」的状态(全量套件里第 6 节的便签正文断言
     // 变成随机红);合并后派发次数与改动前一致,套件稳定(连续两轮 710/710 全绿,见 R32-LINMORE.md)。
     [Fact]
-    public void WiredPages_ExposeBlockHostsWithWindowsPageIdsAndBlocks() => TestApp.Run(() =>
+    public void WiredPages_ExposeBlockHostsWithWindowsPageIdsAndBlocks() => TestApp.RunWithLayout(() =>
     {
         AssertHost(new JavaView(), "java", new[] { "intro", "install", "defaults", "list" });
         AssertHost(new ServersView(), "servers", new[] { "header", "instance", "list" });
@@ -725,7 +729,7 @@ public class AddBlockToNewlyWiredPageHeadlessTests
         HeadlessPump.ResetWidgetFactories();
         string guide = I18nCore.Tr("在布局 JSON 里给这个区块填 settings.text 即可写便签。");
 
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             win.Show();
@@ -744,7 +748,7 @@ public class AddBlockToNewlyWiredPageHeadlessTests
             Assert.NotNull(host);
             Assert.True(LayoutShellHooks.CanEditPage("java"));
             host!.Editor.EnterEdit();
-            host.Editor.ShowDrawer(true);
+            host.Editor.OpenAddDrawer();
             LayoutThenJobs(win);
 
             // 2) 抽屉「组件」组里点「便签」那一行(无障碍名 = 动作 + 空格 + 类型名)
@@ -827,7 +831,7 @@ public class SettingsLayoutAddBlockHeadlessTests
     {
         using LayoutStoreDir dir = new LayoutStoreDir("addlist");
         HeadlessPump.ResetWidgetFactories();
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             OpenLayoutView(win);
@@ -846,7 +850,7 @@ public class SettingsLayoutAddBlockHeadlessTests
 
             // 加组件改在编辑态「添加」抽屉:「组件」组里恰好是 5 个安全类型(网页 / 按钮默认关闭,不列)
             layout.Editor.EnterEdit();
-            layout.Editor.ShowDrawer(true);
+            layout.Editor.OpenAddDrawer();
             Pump(win);
             string add = I18nCore.Tr("添加") + " ";
             List<string> names = DrawerRowNames(layout).Where(n => n.StartsWith(add, StringComparison.Ordinal)).ToList();
@@ -870,7 +874,7 @@ public class SettingsLayoutAddBlockHeadlessTests
         HeadlessPump.ResetWidgetFactories();
         string guide = I18nCore.Tr("在布局 JSON 里给这个区块填 settings.text 即可写便签。");
 
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var win = new MainWindow();
             win.Show();
@@ -881,7 +885,7 @@ public class SettingsLayoutAddBlockHeadlessTests
             // v3:在「通用」页进编辑态 →「添加」抽屉 →「组件」→ 便签
             BlockHost general = HostOf(win, "settings:general");
             general.Editor.EnterEdit();
-            general.Editor.ShowDrawer(true);
+            general.Editor.OpenAddDrawer();
             Pump(win);
             string rowName = I18nCore.Tr("添加") + " " + WidgetUI.TypeLabel(LayoutSchema.WidgetNote);
             Button? add = general.GetVisualDescendants().OfType<Button>()

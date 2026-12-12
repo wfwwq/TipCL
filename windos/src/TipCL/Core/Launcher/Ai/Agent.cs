@@ -668,7 +668,7 @@ public static class Agent
 		{
 			return CLAIM_REMOVE;
 		}
-		switch (ToolMeta.Get(name)?.side_effect ?? "")
+		switch (ToolMeta.RecordedSideEffect(name) ?? "")
 		{
 		case "delete":
 			return CLAIM_REMOVE;
@@ -894,29 +894,8 @@ public static class Agent
 		using IDisposable traceScope = Trace.SessionScope(sessionId);
 		Checkpoint.BeginChat(sessionId);
 		Hooks.SetEnabled(Py.Truthy(settings.Get("ai_hooks_enabled", true)));
-		List<McpClient> mcpClients;
-		List<object> list2;
+		// ai_mcp_servers is retained on disk for compatibility but never run as a command.
 		long? text_len;
-		if (isSubagent)
-		{
-			mcpClients = new List<McpClient>();
-			list2 = new List<object>();
-		}
-		else
-		{
-			try
-			{
-				mcpClients = Mcp.ConnectServers(settings);
-				list2 = Mcp.McpToolSchemas(mcpClients);
-			}
-			catch (Exception exc)
-			{
-				text_len = null;
-				Trace.Record("mcp_setup_failed", null, "", "", exc, null, text_len);
-				mcpClients = new List<McpClient>();
-				list2 = new List<object>();
-			}
-		}
 		Store.LogEvent(sessionId, "TurnStarted", PyDict.Of("turn_id", turn.id, "user_len", (long)(userText ?? "").Length));
 		long num2 = 0L;
 		// 每回合最多反应式压 2 次(每轮上限由轮内的 flag6 保证)
@@ -1072,18 +1051,6 @@ public static class Agent
 					flag7 = false;
 					flag8 = false;
 					list4 = list3 ?? PluginAgentBridge.Tools(pturn, Tools.SelectToolSchemas(messages, settings));
-					if (list2.Count > 0)
-					{
-						List<object> list8 = new List<object>(list4);
-						foreach (object s in list2)
-						{
-							if (!list4.Any((object x) => Py.Eq(x, s)))
-							{
-								list8.Add(s);
-							}
-						}
-						list4 = list8;
-					}
 					long num6 = messages.Count;
 					PyDict pyDict = null;
 					string message = "";
@@ -1746,18 +1713,6 @@ public static class Agent
 							// 子代理的进度事件转给父回合(事件里带 subagent 字段),界面据此显示「子任务进行中」
 							o = RunSubagent(backend, settings, toolCall2.args, cancelled, _status);
 						}
-						else if (toolCall2.name.StartsWith("mcp_", StringComparison.Ordinal))
-						{
-							try
-							{
-								o = Mcp.RouteCall(mcpClients, toolCall2.name, toolCall2.args);
-							}
-							catch (Exception ex3)
-							{
-								Trace.Record("mcp_call_failed", null, "", toolCall2.name, ex3, null, null);
-								o = PyJson.Dumps(PyDict.Of("ok", false, "error", "MCP 工具失败: " + Py.ExcStr(ex3)), null, ensureAscii: false);
-							}
-						}
 						else if (PluginAgentBridge.IsPluginTool(toolCall2.name))
 						{
 							o = PluginAgentBridge.ExecuteTool(pturn, toolCall2, cancelled).Text;
@@ -1858,13 +1813,6 @@ public static class Agent
 			string phase = turn.phase;
 			text_len = (text4 ?? "").Length;
 			Trace.Record("turn_end", round_10, phase, "", null, null, text_len);
-			try
-			{
-				Mcp.CloseAll(mcpClients);
-			}
-			catch (Exception)
-			{
-			}
 			if (turn.phase == "completing")
 			{
 				Store.LogEvent(sessionId, "TurnCompleted", PyDict.Of("turn_id", turn.id, "rounds", turn.rounds_used));

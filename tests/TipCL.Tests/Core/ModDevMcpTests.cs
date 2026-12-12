@@ -370,8 +370,11 @@ public class ModJarInfoTests
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class ModDevOpsTests
+public class ModDevOpsTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     [Fact]
     public void CreateTestInstance_WithoutInstall_MarksDevAndPrefix()
     {
@@ -576,8 +579,11 @@ public class ModDevOpsTests
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class TestLaunchTests
+public class TestLaunchTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private static async Task<PyDict> RunTool(ToolRunner runner, PyDict args)
     {
         string text = await runner.RunAsync(new ToolCall("t" + Guid.NewGuid().ToString("N").Substring(0, 6), "run_test_launch", args));
@@ -801,8 +807,11 @@ public class TestLaunchTests
     }
 }
 
-public class ModDevRegistryTests
+public class ModDevRegistryTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     [Fact]
     public async Task NewTools_AreRegisteredInSchemaMetaAndDispatch()
     {
@@ -839,8 +848,11 @@ public class ModDevRegistryTests
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class McpModDevTests
+public class McpModDevTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(McpServer).Assembly, typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private static string Rpc(int id, string method, string paramsJson = "{}")
         => "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"" + method + "\",\"params\":" + paramsJson + "}";
 
@@ -879,7 +891,7 @@ public class McpModDevTests
             },
         };
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        JsonElement r = Parse(server.Dispatch(Call(1, "enable_mod", new { filename = "a.jar" })));
+        JsonElement r = Parse(server.Dispatch(Call(1, "list_instances", new { })));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
         Assert.True(IsError(r));
         string text = Text(r);
@@ -900,13 +912,13 @@ public class McpModDevTests
             ConfirmTimeout = TimeSpan.FromSeconds(30),
             RunnerFactory = () => new ToolRunner(api) { Confirm = async (_, _, _, _) => { await Task.Delay(50); return (false, false); } },
         };
-        string text = Text(Parse(server.Dispatch(Call(1, "enable_mod", new { filename = "a.jar" }))));
+        string text = Text(Parse(server.Dispatch(Call(1, "list_instances", new { }))));
         Assert.Contains("permission_denied", text);
         Assert.DoesNotContain("confirm_timeout", text);
     }
 
     [Fact]
-    public async Task Http_DevLoop_CreateInstallTestRevert_AllThroughMcp()
+    public async Task DevLoopRunsInTheLauncherButCannotBeInvokedThroughMcp()
     {
         using var env = new ModDevEnv();
         var api = new ModDevFakeApi();
@@ -914,42 +926,31 @@ public class McpModDevTests
         var driver = new FakeLaunchDriver();
         driver.Script.AddRange(new[] { "[main/INFO]: Loading", "[Render thread/INFO]: Sound engine started" });
         ModDevHost.LaunchDriverFactory = _ => driver;
-        using var server = new McpHttpServer
+        var runner = new ToolRunner(api)
         {
-            RunnerFactory = () => new ToolRunner(api)
+            PermissionMode = "default",
+            Confirm = (call, _, _, _) =>
             {
-                PermissionMode = "default",
-                Instance = "",
-                Confirm = (call, _, reason, _) =>
-                {
-                    lock (confirms) confirms.Add(call.name);
-                    return Task.FromResult((true, true));
-                },
+                confirms.Add(call.name);
+                return Task.FromResult((true, false));
             },
         };
-        Assert.True(server.Start(0), server.LastError);   // 随机空闲端口
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        async Task<JsonElement> Post(string body)
+        using var server = new McpHttpServer { RunnerFactory = () => runner };
+        var tools = Parse(server.Dispatch(Rpc(1, "tools/list"))).GetProperty("result").GetProperty("tools").GetRawText();
+        foreach (string n in ModDevSchemas.TOOL_NAMES.Concat(WorkshopSchemas.TOOL_NAMES))
         {
-            using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using HttpResponseMessage resp = await http.PostAsync(server.Url, content);
-            Assert.Equal(200, (int)resp.StatusCode);
-            return Parse(await resp.Content.ReadAsStringAsync());
+            Assert.DoesNotContain(n, tools);
+            Assert.True(IsError(Parse(server.Dispatch(Call(1, n, new { })))));
         }
-
-        JsonElement list = await Post(Rpc(1, "tools/list"));
-        var tools = list.GetProperty("result").GetProperty("tools").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString() ?? "", t => t);
-        foreach (string n in ModDevSchemas.TOOL_NAMES)
+        Assert.Empty(confirms);
+        async Task<PyDict> Local(string name, object args)
         {
-            Assert.True(tools.ContainsKey(n), n);
+            var call = new ToolCall(name, name, Py.D(PyJson.Loads(JsonSerializer.Serialize(args))));
+            return Py.D(PyJson.Loads(await runner.RunAsync(call)));
         }
-        Assert.True(tools["get_task_status"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
-        Assert.True(tools["revert_local_mod"].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());
 
         // 1. 建测试实例(不装游戏本体;再手动造一个版本 JSON 代替真安装)
-        JsonElement created = await Post(Call(2, "create_test_instance", new { mc_version = "1.20.1", loader = "fabric", install = false }));
-        Assert.False(IsError(created), Text(created));
-        PyDict c = Py.D(PyJson.Loads(Text(created)));
+        PyDict c = await Local("create_test_instance", new { mc_version = "1.20.1", loader = "fabric", install = false });
         var inst = new Instance(Py.S(c.Get("instance")));
         env.Track(inst);
         Assert.True(ModDevOps.IsDev(inst));
@@ -959,29 +960,20 @@ public class McpModDevTests
 
         // 2. 装外部工具编译出来的 jar
         string jar = ModDevJars.Fabric(env.Jar("examplemod-1.0.0.jar"), "examplemod");
-        JsonElement installed = await Post(Call(3, "install_local_mod", new { jar_path = jar, instance = inst.name }));
-        Assert.False(IsError(installed), Text(installed));
-        string changeId = Py.S(Py.D(PyJson.Loads(Text(installed))).Get("change_id"));
+        PyDict installed = await Local("install_local_mod", new { jar_path = jar, instance = inst.name });
+        string changeId = Py.S(installed.Get("change_id"));
         Assert.True(File.Exists(Path.Combine(ModDevOps.ModsDirOf(inst), "examplemod-1.0.0.jar")));
 
         // 3. 测试启动(假驱动),等结果
-        JsonElement launched = await Post(Call(4, "run_test_launch", new { instance = inst.name, wait = true }));
-        Assert.False(IsError(launched), Text(launched));
-        PyDict l = Py.D(PyJson.Loads(Text(launched)));
+        PyDict l = await Local("run_test_launch", new { instance = inst.name, wait = true });
         Assert.Equal("ready", Py.S(l.Get("outcome")));
-        JsonElement status = await Post(Call(5, "get_task_status", new { task_id = Py.S(l.Get("task_id")) }));
-        Assert.False(IsError(status));
-        Assert.Contains("succeeded", Text(status));
-
-        // 查不存在的任务:如实报错
-        Assert.True(IsError(await Post(Call(6, "get_task_status", new { task_id = "dev-nope" }))));
-
-        // 4. 撤回
-        JsonElement reverted = await Post(Call(7, "revert_local_mod", new { change_id = changeId }));
-        Assert.False(IsError(reverted), Text(reverted));
+        PyDict status = await Local("get_task_status", new { task_id = Py.S(l.Get("task_id")) });
+        Assert.Contains("succeeded", PyJson.Dumps(status));
+        Assert.Equal("not_found", Py.S((await Local("get_task_status", new { task_id = "dev-nope" })).Get("error")));
+        await Local("revert_local_mod", new { change_id = changeId });
         Assert.False(File.Exists(Path.Combine(ModDevOps.ModsDirOf(inst), "examplemod-1.0.0.jar")));
 
-        // 外部写操作每次都确认(建实例 / 装 jar / 测试启动 / 撤回各一次),只读查询不确认
+        // 内置助手仍需确认(建实例 / 装 jar / 测试启动 / 撤回各一次),只读查询不确认
         Assert.Equal(new[] { "create_test_instance", "install_local_mod", "run_test_launch", "revert_local_mod" }, confirms);
         server.Stop();
     }

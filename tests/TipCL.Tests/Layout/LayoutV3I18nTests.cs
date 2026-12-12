@@ -78,7 +78,8 @@ public class LayoutV3I18nTests
         {
             yield return f;
         }
-        yield return Path.Combine(app, "Pages", "Settings", "SettingsPage.Layout.cs");
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "extensions", "tipcl.layout", "avalonia"), "*.cs"))
+            yield return file;
         yield return Path.Combine(app, "Controls", "PageLayoutHost.cs");
     }
 

@@ -68,13 +68,13 @@ public sealed partial class ToolRunner
     /// 理由文案与 Windows 版 Permission.Decide 的 switch 逐字对位(见下面 switch 里各分支的判据);
     /// 档位集合与参考版一致(含别名),面板仍只写本地那几档。
     /// </summary>
-    public PermissionVerdict Decide(string tool) => ApplyDontAsk(tool, DecideRaw(tool, null), allowAsking: true);
+    public PermissionVerdict Decide(string tool) => ApplyDontAsk(tool, DecideRaw(tool, null));
 
     /// <summary>
     /// 带参数的裁决(AI-engine-mcp):自定义规则的「限定参数 / 作用实例」要拿本次调用的参数来比,
     /// 见 <see cref="PermissionRules"/>。RunAsync 走这个入口;不带参数时只有「整个工具」的规则会命中。
     /// </summary>
-    public PermissionVerdict Decide(string tool, PyDict? args) => ApplyDontAsk(tool, DecideRaw(tool, args), allowAsking: true);
+    public PermissionVerdict Decide(string tool, PyDict? args) => ApplyDontAsk(tool, DecideRaw(tool, args));
 
     /// <summary>「不询问」档放行时的理由(P1 裁决:名字与行为对齐 —— 不询问 = 自动放行)。</summary>
     public static string DontAskAllowReason => I18nCore.Tr("「不询问」模式下写操作直接执行");
@@ -82,40 +82,14 @@ public sealed partial class ToolRunner
     /// <summary>「不询问」档下删除类仍然拒绝的理由(P1 裁决:删除类不给无限定放行)。</summary>
     public static string DontAskDeleteReason => I18nCore.Tr("「不询问」模式仍然拒绝删除类操作");
 
-    /// <summary>「不询问」档对**外部 MCP 工具**的口径(不变:按拒绝处理,不是放行)。</summary>
-    public static string DontAskMcpReason => I18nCore.Tr("用户开启了「不询问」模式");
-
-    /// <summary>
-    /// 「不询问」开关 / 档位(<c>config.json</c> 的 <c>ai_permission_dont_ask</c>,或
-    /// <see cref="DecideRaw"/> 里的 dontAsk 档):判定结果原本是 **ask** 的改成 **allow**
-    /// (P1 裁决,2026-11-28:原先实现成 ask → deny,名字和行为相反)。三条保持不变:
-    /// 1 显式 deny 规则优先(规则在 <see cref="DecideRaw"/> 里先算,这里只动 ask);
-    /// 2 删除类(side_effect = <c>delete</c>)仍然 deny,不给无限定放行;
-    /// 3 外部 MCP 工具的确认口径不变 —— <see cref="McpVerdict"/> 那一支传 <c>allowAsking: false</c>,
-    ///   照旧按拒绝处理(本机外部进程的写操作不交给一个开关决定)。
-    /// allow 与 deny 一律保持原样:这条只在 ask 上生效。
-    /// </summary>
-    private PermissionVerdict ApplyDontAsk(string tool, PermissionVerdict verdict, bool allowAsking)
+    private PermissionVerdict ApplyDontAsk(string tool, PermissionVerdict verdict)
     {
         if (verdict.decision != "ask" || !Py.Truthy(Config.CONFIG.Get("ai_permission_dont_ask")))
-        {
             return verdict;
-        }
-        if (ToolMeta.Get(tool)?.side_effect == "delete")
-        {
-            return new PermissionVerdict("deny", DontAskDeleteReason);
-        }
-        return allowAsking
-            ? new PermissionVerdict("allow", DontAskAllowReason)
-            : new PermissionVerdict("deny", DontAskMcpReason);
+        return ToolMeta.Get(tool)?.side_effect == "delete"
+            ? new PermissionVerdict("deny", DontAskDeleteReason)
+            : new PermissionVerdict("allow", DontAskAllowReason);
     }
-
-    /// <summary>
-    /// MCP 工具的裁决入口:plan 档不动、yolo 档放行,其余都要用户点一下。
-    /// 「不询问」开关在 MCP 这一支上仍然按**拒绝**处理(P1 第 4 条:外部确认口径不变),
-    /// 所以这里不能直接用 <see cref="Decide(string)"/> —— 那一条现在会把 ask 变成 allow。
-    /// </summary>
-    private PermissionVerdict McpDecide() => ApplyDontAsk("", McpVerdict(), allowAsking: false);
 
     /// <summary>按档位与自定义规则算出的原始裁决(「不询问」开关由 <see cref="Decide"/> 叠加)。</summary>
     private PermissionVerdict DecideRaw(string tool, PyDict? args)
@@ -240,12 +214,6 @@ public sealed partial class ToolRunner
     }
 
     /// <summary>
-    /// 已连上的 MCP server(由 AiAgent 在每轮开始时按 config 的 ai_mcp_servers 连好)。
-    /// 名字形如 mcp_&lt;server&gt;_&lt;tool&gt; 的调用走这些外部 server，见 Mcp.RouteCall。
-    /// </summary>
-    public List<McpClient> McpClients { get; set; } = new();
-
-    /// <summary>
     /// dispatch_subagent 的执行体(由 AiAgent 注入:起一个只读的嵌套会话，把结论带回来)。
     /// 没注入时该工具明确报错，不假装能做。
     /// </summary>
@@ -293,8 +261,7 @@ public sealed partial class ToolRunner
     /// </summary>
     public async Task<string> RunAsync(ToolCall call, CancellationToken ct = default)
     {
-        bool mcp = Mcp.IsMcpTool(call.name);
-        if (!mcp && ToolMeta.Get(call.name) == null)
+        if (ToolMeta.Get(call.name) == null)
         {
             // AI5-C2 前置修复:错误码也要落到 call.code 上 —— 主循环(schema-miss 全量重发)与自检
             // 都按 ToolRunner.IsUnknownTool(call) 判断,不再各自去解析结果载荷。
@@ -311,11 +278,17 @@ public sealed partial class ToolRunner
             return ToolErr(call.name, "permission_denied", "这一步被工具钩子拦下了:" + hookBlocked, "");
         }
 
-        // MCP 工具是外部进程，本机无法判定它到底动没动东西:一律按写操作对待（除 yolo 档）
-        bool readOnly = !mcp && ToolMeta.Get(call.name)!.@readonly;
-        if (!readOnly && (ForceConfirmWrites || !IsAllowedAlways(call.name) || ModDevForceAsk(call)))
+        bool readOnly = ToolMeta.Get(call.name)!.@readonly;
+        var dev = DeveloperTools.Current;
+        bool requirePrompt = !readOnly && dev?.ForceAsk(call, Instance) == true;
+        if (!readOnly && (ForceConfirmWrites || !IsAllowedAlways(call.name) || requirePrompt))
         {
-            PermissionVerdict verdict = ModDevGate(call, ExternalWriteGate(mcp ? McpDecide() : Decide(call.name, call.args)));
+            PermissionVerdict verdict = ExternalWriteGate(Decide(call.name, call.args));
+            if (requirePrompt && verdict.decision != "deny")
+            {
+                string reason = dev!.NonDevReason;
+                verdict = new PermissionVerdict("ask", verdict.decision == "ask" && verdict.reason.Length > 0 ? reason + ";" + verdict.reason : reason);
+            }
             if (verdict.decision == "deny")
             {
                 // 步骤行右侧那格要说明「为什么被拒」(照 Windows 的 "denied" 工具状态带 reason),
@@ -398,15 +371,6 @@ public sealed partial class ToolRunner
         }
     }
 
-    /// <summary>MCP 工具的裁决：plan 档不动、yolo 档放行，其余都要用户点一下(**这是 Linux 独有的一支**:参考版 Permission.Decide 里没有 MCP 分支,这里的档位集合与理由文案都是 Linux 自定的)。</summary>
-    private PermissionVerdict McpVerdict() => Mode switch
-    {
-        // bypassPermissions 与 yolo 同等看待(它是同一个意思);plan 档仍然拒绝,其余要确认
-        "yolo" or "bypassPermissions" => new PermissionVerdict("allow", "免确认模式"),
-        "plan" => new PermissionVerdict("deny", "当前是「只看不动」模式，不能执行这类操作"),
-        _ => new PermissionVerdict("ask", "外部 MCP 工具能力未知，需确认"),
-    };
-
     /// <summary>
     /// 工具结果太长（超过 8000 字）就整体落盘，只把「文件名 + 前 120 行」回给模型
     /// （照 Windows 版 Tools._clip）:长结果塞进上下文会把窗口挤爆，模型需要细看时用 read_artifact 读回来。
@@ -420,7 +384,7 @@ public sealed partial class ToolRunner
         return text ?? "";
     }
 
-    private static string ToolErr(string name, string code, string message, string detail)
+    internal static string ToolErr(string name, string code, string message, string detail)
         => PyJson.Dumps(PyDict.Of("ok", false, "error", code, "message", message, "detail", detail, "tool", name));
 
     /// <summary>「模型叫了一个本轮没下发的工具」的错误码(结果载荷与 <see cref="ToolCall.code"/> 里的那个值)。</summary>
@@ -504,7 +468,7 @@ public sealed partial class ToolRunner
         return Py.Str(result);
     }
 
-    private string InstName(PyDict args)
+    internal string InstName(PyDict args)
         => Py.Or(args.Get("instance"), Instance) as string is { Length: > 0 } n ? n : Instance;
 
     private async Task<object?> ExecuteAsync(ToolCall call, CancellationToken ct)
@@ -739,6 +703,8 @@ public sealed partial class ToolRunner
             case "diagnose_lag":
             case "tune_jvm":
             case "list_saves":
+            case PhoneTools.Name:
+                return await PhoneTools.ReadAsync(args, ct).ConfigureAwait(false);
             case "backup_save":
             case "list_save_backups":
             case "restore_save_backup":
@@ -760,19 +726,6 @@ public sealed partial class ToolRunner
             case "plan_modpack":
             case "install_mods_batch":
                 return await ExecuteModpackAsync(call, args, ct).ConfigureAwait(false);
-            // ── AI2-content:数据包 / 资源包 / KubeJS 脚本 / 内容加载检查(实现见 ToolRunner.Content.cs 与 Content/ContentTools.cs)──
-            case "create_datapack":
-            case "create_resourcepack":
-            case "write_kubejs_script":
-            case "validate_content":
-                return RunContent(call.name, args);
-            // ── AI2-moddev-mcp:模组开发测试环境(实现见 ToolRunner.ModDevMcp.cs 与 ModDev/)──
-            case "create_test_instance":
-            case "install_local_mod":
-            case "revert_local_mod":
-            case "run_test_launch":
-            case "get_task_status":
-                return await ExecuteModDevAsync(call, args, ct).ConfigureAwait(false);
             // ── AI-timemachine:时光机(实现见 ToolRunner.TimeMachine.cs 与 TimeMachineTools.cs)──
             case "list_world_sessions":
             case "list_operations":
@@ -780,24 +733,13 @@ public sealed partial class ToolRunner
             case "rollback_operations":
             case "undo_rollback":
                 return await TimeMachineAsync(call.name, args, ct).ConfigureAwait(false);
-            // ── AI-workshop:模组工坊(实现见 ToolRunner.Workshop.cs 与 ModWorkshop/)──
-            case "mod_workshop_info":
-            case "mod_workshop_create":
-            case "mod_workshop_build":
-            case "mod_workshop_install":
-            case "mod_workshop_clean":
-                return await ExecuteWorkshopAsync(call, args, ct).ConfigureAwait(false);
-
             default:
+                if (OptionalTools.Owner(call.name) == TipCL.Core.Plugins.ExtensionPacks.DevTools && DeveloperTools.Current is { } dev)
+                    return await dev.RunAsync(this, call, args, ct).ConfigureAwait(false);
                 // AI-acct-layout-mp:账号 / 皮肤 / 联机 / 排版(执行体见 ToolRunner.AcctLayoutMp.cs)
                 if (AcctLayoutMpTools.Handles(call.name))
                 {
                     return await RunAcctLayoutMpAsync(call.name, args, ct).ConfigureAwait(false);
-                }
-                // 兜底:MCP 工具（mcp_<server>_<tool>）路由到对应的外部 server
-                if (Mcp.IsMcpTool(call.name))
-                {
-                    return Mcp.RouteCall(McpClients, call.name, args);
                 }
                 return ToolErr(call.name, "unknown_tool", "没有这个工具: " + call.name, "");
         }

@@ -238,7 +238,7 @@ public static class LaunchCore
         try
         {
             tmSessionWorlds = PlayerPack.Timeline?.BeginSession(
-                inst, gameDir, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t)) ?? 0;
+                inst, gameDir, versionJson0, lc.cmd, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t)) ?? 0;
             if (tmSessionWorlds > 0) Log(I18nCore.Tr("时光机: 已为") + " " + tmSessionWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
         }
         catch (Exception exTm)

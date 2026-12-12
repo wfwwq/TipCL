@@ -554,6 +554,7 @@ public class LayoutRowClampTests
 	{
 		string dir = Path.Combine(Path.GetTempPath(), "tipcl_rowclamp_" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(dir);
+		using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = dir;
 		LayoutStoreV2.ResetCache();
 		try
@@ -608,6 +609,7 @@ public class LayoutRowClampTests
 		// 需求 4 的实链路:进编辑拖动(引擎写回块坐标)→ 保存 → 重新载入,行号不能被压回去
 		string dir = Path.Combine(Path.GetTempPath(), "tipcl_rowclamp_" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(dir);
+		using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = dir;
 		LayoutStoreV2.ResetCache();
 		try
@@ -1027,6 +1029,7 @@ public class LayoutFixTests
 	{
 		string dir = Path.Combine(Path.GetTempPath(), "tipcl_layoutfix_" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(dir);
+		using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = dir;
 		// [移植差异] Windows 用 Pages 层 PagesLayoutV1Bridge;Linux 树没有 Pages 层,
 		// 改用同程序集的 LinuxV1Bridge(LayoutV2CompatTests.cs 里的等价实现,语义逐条照抄)。

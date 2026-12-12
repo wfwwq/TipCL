@@ -814,7 +814,7 @@ public sealed class TimeMachineDialog
 		bool locked = false;
 		try
 		{
-			locked = SaveSync.IsLocked(_worldDir);
+			locked = WorldSessionLock.IsLocked(_worldDir);
 		}
 		catch (Exception)
 		{

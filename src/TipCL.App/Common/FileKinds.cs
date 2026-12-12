@@ -125,6 +125,15 @@ public static class FileKinds
             v.Detail = "这个后缀不认识。";
             return v;
         }
+        catch (ModpackError ex)
+        {
+            // Surface malformed version metadata in the import dialog rather than
+            // offering to install this client ZIP as a mod.
+            v.Kinds.Add(Modpack);
+            v.Sure = true;
+            v.Detail = ex.Message;
+            return v;
+        }
         catch (Exception ex)
         {
             v.Kinds.AddRange(new[] { Mod, ResourcePack, ShaderPack, DataPack, World, Skin, Plugin });
@@ -165,6 +174,13 @@ public static class FileKinds
 
     private static Verdict IdentifyArchive(Verdict v, string path, bool jar)
     {
+        if (!jar && FullClientArchive.Probe(path).Count > 0)
+        {
+            v.Kinds.Add(Modpack);
+            v.Sure = true;
+            v.Detail = FullClientArchive.Title;
+            return v;
+        }
         List<string> names = EntryNames(path);
         bool Has(string target) => names.Any(n => string.Equals(n, target, StringComparison.OrdinalIgnoreCase));
         bool HasPrefix(string prefix) => names.Any(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));

@@ -5,6 +5,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <LangVersion>12.0</LangVersion>
     <Nullable>annotations</Nullable>
+    <DefineConstants>$(DefineConstants);WPF_CLIENT_TESTS</DefineConstants>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);NU1702;MSB3277</NoWarn>
@@ -20,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>
 
@@ -30,4 +32,14 @@
     <None Include="Data\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- 单元测试显式引用可选组件。启动器没有这些 ProjectReference。 -->
+  <ItemGroup>
+    <ProjectReference Include="../../../extensions/tipcl.devtools/wpf/TipCL.DevTools.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.layout/wpf/TipCL.Layout.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.timemachine/wpf/TipCL.TimeMachine.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.wallpaper/wpf/TipCL.Wallpaper.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/McpReaderTests.cs" Link="McpReaderTests.cs" />
+    <ProjectReference Include="../../../extensions/tipcl.mcp/wpf/TipCL.Mcp.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+    <ProjectReference Include="../../../extensions/tipcl.phone-sync/wpf/TipCL.PhoneSync.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
+  </ItemGroup>
 </Project>

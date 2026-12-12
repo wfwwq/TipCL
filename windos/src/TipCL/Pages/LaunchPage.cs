@@ -339,7 +339,7 @@ public sealed partial class LaunchPage : PageBase
 
 	// ————— 启动屏布局（v2） —————
 
-	private static SolidColorBrush White(byte alpha)
+	internal static SolidColorBrush White(byte alpha)
 	{
 		SolidColorBrush b = new SolidColorBrush(Color.FromArgb(alpha, byte.MaxValue, byte.MaxValue, byte.MaxValue));
 		b.Freeze();
@@ -348,9 +348,9 @@ public sealed partial class LaunchPage : PageBase
 
 	internal static readonly SolidColorBrush W100 = White(byte.MaxValue);
 
-	private static readonly SolidColorBrush W80 = White(204);
+	internal static readonly SolidColorBrush W80 = White(204);
 
-	private static readonly SolidColorBrush W14 = White(36);
+	internal static readonly SolidColorBrush W14 = White(36);
 
 	private static readonly SolidColorBrush W22 = White(56);
 

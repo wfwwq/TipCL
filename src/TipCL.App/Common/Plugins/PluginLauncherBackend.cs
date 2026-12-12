@@ -23,6 +23,7 @@ public sealed class PluginLauncherBackend : IPluginLauncherBackend
 
     public bool Supports(string method) => method switch
     {
+        "extension_capabilities" => true,
         "list_instances" => true,
         "get_instance" => true,
         "create_instance" => true,
@@ -41,6 +42,8 @@ public sealed class PluginLauncherBackend : IPluginLauncherBackend
         {
             switch (method)
             {
+                case "extension_capabilities":
+                    return ExtensionPacks.Capabilities();
                 case "list_instances":
                     return Rows("get_instances", null);
                 case "get_instance":

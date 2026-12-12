@@ -93,7 +93,7 @@ public class LayoutV3SourceTests
 	public void SettingsLayoutUiStringsCarryNoInternalJargon()
 	{
 		// v3 §1.B-6:文件名、「桥接」、#编号、「(L6)」这类说法不许出现在界面文案里(源码注释不算)
-		List<string> ui = Literals(Src("src/TipCL/Pages/SettingsLayoutPage.cs"));
+		List<string> ui = Literals(Src("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs"));
 		Assert.NotEmpty(ui);
 		foreach (string word in new string[5] { "桥接", "标题栏:", "标题栏：", "ui_layout_v2.json", "(L6)" })
 		{
@@ -106,7 +106,7 @@ public class LayoutV3SourceTests
 	[Fact]
 	public void EditBarMoreMenuIsPageScopedAndJumpsToSettings()
 	{
-		List<string> ui = Literals(Src("src/TipCL/Pages/Layout/LayoutEditorV3.cs"));
+		List<string> ui = Literals(Src("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs"));
 		foreach (string item in new string[3] { "导出本页…", "导入到本页…", "整套布局与方案…" })
 		{
 			Assert.Contains(item, ui);
@@ -123,23 +123,23 @@ public class LayoutV3SourceTests
 		Assert.Contains("public static bool BeginEditPage(string pageKey)", hooks);
 		// 单块页不提供编辑入口:编辑器门槛回到「至少两块」(v2 时 D1 曾放宽到 ≥ 1)
 		// R35:门槛与右键菜单共用 BlockHostRules(R34 WP-L5,MinBlocksForLayoutMenu = 2)
-		Assert.Matches(new Regex("public bool CanEdit\\s*\\{\\s*get\\s*\\{[^}]*return BlockHostRules\\.OffersLayoutMenu\\(_specs\\.Count\\);", RegexOptions.Singleline), Src("src/TipCL/Pages/Layout/LayoutEditor.cs"));
+		Assert.Matches(new Regex("public bool CanEdit\\s*\\{\\s*get\\s*\\{[^}]*return BlockHostRules\\.OffersLayoutMenu\\(_specs\\.Count\\);", RegexOptions.Singleline), Src("../extensions/tipcl.layout/wpf/LayoutEditor.cs"));
 		Assert.Equal(2, TipCL.Pages.BlockHostRules.MinBlocksForLayoutMenu);
 		// 设置 → 布局「页面」卡片与编辑入口都走约定签名
-		string settings = Src("src/TipCL/Pages/SettingsLayoutPage.cs");
+		string settings = Src("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs");
 		Assert.Contains("LayoutShellHooks.CanEditPage(", settings);
 		Assert.Contains("LayoutShellHooks.BeginEditPage(", settings);
 	}
 
 	[Theory]
-	[InlineData("src/TipCL/Pages/Layout/LayoutEditorV3.cs")]
-	[InlineData("src/TipCL/Pages/Layout/LayoutEditor.cs")]
+	[InlineData("../extensions/tipcl.layout/wpf/LayoutEditorV3.cs")]
+	[InlineData("../extensions/tipcl.layout/wpf/LayoutEditor.cs")]
 	[InlineData("src/TipCL/Pages/Layout/LayoutShellHooks.cs")]
-	[InlineData("src/TipCL/Pages/Layout/LayoutJsonWindow.cs")]
+	[InlineData("../extensions/tipcl.layout/wpf/LayoutJsonWindow.cs")]
 	[InlineData("src/TipCL/Pages/Layout/PageLayoutHost.cs")]
 	[InlineData("src/TipCL/Pages/Layout/ShellTabs.cs")]
 	[InlineData("src/TipCL/Pages/BlockHost.cs")]
-	[InlineData("src/TipCL/Pages/SettingsLayoutPage.cs")]
+	[InlineData("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs")]
 	public void V3StringsExistInBothWordTables(string file)
 	{
 		HashSet<string> en = LocaleKeys("en.json");

@@ -160,7 +160,7 @@ public class LaunchWholePageHostTests
     public void LaunchPage_HostCoversWholePage_HeroIsTheFirstBlock()
     {
         using LayoutStoreDir dir = new("l1whole");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var page = new LaunchPage();
             // 根只剩一层:背景图 + 遮罩 + 区块宿主(同一格叠放),不再有"英雄区一行 / 内容区一行"
@@ -200,7 +200,7 @@ public class LaunchWholePageHostTests
     public void Hero_CanBeHiddenAndRestored_RendersStably()
     {
         using LayoutStoreDir dir = new("l1hide");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var page = new LaunchPage();
             var win = new Window { Content = page, Width = 900, Height = 550 };
@@ -237,7 +237,7 @@ public class LaunchWholePageHostTests
     public void Hero_CanBeMovedToTheBottom_RendersStably_NoOverlap()
     {
         using LayoutStoreDir dir = new("l1move");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var page = new LaunchPage();
             var win = new Window { Content = page, Width = 900, Height = 550 };
@@ -277,7 +277,7 @@ public class LaunchWholePageHostTests
     public void ContentArea_FillsWhenItFits_AndScrollsWhenItDoesNot()
     {
         using LayoutStoreDir dir = new("l1fill");
-        TestApp.Run(() =>
+        TestApp.RunWithLayout(() =>
         {
             var page = new LaunchPage();
             var win = new Window { Content = page, Width = 900, Height = 550 };

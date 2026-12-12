@@ -8,7 +8,7 @@
 
 一句话装模组、诊断崩溃卡顿、备份存档、开房联机——说出来就行
 
-<sub>An AI-native Minecraft launcher for Windows and Linux</sub>
+<sub>An AI-native Minecraft launcher for Windows, Linux and macOS</sub>
 
 <br/>
 
@@ -22,7 +22,7 @@
 <img src="https://img.shields.io/badge/license-MIT-2EA44F?style=flat-square" alt="MIT" />
 <a href="https://github.com/wfwwq/TipCL/actions/workflows/ci-windows.yml"><img src="https://github.com/wfwwq/TipCL/actions/workflows/ci-windows.yml/badge.svg" alt="CI" /></a>
 
-[界面预览](#-界面预览) · [AI 助手](#-ai-助手) · [功能](#-功能) · [自定义布局](#-自定义布局) · [下载与构建](#-下载与构建) · [MCP Server](#-mcp-server) · [手机同步](#-手机同步) · [插件系统](#-插件系统) · [更新机制](#-更新机制) · [安全说明](#️-安全说明) · [社区建议](#-社区建议) · [致谢](#-致谢) · [许可证](#-许可证)
+[界面预览](#-界面预览) · [AI 助手](#-ai-助手) · [功能](#-功能) · [自定义布局](#-自定义布局) · [下载与构建](#-下载与构建) · [MCP Server](#-mcp-server) · [手机同步](#-手机同步) · [扩展系统](#-扩展系统) · [更新机制](#-更新机制) · [安全说明](#️-安全说明) · [社区建议](#-社区建议) · [致谢](#-致谢) · [许可证](#-许可证)
 
 </div>
 
@@ -30,9 +30,11 @@
 
 > 本仓库有两个实现：**Windows 桌面版**（在 `windos/`，就是这份 README 介绍的这个）与 **Linux / Avalonia 移植**（在仓库根 `src/`，当前主线）；两者的分工与目录约定见[`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md)。
 >
-> macOS 预览版从 Linux 主线移植，构建、测试、插件网页（WKWebView）与出包已在 macOS CI 上跑通，签名/公证与真机点选仍缺；见 [`docs/MACOS.md`](docs/MACOS.md)。
+> macOS 预览版从 Linux 主线移植，构建、测试、扩展网页（WKWebView）与出包已在 macOS CI 上跑通，签名/公证与真机点选仍缺；见 [`docs/MACOS.md`](docs/MACOS.md)。
 
-> 审计与核对笔记(两版逐条核对、实现差异表、平台口径、目录与仓库结构、插件契约、开发者启动参数)已迁至 [`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md)。
+> 审计与核对笔记(两版逐条核对、实现差异表、平台口径、目录与仓库结构、扩展契约、开发者启动参数)已迁至 [`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md)。
+
+> **此分支默认只安装基础功能。** 账号、安装与启动、实例、模组与整合包、基础 AI 与崩溃诊断、普通存档备份和恢复无需扩展。高级时光机、布局编辑器、动态壁纸、开发工具、MCP 和手机同步分别打包。需要哪一项，就在 **扩展 → 官方扩展** 里安装同次构建的 `.tipclx`，点 **启用** 后重启。[安装与升级说明](docs/extensions/README.md)
 
 ## 📸 界面预览
 
@@ -40,7 +42,7 @@
 <img src="windos/docs/ui-audit/hero/launch-light.png" width="640" alt="启动页（浅色主题）" />
 </div>
 
-| 下载 | 实例库 | 插件 |
+| 下载 | 实例库 | 扩展（旧版界面） |
 |:--:|:--:|:--:|
 | <img src="windos/docs/ui-audit/hero/download-light.png" width="250" /> | <img src="windos/docs/ui-audit/hero/library-light.png" width="250" /> | <img src="windos/docs/ui-audit/hero/plugins-light.png" width="250" /> |
 | **设置** | **启动(深色主题)** | **启动(深色主题 + 实例切换浮层)** |
@@ -69,13 +71,13 @@ TipCL 的 AI 不只是聊天框，它能直接操作启动器：查实例、装�
 | “我的电脑适合什么光影” | 按显卡和内存分低 / 中 / 高配推荐光影和资源包（**仅 Linux 版**） |
 | “导出诊断报告” | 把排查过程、日志片段、模组清单和硬件摘要导出成一份报告，自动打码账号令牌和用户名（**仅 Linux 版**） |
 | “给我做一个 1.20.1 Fabric 的轻量科技包” | 按主题出候选清单（候选来自 Modrinth 与 CurseForge，每项带理由、前置、冲突提示），确认后建实例、后台整批安装（任务卡逐项显示进度）、预检，最后导出 mrpack 或 CurseForge 整合包；导出前做分发许可检查，禁止分发的模组会拒绝导出，来源不明的 jar 默认不打包（**仅 Linux 版**） |
-| “把钻石剑的配方改便宜点” | 生成数据包、资源包，装了 KubeJS 时也能写脚本；按 MC 版本对照 `pack_format` 并校验格式，引用的物品 / 方块 ID 命名空间既不是 minecraft 也不是已装模组时会提醒，写完提示你 `/reload` 或 F3+T，没生效时从日志里找加载错误（**仅 Linux 版**） |
-| 自己写模组 | 内置助手不写、不编译 Java 模组；外部编程工具（Claude Code、Cursor 等）经 MCP 把 TipCL 当测试环境：建测试实例、装本地 jar、试启动并读崩溃报告（依赖在 Modrinth 找不到会回落 CurseForge；试启动只关自己拉起的那个游戏进程；任务记录重启后仍可查），见[外部编程工具接入指南](docs/MCP接入指南.md)（**仅 Linux 版**） |
+| “把钻石剑的配方改便宜点” | 安装开发工具扩展后可生成数据包、资源包，装了 KubeJS 时也能写脚本；按 MC 版本对照 `pack_format` 并校验格式，引用的物品 / 方块 ID 命名空间既不是 minecraft 也不是已装模组时会提醒，写完提示你 `/reload` 或 F3+T，没生效时从日志里找加载错误（**仅 Linux 版**） |
+| 自己写模组 | 安装开发工具扩展后可使用模组工坊和测试工具（Avalonia 版）。MCP 扩展不向外部客户端提供写操作。 |
 
 - **看图**：自动判断当前模型是否支持多模态，支持选择、粘贴、拖入图片，也可以在设置里手动指定。
 - **长期记忆**：跨对话记住你常玩的版本、硬件和偏好，记录保存在本地 `ai_memory.md`，可随时查看和删除。
 - **按需加载工具**：只在话题相关时才加载对应工具，省 token，也更准。
-- **对外开放**：可作为 MCP Server，让 Claude、Cursor 等外部 AI 调用启动器能力，接入方法见[外部编程工具接入指南](docs/MCP接入指南.md)。
+- **对外开放**：MCP 连接作为单独的可选扩展提供，详见[接入指南](docs/MCP接入指南.md)。
 
 ## ✨ 功能
 
@@ -86,15 +88,17 @@ TipCL 的 AI 不只是聊天框，它能直接操作启动器：查实例、装�
 | 🗂️ **实例与存档** | 多实例隔离、存档管理与备份回滚、Java 自动检测 |
 | 👤 **账号** | 微软正版、外置登录（authlib-injector）、离线皮肤 |
 | 🌐 **联机** | 内置 Terracotta 局域网联机 |
-| 📱 **手机同步** | 同一 Wi-Fi 或 USB 数据线和手机启动器互传存档，配对码连接，谁改了传谁，覆盖前自动备份（**桌面端已就绪，手机端待配套**，见下） |
-| 🤖 **AI 助手** | 崩溃诊断、卡顿优化、看图、长期记忆、MCP Server，见[上文](#-ai-助手) |
-| 🔌 **插件系统** | 插件市场一键安装，插件可加页面、AI 工具、启动钩子和首页卡片（**插件的网页界面仅 Windows**，见下），见[下文](#-插件系统) |
-| 🏠 **仪表盘首页** | 默认呈现启动横幅、启动配置、快捷入口和新闻；日志、时长、便签等卡片按需添加，布局随心拖拽，支持方案与导入导出 |
+| 📱 **手机同步** | 可选扩展，需要兼容的手机端服务（见下） |
+| 🤖 **AI 助手** | 崩溃诊断、卡顿优化、看图、长期记忆，见[上文](#-ai-助手) |
+| 🔌 **扩展系统** | 官方功能包和第三方扩展分开管理；保留旧市场、UI 贡献、启动钩子和 AI 工具接口。见[下文](#-扩展系统) |
+| 🏠 **仪表盘首页** | 默认呈现启动横幅、启动配置、快捷入口和新闻；安装布局编辑器后可添加卡片、拖拽和导入导出方案 |
 | 🎨 **外观** | 浅色 / 深色主题，中英双语界面 |
 
-> Win7 / 8.1 同样可用：图标用内置字体渲染、图片走纯托管解码，不依赖系统里不存在的新组件（插件的 Web 界面在 Win7 / 8.1 上会自动改用浏览器打开）。
+> Win7 / 8.1 同样可用：图标用内置字体渲染、图片走纯托管解码，不依赖系统里不存在的新组件（扩展的 Web 界面在 Win7 / 8.1 上会自动改用浏览器打开）。
 
 ## 🧱 自定义布局
+
+本分支需先安装并启用 **布局编辑器**。
 
 1.2.0 起窗口长什么样可以自己做主(**布局 v2**):页签顺序、每个页面的区块顺序 / 显隐 / 跨列 / 位置、左右分栏比例、自建区块,全都是一份可读可写的 JSON 文档(`%TIPCL_HOME%\ui_layout_v2.json`),改一下即时保存、没有「保存」按钮 —— 在页面空白处**右键 →「自定义布局...」**即可进入编辑态,拖拽换序、按格缩放;页面支持 **stack / grid / canvas** 三种模式(grid 最高 12 列网格),整机布局可以导出成方案、再导入回来,也可以让 AI 直接排版(每次应用前先存一份「AI 备份 <时间>」方案)。
 
@@ -105,12 +109,12 @@ TipCL 的 AI 不只是聊天框，它能直接操作启动器：查实例、装�
 
 **直接使用**：在 [Releases](https://github.com/wfwwq/TipCL/releases) 下载 `TipCL.exe`，双击运行。只需要系统自带的 .NET Framework 4.8，不用装任何运行时。AI 助手开箱即用，也可以在设置里换成自己的模型和 Key。
 
-**自己编译**：需要 .NET SDK 8 或更高版本。
+**自己编译**：需要 .NET SDK 8 和 Python 3.9+。下列命令构建配对的轻量主程序和独立扩展包。
 
 ```bat
 git clone https://github.com/wfwwq/TipCL.git
 cd TipCL
-dotnet build windos/src/TipCL/TipCL.csproj -c Release
+python tools/package-extensions.py wpf
 ```
 
 构建完跑单元测试（Windows / Linux 上都能跑）：
@@ -130,53 +134,27 @@ dotnet test windos/tests/TipCL.Tests
 
 两个都是**自包含单文件**，机器上不需要装 .NET。数据目录是 `~/.tipcl`，可以用环境变量 `TIPCL_HOME` 指到别处。自更新走 [`update-linux.json`](update-linux.json)：AppImage 能就地替换自己（文件得可写），`.deb` 安装的形态只下载、装好后提示你手动安装。
 
-自己编译 Linux 版（源码在仓库根，与 `windos/` 那棵树独立）：
+自己编译 Linux / macOS 的 Avalonia 版：
 
 ```bat
-dotnet build TipCL.Linux.sln
+python3 tools/package-extensions.py avalonia
 ```
 
 打包成 AppImage / `.deb` 要 Linux 环境，脚本是 `tools/package.sh` 与 `tools/deb.sh`；发版时由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 在 CI 上跑。
 
 ## 🔗 MCP Server
 
-TipCL 可以作为本机 MCP Server，让 Claude、Cursor 等外部 AI 直接调用启动器的工具：查实例、装版本 / 模组 / 整合包 / 光影、启动游戏、诊断崩溃和卡顿、备份存档。
-
-在 **设置 → AI 助手 → MCP Server** 打开开关即可（Linux 版这一行还能直接改端口），地址：`http://127.0.0.1:25585/mcp`（只监听本机）。
-
-Linux 版还有这几点：外部写操作弹确认时主窗口会自动置前，120 秒没人点按拒绝处理；AI 页有「MCP 已开启 · 最近外部调用」状态条；另有一组给模组开发用的工具（`create_test_instance` / `install_local_mod` / `revert_local_mod` / `run_test_launch` / `get_task_status`）。完整配置和推荐的开发 → 测试循环见[外部编程工具接入指南](docs/MCP接入指南.md)。
-
-Claude Code：
-
-```bat
-claude mcp add --transport http tipcl http://127.0.0.1:25585/mcp
-```
-
-Cursor（`~/.cursor/mcp.json`）：
-
-```json
-{ "mcpServers": { "tipcl": { "url": "http://127.0.0.1:25585/mcp" } } }
-```
-
-Claude Desktop 等只支持 stdio 的客户端可以通过 `npx mcp-remote http://127.0.0.1:25585/mcp` 接入。端口可以在数据目录的 `mcp_server.json` 里改。
+安装并启用 **MCP 连接** 后，在设置里手动开启本机服务。本分支默认不监听端口，不执行旧配置中的外部命令。服务只在本次会话有效，仅允许经确认的只读列表查询。详见[外部工具接入指南](docs/MCP接入指南.md)。
 
 ## 📱 手机同步
 
-先在手机启动器里打开 **存档管理 → 从 zip 导入 → 启动同步服务**，屏幕上会显示地址和 6 位配对码。然后在 TipCL 的 **设置 → 手机同步** 里填上地址（也可以点「扫描局域网」）和配对码，连接后打开同步面板，就能对比两边的世界、逐个互传或一键同步。也可以直接对 AI 说「把存档同步到手机」。
+安装并启用 **手机同步** 后，在设置中输入兼容手机端服务显示的局域网地址和配对码，或使用已授权的 USB 连接。不会自动扫描局域网。请先确认两端游戏版本兼容；重要存档请先做独立备份。
 
-- 插数据线也行：手机打开 USB 调试，把 Android platform-tools 里的 `adb.exe` 放到 TipCL 同目录，点「USB 自动连接」
-- 两端都改过同一个世界时不会自动覆盖，由玩家选择保留哪一份
-- 被覆盖的一边一定会先备份到电脑的备份目录，可以随时回滚
-- 两边游戏版本要一致，旧版本打开新存档会损坏
+## 🔌 扩展系统
 
-## 🔌 插件系统
-
-顶栏「插件」页签进入插件页，分成「已安装」「市场」两段，「开发者」和插件设置收在右上角的菜单里：
-
-- **安装**：在设置里填一个或多个插件市场索引地址（`index.json`）即可浏览安装，也可以直接把插件 zip 拖进页面；本地开发中的插件文件夹可直接加载，文件变更自动重载
-- **运行**：Node 插件使用内置便携 Node（系统没有 Node ≥ 22 时自动下载到数据目录），也可安装 .NET 插件
-- **能做什么**：给顶栏加页签（WebView2，Win7 / 8.1 上自动改用浏览器）、主窗口浮层、AI 页标签、首页卡片；向 AI 注册工具和人设预设（让模型直接调插件能力）；挂钩启动流程（改参数、启动后、退出、崩溃）和游戏日志事件
-- **安全**：插件拥有完整电脑权限（不做沙箱），安装时会明示；插件的密钥用 DPAPI 按插件隔离加密存储；权限按项授予（启动器操作、AI 工具等）
+- **官方扩展**：六个功能包单独分发，默认均未安装。安装、启用、禁用和卸载独立进行，配置与存档保留。详见[扩展包、命令行诊断与构建](docs/extensions/README.md)。
+- **已安装 / 市场**：原有第三方扩展继续使用 `tipcl-plugin.json` 和旧目录。可以配置市场索引、从 zip 安装，安装开发工具扩展后还可以链接开发目录。
+- **兼容性与权限**：第三方 Node 扩展可访问本机文件、网络和程序，只安装可信来源；旧版 .NET/WPF 扩展仅在 Windows 桌面版支持。官方包由当前启动器校验整包哈希，不能把任意 DLL 当成官方包加载。
 
 ## 🔄 更新机制
 

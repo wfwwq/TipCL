@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <AssemblyName>TipCL.PhoneSync</AssemblyName>
+    <Version>1.3.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../PhoneAssistant.cs" />
+    <ProjectReference Include="../../../src/TipCL.App/TipCL.App.csproj" />
+    <InternalsVisibleTo Include="TipCL.Tests" />
+  </ItemGroup>
+</Project>

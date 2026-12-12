@@ -2,13 +2,23 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "refactor/**"]
     paths:
       - "windos/**"
+      - "shared/**"
+      - "src/TipCL.Core/Launcher/FullClientArchive*.cs"
+      - "tests/TipCL.Tests/Core/FullClientArchiveTests.cs"
+      - "extensions/**"
+      - "tools/package-extensions.py"
       - ".github/workflows/ci-windows.yml"
   pull_request:
     paths:
       - "windos/**"
+      - "shared/**"
+      - "src/TipCL.Core/Launcher/FullClientArchive*.cs"
+      - "tests/TipCL.Tests/Core/FullClientArchiveTests.cs"
+      - "extensions/**"
+      - "tools/package-extensions.py"
       - ".github/workflows/ci-windows.yml"
   workflow_dispatch:
 
@@ -29,6 +39,23 @@ jobs:
         run: dotnet build windos/tests/TipCL.NativeBlockE2E/TipCL.NativeBlockE2E.csproj -c Release
       - name: 单元测试
         run: dotnet test windos/tests/TipCL.Tests -c Release --logger "console;verbosity=normal" --logger GitHubActions
+
+      - name: Build pinned wpf extension packages
+        run: python tools/package-extensions.py wpf
+
+      - name: Upload optional extensions (windows-wpf)
+        uses: actions/upload-artifact@v6
+        with:
+          name: tipcl-extensions-windows-wpf
+          path: dist/extensions/wpf/*.tipclx
+          if-no-files-found: error
+
+      - name: Upload matching Windows host
+        uses: actions/upload-artifact@v6
+        with:
+          name: tipcl-windows-wpf
+          path: windos/src/TipCL/bin/Release/net48/TipCL.exe
+          if-no-files-found: error
 
       # ---- AI 自检接进 CI(E 包,2026-11-28)--------------------------------------------
       # 参数名是 `--ai-ui-selftest`,**不是** Linux 侧那个 `--ai-selftest`。

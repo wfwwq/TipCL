@@ -2,8 +2,8 @@
   "id": "tipcl.mcp",
   "name": "MCP 连接",
   "nameEn": "MCP connections",
-  "description": "仅向本机提供只读的启动器列表。每次启动需手动打开服务，每次请求需确认。",
-  "descriptionEn": "Read-only launcher lists over loopback. Start the server each session and confirm each request.",
+  "description": "本机只读列表服务需每次启动时手动开启。也可临时读取指定 HTTPS 服务上的只读列表。每次请求都需确认。",
+  "descriptionEn": "Start a read-only loopback list service each session, or read a list once from a chosen HTTPS service. Confirm each request.",
   "version": "1.0.0",
   "hostApi": 1,
   "engines": {
@@ -17,6 +17,17 @@
   "assembly": "TipCL.Mcp",
   "capabilities": [
     "launcher.list",
-    "network.loopback"
-  ]
+    "network.loopback",
+    "network.https"
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.App.Pages.Settings.McpSettings",
+      "TipCL.App.Pages.Ai.McpBadge"
+    ],
+    "wpf": [
+      "TipCL.Pages.McpSettings",
+      "TipCL.Pages.McpBadge"
+    ]
+  }
 }

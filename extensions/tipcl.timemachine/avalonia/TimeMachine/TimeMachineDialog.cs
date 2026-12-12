@@ -89,7 +89,7 @@ internal sealed class TimeMachineDialog
         _worldDir = Path.Combine(_gameDir, "saves", _worldName);
         _applyInstance = new Instance(instance);
         _applyInstance.path = _gameDir;
-        _companion = TimeMachineSource.ProbeCompanion(_instance, _version);
+        _companion = TimeMachineSource.ProbeCompanion(_instance, _version, _worldDir);
         _mode = TimeMachineSource.Read();
     }
 

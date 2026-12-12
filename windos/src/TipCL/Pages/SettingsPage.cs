@@ -1,4 +1,5 @@
 using System;
+using TipCL.Core.Plugins;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -21,6 +22,13 @@ namespace TipCL.Pages;
 
 public sealed partial class SettingsPage : PageBase
 {
+	internal const int LayoutView = 7;
+	internal const string LayoutViewPageId = "settings:layout";
+	private ILayoutSettings? _layoutSettings;
+	public void OpenLayoutView() => Select(LayoutView);
+	public void OpenLayoutAdvanced() => _layoutSettings?.OpenLayoutAdvanced();
+	public bool OpenPageForLayoutEdit(string pageId) => _layoutSettings?.OpenPageForLayoutEdit(pageId) == true;
+
 	internal sealed class AiModelList
 	{
 		public bool Ok { get; set; }
@@ -756,7 +764,7 @@ public sealed partial class SettingsPage : PageBase
 		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
 		Grid aiLineRow = Ui.Field(I18n.L("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), BuildMcpField(), Ui.Field("", _testAi.Left()))));
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(Ui.Field(I18n.L("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, Ui.Field(I18n.L("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(Ui.Field(I18n.L("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), Ui.Field(I18n.L("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), Ui.Field(I18n.L("自定义主页"), grid, I18n.L("本地 .html 文件路径")), Ui.Field(I18n.L("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), Ui.Field(I18n.L("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), Ui.Field(I18n.L("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
@@ -764,7 +772,7 @@ public sealed partial class SettingsPage : PageBase
 		WireAutoSave();
 		// 布局自定义：每个「分组小标题 + 卡片」包成一个区块（标题留在块内，重排/显隐时跟着走），
 		// 块内间距对齐原 ScrollBody 的 10，默认顺序与可见性和旧版完全一致
-		_views[0] = new BlockHost("settings:general", new List<BlockSpec>
+		var generalBlocks = new List<BlockSpec>
 		{
 			new BlockSpec { Id = "appearance", Title = I18n.L("外观"), Content = Ui.V(10.0, PTitle(I18n.L("通用")), Gt(I18n.L("外观")), border) },
 			new BlockSpec { Id = "wallpaper", Title = I18n.L("壁纸"), Content = Ui.V(10.0, Gt(I18n.L("壁纸")), border2) },
@@ -774,10 +782,12 @@ public sealed partial class SettingsPage : PageBase
 			new BlockSpec { Id = "storage", Title = I18n.L("存储"), Content = Ui.V(10.0, Gt(I18n.L("存储")), border6) },
 			new BlockSpec { Id = "ai", Title = I18n.L("AI 助手"), Content = Ui.V(10.0, Gt(I18n.L("AI 助手")), border7) },
 			new BlockSpec { Id = "memory", Title = I18n.L("记忆"), Content = Ui.V(10.0, Gt(I18n.L("记忆")), BuildMemoryCard()) },
-			// M5:手机同步入口先藏起来 —— 安卓侧同步服务还没做,点进去也连不上(面板与协议都还在,
-			// 只是不挂到设置页;服务端做完把下面这行放回来):
-			// new BlockSpec { Id = "phoneSync", Title = I18n.L("手机同步"), Content = Ui.V(10.0, Gt(I18n.L("手机同步")), BuildPhoneSyncCard()) }
-		}).Root;
+		};
+		if (AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.Mcp, "TipCL.Pages.McpSettings") is { } mcp)
+			generalBlocks.Add(new BlockSpec { Id = "mcp", Title = "MCP Server", Content = Ui.V(10.0, Gt("MCP Server"), mcp) });
+		if (AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.PhoneSync, "TipCL.Pages.PhoneSyncSettings") is { } phone)
+			generalBlocks.Add(new BlockSpec { Id = "phoneSync", Title = I18n.L("手机同步"), Content = Ui.V(10.0, Gt(I18n.L("手机同步")), phone) });
+		_views[0] = new BlockHost("settings:general", generalBlocks).Root;
 		_views[3] = new BlockHost("settings:network", new List<BlockSpec>
 		{
 			new BlockSpec { Id = "network", Title = I18n.L("下载与网络"), Content = Ui.V(10.0, PTitle(I18n.L("下载与网络")), Gt(I18n.L("下载")), border4) }
@@ -792,7 +802,8 @@ public sealed partial class SettingsPage : PageBase
 		about.Add(_feedback, 1);
 		_views[6] = about;
 		// L5:「布局」是第 8 个视图(自带 18px 左留白,见 SettingsLayoutPage.cs 的 BuildLayoutView)
-		_views[LayoutView] = BuildLayoutView();
+		_layoutSettings = LayoutExtension.Open()?.Settings(this);
+		_views[LayoutView] = _layoutSettings?.BuildLayoutView();
 		// PLUGIN-UI-EXT：「插件设置」导航（有运行中插件用 ctx.settings.section 注册了分组才出现）+ 设置页挂载点 settings.toolbar
 		var pluginNav = NavBtn(PluginSettingsView, I18n.L("插件设置"));
 		void SyncPluginNav()
@@ -810,7 +821,9 @@ public sealed partial class SettingsPage : PageBase
 			base.Dispatcher.BeginInvoke((Action)SyncPluginNav);
 		};
 		TipCL.Pages.Plugins.PluginSlotHost settingsSlot = new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SettingsToolbar, () => new Dictionary<string, object?> { ["section"] = CurrentViewName() });
-		SPanel nav = Ui.V(2.0, NavBtn(0, I18n.L("通用")), NavBtn(1, I18n.L("账号")), NavBtn(2, "Java"), NavBtn(3, I18n.L("下载与网络")), NavBtn(4, I18n.L("服务器")), NavBtn(5, I18n.L("游戏时长")), NavBtn(6, I18n.L("反馈与关于")), NavBtn(LayoutView, I18n.L("布局")), pluginNav, settingsSlot.M(12.0, 10.0, 0.0, 0.0), _saveState.M(12.0, 10.0, 0.0, 0.0));
+		var layoutNav = NavBtn(LayoutView, I18n.L("布局"));
+		if (_layoutSettings == null) layoutNav.Visibility = Visibility.Collapsed;
+		SPanel nav = Ui.V(2.0, NavBtn(0, I18n.L("通用")), NavBtn(1, I18n.L("账号")), NavBtn(2, "Java"), NavBtn(3, I18n.L("下载与网络")), NavBtn(4, I18n.L("服务器")), NavBtn(5, I18n.L("游戏时长")), NavBtn(6, I18n.L("反馈与关于")), layoutNav, pluginNav, settingsSlot.M(12.0, 10.0, 0.0, 0.0), _saveState.M(12.0, 10.0, 0.0, 0.0));
 		// 壁纸下可读性（需求 1.2，图 1.2 就是这里）：未选中项透明底 + B.InkSoft 字直接压在壁纸上。
 		// 有壁纸时整列导航套玻璃底板；没壁纸时底板透明、外边距不变，首屏逐像素不变。
 		nav.VerticalAlignment = VerticalAlignment.Top;
@@ -838,7 +851,7 @@ public sealed partial class SettingsPage : PageBase
 
 	private readonly System.Windows.Controls. Primitives.ToggleButton[] _nav = new System.Windows.Controls.Primitives.ToggleButton[9];
 
-	private readonly UIElement?[] _views = new UIElement?[9];
+	internal readonly UIElement?[] _views = new UIElement?[9];
 
 	private static readonly string[] ViewNames = { "general", "account", "java", "network", "servers", "playtime", "about", "layout", "plugins" };
 
@@ -850,7 +863,7 @@ public sealed partial class SettingsPage : PageBase
 		return (_current >= 0 && _current < ViewNames.Length) ? ViewNames[_current] : "";
 	}
 
-	private readonly ContentControl _view = new ContentControl
+	internal readonly ContentControl _view = new ContentControl
 	{
 		Focusable = false
 	};
@@ -880,8 +893,9 @@ public sealed partial class SettingsPage : PageBase
 		return b;
 	}
 
-	private void Select(int i)
+	internal void Select(int i)
 	{
+		if (i == LayoutView && _layoutSettings == null) return;
 		_current = i;
 		for (int k = 0; k < _nav.Length; k++)
 		{
@@ -913,7 +927,7 @@ public sealed partial class SettingsPage : PageBase
 		// L5:每次切到「布局」都重建一次,保证读到的方案 / 分栏比例是最新的
 		if (i == LayoutView)
 		{
-			_views[LayoutView] = BuildLayoutView();
+			_views[LayoutView] = _layoutSettings?.BuildLayoutView();
 		}
 		_view.Content = _views[i];
 	}
@@ -946,7 +960,7 @@ public sealed partial class SettingsPage : PageBase
 		_sub?.OnEvent(ev);
 	}
 
-	private static FrameworkElement PTitle(string t)
+	internal static FrameworkElement PTitle(string t)
 	{
 		TextBlock tb = new TextBlock
 		{
@@ -971,7 +985,7 @@ public sealed partial class SettingsPage : PageBase
 		}
 	}
 
-	private static FrameworkElement Gt(string t)
+	internal static FrameworkElement Gt(string t)
 	{
 		// 组标题写在卡片外面：有壁纸时套玻璃底板（需求 1.2 审计第 2 项）
 		TextBlock tb = new TextBlock
@@ -984,7 +998,7 @@ public sealed partial class SettingsPage : PageBase
 	}
 
 	// settings2 贴图：设置行 = 48px 高、上下行之间一条通到卡片两端的分隔线
-	private static SPanel Rows(params FrameworkElement[] rows)
+	internal static SPanel Rows(params FrameworkElement[] rows)
 	{
 		SPanel panel = Ui.V(0.0);
 		for (int i = 0; i < rows.Length; i++)
@@ -1174,38 +1188,6 @@ public sealed partial class SettingsPage : PageBase
 			Render();
 		};
 		return Ui.Card(Rows(Ui.Field(I18n.L("记忆"), Ui.H(8.0, refresh, clear), I18n.L("AI 助手跨对话记住的偏好和配置（数据目录 ai_memory.md，一行一条）")), count, list));
-	}
-
-	private Grid BuildMcpField()
-	{
-		TextBlock status = Ui.Muted("");
-		CheckBox sw = null;
-		void Refresh()
-		{
-			status.Text = TipCL.Core.Launcher.Ai.McpServer.Running ? TipCL.Core.Launcher.Ai.McpServer.Url : (string.IsNullOrEmpty(TipCL.Core.Launcher.Ai.McpServer.LastError) ? I18n.L("未开启") : I18n.L("启动失败：") + TipCL.Core.Launcher.Ai.McpServer.LastError);
-		}
-		sw = Ui.Switch(TipCL.Core.Launcher.Ai.McpServer.Enabled && TipCL.Core.Launcher.Ai.McpServer.Running, delegate
-		{
-			bool on = sw.IsChecked == true;
-			bool running = TipCL.Core.Launcher.Ai.McpServer.SetEnabled(on);
-			if (on && !running)
-			{
-				sw.IsChecked = false;
-			}
-			Refresh();
-		});
-		Button copy = Ui.Btn(I18n.L("复制地址"), BtnKind.Chip, delegate
-		{
-			try
-			{
-				Clipboard.SetText(TipCL.Core.Launcher.Ai.McpServer.Url);
-			}
-			catch (Exception)
-			{
-			}
-		});
-		Refresh();
-		return Ui.Field("MCP Server", Ui.H(8.0, sw, copy.VCenter(), status.VCenter()), I18n.L("让 Claude、Cursor 等外部 AI 直接调用启动器的工具；只监听本机"));
 	}
 
 	private void BuildSwatches()

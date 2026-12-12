@@ -101,8 +101,11 @@ internal sealed class MultiInstanceBackend : ToolRunner.IBackend
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class LaunchedGamesTests
+public class LaunchedGamesTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     [Fact]
     public void StopTask_OnlyKillsThatTasksProcess_AndUnknownTasksKillNothing()
     {
@@ -233,8 +236,11 @@ internal sealed class TempTipclHome : IDisposable
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class ModDevTaskPersistenceTests
+public class ModDevTaskPersistenceTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private static Task<PyDict> Done(PyDict d) => Task.FromResult(d);
 
     [Fact]
@@ -311,6 +317,7 @@ public class ModDevTaskPersistenceTests
         foreach (ModDevTask t in tasks)
         {
             Assert.True(await ModDevTasks.WaitAsync(t, TimeSpan.FromSeconds(10)));
+            Assert.True(t.Done.Task.IsCompleted, "WaitAsync returned before the final persistence completed");
         }
         ModDevTasks.Persist();
         PyDict root = Py.D(Utils.ReadJson(ModDevTasks.StorePath));
@@ -351,8 +358,11 @@ public class ModDevTaskPersistenceTests
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class ReadyMarkerTableTests
+public class ReadyMarkerTableTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     [Theory]
     // ── Vanilla ──
     [InlineData("vanilla", "1.20.1", "[12:00:01] [Render thread/INFO]: Sound engine started", true)]
@@ -476,8 +486,11 @@ internal sealed class FakeDependencySource : IDependencySource
 }
 
 [Collection(TipCL.Tests.GlobalStateCollection.Name)]
-public class ModDevDependencyFallbackTests
+public class ModDevDependencyFallbackTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     private static string FakeGame(Instance inst, string mc, string loader, string lv, Action<string> log, CancellationToken ct)
     {
         string id = "fabric-loader-0.16.0-" + mc;

@@ -7,6 +7,7 @@ using System.Linq;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Rollback;
+using TipCL.Core.Launcher.Rollback.Companion;
 
 namespace TipCL.App.Pages.Version.TimeMachine;
 
@@ -40,9 +41,6 @@ internal static class TimeMachineSource
         Config.CONFIG.Set(AiKey, on ? "on" : "off");
         Config.CONFIG.Save();
     }
-
-    /// <summary>伴生模组由启动器从 &lt;TIPCL_HOME&gt;/runtime/companion 注入，不进实例 mods。</summary>
-    public static string CompanionDir => Path.Combine(Utils.ROOT, "runtime", "companion");
 
     public static TimeMachineSourceMode Read()
         => Parse(Py.S(Config.CONFIG.Get(ConfigKey, "auto")));
@@ -102,41 +100,8 @@ internal static class TimeMachineSource
         return label;
     }
 
-    /// <summary>「精确记录」模式能不能用：需要 Fabric 加载器 + 伴生模组 jar。</summary>
-    public static SourceAvailability ProbeCompanion(Instance instance, string version)
-    {
-        if (!HasFabric(instance, version))
-            return SourceAvailability.No(I18nCore.Tr("当前实例没有 Fabric 版本：精确记录需要 Fabric 加载器的伴生模组"));
-        string[] jars;
-        try
-        {
-            jars = Directory.Exists(CompanionDir)
-                ? Directory.GetFiles(CompanionDir, "tipcl-companion-*.jar", SearchOption.TopDirectoryOnly)
-                : Array.Empty<string>();
-        }
-        catch (Exception)
-        {
-            jars = Array.Empty<string>();
-        }
-        if (jars.Length == 0)
-            return SourceAvailability.No(I18nCore.Tr("还没安装伴生模组：runtime/companion 下没有 tipcl-companion-*.jar"));
-        return SourceAvailability.Yes(I18nCore.Tr("已检测到 Fabric 与伴生模组"));
-    }
-
-    private static bool HasFabric(Instance instance, string version)
-    {
-        if (version.IndexOf("fabric", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-        try
-        {
-            foreach (object id in instance.InstalledIds())
-            {
-                if (Py.S(id).IndexOf("fabric", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            }
-        }
-        catch (Exception)
-        {
-            // 版本目录读不出来就按不支持处理：宁可让开关灰着，也不要让用户以为日志在记。
-        }
-        return false;
-    }
+    public static SourceAvailability ProbeCompanion(Instance instance, string version, string worldDir)
+        => CompanionHandshake.Available(instance, version, worldDir)
+            ? SourceAvailability.Yes(I18nCore.Tr("已检测到 Fabric 与伴生模组"))
+            : SourceAvailability.No(I18nCore.Tr("精确记录：请在对应游戏目录的 mods 中自行安装适用于 Fabric 1.21.1 的 TipCL Companion。没有可用日志时使用快照。"));
 }

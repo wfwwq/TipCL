@@ -28,14 +28,54 @@ using System.Text;
 using System.Threading;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Sync;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests.Core;
 
-public class PhoneLinkProtocolTests
+public class PhoneLinkProtocolTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(PhoneClient).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
     /// <summary>假手机上的世界根 id:DefaultRoot 会优先挑 "global"。</summary>
     private const string RootId = "global";
+
+    [Fact]
+    public async Task PairedPhoneHelperNeedsFreshApprovalAndCannotTargetAnotherDevice()
+    {
+        using var phone = new FakePhone();
+        PhoneLink.Disconnect();
+        try
+        {
+            Assert.DoesNotContain("phone_sync", Tools.Names());
+            PhoneLink.Connect(phone.Address, FakePhone.PairingCode);
+            Assert.Contains("phone_sync", Tools.Names());
+            int reads = phone.Requests.Count;
+            Assert.Equal("permission_denied", await PhoneTools.ReadAsync(
+                TipCL.Core.PyDict.Of("action", "upload"), default));
+            var denied = new PhoneAssistant(() => Task.FromResult(false));
+            Assert.Equal("permission_denied", await denied.ReadAsync(default));
+            Assert.Equal(reads, phone.Requests.Count);
+            int approvals = 0;
+            var permitted = new PhoneAssistant(() => { approvals++; return Task.FromResult(true); });
+            for (int i = 0; i < 2; i++)
+            {
+                string summary = await permitted.ReadAsync(default);
+                Assert.Contains("个存档", summary);
+                Assert.DoesNotContain(FakePhone.PairingCode, summary);
+                Assert.DoesNotContain("FakePhone", summary);
+                Assert.DoesNotContain(phone.Address, summary);
+            }
+            Assert.Equal(2, approvals);
+            reads = phone.Requests.Count;
+            var revoked = new PhoneAssistant(() => { PhoneLink.Disconnect(); return Task.FromResult(true); });
+            Assert.Equal("permission_denied", await revoked.ReadAsync(default));
+            Assert.Equal(reads, phone.Requests.Count);
+            Assert.DoesNotContain("phone_sync", Tools.Names());
+        }
+        finally { PhoneLink.Disconnect(); }
+    }
 
     [Fact]
     public void Pair_WithTheRightCode_Handshakes_AndWithAWrongCode_SaysTheCodeIsWrong()

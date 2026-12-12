@@ -14,7 +14,7 @@
 //   · Store.LogEvent:TurnStarted / TurnCompleted / TurnFailed 事件流(Rewind 靠它数轮次);
 //   · Compact:每轮之前判断要不要压历史(整段摘要 + 微压缩),带熔断;
 //   · Tokens / Usage:provider 有 usage 就校准,没有就本地估算,页面据此画占用环;
-//   · Mcp:每轮开始按 config 的 ai_mcp_servers 连外部 server,把它们的工具并进工具表;
+//   · 只接入内建及已授权的插件工具;
 //   · Artifacts:超长工具结果落盘 + read_artifact 回读;
 //   · dispatch_subagent:派一个**只读**子代理跑调研,把结论带回来。
 //
@@ -282,23 +282,8 @@ public sealed class AiAgent
         Checkpoint.BeginChat(ChatId);
         Store.LogEvent(ChatId, "TurnStarted", PyDict.Of("turn_id", TurnId, "user_len", (long)LastUserLength(messages)));
 
-        // MCP:每轮开始按配置连一次外部 server,结束就关掉(照参考版一轮一连接的口径)
-        var mcpClients = new List<McpClient>();
-        List<object> mcpSchemas = new List<object>();
-        if (!IsSubagent)
-        {
-            try
-            {
-                mcpClients = Mcp.ConnectServers(Config.CONFIG.data);
-                mcpSchemas = Mcp.McpToolSchemas(mcpClients);
-            }
-            catch (Exception ex)
-            {
-                Trace.Record("mcp_setup_failed", null, "", "", ex);
-            }
-            _runner.McpClients = mcpClients;
-            _runner.Subagent = RunSubagentAsync;
-        }
+        // Legacy ai_mcp_servers entries are inert; a chat must never launch configured commands.
+        if (!IsSubagent) _runner.Subagent = RunSubagentAsync;
 
         // AI5-O:一轮收尾时补一条会话事件(TurnSummary),它是诊断导出里「轮数 / 工具调用数 / 失败数 / 耗时」
         // 的权威来源(字段口径照 Windows 版 Agent.cs 的 TurnSummary)。纯记账,不改任何对话行为。
@@ -351,10 +336,10 @@ public sealed class AiAgent
                 Microcompact(messages, roundNo);
 
                 var state = new RoundState { Round = roundNo };
-                await StreamOnceAsync(messages, state, mcpSchemas, ct).ConfigureAwait(false);
+                await StreamOnceAsync(messages, state, ct).ConfigureAwait(false);
                 // AI5-A5:流式这条路整体没走通(工具参数不全 / 超时 / 重试用尽)→ 用**本轮流式请求实际下发的
                 // 那份工具表**再发一次非流式请求兜底,把这一轮救回来;救不回来才按失败语义收尾。
-                if (state.Failed && await FallbackOnceAsync(messages, state, mcpSchemas, ct).ConfigureAwait(false))
+                if (state.Failed && await FallbackOnceAsync(messages, state, ct).ConfigureAwait(false))
                 {
                     state.Failed = false;
                 }
@@ -508,8 +493,8 @@ public sealed class AiAgent
                 _emit(new AiAgentEvent { Kind = "status", Text = "步骤太多,正在收尾...", Round = maxRounds });
                 messages.Add(PyDict.Of("role", "system", "content", "工具轮数已达上限。请直接用已有信息回答用户,不要再调用工具。"));
                 var tail = new RoundState { Round = maxRounds + 1, NoTools = true };
-                await StreamOnceAsync(messages, tail, mcpSchemas, ct).ConfigureAwait(false);
-                if (tail.Failed && await FallbackOnceAsync(messages, tail, mcpSchemas, ct).ConfigureAwait(false))
+                await StreamOnceAsync(messages, tail, ct).ConfigureAwait(false);
+                if (tail.Failed && await FallbackOnceAsync(messages, tail, ct).ConfigureAwait(false))
                 {
                     tail.Failed = false;
                 }
@@ -547,8 +532,6 @@ public sealed class AiAgent
             _fallbackActive = false;
             if (!IsSubagent)
             {
-                Mcp.CloseAll(mcpClients);
-                _runner.McpClients = new List<McpClient>();
                 _runner.Subagent = null;
             }
         }
@@ -686,7 +669,7 @@ public sealed class AiAgent
             // AI2-stability:原地升级新装的版本目录也纳入撤回(只记名单不存内容,见 UpgradeCheckpoint)
             UpgradeCheckpoint.SnapshotFor(ChatId, TurnId, call.name, call.args, _runner.Instance);
             // AI3-content:数据包 / 资源包 / 脚本新建的目录也记一份名单(必须在内容快照之前:撤回时先删文件、再删变空的新目录)
-            ContentTools.SnapshotNewDirs(ChatId, TurnId, call.name, call.args, _runner.Instance);
+            DeveloperTools.Current?.SnapshotNewDirs(ChatId, TurnId, call.name, call.args, _runner.Instance);
             List<string> paths = Tools.AffectedPaths(call.name, call.args, _runner.Instance);
             if (paths.Count == 0)
             {
@@ -926,13 +909,13 @@ public sealed class AiAgent
     private static MicroConfig MicroConfigFromSettings(PyDict? settings) => Compact.MicroConfigFromSettings(settings);
 
     /// <summary>AI5-A5:算出这一轮真正要下发的工具表。子代理只读过滤也在这里(兜底复用同一份)。</summary>
-    private List<object>? RoundTools(List<object> messages, RoundState state, List<object> mcpSchemas, bool forceAll = false)
+    private List<object>? RoundTools(List<object> messages, RoundState state, bool forceAll = false)
     {
         if (state.NoTools || !ToolsEnabled)
         {
             return null;
         }
-        List<object> schemas = Tools.SelectToolSchemas(messages, null, forceAll).Concat(mcpSchemas).ToList();
+        List<object> schemas = Tools.SelectToolSchemas(messages, null, forceAll);
         // AI5-S/C2:子代理在全量重发时也必须过滤写工具(参考版同样如此:plan 档与子代理不给写工具)
         if (IsSubagent)
         {
@@ -960,7 +943,7 @@ public sealed class AiAgent
             {
                 return false;   // 子代理不许再派子代理
             }
-            if (Mcp.IsMcpTool(name))
+            if (AiUiText.IsMcp(name))
             {
                 return false;   // MCP 工具一律当写工具(与 ToolRunner 的 MCP 裁决同口径)
             }
@@ -1019,12 +1002,12 @@ public sealed class AiAgent
     /// on-the-wire 的子代理只读过滤),绝不用全量表;因此也不会出现「兜底时子代理看到写工具」。
     /// 只处理结构性失败(见 <see cref="StreamIncomplete"/>);已经吐过正文的不重发(免得正文重复)。
     /// </summary>
-    private async Task<bool> FallbackOnceAsync(List<object> messages, RoundState state, List<object> mcpSchemas, CancellationToken ct)
+    private async Task<bool> FallbackOnceAsync(List<object> messages, RoundState state, CancellationToken ct)
     {
         if (state.Tools == null && !state.NoTools && ToolsEnabled)
         {
             // 正常情况下 StreamOnceAsync 已经填好;这条只是为了「没填也不能用全量表」兜住
-            state.Tools = RoundTools(messages, state, mcpSchemas);
+            state.Tools = RoundTools(messages, state);
         }
         string upstream = state.Error;
         if (!StreamIncomplete(upstream))
@@ -1273,7 +1256,6 @@ public sealed class AiAgent
             // plan 档 = 只读:子代理只能查，不能改玩家的游戏目录
             PermissionMode = "plan",
             Instance = _runner.Instance,
-            McpClients = _runner.McpClients,
         };
         // AI5-S:轮数 = 设置 ai_subagent_max_rounds(默认 4)与 dispatch_subagent 的 max_rounds 参数取夹在硬上限内的值
         int rounds = SubagentRounds(args);
@@ -1449,7 +1431,7 @@ public sealed class AiAgent
     /// 发一轮流式请求;限流(429)与 5xx 这类「重发一次就好」的失败会退避重试(参考版有、Linux 侧原先漏了这一层)。
     /// 重试有次数上限,退避期间随时能被 CancellationToken 打断(用户点「停止」立刻断,不等完)。
     /// </summary>
-    private async Task StreamOnceAsync(List<object> messages, RoundState state, List<object> mcpSchemas, CancellationToken ct)
+    private async Task StreamOnceAsync(List<object> messages, RoundState state, CancellationToken ct)
     {
         var cancel = new HttpCancel();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1457,7 +1439,7 @@ public sealed class AiAgent
 
         // AI5-A5:这一轮实际下发的工具表算一次就固定下来 —— 流式请求与随后的非流式兜底必须用同一份
         // (子代理只读过滤也在里面),否则兜底时上下文会突然变大、子代理还能看到写工具。
-        List<object>? tools = RoundTools(messages, state, mcpSchemas);
+        List<object>? tools = RoundTools(messages, state);
         state.Tools = tools;
 
         int retries = 0;
@@ -1572,17 +1554,17 @@ public sealed class AiAgent
             // 这与 linux-memperm 的 ToolRunner.IsUnknownTool 是同一类问题、两个层次:它按执行结果判 unknown_tool
             // (那需要它的 ToolCall.code 修复),这里按「名字在不在注册表」在**发起执行之前**判,不依赖该修复。
             // 不执行那些调用,先把工具表放宽再问一次,否则这一轮只会拿到一串「没有这个工具」。
-            if (!schemaMissRetried && HasUndeclaredTools(state, mcpSchemas))
+            if (!schemaMissRetried && HasUndeclaredTools(state))
             {
                 schemaMissRetried = true;
-                List<object> upgraded = RoundTools(messages, state, mcpSchemas, forceAll: true);
+                List<object> upgraded = RoundTools(messages, state, forceAll: true);
                 state.Tools = upgraded;
                 tools = upgraded;
                 state.Calls.Clear();
                 state.Text.Clear();
                 string missing = string.Join(",", attempt.PendingTools
                     .Select(t => Py.S(Py.DictOr(Tools.DGet(t, "function")).Get("name")))
-                    .Where(n => n.Length > 0 && !AllKnownToolNames(mcpSchemas).Contains(n)));
+                    .Where(n => n.Length > 0 && !AllKnownToolNames().Contains(n)));
                 Trace.Record("tool_schema_miss", state.Round, "", "", null, null, null, "tools", missing);
                 Store.LogEvent(ChatId, "ToolSchemaMiss", PyDict.Of(
                     "turn_id", TurnId, "round", (long)state.Round, "tools", missing));
@@ -1592,25 +1574,13 @@ public sealed class AiAgent
         }
     }
 
-    /// <summary>本机认识的全部工具名(注册表 + 本轮连上的 MCP 工具)。</summary>
-    private static HashSet<string> AllKnownToolNames(List<object> mcpSchemas)
-    {
-        var known = new HashSet<string>(Tools.Schemas.Select(Tools.SchemaName), StringComparer.Ordinal);
-        foreach (object schema in mcpSchemas ?? new List<object>())
-        {
-            string name = Tools.SchemaName(schema);
-            if (name.Length > 0)
-            {
-                known.Add(name);
-            }
-        }
-        return known;
-    }
+    private static HashSet<string> AllKnownToolNames()
+        => new(Tools.Schemas.Select(Tools.SchemaName), StringComparer.Ordinal);
 
     /// <summary>AI5-C2:这轮返回的 tool_call 里有没有「本机根本不认识的工具」。</summary>
-    private static bool HasUndeclaredTools(RoundState state, List<object> mcpSchemas)
+    private static bool HasUndeclaredTools(RoundState state)
     {
-        HashSet<string> known = AllKnownToolNames(mcpSchemas);
+        HashSet<string> known = AllKnownToolNames();
         return state.Calls.Any(c => c.Call.name.Length > 0 && !known.Contains(c.Call.name));
     }
 

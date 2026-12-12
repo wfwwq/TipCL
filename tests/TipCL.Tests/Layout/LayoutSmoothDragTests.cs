@@ -129,7 +129,7 @@ public class LayoutMotionPureTests
 	}
 
 	[Fact]
-	public void TweenNewAnimationCancelsTheOldOneOnTheSameKey() => TestApp.Run(() =>
+	public void TweenNewAnimationCancelsTheOldOneOnTheSameKey() => TestApp.RunWithLayout(() =>
 	{
 		Border anchor = new Border();
 		Window window = new Window { Width = 200, Height = 200, Content = anchor };
@@ -176,8 +176,11 @@ public class LayoutSmoothDragUiTests
 	{
 		public string Dir { get; } = Path.Combine(Path.GetTempPath(), "tipcl_smooth_" + Guid.NewGuid().ToString("N"));
 
+		private global::System.IDisposable? _pack;
+
 		public Store()
 		{
+			_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 			Directory.CreateDirectory(Dir);
 			LayoutStoreV2.DirOverride = Dir;
 			LayoutStoreV2.V1Bridge = new LinuxV1Bridge();
@@ -189,6 +192,7 @@ public class LayoutSmoothDragUiTests
 
 		public void Dispose()
 		{
+			_pack?.Dispose();
 			LayoutStoreV2.DirOverride = null;
 			LayoutStoreV2.V1Bridge = null;
 			PageLayoutStore.DirOverride = null;
@@ -287,7 +291,7 @@ public class LayoutSmoothDragUiTests
 	public void DraggingFollowsPointerByTranslateAndOnlyReflowsWhenTheDropCellChanges()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("smooth:move", GridPage(("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), "a", "b");
 			GridCanvasPanel panel = host.Panel;
@@ -351,7 +355,7 @@ public class LayoutSmoothDragUiTests
 	public void ResizingFollowsPixelsShowsSizeAndSnapsOnRelease()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("smooth:resize", GridPage(("a", 0, 0, 4, 1), ("b", 0, 1, 4, 1)), "a", "b");
 			GridCanvasPanel panel = host.Panel;
@@ -394,7 +398,7 @@ public class LayoutSmoothDragUiTests
 	public void EscapeDuringSmoothDragSlidesBackAndPersistsNothing()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			using Host host = new Host("smooth:esc", GridPage(("a", 0, 0, 4, 1), ("b", 4, 0, 4, 1)), "a", "b");
 			GridCanvasPanel panel = host.Panel;

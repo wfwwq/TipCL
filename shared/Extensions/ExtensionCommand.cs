@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 
 namespace TipCL.Core.Plugins;
@@ -33,7 +32,7 @@ public static class ExtensionCommand
                             pack.Id, pack.Version, pack.Name, pack.Capabilities, pack.Engine,
                             pack.Platforms, pack.Compatible, Target = ExtensionPack.Target,
                             pack.FileName, pack.Sha256, status.Installed, status.Enabled, status.Active,
-                            status.RestartRequired, status.Problem
+                            status.RestartRequired, status.HasSavedData, status.Problem
                         }));
                     }
                     return healthy || args[1] == "list" ? 0 : 1;

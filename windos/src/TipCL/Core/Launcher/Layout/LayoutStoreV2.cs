@@ -100,6 +100,7 @@ public static class LayoutStoreV2
 	/// </summary>
 	public static LayoutV2 Load()
 	{
+		if (!PlayerPack.LayoutAvailable) return LayoutV2.CreateDefault();
 		lock (_gate)
 		{
 			string dir = DirPath;
@@ -147,6 +148,7 @@ public static class LayoutStoreV2
 	/// </summary>
 	public static LayoutV2 LoadMigrating()
 	{
+		if (!PlayerPack.LayoutAvailable) return LayoutV2.CreateDefault();
 		lock (_gate)
 		{
 			string dir = DirPath;
@@ -190,6 +192,7 @@ public static class LayoutStoreV2
 	/// </summary>
 	public static bool Save(LayoutV2 doc)
 	{
+		if (!PlayerPack.LayoutAvailable) return false;
 		if (doc == null)
 		{
 			return false;
@@ -223,6 +226,7 @@ public static class LayoutStoreV2
 	/// <summary>把当前真源(v2 缓存/磁盘)重新写通一遍 v1;外部改过 v2 文件后可用它强制同步。</summary>
 	public static void WriteThroughV1()
 	{
+		if (!PlayerPack.LayoutAvailable) return;
 		lock (_gate)
 		{
 			string dir = DirPath;

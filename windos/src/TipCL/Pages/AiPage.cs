@@ -10,7 +10,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using FileMemory = TipCL.Core.Launcher.Ai.FileMemory;
-using McpServer = TipCL.Core.Launcher.Ai.McpServer;
 using TipCL.Models;
 using TipCL.Pages.Ai;
 using TipCL.Pages.Layout;
@@ -92,10 +91,6 @@ public sealed partial class AiPage : PageBase
 	private List<SlashCommand> _slashItems = new List<SlashCommand>();
 
 	private int _slashSel = -1;
-
-	private readonly Border _mcpBadge;
-
-	private readonly TextBlock _mcpText = Ui.Txt("", 11.5, bold: false, "B.InkMuted");
 
 	private Bubble? _roundBubble;
 
@@ -373,29 +368,6 @@ public sealed partial class AiPage : PageBase
 		{
 			PageBase.Run(OpenInstanceMenuAsync, I18n.L("读取实例失败"));
 		};
-		Border mcpDot = new Border
-		{
-			Width = 7.0,
-			Height = 7.0,
-			CornerRadius = new CornerRadius(999.0)
-		};
-		mcpDot.SetResourceReference(Border.BackgroundProperty, "B.Ok");
-		_mcpText.TextTrimming = TextTrimming.CharacterEllipsis;
-		_mcpBadge = new Border
-		{
-			Margin = new Thickness(10.0, 0.0, 0.0, 0.0),
-			Child = Ui.H(5.0, mcpDot.VCenter(), _mcpText.VCenter()),
-			Visibility = Visibility.Collapsed,
-			Background = Brushes.Transparent
-		};
-		McpServer.StateChanged += delegate
-		{
-			base.Dispatcher.BeginInvoke((Action)SyncMcp);
-		};
-		McpServer.ToolCalled += delegate
-		{
-			base.Dispatcher.BeginInvoke((Action)SyncMcp);
-		};
 		_usageLabel.VerticalAlignment = VerticalAlignment.Center;
 		_usageLabel.SetResourceReference(TextBlock.ForegroundProperty, "B.InkMuted");
 		Button more = AiIcons.Flat("M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z M19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z", null, I18n.L("更多"), delegate
@@ -410,7 +382,8 @@ public sealed partial class AiPage : PageBase
 		Grid grid2 = Ui.G(null, "Auto,Auto,Auto,*,Auto,Auto,Auto");
 		grid2.Add(el.VCenter(), 0);
 		grid2.Add(_titleText.M(8.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
-		grid2.Add(_mcpBadge.VCenter(), 0, 2);
+		if (TipCL.Core.Plugins.AdvancedExtensions.Create<Border>(TipCL.Core.Plugins.ExtensionPacks.Mcp, "TipCL.Pages.McpBadge") is { } badge)
+			grid2.Add(badge.VCenter(), 0, 2);
 		grid2.Add(_ringHost.VCenter(), 0, 4);
 		grid2.Add(_usageLabel.M(6.0, 0.0, 6.0), 0, 5);
 		grid2.Add(more.VCenter(), 0, 6);
@@ -597,7 +570,6 @@ public sealed partial class AiPage : PageBase
 		SyncPlaceholder();
 		SyncPermTip();
 		SyncInstChip();
-		SyncMcp();
 	}
 
 	/// <summary>布局文档里的页面 id(区块:history / chat / input)。</summary>
@@ -674,24 +646,6 @@ public sealed partial class AiPage : PageBase
 		win.SaveUiPrefs();
 		SyncInstChip();
 		PageBase.Toast(I18n.L("已切换实例"), I18n.L("助手接下来默认操作「{0}」", name));
-	}
-
-	private void SyncMcp()
-	{
-		bool running = McpServer.Running;
-		_mcpBadge.Visibility = ((!running) ? Visibility.Collapsed : Visibility.Visible);
-		if (!running)
-		{
-			return;
-		}
-		string last = McpServer.LastTool;
-		_mcpText.Text = (last.Length > 0) ? I18n.L("MCP 已开启 · {0} {1}", last, McpServer.LastToolAt.ToString("HH:mm")) : I18n.L("MCP 已开启");
-		string tip = I18n.L("MCP Server 地址：{0}", McpServer.Url);
-		if (last.Length > 0)
-		{
-			tip = tip + "\n" + I18n.L("最近一次外部调用：{0}（{1}）", last, McpServer.LastToolAt.ToString("yyyy-MM-dd HH:mm:ss"));
-		}
-		_mcpBadge.ToolTip = tip;
 	}
 
 	private void SyncSlash()

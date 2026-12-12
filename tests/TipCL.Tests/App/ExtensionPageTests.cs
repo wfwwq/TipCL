@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using TipCL.App.Pages.Layout;
+using TipCL.App.Common.Plugins;
+using TipCL.Core;
 using TipCL.App.Pages.Plugins;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
@@ -11,6 +13,17 @@ namespace TipCL.Tests.App;
 [Collection(GlobalStateCollection.Name)]
 public class ExtensionPageTests
 {
+    [Fact]
+    public void LegacyLauncherBridgeCanOnlyReadActiveCapabilities()
+    {
+        using var packs = ExtensionPacks.UseForTests();
+        var bridge = new PluginLauncherBackend(new RecordingApi());
+        Assert.True(PluginHostApi.IsLauncherMethod("extension_capabilities"));
+        Assert.Empty(Py.ListOr(bridge.Call("extension_capabilities", new PyDict())));
+        Assert.False(bridge.Supports("extensions_install"));
+        Assert.False(bridge.Supports("extensions_enable"));
+    }
+
     [Fact]
     public void OfficialTabOpensOnCleanLaunchAndBlockedDevLinksReturnToIt() => TestApp.Run(() =>
     {

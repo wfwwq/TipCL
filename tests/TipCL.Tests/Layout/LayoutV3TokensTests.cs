@@ -148,7 +148,7 @@ public class LayoutV3TokensTests
     // ───────────────────────────── Controls.axaml ─────────────────────────────
 
     [Fact]
-    public void Controls_HasEveryGeometryWithFallbackIdentical() => TestApp.Run(() =>
+    public void Controls_HasEveryGeometryWithFallbackIdentical() => TestApp.RunWithLayout(() =>
     {
         var keyed = Keyed("Controls.axaml");
         Assert.Equal(new[] { "Geo.Eye", "Geo.EyeOff", "Geo.Lock", "Geo.Undo", "Geo.Redo", "Geo.Grip" }, LayoutVisualTokens.GeoKeys.Contract);
@@ -217,7 +217,7 @@ public class LayoutV3TokensTests
     }
 
     [Fact]
-    public void Runtime_EveryKeyResolvesToTheRightType() => TestApp.Run(() =>
+    public void Runtime_EveryKeyResolvesToTheRightType() => TestApp.RunWithLayout(() =>
     {
         Mount();
         foreach (var key in LayoutVisualTokens.BrushKeys.All)
@@ -244,7 +244,7 @@ public class LayoutV3TokensTests
     });
 
     [Fact]
-    public void Runtime_EveryThemeAppliesToItsTargetType() => TestApp.Run(() =>
+    public void Runtime_EveryThemeAppliesToItsTargetType() => TestApp.RunWithLayout(() =>
     {
         Mount();
         var keys = LayoutVisualTokens.ThemeKeys.All.Concat(LayoutVisualTokens.ThemeKeys.WithOnDark.Select(LayoutVisualTokens.ThemeKeys.OnDark));
@@ -284,7 +284,7 @@ public class LayoutV3TokensTests
     });
 
     [Fact]
-    public void Runtime_EditOutlineClassesSwitchDashedToSolid() => TestApp.Run(() =>
+    public void Runtime_EditOutlineClassesSwitchDashedToSolid() => TestApp.RunWithLayout(() =>
     {
         Mount();
         var rect = new Rectangle();
@@ -313,7 +313,7 @@ public class LayoutV3TokensTests
     });
 
     [Fact]
-    public void Runtime_ApplyTheme_NeverThrows() => TestApp.Run(() =>
+    public void Runtime_ApplyTheme_NeverThrows() => TestApp.RunWithLayout(() =>
     {
         Mount();
         Assert.False(LayoutVisualTokens.ApplyTheme(new Border(), "Layout.NoSuchTheme"));
@@ -338,7 +338,7 @@ public class LayoutV3TokensTests
     [InlineData("Geo.Lock", 13.0, 1.3)]
     [InlineData("Geo.Grip", 12.0, 1.65)]
     [InlineData("Geo.Eye", 16.0, 1.6)]
-    public void Glyph_ScalesGeometryAndStrokeLikeTheMockup(string key, double size, double stroke) => TestApp.Run(() =>
+    public void Glyph_ScalesGeometryAndStrokeLikeTheMockup(string key, double size, double stroke) => TestApp.RunWithLayout(() =>
     {
         Mount();
         var path = LayoutVisualTokens.Glyph(key, size);
@@ -357,7 +357,7 @@ public class LayoutV3TokensTests
     });
 
     [Fact]
-    public void Glyph_FollowsOwnerForeground() => TestApp.Run(() =>
+    public void Glyph_FollowsOwnerForeground() => TestApp.RunWithLayout(() =>
     {
         Mount();
         var btn = new Button { Foreground = Brushes.Orange };

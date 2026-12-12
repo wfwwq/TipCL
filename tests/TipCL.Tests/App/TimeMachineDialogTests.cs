@@ -25,8 +25,11 @@ public class TimeMachineDialogTests : IDisposable
     private readonly string _world = "TestWorld";
     private readonly object? _savedSource;
 
+    private global::System.IDisposable? _pack;
+
     public TimeMachineDialogTests()
     {
+        _pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
         _savedSource = Config.CONFIG.Get("timemachine.source");
         Config.CONFIG.Set("timemachine.source", "auto");
         _gameDir = Path.Combine(Path.GetTempPath(), "tipcl-tm-ui-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -37,6 +40,7 @@ public class TimeMachineDialogTests : IDisposable
 
     public void Dispose()
     {
+        _pack?.Dispose();
         Config.CONFIG.Set("timemachine.source", _savedSource ?? "auto");
         try { Directory.Delete(_gameDir, true); } catch (Exception) { }
         try { Directory.Delete(Instances.GetInstancePath(_instance), true); } catch (Exception) { }
@@ -175,14 +179,16 @@ public class TimeMachineDialogTests : IDisposable
     {
         // 假 Fabric 版本 + 伴生模组 jar：探测应放行，「精确记录」标签跟着出现。
         string instDir = Instances.GetInstancePath(_instance);
-        Directory.CreateDirectory(Path.Combine(instDir, "versions", "fabric-loader-0.15.11-1.20.1"));
-        string companionDir = Path.Combine(Utils.ROOT, "runtime", "companion");
+        const string version = "fabric-loader-0.16.9-1.21.1";
+        var versionDir = Directory.CreateDirectory(Path.Combine(instDir, "versions", version));
+        Utils.WriteJson(Path.Combine(versionDir.FullName, version + ".json"), PyDict.Of("id", version, "inheritsFrom", "1.21.1"));
+        string companionDir = Path.Combine(_gameDir, "mods");
         Directory.CreateDirectory(companionDir);
-        File.WriteAllText(Path.Combine(companionDir, "tipcl-companion-1.20.1-0.1.0.jar"), "fake");
+        File.WriteAllText(Path.Combine(companionDir, "tipcl-companion-0.1.0.jar"), "fake");
 
         TestApp.Run(() =>
         {
-            var dialog = new TimeMachineDialog(_instance, "fabric-loader-0.15.11-1.20.1", _world, _gameDir);
+            var dialog = new TimeMachineDialog(_instance, version, _world, _gameDir);
             dialog.Refresh();
 
             var companion = Find<ToggleButton>(dialog.Root, "TimeMachineSourceCompanion");

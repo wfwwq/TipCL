@@ -673,7 +673,7 @@ private void SyncAiRows()
     }
 
     /// <summary>异步动作统一入口：异常转 Toast 不崩 UI（照 Windows 版 PageBase.Run）。</summary>
-    private static async void Run(Func<Task> work, string? failTitle = null)
+    internal static async void Run(Func<Task> work, string? failTitle = null)
     {
         try
         {

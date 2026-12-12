@@ -23,6 +23,7 @@ public sealed class ExtensionPackTests : IDisposable
         {
             id, version, target, name = "壁纸", nameEn = "Wallpapers", description = "", descriptionEn = "",
             assembly = "TipCL.Wallpaper", hostApi = api, engines = new { tipcl = range },
+            entryPoints = new { avalonia = new[] { "TipCL.Extensions.WallpaperFeature" } },
             platforms = new[] { platform ?? ExtensionPack.Platform }, capabilities = new[] { "ui.appearance" }
         });
         string path = Path.Combine(_home, Guid.NewGuid() + ".tipclx");
@@ -61,6 +62,10 @@ public sealed class ExtensionPackTests : IDisposable
         }
         Assert.False(Directory.Exists(Path.Combine(_home, "extensions")));
         Assert.True(new PluginStateStore(dirs.StateFile).Get(Id).Enabled);
+        File.WriteAllText(Path.Combine(_home, "mcp_server.json"), "{\"enabled\":true}");
+        var legacy = store.Status(ExtensionPacks.Mcp);
+        Assert.True(legacy.HasSavedData);
+        Assert.False(legacy.Active);
         Assert.Throws<ArgumentException>(() => store.Uninstall("unknown"));
     }
 

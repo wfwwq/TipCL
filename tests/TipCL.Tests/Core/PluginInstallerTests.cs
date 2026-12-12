@@ -182,8 +182,20 @@ public class PluginInstallerTests : IDisposable
     // ───────────────────────── 开发链接 / 卸载 ─────────────────────────
 
     [Fact]
+    public void DisabledDevToolsRejectsLinksButAllowsAnOrdinaryInstall()
+    {
+        using var none = ExtensionScope.Use();
+        string dir = PluginDir("t-off");
+        Assert.Throws<ValueError>(() => _installer.LinkDev(dir));
+        Assert.Throws<ValueError>(() => _installer.InstallPackage(dir, "dev", "", "", ""));
+        Assert.Null(_store.Get("t-off"));
+        Assert.Equal("t-off", _installer.InstallPackage(dir, "local", "", "", "").Id);
+    }
+
+    [Fact]
     public void LinkDev_RecordsPathWithoutCopying()
     {
+        using var packs = ExtensionScope.Use(typeof(TipCL.Core.Launcher.Ai.ModDevOps).Assembly);
         string dir = PluginDir("t-dev");
         _installer.LinkDev(dir);
         Assert.False(Directory.Exists(_dirs.PluginDir("t-dev")), "开发链接不该把目录复制进 plugins/");
@@ -224,7 +236,9 @@ public class PluginInstallerTests : IDisposable
     public void Uninstall_DevLink_KeepsDevFolder()
     {
         string dir = PluginDir("t-dev2");
-        _installer.LinkDev(dir);
+        using (ExtensionScope.Use(typeof(TipCL.Core.Launcher.Ai.ModDevOps).Assembly))
+            _installer.LinkDev(dir);
+        using var none = ExtensionScope.Use();
         _installer.Uninstall("t-dev2", deleteData: true);
         Assert.True(Directory.Exists(dir), "取消链接不该删开发文件夹");
         Assert.Null(_store.Get("t-dev2"));

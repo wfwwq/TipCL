@@ -38,12 +38,12 @@ public class Build13LaunchFreeGridTests
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
 		string before = Cells(LaunchZone.PackFit(d, 14, Fit), d);
-		Assert.False(LaunchZone.IsBaked(d));
-		List<ZoneItem> baked = LaunchZone.Bake(d, 14, Fit);
+		Assert.False(LaunchZoneEditing.IsBaked(d));
+		List<ZoneItem> baked = LaunchZoneEditing.Bake(d, 14, Fit);
 		Assert.True(baked.All((ZoneItem i) => i.HasPos));
 		Assert.Equal(before, Cells(LaunchZone.PackFit(baked, 14, Fit), baked));
 		// 原列表不被改(撤销栈靠整份替换)
-		Assert.False(LaunchZone.IsBaked(d));
+		Assert.False(LaunchZoneEditing.IsBaked(d));
 	}
 
 	[Fact]
@@ -51,7 +51,7 @@ public class Build13LaunchFreeGridTests
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
 		// 把快捷入口(c,2×1)拖到第 5 行右边:其它项原地不动,c 停在 (12,5),中间留空
-		List<ZoneItem> moved = LaunchZone.Place(d, "c", 12, 5, 2, 1, 14, Fit)!;
+		List<ZoneItem> moved = LaunchZoneEditing.Place(d, "c", 12, 5, 2, 1, 14, Fit)!;
 		ZonePack p = LaunchZone.PackFit(moved, 14, Fit);
 		Assert.Equal("hero@0,0,10x6 a@10,0,4x2 b@10,2,2x1 c@12,5,2x1", Cells(p, moved));
 		AssertNoOverlap(p);
@@ -62,7 +62,7 @@ public class Build13LaunchFreeGridTests
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
 		// b(2×1)放到 a(4×2)左上角:a 被推到 b 下面,永不叠放
-		List<ZoneItem> moved = LaunchZone.Place(d, "b", 10, 0, 2, 1, 14, Fit)!;
+		List<ZoneItem> moved = LaunchZoneEditing.Place(d, "b", 10, 0, 2, 1, 14, Fit)!;
 		ZonePack p = LaunchZone.PackFit(moved, 14, Fit);
 		Assert.Equal(10, p.Out["b"].X);
 		Assert.Equal(0, p.Out["b"].Y);
@@ -74,14 +74,14 @@ public class Build13LaunchFreeGridTests
 	public void ResizeIsClampedAndMapsToContentVariants()
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
-		List<ZoneItem> big = LaunchZone.Place(d, "b", 10, 2, 99, 3, 14, Fit)!;
+		List<ZoneItem> big = LaunchZoneEditing.Place(d, "b", 10, 2, 99, 3, 14, Fit)!;
 		ZoneItem b = big.First((ZoneItem i) => i.Id == "b");
 		Assert.Equal(14, b.W); // 最宽 = 整页列数,越过右边就整体往左挪
 		Assert.Equal(0, b.X);
 		Assert.Equal(3, b.H);
 		Assert.Equal(LaunchZone.Large, b.Size);
 		AssertNoOverlap(LaunchZone.PackFit(big, 14, Fit));
-		List<ZoneItem> tiny = LaunchZone.Place(d, "b", 10, 2, 0, 0, 14, Fit)!;
+		List<ZoneItem> tiny = LaunchZoneEditing.Place(d, "b", 10, 2, 0, 0, 14, Fit)!;
 		ZoneItem t = tiny.First((ZoneItem i) => i.Id == "b");
 		Assert.Equal(1, t.W);
 		Assert.Equal(1, t.H);
@@ -89,7 +89,7 @@ public class Build13LaunchFreeGridTests
 		Assert.Equal(LaunchZone.Medium, LaunchZone.EffFromDims(3, 2));
 		Assert.Equal(LaunchZone.Large, LaunchZone.EffFromDims(5, 4));
 		// 主区域最小 3×2
-		List<ZoneItem> h = LaunchZone.Place(d, "hero", 0, 0, 1, 1, 14, Fit)!;
+		List<ZoneItem> h = LaunchZoneEditing.Place(d, "hero", 0, 0, 1, 1, 14, Fit)!;
 		ZoneItem hero = h.First((ZoneItem i) => i.Id == "hero");
 		Assert.Equal(LaunchZone.HeroMinW, hero.W);
 		Assert.Equal(LaunchZone.HeroMinH, hero.H);
@@ -98,40 +98,40 @@ public class Build13LaunchFreeGridTests
 	[Fact]
 	public void JsonAndCodeRoundTripCoordsAndOldCodesStillImport()
 	{
-		List<ZoneItem> d = LaunchZone.Place(LaunchZone.Defaults(), "c", 3, 7, 3, 2, 14, Fit)!;
-		string json = LaunchZone.ToJson(d);
-		List<ZoneItem> back = LaunchZone.FromCodeOrJson(LaunchZone.ToCode(d))!;
-		Assert.Equal(json, LaunchZone.ToJson(back));
+		List<ZoneItem> d = LaunchZoneEditing.Place(LaunchZone.Defaults(), "c", 3, 7, 3, 2, 14, Fit)!;
+		string json = LaunchZoneEditing.ToJson(d);
+		List<ZoneItem> back = LaunchZoneEditing.FromCodeOrJson(LaunchZoneEditing.ToCode(d))!;
+		Assert.Equal(json, LaunchZoneEditing.ToJson(back));
 		ZoneItem c = back.First((ZoneItem i) => i.Id == "c");
 		Assert.Equal(3, c.X);
 		Assert.Equal(7, c.Y);
 		Assert.Equal(3, c.W);
 		Assert.Equal(2, c.H);
 		// 旧码(没有坐标)照样导入,排版和以前一样
-		List<ZoneItem> old = LaunchZone.FromCodeOrJson(LaunchZone.ToCode(LaunchZone.Defaults()))!;
-		Assert.False(LaunchZone.IsBaked(old));
+		List<ZoneItem> old = LaunchZoneEditing.FromCodeOrJson(LaunchZoneEditing.ToCode(LaunchZone.Defaults()))!;
+		Assert.False(LaunchZoneEditing.IsBaked(old));
 		// 坏坐标(缺一个)当没有
-		List<ZoneItem> bad = LaunchZone.FromJson("{\"kind\":\"tipcl-launch-zone\",\"version\":1,\"items\":[{\"id\":\"a\",\"type\":\"clock\",\"size\":\"s\",\"x\":1,\"y\":2,\"w\":2}]}")!;
+		List<ZoneItem> bad = LaunchZoneEditing.FromJson("{\"kind\":\"tipcl-launch-zone\",\"version\":1,\"items\":[{\"id\":\"a\",\"type\":\"clock\",\"size\":\"s\",\"x\":1,\"y\":2,\"w\":2}]}")!;
 		Assert.False(bad.First((ZoneItem i) => i.Id == "a").HasPos);
 	}
 
 	[Fact]
 	public void NarrowWindowClampsDisplayOnlyAndNeverOverlaps()
 	{
-		List<ZoneItem> d = LaunchZone.Bake(LaunchZone.Defaults(), 14, Fit);
-		string saved = LaunchZone.ToJson(d);
+		List<ZoneItem> d = LaunchZoneEditing.Bake(LaunchZone.Defaults(), 14, Fit);
+		string saved = LaunchZoneEditing.ToJson(d);
 		ZonePack narrow = LaunchZone.PackFit(d, 4, Fit);
 		Assert.Empty(narrow.Over);
 		Assert.All(narrow.Out.Values, (ZoneRect r) => Assert.True(r.X + r.W <= 4));
 		AssertNoOverlap(narrow);
-		Assert.Equal(saved, LaunchZone.ToJson(d));
+		Assert.Equal(saved, LaunchZoneEditing.ToJson(d));
 	}
 
 	[Fact]
 	public void CycleSizeStepsThroughPresetsInPlace()
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
-		List<ZoneItem> next = LaunchZone.CycleSize(d, "b", 14, Fit, null, out string? msg)!;
+		List<ZoneItem> next = LaunchZoneEditing.CycleSize(d, "b", 14, Fit, null, out string? msg)!;
 		Assert.Null(msg);
 		ZoneItem b = next.First((ZoneItem i) => i.Id == "b");
 		Assert.Equal(10, b.X);

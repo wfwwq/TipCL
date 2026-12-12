@@ -20,6 +20,9 @@ public partial class BackendApi
 		return PluginManager.Instance ?? PluginManager.StartGlobal(this);
 	}
 
+	/// <summary>扩展间只读协作：只返回本次运行中已启用的官方扩展所提供的能力。</summary>
+	public object extension_capabilities() => ExtensionPacks.Capabilities();
+
 	/// <summary>已安装插件列表（DESIGN §10 plugins_list）。</summary>
 	public object plugins_list()
 	{
@@ -62,6 +65,7 @@ public partial class BackendApi
 	{
 		string p = Py.S(path);
 		bool isDev = Py.Truthy(dev);
+		if (isDev) AdvancedExtensions.RequireDevTools();
 		PluginManager m = _pm();
 		string tid = StartTask((isDev ? I18nCore.Tr("链接开发插件") : I18nCore.Tr("安装本地插件")) + " " + System.IO.Path.GetFileName(p.TrimEnd('/', '\\')), (TaskContext ctx) => m.Market.InstallPackage(ctx, p, new PluginMarket.InstallOptions
 		{

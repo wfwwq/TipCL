@@ -18,5 +18,15 @@
   "capabilities": [
     "ui.layout",
     "ui.widgets"
-  ]
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.Extensions.LayoutFeature",
+      "TipCL.Extensions.LayoutPack"
+    ],
+    "wpf": [
+      "TipCL.Extensions.LayoutFeature",
+      "TipCL.Extensions.LayoutPack"
+    ]
+  }
 }

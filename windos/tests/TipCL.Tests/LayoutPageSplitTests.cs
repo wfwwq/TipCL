@@ -143,7 +143,7 @@ public class LayoutPageSplitTests
 	[InlineData("src/TipCL/Pages/InstallPage.cs", "LayoutPageId", "install", "name,loaders,options")]
 	[InlineData("src/TipCL/Pages/VersionManagePage.cs", "LayoutPageId", "version-manage", "folders,versions")]
 	[InlineData("src/TipCL/Pages/VersionManagePage.cs", "EmbeddedLayoutPageId", "version-manage:embedded", "folders,versions")]
-	[InlineData("src/TipCL/Pages/SettingsLayoutPage.cs", "LayoutViewPageId", "settings:layout", "appearance,shell,blocks,splits,widgets,profiles,json")]
+	[InlineData("../extensions/tipcl.layout/wpf/SettingsLayoutPage.cs", "LayoutViewPageId", "settings:layout", "appearance,shell,blocks,splits,widgets,profiles,json")]
 	public void SplitPagesUseRegisteredPageIdsAndDeclareTheirBlocks(string file, string constName, string pageId, string idsCsv)
 	{
 		string src = Src(file);

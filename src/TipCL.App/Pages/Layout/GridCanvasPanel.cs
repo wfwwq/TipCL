@@ -48,6 +48,8 @@ public interface ILayoutCanvasChild
 
 	/// <summary>编辑态是否处于"折叠"(只占标题栏高度;排版据此不参与行高下限)。</summary>
 	bool IsFolded { get; }
+
+	bool IsRaised => false;
 }
 
 // grid / canvas 两种画布的自绘 Panel(§4.A 的对策:"Canvas vs 自绘 Panel" → 用自绘 Panel + 相对坐标,
@@ -985,7 +987,7 @@ public sealed class GridCanvasPanel : Decorator
 			_lastArranged[id] = target;
 			// 浮起的块盖在其它块上面
 			// [v3] 编辑态悬停 / 选中的块也略微抬高:它的块名浮在卡片上沿外 14px,要盖住上一行的块
-			child.ZIndex = (_floating.ContainsKey(id) ? 1000 : ((child is LayoutCard raised && raised.IsRaised) ? 10 : 0));
+			child.ZIndex = (_floating.ContainsKey(id) ? 1000 : ((child is ILayoutCanvasChild raised && raised.IsRaised) ? 10 : 0));
 		}
 		return final;
 	}

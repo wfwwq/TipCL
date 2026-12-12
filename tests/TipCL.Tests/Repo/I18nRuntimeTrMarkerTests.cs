@@ -36,7 +36,7 @@ public class I18nRuntimeTrMarkerTests
 
     private static IEnumerable<string> SourceFiles(string root)
     {
-        foreach (string sub in new[] { Path.Combine("src", "TipCL.App"), Path.Combine("src", "TipCL.Core") })
+        foreach (string sub in new[] { Path.Combine("src", "TipCL.App"), Path.Combine("src", "TipCL.Core"), "shared", "extensions" })
         {
             string dir = Path.Combine(root, sub);
             if (!Directory.Exists(dir))
@@ -46,7 +46,7 @@ public class I18nRuntimeTrMarkerTests
             foreach (string f in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
             {
                 string rel = Path.GetRelativePath(root, f).Replace('\\', '/');
-                if (rel.Contains("/obj/") || rel.Contains("/bin/"))
+                if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.Contains("/wpf/"))
                 {
                     continue;
                 }

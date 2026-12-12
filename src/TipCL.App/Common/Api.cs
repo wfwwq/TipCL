@@ -1723,14 +1723,21 @@ public sealed class InProcessApi : IApi
         object source = Py.Or(extra.Get("source"), "Modrinth");
         object target = Py.Or(extra.Get("path"), name);
         string src = Py.Lower(Py.S(source));
-        prog.Log("整合包安装引擎:按声明的 Forge/Fabric 版本直装(不依赖残缺的 Maven 列表)");
+        string? member = extra.Get("client_member") as string;
+        if (string.IsNullOrEmpty(member)) prog.Log("整合包安装引擎:按声明的 Forge/Fabric 版本直装(不依赖残缺的 Maven 列表)");
         PyDict? res = null;
         if (src.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(target)))
         {
             string path = PPath.Norm(Py.Str(target));
             prog.Log("从本地文件安装: " + path);
-            prog.Log("实例: " + inst.name + "  路径: " + inst.path);
-            res = Modpack.InstallAuto(dm, path, inst, dm.on_progress, dm.cancel);
+            if (string.IsNullOrEmpty(member)) prog.Log("实例: " + inst.name + "  路径: " + inst.path);
+            res = Modpack.InstallAuto(dm, path, inst, dm.on_progress, dm.cancel,
+                version_name: string.IsNullOrEmpty(member) ? null! : name, clientMember: member);
+            if (Py.Eq(res.Get("source"), "full-client"))
+            {
+                prog.FinishMessage = FullClientArchive.Summary(res);
+                Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
+            }
         }
         else
         {

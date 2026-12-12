@@ -47,7 +47,7 @@ public sealed partial class PluginsPage
         host.Margin = new Thickness(26, 6, 26, 22);
         host.MaxWidth = 820;
         host.HorizontalAlignment = HorizontalAlignment.Left;
-        ShowSubView($"{p.DisplayName} · 设置", new ScrollViewer { Content = host, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        ShowSubView(string.Format(I18nCore.Tr("{0} · 设置"), p.DisplayName), new ScrollViewer { Content = host, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         FillAutoForm(p, host);
     }
 
@@ -64,15 +64,15 @@ public sealed partial class PluginsPage
         if (m == null)
         {
             host.Children.Add(U.Card(U.V(4,
-                U.Section("读不到扩展清单"),
-                U.Muted("扩展目录缺失或 tipcl-plugin.json 读不出来,没有可配置项。").Wrap())));
+                U.Section(I18nCore.Tr("读不到扩展清单")),
+                U.Muted(I18nCore.Tr("扩展目录缺失或 tipcl-plugin.json 读不出来,没有可配置项。")).Wrap())));
             return;
         }
 
         var values = (PluginRuntime.Host.StateStore.Get(p.Id)?.Config ?? new PyDict()).Copy();
         var defaults = m.ConfigDefaults();
         var rows = new List<FieldRow>();
-        var card = U.V(2, U.Section(I18nCore.Tr("配置"), "值保存在 plugins.json;插件运行时(Core 侧)读同一份"));
+        var card = U.V(2, U.Section(I18nCore.Tr("配置"), I18nCore.Tr("值保存在 plugins.json;扩展运行时(Core 侧)读同一份")));
         int shown = 0;
         foreach (var kv in m.Config)
         {
@@ -97,9 +97,9 @@ public sealed partial class PluginsPage
         if (secretKeys.Count > 0 || m.Credentials.Count > 0)
         {
             host.Children.Add(U.Card(U.V(2,
-                U.Section(I18nCore.Tr("凭据"), "API Key 之类"),
+                U.Section(I18nCore.Tr("凭据"), I18nCore.Tr("API Key 之类")),
                 U.Muted(I18nCore.Tr("凭据要交给插件宿主保管并只在插件进程里读取。Linux 第一阶段的宿主 API 还没有凭据接口,"
-                        + "这里不呈现输入框,也不会把密钥写进任何文件。")).Wrap())));
+                        + I18nCore.Tr("这里不呈现输入框,也不会把密钥写进任何文件。"))).Wrap())));
         }
 
         if (shown > 0)
@@ -184,12 +184,12 @@ public sealed partial class PluginsPage
                 if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
                     || (r.Type == "integer" && Math.Abs(d - Math.Round(d)) > 1e-9))
                 {
-                    ToastHost.Show(I18nCore.Tr("填写有误"), $"「{r.Label}」要填{(r.Type == "integer" ? "整数" : "数字")}", ToastKind.Warning);
+                    ToastHost.Show(I18nCore.Tr("填写有误"), string.Format(I18nCore.Tr("「{0}」要填{1}"), r.Label, (r.Type == "integer" ? I18nCore.Tr("整数") : I18nCore.Tr("数字"))), ToastKind.Warning);
                     return;
                 }
                 if ((r.Min.HasValue && d < r.Min.Value) || (r.Max.HasValue && d > r.Max.Value))
                 {
-                    ToastHost.Show(I18nCore.Tr("填写有误"), $"「{r.Label}」超出范围", ToastKind.Warning);
+                    ToastHost.Show(I18nCore.Tr("填写有误"), string.Format(I18nCore.Tr("「{0}」超出范围"), r.Label), ToastKind.Warning);
                     return;
                 }
                 changes.Add((r.Key, r.Type == "integer" ? (object)(long)Math.Round(d) : d));
@@ -222,7 +222,7 @@ public sealed partial class PluginsPage
             ToastHost.Show(I18nCore.Tr("保存失败"), ex.Message, ToastKind.Error);
             return;
         }
-        ToastHost.Show(I18nCore.Tr("已保存"), $"{changes.Count} 项设置", ToastKind.Success);
+        ToastHost.Show(I18nCore.Tr("已保存"), string.Format(I18nCore.Tr("{0} 项设置"), changes.Count), ToastKind.Success);
         ShowSettings(p);
     }
 

@@ -70,8 +70,11 @@ internal sealed class ScriptedApi : ToolRunner.IBackend
     }
 }
 
-public class AiAcctLayoutMpToolTableTests
+public class AiAcctLayoutMpToolTableTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(System.Reflection.Assembly.Load("TipCL.Layout"));
+    public void Dispose() => _extensions.Dispose();
+
     [Fact]
     public void SevenTools_AreInSchemaAndMeta_WithWindowsNames()
     {
@@ -407,8 +410,11 @@ public class AiAcctLayoutMpMultiplayerTests
 }
 
 [Collection("TipCL 真机交互回归")]
-public class AiAcctLayoutMpLayoutTests
+public class AiAcctLayoutMpLayoutTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(System.Reflection.Assembly.Load("TipCL.Layout"));
+    public void Dispose() => _extensions.Dispose();
+
     private static ToolRunner Runner(Action<PyDict?>? onPreview = null)
     {
         return new ToolRunner(new ScriptedApi())

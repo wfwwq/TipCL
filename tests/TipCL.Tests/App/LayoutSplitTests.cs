@@ -369,7 +369,7 @@ public class PageLayoutHostGeometryTests
 	public void DefaultGeometry_MatchLegacyColumns_AndSplitterSitsInGapColumn()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-default");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutHost host = VersionHost();
 			LayoutIt(host);
@@ -401,7 +401,7 @@ public class PageLayoutHostGeometryTests
 	public void StoredRatio_ChangesBothColumns_AndResetReturnsToLegacy()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-ratio");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 预置一条存储比例 0.5:可用宽 = 900 - 18 = 882 ⇒ 两栏各 441
 			Assert.True(SplitRatioStore.Write("version-manage", "nav", 0.5));
@@ -432,7 +432,7 @@ public class PageLayoutHostGeometryTests
 	public void SplitterDragCompleted_PersistsRatio_AndColumnsFollow()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-drag");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutHost host = VersionHost();
 			LayoutIt(host);
@@ -463,7 +463,7 @@ public class PageLayoutHostGeometryTests
 	public void ZeroDisplacementClick_DoesNotPersist()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-click");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 单击分隔条也会走一次 0 位移的拖拽:不该把页面随手切成比例模式(Windows :1017)
 			PageLayoutHost host = VersionHost();
@@ -481,7 +481,7 @@ public class PageLayoutHostGeometryTests
 	public void CollapsingLeft_TakesSplitterAndGapToZero_AndNeverWrites()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-collapse");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutHost host = VersionHost();
 			LayoutIt(host);
@@ -509,7 +509,7 @@ public class PageLayoutHostGeometryTests
 	public void CollapsedHost_RefusesReset()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-collapse-reset");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			Assert.True(SplitRatioStore.Write("version-manage", "nav", 0.5));
 			PageLayoutHost host = VersionHost();
@@ -525,7 +525,7 @@ public class PageLayoutHostGeometryTests
 	public void SettingsHost_DefaultGeometry_KeepsViewContentAt186()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-settings");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 还原 SettingsPage 的接线:左导航 168px + 18px 留白 + 视图(视图左移 18px 抵消)
 			var nav = new Border { Width = 156.0, Margin = new Thickness(12.0, 16.0, 0.0, 12.0) };
@@ -551,7 +551,7 @@ public class PageLayoutHostGeometryTests
 	public void AccountHost_AutoLeftColumn_UsesCardWidthPlusSiteGap()
 	{
 		using LayoutStoreDir dir = new LayoutStoreDir("host-account");
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// AccountPage 的现状:头像卡 Width=240,原来靠自己的 14px 右外边距留白;
 			// 接线后该 14px 由分隔条承担 ⇒ 列表起点仍是 x=254,左栏仍是 240

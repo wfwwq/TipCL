@@ -61,16 +61,13 @@ public class AiToolUnknownToolTests
         Assert.Equal("没有这个工具: x", ToolRunner.PayloadMessage("{\"ok\":false,\"error\":\"unknown_tool\",\"message\":\"没有这个工具: x\"}"));
     }
 
-    /// <summary>MCP 名字在路由阶段失败(Mcp.RouteCall 抛错)→ 异常路径:FAILED,但不是 schema-miss。</summary>
     [Fact]
-    public async Task McpRoutingFailure_IsNotASchemaMiss()
+    public async Task LegacyMcpCommandsAreNotRegistered()
     {
         var call = new ToolCall("u2", "mcp_probe_not_connected", new PyDict());
         string text = await Runner().RunAsync(call);
-
         Assert.Equal(ToolCallStatus.FAILED, call.status);
-        Assert.Equal("", call.code);
-        Assert.False(ToolRunner.IsUnknownTool(call), "MCP 路由失败不是「模型叫了没下发的工具」");
+        Assert.True(ToolRunner.IsUnknownTool(call));
         Assert.Contains("mcp_probe_not_connected", text);
     }
 

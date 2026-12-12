@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TipCL.Core.Launcher;
 
 namespace TipCL.Services;
 
@@ -45,6 +46,10 @@ public static class FileKinds
 
 			public int Files;
 
+			public IReadOnlyList<FullClientArchive.Choice> Clients = Array.Empty<FullClientArchive.Choice>();
+
+			public string Error = "";
+
 			public string Path = "";
 		}
 
@@ -81,6 +86,18 @@ public static class FileKinds
 			if (!flag && !File.Exists(path))
 			{
 				return null;
+			}
+			if (!flag)
+			{
+				try
+				{
+					var clients = FullClientArchive.Probe(path);
+					if (clients.Count > 0)
+						return new Info { Kind = "full-client", Format = FullClientArchive.Title, Path = path,
+							Name = Path.GetFileNameWithoutExtension(path), McVersion = clients[0].Minecraft, Clients = clients };
+				}
+				catch (ModpackError ex) { return new Info { Kind = "full-client", Format = FullClientArchive.Title, Error = ex.Message }; }
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return null; }
 			}
 			List<string> list = EntryNames(path);
 			if (list == null)

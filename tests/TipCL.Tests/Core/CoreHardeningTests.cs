@@ -122,6 +122,7 @@ public class CoreHardeningTests
         string? before = LayoutStoreV2.DirOverride;
         try
         {
+            using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
             LayoutStoreV2.DirOverride = dir;
             string v2 = LayoutStoreV2.FilePath;
             Assert.StartsWith(dir, v2, StringComparison.OrdinalIgnoreCase);

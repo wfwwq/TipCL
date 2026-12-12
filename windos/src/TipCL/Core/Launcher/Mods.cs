@@ -616,6 +616,8 @@ public static class Mods
 
 	public static string DetectLoader(Instance instance)
 	{
+		if (instance.Meta()["modpack"] is PyDict pack && Py.Eq(pack["source"], "full-client")
+			&& pack["loader"] is string loader && loader.Length > 0) return loader;
 		foreach (string item in instance.InstalledIds())
 		{
 			string text = Py.Lower(item);

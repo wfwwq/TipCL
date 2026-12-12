@@ -569,8 +569,15 @@ public static class Modpack
 		return null;
 	}
 
-	public static PyDict InstallAuto(DownloadManager dm, object source, Instance instance, Action<string, long, long> on_progress = null, Func<bool> cancel = null, bool force = false, string java = null, bool isolate = false, object version_name = null)
+	public static PyDict InstallAuto(DownloadManager dm, object source, Instance instance, Action<string, long, long> on_progress = null, Func<bool> cancel = null, bool force = false, string java = null, bool isolate = false, object version_name = null, string? clientMember = null)
 	{
+		string path = Py.Str(source);
+		if (!HttpRe.IsMatch(path) && LocalFs.IsFile(PPath.Norm(path)))
+		{
+			PyDict? client = FullClientArchive.TryImport(PPath.Norm(path), clientMember, version_name, on_progress, cancel);
+			if (client != null) return client;
+		}
+		else if (!string.IsNullOrEmpty(clientMember)) throw new ModpackError(FullClientArchive.Changed);
 		return _install_auto(dm, source, instance, on_progress, cancel, force, java, isolate, version_name, 0);
 	}
 

@@ -103,6 +103,7 @@ public static class LayoutTools
 	/// <summary>分发(由 ExtraTools.Run 调用)。</summary>
 	public static string Run(string name, PyDict args)
 	{
+		if (!Handles(name) || !OptionalTools.Available(name)) return "布局扩展未启用";
 		return (name == GetName) ? Get() : Apply(args);
 	}
 

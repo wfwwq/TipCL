@@ -153,7 +153,7 @@ public static class PluginTools
 		{
 			throw new PluginRpcException("invalid_params", "工具名只能用字母、数字、_ 和 -（最多 64 位）：" + e.Name);
 		}
-		if (e.Name.StartsWith("mcp_", StringComparison.Ordinal) || BuiltinNames().Contains(e.Name))
+		if (OptionalTools.Owner(e.Name).Length != 0 || e.Name.StartsWith("mcp_", StringComparison.Ordinal) || BuiltinNames().Contains(e.Name))
 		{
 			throw new PluginRpcException("conflict", "工具名和 TipCL 内置工具冲突：" + e.Name);
 		}

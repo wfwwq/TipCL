@@ -178,7 +178,7 @@ public static class PluginSettingsCard
         });
         var mirrorAdd = U.Btn(I18nCore.Tr("添加自定义镜像"), BtnKind.Soft, async delegate
         {
-            var nameBox = U.Input("我的镜像");
+            var nameBox = U.Input(I18nCore.Tr("我的镜像"));
             var rawBox = U.Input("https://example.com/https://raw.githubusercontent.com");
             var dlBox = U.Input("https://example.com/https://github.com");
             var body = U.V(8,
@@ -191,7 +191,7 @@ public static class PluginSettingsCard
             string dlPrefix = dlBox.Text!.Trim().TrimEnd('/');
             if (name.Length == 0 || !rawPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || !dlPrefix.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                ToastHost.Show("填得不对", I18nCore.Tr("名称必填；两个前缀都要以 https:// 开头"), ToastKind.Warning);
+                ToastHost.Show(I18nCore.Tr("填得不对"), I18nCore.Tr("名称必填；两个前缀都要以 https:// 开头"), ToastKind.Warning);
                 return;
             }
             int maxPriority = mirrors.Count > 0 ? mirrors.Max(m => m.Priority) : 0;
@@ -213,7 +213,7 @@ public static class PluginSettingsCard
         {
             if (syncing) return;
             bool on = unverified.IsChecked == true;
-            if (on && !await Dlg.Confirm(I18nCore.Tr("允许安装未审核插件？"), "未审核的插件没人检查过来源和代码。插件拥有完整的电脑权限，只安装你信任的作者发布的插件。"))
+            if (on && !await Dlg.Confirm(I18nCore.Tr("允许安装未审核插件？"), I18nCore.Tr("未审核的扩展没人检查过来源和代码。扩展拥有完整的电脑权限，只安装你信任的作者发布的扩展。")))
             {
                 syncing = true;
                 unverified.IsChecked = false;
@@ -243,7 +243,7 @@ public static class PluginSettingsCard
             U.Field(I18nCore.Tr("插件市场地址"), U.H(10, edit, summary.VCenter()), I18nCore.Tr("填写插件市场的索引地址，可以填多个")),
             U.Field("", U.V(6,
                 U.Txt(I18nCore.Tr("加速镜像"), 13, bold: true),
-                U.Small("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。").Mk(0, 0, 0, 0),
+                U.Small(I18nCore.Tr("开关与顺序即优先级：排在前面的先尝试，全部失败才报错。")).Mk(0, 0, 0, 0),
                 mirrorHost,
                 U.H(6, mirrorAdd, mirrorReset))),
             U.Field(I18nCore.Tr("允许安装未审核插件"), unverified, I18nCore.Tr("关着时，市场里未审核的插件要先打开这里才能安装")),
@@ -255,7 +255,7 @@ public static class PluginSettingsCard
 
         void Sync()
         {
-            summary.Text = (indexes.Count == 0) ? I18nCore.Tr("还没有填写") : ((indexes.Count == 1) ? indexes[0] : $"{indexes.Count} 个市场");
+            summary.Text = (indexes.Count == 0) ? I18nCore.Tr("还没有填写") : ((indexes.Count == 1) ? indexes[0] : string.Format(I18nCore.Tr("{0} 个市场"), indexes.Count));
             if (indexes.Count > 0) ToolTip.SetTip(summary, string.Join("\n", indexes));
         }
     }
@@ -271,11 +271,11 @@ public static class PluginSettingsCard
         var clean = Clean(raw);
         if (clean.Count != raw.Count)
         {
-            ToastHost.Show("填得不对", I18nCore.Tr("地址要以 http:// 或 https:// 开头"), ToastKind.Warning);
+            ToastHost.Show(I18nCore.Tr("填得不对"), I18nCore.Tr("地址要以 http:// 或 https:// 开头"), ToastKind.Warning);
             return null;
         }
         Save(PluginMarket.SettingIndexes, clean.Cast<object>().ToList());
-        ToastHost.Show(I18nCore.Tr("已保存"), $"{clean.Count} 个市场地址", ToastKind.Success);
+        ToastHost.Show(I18nCore.Tr("已保存"), string.Format(I18nCore.Tr("{0} 个市场地址"), clean.Count), ToastKind.Success);
         return clean;
     }
 }

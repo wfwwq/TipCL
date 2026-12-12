@@ -26,8 +26,11 @@ public class LayoutBlockHostTests
 {
 	private readonly string _tmp = Path.Combine(Path.GetTempPath(), "tipcl_l1host_tests_" + Guid.NewGuid().ToString("N"));
 
+	private global::System.IDisposable? _pack;
+
 	private void UseDir()
 	{
+		_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 		LayoutStoreV2.DirOverride = _tmp;
 		LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge();   // 与 App.OnStartup 同装配:v1 走 PageLayoutStore 语义
 		PageLayoutStore.DirOverride = _tmp;
@@ -37,6 +40,7 @@ public class LayoutBlockHostTests
 
 	private void Release()
 	{
+		_pack?.Dispose();
 		LayoutStoreV2.DirOverride = null;
 		LayoutStoreV2.V1Bridge = null;
 		PageLayoutStore.DirOverride = null;

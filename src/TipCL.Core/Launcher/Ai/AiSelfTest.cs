@@ -196,15 +196,14 @@ public static class AiSelfTest
         }) != null);
         // 13. AI-engine-mcp:工具并行调度 / 前后钩子 / 规则按参数匹配 / 本机 MCP Server 协议面
         await AiSelfTestEngineMcp.VerifyAsync((name, ok) => Check(name, ok)).ConfigureAwait(false);
-            await AiSelfTestModDev.VerifyAsync((name, ok) => Check(name, ok)).ConfigureAwait(false); // AI2-moddev-mcp
+        if (DeveloperTools.Current is { } dev)
+            await dev.SelfCheckAsync((name, ok) => Check(name, ok)).ConfigureAwait(false);
         try { System.IO.Directory.Delete(Hooks.HOOKS_DIR!, true); } catch (Exception) { }
         Hooks.HOOKS_DIR = savedHooksDir;
         // 14. AI-new-features:升级 / 预检 / 服务器 / 光影推荐 / 诊断报告(纯逻辑)
         NewFeaturesSelfTest.Verify(Check);
         // 15. AI2-modpack:整合包导出 / 分发许可 / 一句话造包 / 批量安装(纯逻辑)
         ModpackSelfTest.Verify(Check);
-        // 15. AI2-content:数据包 / 资源包 / KubeJS(格式对照、单复数目录、危险用法拦截,纯逻辑,见 ContentTools.SelfCheck)
-        ContentTools.SelfCheck((name, ok) => Check(name, ok));
 
         return result;
     }
@@ -320,23 +319,7 @@ public static class AiSelfTest
             check("产物:可回读(" + Artifacts.ReadArtifact(artifactName, 1L, 1L) + ")", Artifacts.ReadArtifact(artifactName, 1L, 1L).Contains("第 2-2/3 行"));
             check("产物:路径穿越被拒", Artifacts.ReadArtifact("a:b.txt") == "无效的 artifact 名");
 
-            // MCP 配置与路由
-            List<PyDict> servers = Mcp.ServerConfigs(PyDict.Of("ai_mcp_servers", new List<object>
-            {
-                PyDict.Of("name", "files", "command", "npx"),
-                PyDict.Of("name", "非法 名字", "command", "x"),
-            }));
-            check("MCP:配置解析过滤非法项", servers.Count == 1 && Py.S(servers[0]["name"]) == "files");
-            check("MCP:工具名识别", Mcp.IsMcpTool("mcp_files_read") && !Mcp.IsMcpTool("list_mods"));
-            try
-            {
-                Mcp.RouteCall(new List<McpClient>(), "mcp_files_read", new PyDict());
-                check("MCP:未知 server 报错", false);
-            }
-            catch (McpError)
-            {
-                check("MCP:未知 server 报错", true);
-            }
+            check("无外部进程命令", !Tools.Names().Any(n => n.StartsWith("mcp_", StringComparison.Ordinal)));
 
             // 新工具已进表
             check("新工具已进表", Tools.Names().Contains("read_artifact") && Tools.Names().Contains("dispatch_subagent"));

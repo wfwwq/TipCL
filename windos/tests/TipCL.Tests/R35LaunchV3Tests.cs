@@ -149,7 +149,7 @@ public class R35LaunchV3Tests
 	public void DragToTopLeftPutsItemFirst()
 	{
 		List<ZoneItem> d = LaunchZone.Defaults();
-		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", 40.0, 48.0, 14, LaunchZone.MaxFitRows, 6, out ZoneRect r);
+		List<ZoneItem>? order = LaunchZoneEditing.BestOrder(d, "c", 40.0, 48.0, 14, LaunchZone.MaxFitRows, 6, out ZoneRect r);
 		Assert.NotNull(order);
 		Assert.Equal("c", order![0].Id);
 		Assert.Equal(0, r.X);
@@ -163,8 +163,8 @@ public class R35LaunchV3Tests
 		// 默认版式里「快捷入口」在右边那 4 列的第三行(R36/AI6 起主区域占左边 10 列 × 4 行)
 		double cx = LaunchZone.Px(12) + LaunchZone.SpanW(2) / 2.0;
 		double cy = LaunchZone.Py(2) + LaunchZone.SpanH(1) / 2.0;
-		List<ZoneItem>? order = LaunchZone.BestOrder(d, "c", cx, cy, 14, LaunchZone.MaxFitRows, 6, out ZoneRect _);
-		Assert.True(LaunchZone.SameOrder(order!, d));
+		List<ZoneItem>? order = LaunchZoneEditing.BestOrder(d, "c", cx, cy, 14, LaunchZone.MaxFitRows, 6, out ZoneRect _);
+		Assert.True(LaunchZoneEditing.SameOrder(order!, d));
 	}
 
 	// ————— 点尺寸标签切换 —————
@@ -173,9 +173,9 @@ public class R35LaunchV3Tests
 	public void SizeTagCyclesThroughAllowedSizes()
 	{
 		List<ZoneItem> items = new List<ZoneItem> { I("a", "play", "m") };
-		Assert.Equal("l", LaunchZone.NextSize(items, "a", 4, 4, null, out string _));
+		Assert.Equal("l", LaunchZoneEditing.NextSize(items, "a", 4, 4, null, out string _));
 		items[0].Size = "l";
-		Assert.Equal("s", LaunchZone.NextSize(items, "a", 4, 4, null, out string _));
+		Assert.Equal("s", LaunchZoneEditing.NextSize(items, "a", 4, 4, null, out string _));
 	}
 
 	[Fact]
@@ -183,14 +183,14 @@ public class R35LaunchV3Tests
 	{
 		// 窄窗口下 l 按 m 摆:从 m 点一下应跳到 s,而不是「看起来没变」的 l
 		List<ZoneItem> items = new List<ZoneItem> { I("a", "play", "m") };
-		Assert.Equal("s", LaunchZone.NextSize(items, "a", 2, 4, null, out string _));
+		Assert.Equal("s", LaunchZoneEditing.NextSize(items, "a", 2, 4, null, out string _));
 	}
 
 	[Fact]
 	public void SizeTagRefusesWhenItWouldPushSomethingOut()
 	{
 		List<ZoneItem> items = new List<ZoneItem> { I("a", "play", "l"), I("b", "short", "m"), I("c", "note", "m") };
-		Assert.Null(LaunchZone.NextSize(items, "b", 4, 4, null, out string? msg));
+		Assert.Null(LaunchZoneEditing.NextSize(items, "b", 4, 4, null, out string? msg));
 		Assert.Equal("nofit:4×2", msg);
 	}
 
@@ -198,7 +198,7 @@ public class R35LaunchV3Tests
 	public void SingleSizeWidgetsSayTheyHaveOneSize()
 	{
 		List<ZoneItem> items = new List<ZoneItem> { new ZoneItem { Id = "a", Type = "ref", Ref = "custom:x", Size = "s" } };
-		Assert.Null(LaunchZone.NextSize(items, "a", 4, 4, (string _) => "button", out string? msg));
+		Assert.Null(LaunchZoneEditing.NextSize(items, "a", 4, 4, (string _) => "button", out string? msg));
 		Assert.Equal("one", msg);
 	}
 
@@ -218,14 +218,14 @@ public class R35LaunchV3Tests
 	[Fact]
 	public void LegacyDefaultOnlyNewsGivesMockupDefaults()
 	{
-		List<ZoneItem> z = LaunchZone.FromLegacy(new[]
+		List<ZoneItem> z = LaunchZoneEditing.FromLegacy(new[]
 		{
 			new KeyValuePair<string, bool>("news", false),
 			new KeyValuePair<string, bool>("tasks", true),
 			new KeyValuePair<string, bool>("log", true)
 		}, null);
 		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
-		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", LaunchZone.FromLegacy(null, null).Select((ZoneItem i) => i.Type + ":" + i.Size)));
+		Assert.Equal("hero:hf play:l server:s short:s", string.Join(" ", LaunchZoneEditing.FromLegacy(null, null).Select((ZoneItem i) => i.Type + ":" + i.Size)));
 	}
 
 	[Fact]
@@ -241,7 +241,7 @@ public class R35LaunchV3Tests
 			new KeyValuePair<string, bool>("log", false),
 			new KeyValuePair<string, bool>("custom:w-1", false)
 		};
-		List<ZoneItem> z = LaunchZone.FromLegacy(legacy, (string id) => (id == "custom:w-1") ? "playtime" : null);
+		List<ZoneItem> z = LaunchZoneEditing.FromLegacy(legacy, (string id) => (id == "custom:w-1") ? "playtime" : null);
 		Assert.Equal("hero:hf play:l tasks:s note:s log:s ref:s", string.Join(" ", z.Select((ZoneItem i) => i.Type + ":" + i.Size)));
 		Assert.Equal("custom:w-1", z[5].Ref);
 		Assert.Null(z.First((ZoneItem i) => i.Type == "note").Text);
@@ -253,7 +253,7 @@ public class R35LaunchV3Tests
 	[Fact]
 	public void LegacyHiddenBlocksStayOut()
 	{
-		List<ZoneItem> z = LaunchZone.FromLegacy(new[]
+		List<ZoneItem> z = LaunchZoneEditing.FromLegacy(new[]
 		{
 			new KeyValuePair<string, bool>("tasks", false),
 			new KeyValuePair<string, bool>("playtime", true),
@@ -274,12 +274,12 @@ public class R35LaunchV3Tests
 			new ZoneItem { Id = "b", Type = "note", Size = "m", Text = "周六联机\n带光影" },
 			new ZoneItem { Id = "c", Type = "ref", Ref = "custom:w-9", Size = "s" }
 		};
-		string json = LaunchZone.ToJson(z);
+		string json = LaunchZoneEditing.ToJson(z);
 		Assert.Contains("\"kind\":\"tipcl-launch-zone\"", json);
-		List<ZoneItem>? back = LaunchZone.FromJson(json);
+		List<ZoneItem>? back = LaunchZoneEditing.FromJson(json);
 		Assert.NotNull(back);
-		Assert.Equal(json, LaunchZone.ToJson(back!));
-		Assert.Equal(json, LaunchZone.ToJson(LaunchZone.FromCodeOrJson(LaunchZone.ToCode(z))!));
+		Assert.Equal(json, LaunchZoneEditing.ToJson(back!));
+		Assert.Equal(json, LaunchZoneEditing.ToJson(LaunchZoneEditing.FromCodeOrJson(LaunchZoneEditing.ToCode(z))!));
 	}
 
 	[Theory]
@@ -289,13 +289,13 @@ public class R35LaunchV3Tests
 	[InlineData("TCLZ1:@@@")]
 	public void BadInputIsRejected(string text)
 	{
-		Assert.Null(LaunchZone.FromCodeOrJson(text));
+		Assert.Null(LaunchZoneEditing.FromCodeOrJson(text));
 	}
 
 	[Fact]
 	public void UnknownTypesAreDroppedAndIdsMadeUnique()
 	{
-		List<ZoneItem>? z = LaunchZone.FromJson("{\"kind\":\"tipcl-launch-zone\",\"items\":[{\"id\":\"a\",\"type\":\"play\",\"size\":\"l\"},{\"id\":\"a\",\"type\":\"note\",\"size\":\"q\"},{\"id\":\"x\",\"type\":\"canvas\"},{\"id\":\"r\",\"type\":\"ref\"}]}");
+		List<ZoneItem>? z = LaunchZoneEditing.FromJson("{\"kind\":\"tipcl-launch-zone\",\"items\":[{\"id\":\"a\",\"type\":\"play\",\"size\":\"l\"},{\"id\":\"a\",\"type\":\"note\",\"size\":\"q\"},{\"id\":\"x\",\"type\":\"canvas\"},{\"id\":\"r\",\"type\":\"ref\"}]}");
 		Assert.NotNull(z);
 		// R36/AI6:旧存档里没有主区域,读进来补到队首(不认识的 canvas 仍然丢掉)
 		Assert.Equal("hero:hf play:l note:s", string.Join(" ", z!.Select((ZoneItem i) => i.Type + ":" + i.Size)));
@@ -394,7 +394,7 @@ public class R35LaunchV3Tests
 	{
 		// R36/AI6 改语义:去掉「主区域固定,不能拖动、隐藏或缩放」与「点「添加」放进右侧组件区,放满了会提示」,
 		// 换成「整页都能放」的说法;「组件区放满了」这条硬失败文案必须消失
-		string z = Src("src/TipCL/Pages/LaunchPage.Zone.cs");
+		string z = Src("src/TipCL/Pages/LaunchPage.Zone.cs") + Src("extensions/tipcl.layout/wpf/LaunchZoneEditor.cs");
 		if (z.Length == 0)
 		{
 			return;
@@ -412,7 +412,7 @@ public class R35LaunchV3Tests
 	[Fact]
 	public void OnlyTwoRadiiAndFiveFontSizesInZone()
 	{
-		string z = Src("src/TipCL/Pages/LaunchPage.Zone.cs");
+		string z = Src("src/TipCL/Pages/LaunchPage.Zone.cs") + Src("extensions/tipcl.layout/wpf/LaunchZoneEditor.cs");
 		if (z.Length == 0)
 		{
 			return;

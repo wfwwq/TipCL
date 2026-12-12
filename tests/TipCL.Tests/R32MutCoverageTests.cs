@@ -60,8 +60,11 @@ public class R32MutCoverageTests
 	{
 		public string Dir { get; } = Path.Combine(Path.GetTempPath(), "tipcl_mutfix_" + Guid.NewGuid().ToString("N"));
 
+		private global::System.IDisposable? _pack;
+
 		public Store()
 		{
+			_pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
 			Directory.CreateDirectory(Dir);
 			LayoutStoreV2.DirOverride = Dir;
 			LayoutStoreV2.V1Bridge = new LinuxV1Bridge();
@@ -78,6 +81,7 @@ public class R32MutCoverageTests
 
 		public void Dispose()
 		{
+			_pack?.Dispose();
 			LayoutStoreV2.DirOverride = null;
 			LayoutStoreV2.V1Bridge = null;
 			PageLayoutStore.DirOverride = null;
@@ -287,7 +291,7 @@ public class R32MutCoverageTests
 	[Fact]
 	public void AppFrameworkInitialization_RegistersWidgetRegistry_OnTheProductionStartupMethod()
 	{
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			Application? current = Application.Current;
 			Assert.True(current is TipCL.App.App,
@@ -383,7 +387,7 @@ public class R32MutCoverageTests
 	public void RegisteredContentFactory_IsRenderedInsideTheEditor_ForACustomBlock()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			const string BlockId = "custom:mfc-probe";
 			const string Marker = "MUTFIX-PROBE-CONTENT-7a3f";
@@ -462,7 +466,7 @@ public class R32MutCoverageTests
 	public void ResizingBlockHeightBelowMinimum_ClampsToExactly56Px()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 块放在第 2 行:下面那条边的中点离窗口顶部还有余量,往上拖 200px 仍在窗口内。
 			PageLayoutV2 page = GridPage(12, ("a", 0, 1, 6, 1), ("b", 0, 3, 6, 1));
@@ -494,7 +498,7 @@ public class R32MutCoverageTests
 	public void ShrinkingBlockWidthBelowMinimum_ClampsToExactlyTwoColumns()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 2, 1), ("b", 6, 0, 4, 1));
 			using Host host = new Host("mfc:mincols", page, Spec("a", "块甲"), Spec("b", "块乙"));
@@ -524,7 +528,7 @@ public class R32MutCoverageTests
 	public void EnteringEditMode_WidensLegacySingleColumnBlockToTwoColumns()
 	{
 		using Store store = new Store();
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			// 旧存档里的现场:块 a 只有 1 列宽(文字竖排),块 b 正常 4 列。
 			PageLayoutV2 page = GridPage(12, ("a", 0, 0, 1, 1), ("b", 5, 0, 4, 1));
@@ -552,7 +556,7 @@ public class R32MutCoverageTests
 	[Fact]
 	public void NoteWidgetBody_UsesTheCaptionFontToken()
 	{
-		TestApp.Run(() =>
+		TestApp.RunWithLayout(() =>
 		{
 			const string Body = "MUTFIX-NOTE-BODY-58c1";
 			WidgetDef widget = new WidgetDef

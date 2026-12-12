@@ -10,13 +10,17 @@ using System.Text.Json;
 using System.Threading;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Sync;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests;
 
 /// <summary>用一个假的手机端（按手机启动器存档互传协议实现）跑一遍：握手 → 对比 → 推送 → 拉取 → 冲突判定。</summary>
-public class PhoneLinkTests
+public class PhoneLinkTests : IDisposable
 {
+    private readonly IDisposable _extensions = ExtensionScope.Use(typeof(PhoneClient).Assembly);
+    public void Dispose() => _extensions.Dispose();
+
 	/// <summary>模拟手机端 HTTP 服务:世界放在 Dir/global 下。</summary>
 	/// <remarks>
 	/// 用裸 <see cref="TcpListener"/> 手写最小 HTTP/1.1 服务端,不用 <c>HttpListener</c>:
@@ -366,7 +370,7 @@ public class PhoneLinkTests
 	}
 
 	[Fact]
-	public void FullFlow()
+	public async System.Threading.Tasks.Task FullFlow()
 	{
 		using TestHome home = new TestHome();
 		using FakePhone phone = new FakePhone(Path.Combine(home.Dir, "phone"));
@@ -381,6 +385,14 @@ public class PhoneLinkTests
 			Assert.Equal(1, info.Protocol);
 			Assert.Equal(phone.Token, PhoneLink.LastToken);
 			Assert.Equal(2, PhoneLink.Roots().Count);
+			Assert.True(ExtraTools.Handles("phone_sync"));
+			var denied = new PhoneAssistant(() => System.Threading.Tasks.Task.FromResult(false));
+			Assert.Equal("permission_denied", await denied.ReadAsync(default));
+			var allowed = new PhoneAssistant(() => System.Threading.Tasks.Task.FromResult(true));
+			string summary = await allowed.ReadAsync(default);
+			Assert.Contains("个存档", summary);
+			Assert.DoesNotContain("Test Phone", summary);
+			Assert.DoesNotContain(phone.Token, summary);
 
 			SaveSync.Target t = SaveSync.FindTarget("", "");
 			Assert.NotNull(t);

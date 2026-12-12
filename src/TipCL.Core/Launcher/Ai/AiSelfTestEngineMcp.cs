@@ -63,15 +63,10 @@ internal static class AiSelfTestEngineMcp
             check("规则:删除类无限定 allow 不生效",
                 PermissionRules.Pick(new List<object?> { PyDict.Of("tool", "delete_mod", "behavior", "allow") }, "delete_mod", PyDict.Of("filename", "a.jar"), "", "delete") == "");
 
-            // 本机 MCP Server 协议面
-            string init = McpServer.Dispatch("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}") ?? "";
-            check("MCP Server:initialize 协议版本", init.Contains(McpServer.ProtocolVersion, StringComparison.Ordinal));
-            string list = McpServer.Dispatch("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}") ?? "";
-            check("MCP Server:tools/list 动态读工具表", list.Contains("\"list_mods\"", StringComparison.Ordinal) && !list.Contains("\"ask_user\"", StringComparison.Ordinal));
         }
         catch (Exception ex)
         {
-            check("引擎/MCP 自检异常:" + Py.ExcStr(ex), false);
+            check("引擎自检异常:" + Py.ExcStr(ex), false);
         }
     }
 }

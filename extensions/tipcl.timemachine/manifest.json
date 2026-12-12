@@ -19,5 +19,15 @@
     "saves.read",
     "saves.write",
     "companion"
-  ]
+  ],
+  "entryPoints": {
+    "avalonia": [
+      "TipCL.Extensions.TimeMachineFeature",
+      "TipCL.Extensions.TimeMachineUi"
+    ],
+    "wpf": [
+      "TipCL.Extensions.TimeMachineFeature",
+      "TipCL.Extensions.TimeMachineUi"
+    ]
+  }
 }

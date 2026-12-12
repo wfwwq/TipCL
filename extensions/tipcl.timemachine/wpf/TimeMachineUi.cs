@@ -59,12 +59,6 @@ internal sealed class TimeMachineUi : ITimeMachineUi
 				IsChecked = mode == current,
 				ToolTip = TmModeTip(mode)
 			};
-			if (mode == SourcePreference.Companion)
-			{
-				// WPF 版启动时不注入伴生模组，「精确记录」拿不到日志：先置灰（ToolTip 说明原因）
-				b.IsEnabled = false;
-				ToolTipService.SetShowOnDisabled(b, true);
-			}
 			SourcePreference m = mode;
 			b.Click += delegate
 			{
@@ -122,7 +116,7 @@ internal sealed class TimeMachineUi : ITimeMachineUi
 		return mode switch
 		{
 			SourcePreference.Snapshot => I18n.L("自动识别：退出后对比快照，自动把改动聚类成「操作」"),
-			SourcePreference.Companion => I18n.L("精确记录：需要 Fabric 伴生模组逐条记录改动；Windows 版暂未支持"),
+			SourcePreference.Companion => I18n.L("精确记录：请在对应游戏目录的 mods 中自行安装适用于 Fabric 1.21.1 的 TipCL Companion。没有可用日志时使用快照。"),
 			_ => I18n.L("自动：有伴生模组日志时用精确记录，否则用自动识别（推荐）"),
 		};
 	}

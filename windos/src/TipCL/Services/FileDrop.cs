@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using TipCL.Models;
+using TipCL.Core.Launcher;
 using TipCL.Pages;
 
 namespace TipCL.Services;
@@ -193,19 +194,33 @@ public static class FileDrop
 			AppServices.Toast(I18n.L("这不是整合包"), Path.GetFileName(path), ToastKind.Warning);
 			return;
 		}
-		TextBox name = Ui.Input(I18n.L("新版本名称"), SuggestName(info));
-		SPanel body = Ui.V(8.0, Ui.Txt(string.IsNullOrEmpty(info.Name) ? Path.GetFileName(path) : info.Name, 14.0, bold: true).Wrap(), Ui.Muted(info.Format).Wrap(), Ui.Small(string.Join(" · ", new string[3]
+		if (info.Error.Length > 0) { await Dlg.Alert(FullClientArchive.Title, info.Error); return; }
+		bool client = info.Clients.Count > 0;
+		string suggested = client ? FullClientArchive.SuggestName(info.Name) : SuggestName(info);
+		TextBox name = Ui.Input(client ? FullClientArchive.Text("新实例名", "New instance") : I18n.L("新版本名称"), suggested);
+		ComboBox? picker = null;
+		if (client)
+		{
+			picker = Ui.Combo(info.Clients.Select(c => c.Label), width: 330);
+		}
+		SPanel body = client ? Ui.V(8.0, Ui.Small(path).Wrap(),
+			Ui.Field(I18n.L("版本"), picker!, null, 92.0),
+			Ui.Field(FullClientArchive.Text("新实例名", "New instance"), name, null, 92.0),
+			Ui.Txt(FullClientArchive.Warning).Wrap())
+			: Ui.V(8.0, Ui.Txt(string.IsNullOrEmpty(info.Name) ? Path.GetFileName(path) : info.Name, 14.0, bold: true).Wrap(), Ui.Muted(info.Format).Wrap(), Ui.Small(string.Join(" · ", new string[3]
 		{
 			string.IsNullOrEmpty(info.McVersion) ? "" : ("Minecraft " + info.McVersion),
 			FileKinds.ModpackProbe.LoaderLabel(info.Loader, info.LoaderVersion),
 			(info.Files > 0) ? I18n.L("{0} 个文件", info.Files) : ""
 		}.Where((string x) => !string.IsNullOrEmpty(x)))).Wrap(), Ui.Field(I18n.L("装成版本"), name, I18n.L("会建成一个新版本，原有版本不受影响"), 78.0));
-		if (await Dlg.Ask(I18n.L("安装整合包"), body, I18n.L("开始安装")))
+		if (await Dlg.Ask(client ? FullClientArchive.Title : I18n.L("安装整合包"), body,
+			client ? FullClientArchive.Text("信任并导入", "Trust and import") : I18n.L("开始安装")))
 		{
+			if (picker?.SelectedIndex < 0) return;
 			string target = name.Text?.Trim();
 			if (string.IsNullOrEmpty(target))
 			{
-				target = SuggestName(info);
+				target = suggested;
 			}
 			await AppServices.Client.StartTaskAsync("install_modpack", new
 			{
@@ -216,7 +231,8 @@ public static class FileDrop
 					path = path,
 					name = target,
 					source = "本地",
-					kind = "modpack"
+					kind = "modpack",
+					client_member = picker == null ? "" : info.Clients[picker.SelectedIndex].Member
 				}
 			});
 			window.Navigate("tasks");
