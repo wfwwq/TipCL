@@ -3905,5 +3905,19 @@
  "TipCL 扩展包(tipcl-plugin.json)": "TipCL extension package (tipcl-plugin.json)",
  "插件系统": "Extension System",
  "搜索扩展名称、作者或简介": "Search by extension name, author or description",
- "请先登录 GitHub，再下载并解压同一构建的扩展包。": "Sign in to GitHub, then download and extract the extension packs from the same build."
+ "请先登录 GitHub，再下载并解压同一构建的扩展包。": "Sign in to GitHub, then download and extract the extension packs from the same build.",
+ "不兼容": "Incompatible",
+ "官方": "Official",
+ "作者": "Author",
+ "市场标注已审核": "Marked as reviewed by the index",
+ "本地索引": "Local index",
+ "未注明": "Not specified",
+ " 下载": " downloads",
+ "正在读取市场……": "Loading marketplace…",
+ "从「扩展 → 更多 → 开发者」查看日志或连接开发目录。": "Open Extensions → More → Developer to view logs or link a development folder.",
+ "从存档管理进入时光机，先预览变化，再选择要回到的时间点。": "Open Time Machine in the save manager to preview changes and choose a point to restore.",
+ "从设置中打开 MCP。只开启本次需要的连接，用完即可关闭。": "Open MCP in Settings. Start only the connection you need and stop it when you finish.",
+ "在壁纸设置中选择动态壁纸、场景和显示时段。": "Choose animated wallpapers, scenes and schedules in wallpaper settings.",
+ "在手机同步设置中配对设备。开始同步前，请在手机上启动兼容的服务。": "Pair a device in phone sync settings. Start a compatible service on the phone before syncing.",
+ "在页面空白处右键打开布局编辑器，或从设置中管理布局方案。": "Right-click an empty area to edit the page, or manage layouts in Settings."
 }

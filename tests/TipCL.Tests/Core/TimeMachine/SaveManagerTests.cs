@@ -475,6 +475,101 @@ public class SaveManagerTests
     }
 
     [Fact]
+    public void WorldBusy_UnknownHandlesFailClosedOnlyForPossibleGames()
+    {
+        string root = TempDir("proc");
+        try
+        {
+            string world = MakeWorld(root, "World");
+            string processes = Path.Combine(root, "processes");
+            Assert.True(WorldInUse.ScanProc(world, processes, out string reason));
+            Assert.NotEmpty(reason);
+
+            string proc = Directory.CreateDirectory(Path.Combine(processes, "90000001")).FullName;
+            string name = Path.Combine(proc, "comm");
+            // No fd directory: the game cannot safely be ruled out, even if an
+            // unrelated-looking launch argument would have suggested otherwise.
+            File.WriteAllText(name, "java");
+            File.WriteAllText(Path.Combine(proc, "cmdline"), "java -jar sample.jar");
+            Assert.True(WorldInUse.ScanProc(world, processes, out reason));
+            Assert.Contains("90000001", reason);
+            File.WriteAllText(name, "editor");
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            if (OperatingSystem.IsLinux())
+            {
+                File.CreateSymbolicLink(Path.Combine(proc, "exe"), Path.Combine(root, "bin", "java"));
+                Assert.True(WorldInUse.ScanProc(world, processes, out _));
+            }
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void WorldBusy_ReadableJavaHandlesAreSpecificToTheOpenedWorld()
+    {
+        string root = TempDir("handles");
+        try
+        {
+            string world = MakeWorld(root, "World");
+            string other = MakeWorld(root, "World-copy");
+            string processes = Path.Combine(root, "processes");
+            string proc = Path.Combine(processes, "90000002");
+            string fd = Directory.CreateDirectory(Path.Combine(proc, "fd")).FullName;
+            File.WriteAllText(Path.Combine(proc, "comm"), "java");
+            // A persistent entry without a link target is not a readable handle.
+            string unreadable = Path.Combine(fd, "6");
+            File.WriteAllText(unreadable, "");
+            Assert.True(WorldInUse.ScanProc(world, processes, out _));
+            File.Delete(unreadable);
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            if (!OperatingSystem.IsLinux()) return;
+            File.CreateSymbolicLink(Path.Combine(fd, "7"), Path.Combine(other, "level.dat"));
+            Assert.False(WorldInUse.ScanProc(world, processes, out _));
+            Assert.True(WorldInUse.ScanProc(other, processes, out string reason));
+            Assert.Contains("level.dat", reason);
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void CaseRename_RequiresExactlyOneMatchingEntry()
+    {
+        Assert.True(SaveManager.HasSingleCaseMatch("新名字X", new[] { "other", "新名字x" }));
+        Assert.False(SaveManager.HasSingleCaseMatch("新名字X", new[] { "新名字X", "新名字x" }));
+        Assert.False(SaveManager.HasSingleCaseMatch("新名字X", new[] { "other" }));
+    }
+
+    [Fact]
+    public void CaseRename_UsesVolumeSemanticsWithoutReplacingAnotherWorld()
+    {
+        string game = TempDir("case");
+        try
+        {
+            string saves = Path.Combine(game, "saves");
+            string src = MakeWorld(game, "WorldA", "Original");
+            string dst = Path.Combine(saves, "worlda");
+            if (Directory.Exists(dst))
+            {
+                Assert.Equal(dst, SaveManager.Rename(game, "WorldA", "worlda"));
+                Assert.Equal(dst, Assert.Single(Directory.GetDirectories(saves)));
+                Assert.Equal("Original", LevelNameOf(dst));
+            }
+            else
+            {
+                MakeWorld(game, "worlda", "Different");
+                Assert.Throws<IOException>(() => SaveManager.Rename(game, "WorldA", "worlda", "Unexpected"));
+                Assert.Equal("Original", LevelNameOf(src));
+                Assert.Equal("Different", LevelNameOf(dst));
+                Assert.Null(WorldId.TryRead(src));
+                Assert.Null(WorldId.TryRead(dst));
+                Assert.Equal(2, Directory.GetDirectories(saves).Length);
+            }
+            Assert.Empty(Directory.GetDirectories(saves, ".tipcl-rename-*"));
+        }
+        finally { TryDelete(game); }
+    }
+
+    [Fact]
     public void 重命名_改文件夹与世界名_时间线跟着world_id走()
     {
         using var pack = global::TipCL.Tests.ExtensionScope.Use(typeof(global::TipCL.Core.Launcher.Rollback.RollbackService).Assembly);
@@ -503,7 +598,10 @@ public class SaveManagerTests
             Assert.True(Directory.Exists(again));
             Assert.Equal("新名字x", Path.GetFileName(again));
             Assert.Equal(id, WorldId.TryRead(again));
-            _ = upper;
+            // Directory.Exists and the return string alone cannot prove that APFS
+            // actually recorded the requested spelling.
+            Assert.Equal(again, Assert.Single(Directory.GetDirectories(Path.Combine(game, "saves"))));
+            Assert.NotEqual(upper, again);
 
             MakeWorld(game, "other");
             Assert.Throws<IOException>(() => SaveManager.Rename(game, "新名字x", "other"));

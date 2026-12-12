@@ -32,12 +32,12 @@ using PluginRuntime = TipCL.App.Common.Plugins.PluginRuntime;
 namespace TipCL.App.Pages.Plugins;
 
 /// <summary>
-/// 顶部页签「扩展」：官方扩展 / 已安装 / 扩展市场；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
+/// 顶部页签「扩展」：扩展市场 / 已安装；开发者、扩展设置（市场源等）收在右上 ⋯ 菜单。
 /// 扩展设置是本页里的子视图（Windows 版同构：不是对话框）。
 /// </summary>
 public sealed partial class PluginsPage : PageBase
 {
-    private enum Tab { Packs, Installed, Market, Dev }
+    private enum Tab { Market, Installed, Dev }
 
     private const string MoreGlyph = "⋯";
     private const string RefreshGlyph = "⟳";
@@ -46,7 +46,6 @@ public sealed partial class PluginsPage : PageBase
     private const string SearchGlyph = "⌕";
     private const string BackGlyph = "←";
 
-    private readonly ToggleButton _tPacks;
     private readonly ToggleButton _tInstalled;
     private readonly ToggleButton _tMarket;
     private readonly ContentControl _body = new ContentControl { Focusable = false };
@@ -80,7 +79,6 @@ public sealed partial class PluginsPage : PageBase
     {
         _dirs = PluginRuntime.Host.Dirs;
         _store = PluginRuntime.Host.StateStore;
-        _tPacks = TabBtn(I18nCore.Tr("官方扩展"), Tab.Packs);
         _tInstalled = TabBtn(I18nCore.Tr("已安装"), Tab.Installed);
         _tMarket = TabBtn(I18nCore.Tr("扩展市场"), Tab.Market);
         var more = U.IconBtn(MoreGlyph, I18nCore.Tr("更多"));
@@ -115,7 +113,7 @@ public sealed partial class PluginsPage : PageBase
         head.Add(new Border
         {
             Theme = U.Theme("Seg.Rail"),
-            Child = U.H(0, _tPacks, _tInstalled, _tMarket),
+            Child = U.H(0, _tMarket, _tInstalled),
             HorizontalAlignment = HorizontalAlignment.Left,
         }, 0);
         head.Add(U.H(6,
@@ -142,7 +140,7 @@ public sealed partial class PluginsPage : PageBase
         BuildMarketChrome();
         if (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) BuildDev();
         HookDrop();
-        SelectTab(Tab.Packs);
+        SelectTab(Tab.Market);
         AttachedToVisualTree += delegate { _ = LoadInstalledAsync(); };
     }
 
@@ -166,8 +164,7 @@ public sealed partial class PluginsPage : PageBase
     {
         SelectTab(name switch
         {
-            "packs" => Tab.Packs,
-            "market" => Tab.Market,
+            "packs" or "market" => Tab.Market,
             "dev" => Tab.Dev,
             _ => Tab.Installed,
         });
@@ -194,16 +191,12 @@ public sealed partial class PluginsPage : PageBase
 
     private void SelectTab(Tab tab)
     {
-        if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Packs;
+        if (tab == Tab.Dev && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools)) tab = Tab.Market;
         _tab = tab;
-        _tPacks.IsChecked = tab == Tab.Packs;
         _tInstalled.IsChecked = tab == Tab.Installed;
         _tMarket.IsChecked = tab == Tab.Market;
         switch (tab)
         {
-            case Tab.Packs:
-                ShowPacks();
-                break;
             case Tab.Installed:
                 _installedView ??= new ScrollViewer { Content = U.V(10, RuntimeNotice(), _installedHost).Mk(0, 4, 0, 0), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
                 _body.Content = _installedView;
@@ -211,7 +204,7 @@ public sealed partial class PluginsPage : PageBase
                 break;
             case Tab.Market:
                 _body.Content = _marketView;
-                if (!_marketLoaded) _ = LoadMarketAsync(refresh: false);
+                if (!_marketLoaded && !_badgeFetching && this.GetVisualRoot() != null) _ = LoadMarketAsync(refresh: false);
                 else RenderMarket();
                 break;
             case Tab.Dev:
@@ -224,8 +217,7 @@ public sealed partial class PluginsPage : PageBase
     private async Task ReloadAllAsync()
     {
         await LoadInstalledAsync();
-        if (_tab == Tab.Packs) ShowPacks();
-        else if (_tab == Tab.Market) await LoadMarketAsync(refresh: true);
+        if (_tab == Tab.Market) await LoadMarketAsync(refresh: true);
         else if (_tab == Tab.Dev) await LoadDevAsync();
     }
 

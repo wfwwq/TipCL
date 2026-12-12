@@ -44,7 +44,7 @@ public static class WorldInUse
         }
         if (OperatingSystem.IsLinux())
         {
-            return ScanProc(worldDir, out reason);
+            return ScanProc(worldDir, "/proc", out reason);
         }
         return false;
     }
@@ -78,7 +78,7 @@ public static class WorldInUse
     }
 
     /// <summary>Linux：扫 /proc/&lt;pid&gt;/fd，除本进程外有谁开着世界目录里的文件。返回 true = 占用或判不准。</summary>
-    private static bool ScanProc(string worldDir, out string reason)
+    internal static bool ScanProc(string worldDir, string procRoot, out string reason)
     {
         reason = "";
         List<string> prefixes = new List<string>();
@@ -119,7 +119,7 @@ public static class WorldInUse
         string[] procs;
         try
         {
-            procs = Directory.GetDirectories("/proc");
+            procs = Directory.GetDirectories(procRoot);
         }
         catch (Exception)
         {
@@ -131,6 +131,7 @@ public static class WorldInUse
         {
             string pid = Path.GetFileName(proc);
             if (pid.Length == 0 || !pid.All(char.IsDigit) || pid == self) continue;
+            bool cannotInspect = false;
             IEnumerable<string> fds;
             try
             {
@@ -138,15 +139,8 @@ public static class WorldInUse
             }
             catch (Exception)
             {
-                // 别的用户的进程读不到 fd 是常态，一般跳过；但看着像 Minecraft 的 Java 进程读不到就宁可拦。
-                if (LooksLikeMinecraft(proc))
-                {
-                    reason = I18nCore.Tr("读不到进程 {name}（{pid}）打开的文件，它可能是正在运行的游戏")
-                        .Replace("{name}", ProcName(proc))
-                        .Replace("{pid}", pid);
-                    return true;
-                }
-                continue;
+                cannotInspect = true;
+                fds = Array.Empty<string>();
             }
             foreach (string fd in fds)
             {
@@ -155,11 +149,20 @@ public static class WorldInUse
                 {
                     target = new FileInfo(fd).LinkTarget;
                 }
+                catch (FileNotFoundException) { continue; }
+                catch (DirectoryNotFoundException) { continue; }
                 catch (Exception)
                 {
+                    cannotInspect = true;
                     continue;
                 }
-                if (string.IsNullOrEmpty(target)) continue;
+                if (string.IsNullOrEmpty(target))
+                {
+                    // A descriptor may close between listing it and reading the link.
+                    // A persistent entry whose target is hidden remains inconclusive.
+                    cannotInspect |= File.Exists(fd);
+                    continue;
+                }
                 const string deleted = " (deleted)";
                 if (target.EndsWith(deleted, StringComparison.Ordinal)) target = target.Substring(0, target.Length - deleted.Length);
                 foreach (string dir in prefixes)
@@ -174,32 +177,33 @@ public static class WorldInUse
                     }
                 }
             }
+            if (cannotInspect && CouldBeGame(proc))
+            {
+                reason = I18nCore.Tr("读不到进程 {name}（{pid}）打开的文件，它可能是正在运行的游戏")
+                    .Replace("{name}", ProcName(proc))
+                    .Replace("{pid}", pid);
+                return true;
+            }
         }
         return false;
     }
 
-    /// <summary>进程是不是 Java 且命令行像 Minecraft（读不到命令行的 java 进程也算，宁可拦）。</summary>
-    private static bool LooksLikeMinecraft(string procDir)
+    // Only consult names when file handles are inaccessible. A readable JVM holding
+    // another world's files is not a reason to block this one. Never read arguments:
+    // those can include access tokens and unrelated users' private data.
+    private static bool CouldBeGame(string procDir)
     {
-        string comm = ProcName(procDir);
-        string cmdline;
+        static bool IsGameName(string? name) => name != null &&
+            (name.StartsWith("java", StringComparison.OrdinalIgnoreCase) ||
+             name.StartsWith("minecraft", StringComparison.OrdinalIgnoreCase));
+        if (IsGameName(ProcName(procDir))) return true;
         try
         {
-            cmdline = File.ReadAllText(Path.Combine(procDir, "cmdline")).Replace('\0', ' ');
+            // A JVM can change its main thread name. Use only the executable basename.
+            return IsGameName(Path.GetFileName(new FileInfo(Path.Combine(procDir, "exe")).LinkTarget));
         }
-        catch (Exception)
-        {
-            return comm.StartsWith("java", StringComparison.OrdinalIgnoreCase);
-        }
-        string exe = cmdline.Trim().Split(' ').FirstOrDefault() ?? "";
-        bool java = comm.StartsWith("java", StringComparison.OrdinalIgnoreCase)
-                    || Path.GetFileName(exe).StartsWith("java", StringComparison.OrdinalIgnoreCase);
-        if (!java) return false;
-        return cmdline.Length == 0
-               || cmdline.IndexOf("minecraft", StringComparison.OrdinalIgnoreCase) >= 0
-               || cmdline.IndexOf("net.fabricmc", StringComparison.OrdinalIgnoreCase) >= 0
-               || cmdline.IndexOf("cpw.mods", StringComparison.OrdinalIgnoreCase) >= 0
-               || cmdline.IndexOf("--gameDir", StringComparison.OrdinalIgnoreCase) >= 0;
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private static string ProcName(string procDir)

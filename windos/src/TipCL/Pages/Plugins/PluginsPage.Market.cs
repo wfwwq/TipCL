@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
@@ -35,25 +34,18 @@ public sealed partial class PluginsPage
 
 	private void BuildMarketChrome()
 	{
-		_search = Ui.Input(I18n.L("搜索扩展名称、作者或简介"), "", 300.0);
+		_search = Ui.Input(I18n.L("搜索扩展名称、作者或简介"));
 		_search.TextChanged += delegate
 		{
 			RenderMarket();
 		};
-		Button refresh = Ui.Btn(I18n.L("刷新市场"), BtnKind.Chip, delegate
-		{
-			PageBase.Run(() => LoadMarketAsync(refresh: true), I18n.L("扩展市场加载失败"));
-		}, "\ue72c");
 		Button sources = Ui.Btn(I18n.L("市场地址"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(EditIndexesAsync);
 		}, "\ue71b");
 		_marketInfo = Ui.Small("");
 		_tagBar = new WrapPanel();
-		Grid top = Ui.G(null, "Auto,*,Auto");
-		top.Add(Ui.H(6.0, Ui.Glyph("\ue721", 13.0, "B.InkMuted"), _search).VCenter(), 0);
-		top.Add(_marketInfo.VCenter().M(12.0, 0.0, 0.0, 0.0), 0, 1);
-		top.Add(Ui.H(6.0, sources, refresh).VCenter(), 0, 2);
+		var top = MarketToolbar(sources);
 		// 市场原来是 ScrollBody(没有区块宿主,右键进不了编辑);
 		// 现在拆成三块:搜索栏 / 标签 / 扩展列表。市场区域右键编市场,页签栏右键编外层。
 		_marketView = new BlockHost("plugins:market", new List<BlockSpec>
@@ -127,96 +119,6 @@ public sealed partial class PluginsPage
 		RenderMarket();
 	}
 
-	private void RenderTags()
-	{
-		_tagBar.Children.Clear();
-		List<string> tags = (from t in _market.SelectMany((MarketItem m) => m.Tags)
-			group t by t into g
-			orderby g.Count() descending, g.Key
-			select g.Key).Where(CommunityTagAllowed).Take(24).ToList();
-		_tagBar.Visibility = Visibility.Visible;
-		if (_tag.Length > 0 && !IsSourceTag(_tag) && !tags.Contains(_tag))
-		{
-			_tag = "";
-		}
-		AddTag("", I18n.L("全部"));
-		AddTag(OfficialTag, Tr("官方扩展"));
-		AddTag(CommunityTag, Tr("第三方扩展"));
-		foreach (string t2 in tags)
-		{
-			AddTag(t2, t2);
-		}
-		void AddTag(string key, string text)
-		{
-			Button b = Ui.Btn(text, (_tag == key) ? BtnKind.Primary : BtnKind.Chip);
-			b.Margin = new Thickness(0.0, 0.0, 6.0, 6.0);
-			b.Click += delegate
-			{
-				_tag = key;
-				RenderTags();
-				RenderMarket();
-			};
-			_tagBar.Children.Add(b);
-		}
-	}
-
-	private void RenderMarket()
-	{
-		_marketHost.Children.Clear();
-		foreach (List<ProgressBar> list in _bars.Values)
-		{
-			list.RemoveAll((ProgressBar b) => b.Tag as string == "market");
-		}
-		string q = (_search.Text ?? "").Trim();
-		bool official = ShowMarketPacks(q);
-		if (_tag == OfficialTag)
-		{
-			if (!official) _marketHost.Children.Add(Ui.Empty("\ue721", I18n.L("没有找到匹配的扩展")));
-			return;
-		}
-		if (!_marketLoaded)
-		{
-			if (!official) _marketHost.Children.Add(Ui.Skeleton(72.0));
-			return;
-		}
-		if (official && _market.Count == 0) return;
-		if (_indexes.Count == 0 && _market.Count == 0 && q.Length == 0)
-		{
-			SPanel empty = Ui.Empty("\uea86", I18n.L("还没有配置扩展市场"), I18n.L("填一个或多个扩展市场的索引地址（index.json），就能在这里浏览和安装扩展。"));
-			empty.Children.Add(Ui.Btn(I18n.L("添加市场地址"), BtnKind.Primary, delegate
-			{
-				PageBase.Run(EditIndexesAsync);
-			}, "\ue710").Center());
-			_marketHost.Children.Add(empty);
-			return;
-		}
-		List<MarketItem> shown = _market.Where((MarketItem m) => (_tag.Length == 0 || _tag == CommunityTag || m.Tags.Contains(_tag)) && (q.Length == 0 || Contains(m.DisplayName, q) || Contains(m.Id, q) || Contains(m.Author, q) || Contains(m.Description, q))).OrderByDescending((MarketItem m) => m.Updatable).ThenByDescending((MarketItem m) => m.Verified).ThenByDescending((MarketItem m) => m.Downloads).ThenBy((MarketItem m) => m.DisplayName, StringComparer.CurrentCulture).ToList();
-		if (shown.Count == 0)
-		{
-			if (official) return;
-			_marketHost.Children.Add(Ui.Empty("\ue721", (_market.Count == 0) ? I18n.L("市场里还没有扩展") : I18n.L("没有找到匹配的扩展")));
-			return;
-		}
-		_marketHost.Children.Add(Ui.Txt(Tr("第三方扩展"), 15, bold: true));
-		foreach (MarketItem m2 in shown)
-		{
-			_marketHost.Children.Add(MarketCard(m2));
-		}
-		static bool Contains(string s, string q2)
-		{
-			return s.IndexOf(q2, StringComparison.OrdinalIgnoreCase) >= 0;
-		}
-	}
-
-	private static Border VerifiedTag(bool verified)
-	{
-		if (!verified)
-		{
-			return Ui.Tag(I18n.L("未审核"), "B.Danger", "B.DangerSoft");
-		}
-		return Ui.Tag(I18n.L("已审核"), "B.Ok", "B.AccentSoft");
-	}
-
 	private Button InstallButton(MarketItem m)
 	{
 		if (m.Installed && !m.Updatable)
@@ -226,173 +128,22 @@ public sealed partial class PluginsPage
 			return done;
 		}
 		Button b = Ui.Btn(m.Updatable ? I18n.L("更新") : I18n.L("安装"), m.Updatable ? BtnKind.Soft : BtnKind.Primary, null, "\ue896");
+		b.IsEnabled = !_taskPlugin.ContainsValue(m.Id);
 		b.Click += delegate
 		{
-			PageBase.Run(() => InstallFromMarketAsync(m, b), m.Updatable ? I18n.L("更新失败") : I18n.L("安装失败"));
+			if (!b.IsEnabled || _taskPlugin.ContainsValue(m.Id)) return;
+			b.IsEnabled = false;
+			PageBase.Run(async () =>
+			{
+				try { await InstallFromMarketAsync(m, b); }
+				finally { b.IsEnabled = !_taskPlugin.ContainsValue(m.Id); }
+			}, m.Updatable ? I18n.L("更新失败") : I18n.L("安装失败"));
 		};
 		if (m.Updatable && m.InstalledVersion.Length > 0)
 		{
 			b.ToolTip = I18n.L("{0} → {1}", m.InstalledVersion, m.Version);
 		}
 		return b;
-	}
-
-	private Border MarketCard(MarketItem m)
-	{
-		FrameworkElement icon = PluginIcon.Make(m.Icon, 36.0, "B.AccentText");
-		Border iconBox = new Border
-		{
-			Width = 48.0,
-			Height = 48.0,
-			CornerRadius = new CornerRadius(10.0),
-			Child = icon.Center().VCenter()
-		};
-		iconBox.SetResourceReference(Border.BackgroundProperty, "B.AccentTint");
-		SPanel title = Ui.H(6.0, Ui.Txt(m.DisplayName, 14.0, bold: true).Trim().VCenter(), (m.Version.Length > 0) ? Ui.Tag("v" + m.Version) : null, VerifiedTag(m.Verified), (m.Runtime == "dotnet") ? Ui.Tag(".NET") : null);
-		List<string> metaParts = new List<string>();
-		if (m.Author.Length > 0)
-		{
-			metaParts.Add(I18n.L("作者 {0}", m.Author));
-		}
-		if (m.Downloads > 0)
-		{
-			metaParts.Add(Fmt.Downloads(m.Downloads));
-		}
-		if (m.Size > 0)
-		{
-			metaParts.Add(Fmt.Size(m.Size));
-		}
-		TextBlock desc = Ui.Muted(m.Description).Wrap();
-		desc.MaxHeight = 40.0;
-		desc.TextTrimming = TextTrimming.CharacterEllipsis;
-		WrapPanel tags = new WrapPanel();
-		foreach (string t in m.Tags.Take(6))
-		{
-			tags.Children.Add(Ui.Tag(t).M(0.0, 0.0, 4.0, 0.0));
-		}
-		ProgressBar bar = Ui.Prog();
-		bar.Height = 4.0;
-		bar.Tag = "market";
-		bar.Visibility = Visibility.Collapsed;
-		Track(m.Id, bar);
-		SPanel info = Ui.V(3.0, title, (metaParts.Count > 0) ? Ui.Small(string.Join(" · ", metaParts)) : null, (m.Description.Length > 0) ? desc : null, (tags.Children.Count > 0) ? tags : null, bar.M(0.0, 4.0, 0.0, 0.0));
-		Button install = InstallButton(m);
-		Button detail = Ui.IconBtn("\ue946", I18n.L("详情"), delegate
-		{
-			ShowMarketDetail(m);
-		});
-		Grid g = Ui.G(null, "Auto,*,Auto");
-		g.Add(iconBox.VTop(), 0);
-		g.Add(info.M(14.0, 0.0, 12.0, 0.0), 0, 1);
-		g.Add(Ui.H(6.0, detail, install).VCenter(), 0, 2);
-		Border card = Ui.RowCard(g, delegate(object _, System.Windows.Input.MouseButtonEventArgs e)
-		{
-			if (!(e.OriginalSource is DependencyObject d) || !IsInsideButton(d))
-			{
-				ShowMarketDetail(m);
-			}
-		}, 14.0);
-		return card;
-	}
-
-	private static bool IsInsideButton(DependencyObject d)
-	{
-		while (d != null)
-		{
-			if (d is System.Windows.Controls.Primitives.ButtonBase)
-			{
-				return true;
-			}
-			d = (d is Visual || d is System.Windows.Media.Media3D.Visual3D) ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
-		}
-		return false;
-	}
-
-	private void ShowMarketDetail(MarketItem m)
-	{
-		SPanel body = Ui.V(14.0);
-		FrameworkElement icon = PluginIcon.Make(m.Icon, 44.0, "B.AccentText");
-		SPanel head = Ui.H(12.0, icon.VTop(), Ui.V(3.0, Ui.H(6.0, Ui.Txt(m.DisplayName, 16.0, bold: true).VCenter(), (m.Version.Length > 0) ? Ui.Tag("v" + m.Version) : null, VerifiedTag(m.Verified)), Ui.Small(string.Join(" · ", new string[3]
-		{
-			(m.Author.Length > 0) ? I18n.L("作者 {0}", m.Author) : "",
-			m.Id,
-			(m.Size > 0) ? Fmt.Size(m.Size) : ""
-		}.Where((string s) => s.Length > 0)))));
-		body.Children.Add(head);
-		if (m.Description.Length > 0)
-		{
-			body.Children.Add(Ui.Txt(m.Description, 13.0, bold: false, "B.InkSoft").Wrap());
-		}
-		if (m.Screenshots.Count > 0)
-		{
-			StackPanel shots = new StackPanel
-			{
-				Orientation = Orientation.Horizontal
-			};
-			foreach (string url in m.Screenshots.Take(8))
-			{
-				Image img = new Image
-				{
-					Height = 180.0,
-					Stretch = Stretch.Uniform,
-					Margin = new Thickness(0.0, 0.0, 8.0, 0.0),
-					Cursor = System.Windows.Input.Cursors.Hand,
-					ToolTip = I18n.L("点击在浏览器里看大图")
-				};
-				string u = url;
-				img.MouseLeftButtonUp += delegate
-				{
-					Ui.OpenUrl(u);
-				};
-				shots.Children.Add(img);
-				LoadShot(img, url);
-			}
-			body.Children.Add(new ScrollViewer
-			{
-				Content = shots,
-				HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-				VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-			});
-		}
-		body.Children.Add(Ui.H3(I18n.L("需要的权限")));
-		body.Children.Add(PluginPerms.List(PluginPerms.Effective(m.Permissions, m.Runtime)));
-		if (m.Changelog.Length > 0)
-		{
-			body.Children.Add(Ui.H3(I18n.L("更新日志")));
-			body.Children.Add(Ui.Txt(m.Changelog, 12.5, bold: false, "B.InkSoft").Wrap());
-		}
-		Button install = InstallButton(m);
-		SPanel actions = Ui.H(8.0, install);
-		if (m.Homepage.Length > 0)
-		{
-			actions.Children.Insert(0, Ui.Btn(I18n.L("扩展主页"), BtnKind.Normal, delegate
-			{
-				Ui.OpenUrl(m.Homepage);
-			}, "\ue8a7"));
-		}
-		// WP-S11：操作按钮行放滚动区外，钉在弹窗底部，矮窗口下不再被卷走
-		ScrollViewer sv = new ScrollViewer
-		{
-			Content = body,
-			MaxHeight = Ui.WindowPctOf(0.62, 300.0),
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		};
-		Dlg.Layer layer = Dlg.Panel(m.DisplayName, Ui.V(12.0, sv, actions.Right()), 760.0);
-		install.Click += delegate
-		{
-			layer.Close();
-		};
-	}
-
-	private static async void LoadShot(Image img, string url)
-	{
-		try
-		{
-			img.Source = await Thumbs.LoadAsync(url, 360);
-		}
-		catch
-		{
-		}
 	}
 
 	private async Task InstallFromMarketAsync(MarketItem m, FrameworkElement source)

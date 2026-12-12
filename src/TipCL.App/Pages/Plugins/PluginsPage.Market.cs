@@ -3,18 +3,13 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
@@ -35,23 +30,16 @@ public sealed partial class PluginsPage
 
     private void BuildMarketChrome()
     {
-        _search = U.Input(I18nCore.Tr("搜索扩展名称、作者或简介"), "", 300);
+        _search = U.Input(I18nCore.Tr("搜索扩展名称、作者或简介"));
         _search.TextChanged += delegate { RenderMarket(); };
-        var refresh = U.Btn(I18nCore.Tr("刷新市场"), BtnKind.Chip, delegate { _ = LoadMarketAsync(refresh: true); }, RefreshGlyph);
         var sources = U.Btn(I18nCore.Tr("市场地址"), BtnKind.Chip, async delegate
         {
             var next = await PluginSettingsCard.EditIndexesDialogAsync(PluginSettingsCard.ParseIndexes(Config.CONFIG.Get(PluginMarket.SettingIndexes)));
             if (next != null) await LoadMarketAsync(refresh: true);
         }, "✎");
-        var info = U.Small("");
-        // [R32-LINMORE] 基线遗留:字段 _marketInfo 之前只在 LoadMarketAsync 里被读、从未赋值,
-        // 首次读市场成功时会在 Dispatcher 回调里空引用(市场页永远渲染不出卡片)。这里补上赋值。
-        _marketInfo = info;
+        _marketInfo = U.Small("");
         _tagBar = new WrapPanel();
-        var top = U.G(null, "Auto,*,Auto");
-        top.Add(U.H(6, U.Txt(SearchGlyph, 13, fg: "B.InkMuted").VCenter(), _search).VCenter(), 0);
-        top.Add(info.VCenter().Mk(12, 0, 0, 0), 0, 1);
-        top.Add(U.H(6, sources, refresh).VCenter(), 0, 2);
+        var top = MarketToolbar(sources);
         // [R32-LINMORE] 规格 §3-问题3:扩展市场从「一个 ScrollViewer 套 StackPanel」改成区块宿主
         // BlockHost("plugins:market"),三个区块 =「搜索栏」「标签」「扩展列表」。
         // 间距 10 / 边距 15,4,15,16 = 原来 U.V(10,...) + Mk(15,4,15,16) 的逐值等价;
@@ -155,92 +143,6 @@ public sealed partial class PluginsPage
         });
     }
 
-    private void RenderTags()
-    {
-        _tagBar.Children.Clear();
-        var tags = _market.SelectMany(m => m.Tags)
-            .GroupBy(t => t)
-            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-            .Select(g => g.Key).Where(CommunityTagAllowed).Take(24).ToList();
-        _tagBar.IsVisible = true;
-        if (_tag.Length > 0 && !IsSourceTag(_tag) && !tags.Contains(_tag)) _tag = "";
-        AddTag("", I18nCore.Tr("全部"));
-        AddTag(OfficialTag, Tr("官方扩展"));
-        AddTag(CommunityTag, Tr("第三方扩展"));
-        foreach (string t in tags) AddTag(t, t);
-
-        void AddTag(string key, string text)
-        {
-            var b = U.Btn(text, _tag == key ? BtnKind.Primary : BtnKind.Chip);
-            b.Margin = new Thickness(0, 0, 6, 6);
-            b.Click += delegate
-            {
-                _tag = key;
-                RenderTags();
-                RenderMarket();
-            };
-            _tagBar.Children.Add(b);
-        }
-    }
-
-    private void RenderMarket()
-    {
-        _marketHost.Children.Clear();
-        string q = (_search.Text ?? "").Trim();
-        bool official = ShowMarketPacks(q);
-        if (_tag == OfficialTag)
-        {
-            if (!official) _marketHost.Children.Add(U.Empty("⌕", I18nCore.Tr("没有找到匹配的扩展")));
-            return;
-        }
-        if (!_marketLoaded)
-        {
-            if (!official) _marketHost.Children.Add(U.Muted(I18nCore.Tr("正在读取市场……")));
-            return;
-        }
-        if (official && _market.Count == 0) return;
-        if (_market.Count == 0 && q.Length == 0)
-        {
-            var empty = U.Empty("◇", I18nCore.Tr("还没有配置扩展市场"), I18nCore.Tr("填一个或多个扩展市场的索引地址（index.json），就能在这里浏览和安装扩展。"));
-            empty.Children.Add(U.Btn(I18nCore.Tr("编辑市场地址"), BtnKind.Primary, async delegate
-            {
-                var next = await PluginSettingsCard.EditIndexesDialogAsync(PluginSettingsCard.ParseIndexes(Config.CONFIG.Get(PluginMarket.SettingIndexes)));
-                if (next != null) await LoadMarketAsync(refresh: true);
-            }).Center());
-            _marketHost.Children.Add(empty);
-            return;
-        }
-        var shown = _market
-            .Where(m => (_tag.Length == 0 || _tag == CommunityTag || m.Tags.Contains(_tag))
-                        && (q.Length == 0 || Contains(m.DisplayName, q) || Contains(m.Id, q) || Contains(m.Author, q) || Contains(m.Description, q)))
-            .OrderByDescending(m => m.Updatable).ThenByDescending(m => m.Verified)
-            .ThenByDescending(m => m.Downloads).ThenBy(m => m.DisplayName, StringComparer.CurrentCulture)
-            .ToList();
-        if (shown.Count == 0)
-        {
-            if (official) return;
-            _marketHost.Children.Add(U.Empty("⌕", _market.Count == 0 ? I18nCore.Tr("市场里还没有扩展") : I18nCore.Tr("没有找到匹配的扩展")));
-            return;
-        }
-        _marketHost.Children.Add(U.Txt(Tr("第三方扩展"), 15, bold: true));
-        foreach (MarketItem m in shown)
-        {
-            _marketHost.Children.Add(MarketCard(m));
-        }
-
-        static bool Contains(string s, string q2)
-        {
-            return s.IndexOf(q2, StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-    }
-
-    private static Border VerifiedTag(bool verified)
-    {
-        return verified
-            ? U.Tag(I18nCore.Tr("已审核"), "B.Ok", "B.AccentSoft")
-            : U.Tag(I18nCore.Tr("未审核"), "B.Danger", "B.DangerSoft");
-    }
-
     private Button InstallButton(MarketItem m)
     {
         if (m.Installed && (!m.Updatable || !string.IsNullOrEmpty(_store.Get(m.Id)?.PinnedVersion)))
@@ -262,174 +164,6 @@ public sealed partial class PluginsPage
             b.Tip($"{m.InstalledVersion} → {m.Version}");
         }
         return b;
-    }
-
-    private Border MarketCard(MarketItem m)
-    {
-        string n = m.DisplayName.Trim();
-        var letter = U.Txt(n.Length > 0 ? char.ToUpperInvariant(n[0]).ToString() : "?", 14, bold: true, "B.AccentText");
-        var icon = U.Pane(letter.Center(), "B.AccentTint", 10, 0);
-        icon.Width = 48;
-        icon.Height = 48;
-        var title = U.H(6,
-            U.Txt(m.DisplayName, 14, bold: true).Trim().VCenter(),
-            m.Version.Length > 0 ? U.Tag("v" + m.Version) : null,
-            VerifiedTag(m.Verified),
-            m.Runtime == "dotnet" ? U.Tag(".NET") : null);
-        var metaParts = new List<string>();
-        if (m.Author.Length > 0) metaParts.Add(I18nCore.Tr("作者 ") + m.Author);
-        if (m.Downloads > 0) metaParts.Add(m.Downloads.ToString("N0") + I18nCore.Tr(" 下载"));
-        if (m.Size > 0) metaParts.Add(Fmt.Size(m.Size));
-        var desc = U.Muted(m.Description).Wrap();
-        desc.MaxHeight = 40;
-        desc.TextTrimming = TextTrimming.CharacterEllipsis;
-        var tags = new WrapPanel();
-        foreach (string t in m.Tags.Take(6))
-        {
-            var tag = U.Tag(t);
-            tag.Margin = new Thickness(0, 0, 4, 0);
-            tags.Children.Add(tag);
-        }
-        var info = U.V(3,
-            title,
-            metaParts.Count > 0 ? U.Small(string.Join(" · ", metaParts)) : null,
-            m.Description.Length > 0 ? desc : null,
-            tags.Children.Count > 0 ? tags : null);
-        var install = InstallButton(m);
-        var detail = U.IconBtn("≡", I18nCore.Tr("详情"), delegate { ShowMarketDetail(m); });
-        var g = U.G(null, "Auto,*,Auto");
-        g.Add(icon.VTop(), 0);
-        g.Add(info.Mk(14, 0, 12, 0), 0, 1);
-        g.Add(U.H(6, detail, install).VCenter(), 0, 2);
-        return U.RowCard(g, click: delegate
-        {
-            ShowMarketDetail(m);
-        }, padding: 14);
-    }
-
-    private async void ShowMarketDetail(MarketItem m)
-    {
-        var body = U.V(14);
-        string n = m.DisplayName.Trim();
-        var letter = U.Txt(n.Length > 0 ? char.ToUpperInvariant(n[0]).ToString() : "?", 14, bold: true, "B.AccentText");
-        var icon = U.Pane(letter.Center(), "B.AccentTint", 10, 0);
-        icon.Width = 44;
-        icon.Height = 44;
-        var headParts = new List<string>();
-        if (m.Author.Length > 0) headParts.Add(I18nCore.Tr("作者 ") + m.Author);
-        headParts.Add(m.Id);
-        if (m.Size > 0) headParts.Add(Fmt.Size(m.Size));
-        body.Children.Add(U.H(12, icon.VTop(), U.V(3,
-            U.H(6,
-                U.Txt(m.DisplayName, 16, bold: true).VCenter(),
-                m.Version.Length > 0 ? U.Tag("v" + m.Version) : null,
-                VerifiedTag(m.Verified)),
-            U.Small(string.Join(" · ", headParts)))));
-        if (m.Description.Length > 0)
-        {
-            body.Children.Add(U.Txt(m.Description, 13, bold: false, "B.InkSoft").Wrap());
-        }
-        if (m.Screenshots.Count > 0)
-        {
-            body.Children.Add(U.H3(I18nCore.Tr("截图")));
-            body.Children.Add(BuildScreenshots(m.Screenshots));
-        }
-        body.Children.Add(U.H3(I18nCore.Tr("需要的权限")));
-        body.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
-        if (m.Changelog.Length > 0)
-        {
-            body.Children.Add(U.H3(I18nCore.Tr("更新日志")));
-            body.Children.Add(U.Txt(m.Changelog, 12.5, bold: false, "B.InkSoft").Wrap());
-        }
-        var install = InstallButton(m);
-        var actions = U.H(8, install);
-        if (m.Homepage.Length > 0)
-        {
-            actions.Children.Insert(0, U.Btn(I18nCore.Tr("扩展主页"), BtnKind.Normal, delegate { OpenUrl(m.Homepage); }, "⌘"));
-        }
-        // 操作按钮行放滚动区外，钉在弹窗底部（WP-S11 语义）
-        var dlg = new Window
-        {
-            Title = m.DisplayName,
-            Width = 760,
-            Height = 560,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ShowInTaskbar = false,
-            Content = new Border
-            {
-                Padding = new Thickness(22, 18),
-                Child = U.G("*,Auto")
-                    .Add(new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, 0)
-                    .Add(actions, 1),
-            },
-        };
-        var owner = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        if (owner != null) await dlg.ShowDialog(owner); else dlg.Show();
-    }
-
-    /// <summary>
-    /// 市场详情的截图:能下就显示缩略图(Common/Thumbs 的远程图 + 内存缓存),
-    /// 下不动时留一块带「在浏览器打开」的占位 —— 不用假图,也不静默空着。
-    /// </summary>
-    private static Control BuildScreenshots(List<string> urls)
-    {
-        var wrap = new WrapPanel();
-        foreach (string url in urls.Take(6))
-        {
-            string link = url;
-            var frame = new Border
-            {
-                Width = 200,
-                Height = 118,
-                Margin = new Thickness(0, 0, 8, 8),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                ClipToBounds = true,
-            };
-            frame[!Border.BorderBrushProperty] = Res.Bind("B.LineSoft");
-            frame[!Border.BackgroundProperty] = Res.Bind("B.Paper2");
-
-            var pending = U.Small(I18nCore.Tr("加载中...")).Center();
-            frame.Child = pending;
-            frame.Cursor = new Cursor(StandardCursorType.Hand);
-            frame.PointerReleased += (_, _) => OpenUrl(link);
-            wrap.Children.Add(frame);
-
-            _ = LoadShotAsync(frame, link);
-        }
-        return wrap;
-    }
-
-    private static async Task LoadShotAsync(Border frame, string url)
-    {
-        Bitmap? bmp = null;
-        try
-        {
-            bmp = await Thumbs.LoadAsync(url, 400);
-        }
-        catch (Exception)
-        {
-            bmp = null;
-        }
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            if (bmp != null)
-            {
-                frame.Child = new Image
-                {
-                    Source = bmp,
-                    Stretch = Stretch.UniformToFill,
-                };
-                ToolTip.SetTip(frame, I18nCore.Tr("点击在浏览器里看大图"));
-                return;
-            }
-            // 加载失败(网络/防盗链):如实说明并给浏览器入口,不显示破图
-            var fallback = U.V(4,
-                U.Txt(I18nCore.Tr("图片加载失败"), 11.5, false, "B.InkMuted").Center(),
-                U.Txt(I18nCore.Tr("点击用浏览器打开"), 11, false, "B.AccentText").Center()).Center();
-            frame.Child = fallback;
-            ToolTip.SetTip(frame, url);
-        });
     }
 
     // ————— 安装 / 更新(真实现:下载 + sha256 + 原子替换,见 Core/Plugins/PluginInstaller) —————

@@ -432,6 +432,12 @@ public static class SaveManager
 
     private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);
 
+    // On a case-insensitive volume two valid lookups may name a single directory.
+    // Count actual entries, not lookups: a case-sensitive volume can hold both names.
+    internal static bool HasSingleCaseMatch(string folder, IEnumerable<string> siblings) =>
+        siblings.Where(path => string.Equals(System.IO.Path.GetFileName(path), folder, StringComparison.OrdinalIgnoreCase))
+            .Take(2).Count() == 1;
+
     /// <summary>
     /// 世界正被游戏占用就抛 IOException。占用判定统一走 <see cref="WorldInUse.Check"/>：Linux 上 .NET 的 FileShare.None
     /// 是 flock，与 Java 的 fcntl 锁互不冲突，光试开 session.lock 拦不住，还要扫 /proc。
@@ -481,8 +487,11 @@ public static class SaveManager
         bool sameFolder = string.Equals(folder, target, StringComparison.Ordinal);
         if (!sameFolder)
         {
-            bool caseOnly = IsWindows && string.Equals(folder, target, StringComparison.OrdinalIgnoreCase);
-            if (!caseOnly && Exists(dst)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
+            bool caseOnly = string.Equals(folder, target, StringComparison.OrdinalIgnoreCase);
+            bool destinationExists = Exists(dst);
+            if (destinationExists && (!caseOnly || !Directory.Exists(dst)
+                || !HasSingleCaseMatch(folder, Directory.EnumerateFileSystemEntries(savesDir))))
+                throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
 
             string id = Rollback.Companion.WorldId.TryRead(src) ?? "";
             if (id.Length == 0)
@@ -493,12 +502,17 @@ public static class SaveManager
             }
             MoveLegacyTimeline(gameDir, src, folder, id);
 
-            if (caseOnly)
+            if (caseOnly && (destinationExists || IsWindows))
             {
-                // Windows 上只改大小写时 Directory.Move 会报「源和目标相同」，绕一次临时名
-                string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                // Moving the source aside must also make its other spelling disappear.
+                string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N"));
                 Directory.Move(src, tmp);
-                try { Directory.Move(tmp, dst); }
+                try
+                {
+                    SaveSafety.RejectLink(dst);
+                    if (Exists(dst)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
+                    Directory.Move(tmp, dst);
+                }
                 catch { Directory.Move(tmp, src); throw; }
             }
             else
