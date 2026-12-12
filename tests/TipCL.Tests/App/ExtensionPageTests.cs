@@ -30,16 +30,36 @@ public class ExtensionPageTests
         Assert.False(bridge.Supports("extensions_enable"));
     }
 
+    // Keep the bounded wait on the headless session's UI thread. An awaited
+    // timer can strand its continuation when Dispatch resets the test dispatcher.
+    private static void PumpUntil(Func<bool> ready)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Assert.True(ready(), "The marketplace did not update within the UI deadline.");
+    }
+
     [Fact]
     public void OfflineCatalogSurvivesBlockedDevLinksAndLegacyPackRoutes() => TestApp.Run(() =>
     {
+        using var context = new MarketplaceUiContext();
         using var packs = ExtensionPacks.UseForTests();
         using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        object? indexes = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        string path = Path.GetTempFileName();
         string previous = I18nCore.CurrentLang;
         I18nCore.CurrentLang = "zh_CN";
         var window = new Window { Width = 1060, Height = 740 };
         try
         {
+            // A bad local index exercises the real error path without a live mirror.
+            File.WriteAllText(path, """{"schema":0}""");
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
             Assert.Equal("扩展", ShellTabs.Label("plugins"));
             var page = new PluginsPage();
             window.Content = page;
@@ -53,6 +73,15 @@ public class ExtensionPageTests
                 foreach (var pack in ExtensionPacks.Store.Catalog) Assert.Contains(pack.Name, labels);
             }
             AssertCards();
+            // Finish the background lookup on this dispatcher's lifetime. Closing
+            // before completion leaves UI work racing the next headless session.
+            PumpUntil(() =>
+            {
+                window.UpdateLayout();
+                return page.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(t => t.Text == "1 个市场地址读取失败");
+            });
+            AssertCards();
             page.ShowTab("installed");
             page.ShowTab("dev");
             AssertCards();
@@ -63,6 +92,9 @@ public class ExtensionPageTests
         {
             window.Close();
             I18nCore.CurrentLang = previous;
+            if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
+            File.Delete(path);
         }
     });
 
@@ -115,19 +147,6 @@ public class ExtensionPageTests
             {
                 window.UpdateLayout();
                 return page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            }
-            // Keep the bounded wait on the headless session's UI thread. An awaited
-            // timer can strand its continuation when Dispatch resets the test dispatcher.
-            void PumpUntil(Func<bool> ready)
-            {
-                var elapsed = Stopwatch.StartNew();
-                while (!ready() && elapsed.Elapsed < TimeSpan.FromSeconds(5))
-                {
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
-                    Dispatcher.UIThread.RunJobs();
-                    Thread.Sleep(10);
-                }
-                Assert.True(ready(), "The marketplace did not update within the UI deadline.");
             }
             Button Card(string id) => page.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == id);
             Button Action(string text) => page.GetVisualDescendants().OfType<Button>().Single(
