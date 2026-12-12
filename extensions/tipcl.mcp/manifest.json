@@ -1,0 +1,22 @@
+{
+  "id": "tipcl.mcp",
+  "name": "MCP 连接",
+  "nameEn": "MCP connections",
+  "description": "仅向本机提供只读的启动器列表。每次启动需手动打开服务，每次请求需确认。",
+  "descriptionEn": "Read-only launcher lists over loopback. Start the server each session and confirm each request.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.Mcp",
+  "capabilities": [
+    "launcher.list",
+    "network.loopback"
+  ]
+}

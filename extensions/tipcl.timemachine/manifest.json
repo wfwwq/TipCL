@@ -1,0 +1,23 @@
+{
+  "id": "tipcl.timemachine",
+  "name": "存档时光机",
+  "nameEn": "Save time machine",
+  "description": "按操作回看世界变化、预览并回滚，包含伴生记录。普通备份与恢复无需安装。",
+  "descriptionEn": "Review and roll back world changes, including companion journals. Basic backups and restores work without this pack.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.TimeMachine",
+  "capabilities": [
+    "saves.read",
+    "saves.write",
+    "companion"
+  ]
+}

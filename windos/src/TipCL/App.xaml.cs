@@ -91,6 +91,11 @@ public partial class App : Application
 	protected override void OnStartup(StartupEventArgs e)
 	{
 		base.OnStartup(e);
+		if (e.Args.Length > 0 && e.Args[0] == TipCL.Core.Plugins.ExtensionCommand.Flag)
+		{
+			Shutdown(TipCL.Core.Plugins.ExtensionCommand.Run(e.Args, Console.Out, Console.Error));
+			return;
+		}
 		switch (RequestElevation(e.Args))
 		{
 		case Elevation.Declined:

@@ -173,4 +173,5 @@
     <Resource Include="PremiumAssets\quilt_gh.png" />
   </ItemGroup>
 
+  <Import Project="../../../shared/Extensions/ExtensionHost.targets" />
 </Project>

@@ -55,4 +55,5 @@
     <EmbeddedResource Include="Resources\plugin-host\*" LogicalName="TipCL.Core.plugin-host.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <Import Project="../../shared/Extensions/ExtensionHost.targets" />
 </Project>

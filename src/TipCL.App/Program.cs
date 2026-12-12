@@ -8,6 +8,9 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == TipCL.Core.Plugins.ExtensionCommand.Flag)
+            return TipCL.Core.Plugins.ExtensionCommand.Run(args, Console.Out, Console.Error);
+
         // 文件日志必须先于任何界面代码:TIPCL_HOME/logs/tipcl-*.log(nohup 下 stdout 常为空)
         Common.AppLog.Init();
 

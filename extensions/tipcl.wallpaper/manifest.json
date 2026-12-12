@@ -1,0 +1,21 @@
+{
+  "id": "tipcl.wallpaper",
+  "name": "壁纸与个性化",
+  "nameEn": "Wallpapers",
+  "description": "选择背景与壁纸，管理桌面外观。",
+  "descriptionEn": "Choose backgrounds and customize the launcher’s appearance.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.Wallpaper",
+  "capabilities": [
+    "ui.appearance"
+  ]
+}

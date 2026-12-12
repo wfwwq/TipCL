@@ -1,0 +1,22 @@
+{
+  "id": "tipcl.devtools",
+  "name": "开发工具",
+  "nameEn": "Developer tools",
+  "description": "开发、调试扩展，查看日志与运行环境。Avalonia 版还提供模组开发与工坊。",
+  "descriptionEn": "Develop and debug extensions. Includes mod development and Workshop on Avalonia.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.DevTools",
+  "capabilities": [
+    "extensions.develop",
+    "tools.local"
+  ]
+}

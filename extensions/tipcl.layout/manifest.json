@@ -1,0 +1,22 @@
+{
+  "id": "tipcl.layout",
+  "name": "布局编辑器",
+  "nameEn": "Layout editor",
+  "description": "调整页面区块、组件与导航栏，保留原来的布局。",
+  "descriptionEn": "Customize page blocks, widgets and navigation. Existing layouts are preserved.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.Layout",
+  "capabilities": [
+    "ui.layout",
+    "ui.widgets"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "tipcl.phone-sync",
+  "name": "手机同步",
+  "nameEn": "Phone sync",
+  "description": "实验性功能。需兼容的手机端服务，通过手动输入的局域网地址或已授权的 USB 连接同步。",
+  "descriptionEn": "Experimental. Requires a compatible phone service and a manually entered LAN address or authorized USB connection.",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "engines": {
+    "tipcl": ">=1.3.0 <2.0.0"
+  },
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "assembly": "TipCL.PhoneSync",
+  "capabilities": [
+    "sync.files",
+    "network.lan",
+    "usb"
+  ]
+}

@@ -45,4 +45,5 @@
                       LogicalName="TipCL.App.WebView.webkit_host.py" />
   </ItemGroup>
 
+  <Import Project="../../shared/Extensions/ExtensionHost.targets" />
 </Project>
