@@ -93,7 +93,7 @@ internal sealed partial class SimpleLayoutFeature
             change.Margin(button, new Thickness(0, 4, 8, 4));
             actions.Children.Add(button);
         }
-        Disclosure(change, actions, "SimpleAccountMethods", Tr("更多"), secondary);
+        Disclosure(change, actions, "SimpleAccountMethods", Tr("其他登录方式"), secondary);
     }
 
     private static void Identity(Changes change, Border card, Element preview)
@@ -122,18 +122,19 @@ internal sealed partial class SimpleLayoutFeature
         change.Set(status.TextWrapping, TextWrapping.Wrap, v => status.TextWrapping = v);
         change.Set(card.Padding, new Thickness(10), v => card.Padding = v);
         Pair(change, stack, 0, "SimpleSessionStatus");
+        if (parts.Length > 2)
+            Disclosure(change, stack, "CompactNetworkSettings", Tr("连接设置"), new[] { parts[2] });
     }
 
 #if !NETFRAMEWORK
-    // Avalonia puts model, usage, permissions and five commands on a single
-    // ribbon. At 720px the final actions would be outside the viewport. Keep
-    // every command in its live parent; place the metadata on its own line.
-    private static void AssistantHeader(Changes change, Grid header, Element firstCommand)
+    // Model, permissions and secondary commands can each be longer than a
+    // narrow window. They wrap on separate rows instead of crowding the title.
+    private static void AssistantHeader(Changes change, Grid header, Element firstCommand, Element[]? secondary = null)
     {
         if (header.RowDefinitions.Count != 0 || firstCommand.Parent is not Panel actions) return;
         int count = actions.Children.IndexOf(firstCommand);
         if (count < 1) return;
-        var status = new WrapPanel { Name = "SimpleAssistantStatus", MaxWidth = 520 };
+        var status = new WrapPanel { Name = "SimpleAssistantStatus", Margin = new Thickness(0, 4, 0, 0) };
         var upper = new RowDefinition { Height = GridLength.Auto };
         var lower = new RowDefinition { Height = GridLength.Auto };
         change.OnUndo(() =>
@@ -158,11 +159,28 @@ internal sealed partial class SimpleLayoutFeature
         }
         header.RowDefinitions.Add(upper);
         header.RowDefinitions.Add(lower);
-        Grid.SetColumn(status, 1);
+        Grid.SetColumnSpan(status, 2);
+        Grid.SetRow(status, 1);
         header.Children.Add(status);
-        var title = header.Children[0];
-        change.Set(Grid.GetRowSpan(title), 2, v => Grid.SetRowSpan(title, v));
-        change.Set(Grid.GetRow(actions), 1, v => Grid.SetRow(actions, v));
+        if (secondary == null) return;
+
+        var tools = new WrapPanel();
+        var row = new RowDefinition { Height = GridLength.Auto };
+        header.RowDefinitions.Add(row);
+        Grid.SetColumnSpan(tools, 2);
+        Grid.SetRow(tools, 2);
+        header.Children.Add(tools);
+        change.OnUndo(() =>
+        {
+            header.Children.Remove(tools);
+            header.RowDefinitions.Remove(row);
+        });
+        foreach (var command in secondary)
+        {
+            MoveTo(change, command, tools, tools.Children.Count);
+            change.Margin(command, new Thickness(0, 4, 8, 0));
+        }
+        Disclosure(change, actions, "SimpleAiMore", Tr("更多"), new Element[] { tools });
     }
 #endif
 

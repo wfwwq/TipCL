@@ -7,6 +7,32 @@ namespace TipCL.Tests;
 
 public sealed class HomeCardTests
 {
+    [Fact]
+    public void CompactStarterIsIndependentAndKeepsOptionalCardsAvailable()
+    {
+        var prefs = new UiPrefs { LaunchZone = "custom editor" };
+        string[] Visible(bool compact)
+        {
+            var cards = LaunchZone.HomeCards(prefs.GetHomeCards(compact), compact);
+            var packed = LaunchZone.PackHome(cards, 6, 4);
+            Assert.Empty(packed.Over);
+            return cards.Where(i => packed.Out.ContainsKey(i.Id)).Select(i => i.Type).ToArray();
+        }
+        Assert.Equal(new[] { "hero" }, Visible(true));
+        Assert.Equal(new[] { "hero", "play", "server", "short" }, Visible(false));
+        prefs.SetHomeCards(new() { "server", "-play", "-short" });
+        Assert.Equal(new[] { "hero", "server" }, Visible(true));
+        prefs.SetHomeCards(new() { "short", "-play", "-server" }, true);
+        prefs = JsonSerializer.Deserialize<UiPrefs>(JsonSerializer.Serialize(prefs))!;
+        Assert.Equal(new[] { "hero", "short" }, Visible(true));
+        Assert.Equal(new[] { "hero", "server" }, Visible(false));
+        prefs.SetHomeCards(new(), true);
+        prefs = JsonSerializer.Deserialize<UiPrefs>(JsonSerializer.Serialize(prefs))!;
+        Assert.Equal(new[] { "hero" }, Visible(true));
+        Assert.Equal(new[] { "hero", "server" }, Visible(false));
+        Assert.Equal("custom editor", prefs.LaunchZone);
+    }
+
     [Theory]
     [InlineData(480, 430)]
     [InlineData(720, 480)]

@@ -50,6 +50,7 @@ public static class SavesDialog
 		grid.Add(mediaCount.VCenter(), 0, 2);
 		// PLUGIN-UI-EXT：存档管理工具栏挂载点（saves.toolbar）
 		SPanel body = Ui.V(12.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SavesToolbar, () => new Dictionary<string, object?> { ["instance"] = instance, ["version"] = version ?? "" }), smoothScroll, Ui.Sep(), smoothScroll2, Ui.Sep(), grid, smoothScroll3);
+		TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.classic", smoothScroll);
 		Dlg.Panel(I18n.L("存档管理 · {0}", instance) + (string.IsNullOrEmpty(version) ? "" : (" / " + version)), body, 780.0);
 		await Reload();
 		await ReloadMedia();

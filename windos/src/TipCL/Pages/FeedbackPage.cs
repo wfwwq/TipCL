@@ -68,7 +68,11 @@ public sealed class FeedbackPage : PageBase
 		{
 			PageBase.Run(() => LoadArticlesAsync(_search.Text));
 		};
-		Border el = Ui.Card(Ui.V(10.0, Ui.Section(I18n.L("常见问题"), I18n.L("启动、Java、模组、账号、联机的快速说明（点击标题展开）")), _search, _articles));
+		var faqHeader = Ui.Section(I18n.L("常见问题"), I18n.L("启动、Java、模组、账号、联机的快速说明（点击标题展开）"));
+		Border el = Ui.Card(Ui.V(10.0, faqHeader, _search, _articles));
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "aux.feedback", _body);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border2, "aux.history", _history);
+		TipCL.Presentation.SimpleLayoutHost.Bind(el, "aux.help", faqHeader);
 		// L4 分栏(设计 §4.E 第 8 处):左栏 = 表单 + 历史,右栏 = 帮助(现状固定 360)。
 		// 现状右卡那 14px 左外边距改成 14px 分隔条(卡片外边距去掉),两栏几何与改动前完全等价;
 		// 比例存 v2 splits["feedback"]["side"],双击分隔条复位

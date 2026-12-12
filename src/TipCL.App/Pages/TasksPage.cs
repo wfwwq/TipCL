@@ -49,6 +49,7 @@ public sealed class TasksPage : PageBase
 
     private readonly Dictionary<string, Card> _cards = new();
 
+    private readonly Button _clearFinished;
     private readonly TextBlock _summary = UiClass.Muted("");
 
     private bool _rebuildPending;
@@ -56,14 +57,15 @@ public sealed class TasksPage : PageBase
 
     public TasksPage() : base("tasks", I18nCore.Tr("下载任务"))
     {
-        var clear = UiClass.Btn(I18nCore.Tr("清除已完成"), BtnKind.Chip, (_, _) =>
+        _clearFinished = UiClass.Btn(I18nCore.Tr("清除已完成"), BtnKind.Chip, (_, _) =>
         {
             TaskStore.ClearFinished();
             Rebuild();
         });
         var header = UiClass.Section(I18nCore.Tr("下载任务"), I18nCore.Tr("安装、下载、启动都在这里排队"),
-            UiClass.H(8, _summary.VCenter(), clear));
+            UiClass.H(8, _summary.VCenter(), _clearFinished));
         TipCL.Presentation.SimpleLayoutHost.Bind(header, "tasks.header");
+        TipCL.Presentation.SimpleLayoutHost.Bind(_list, "aux.stack");
         Body = new BlockHost("tasks", new List<BlockSpec>
         {
             new() { Id = "header", Title = I18nCore.Tr("概览"), Content = header },
@@ -115,7 +117,10 @@ public sealed class TasksPage : PageBase
         _summary.Text = rows.Count == 0 ? "" : $"进行中 {TaskStore.RunningCount} · 共 {rows.Count}";
         if (rows.Count == 0)
         {
-            _list.Children.Add(UiClass.Empty("\ue896", I18nCore.Tr("还没有任务"), I18nCore.Tr("到「下载」页装个版本或模组试试")));
+            var empty = UiClass.Empty("\ue896", I18nCore.Tr("还没有任务"), I18nCore.Tr("到「下载」页装个版本或模组试试"));
+            TipCL.Presentation.SimpleLayoutHost.BindAction(empty, "aux.empty-tasks",
+                () => (TopLevel.GetTopLevel(this) as Shell.MainWindow)?.Navigate("download"), _clearFinished);
+            _list.Children.Add(empty);
             return;
         }
         foreach (var row in rows)
@@ -154,6 +159,7 @@ public sealed class TasksPage : PageBase
 
         var root = UiClass.Card(UiClass.V(9, head, barRow, logWrap), 14);
         TipCL.Presentation.SimpleLayoutHost.Bind(root, "tasks.progress", barRow);
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "aux.task", title, status, speed);
         Motion.HoverLift(root, 1.004);
 
         var card = new Card

@@ -130,6 +130,7 @@ public sealed class InstanceDetailPage : PageBase
 		shell.Add(WallSafe.Plate(head, 8.0, 12.0, new Thickness(22.0, 16.0, 22.0, 12.0)), 0);
 		shell.Add(WallSafe.Plate(bar, 6.0, 12.0, new Thickness(22.0, 0.0, 22.0, 12.0)), 1);
 		shell.Add(_host, 2);
+		TipCL.Presentation.SimpleLayoutHost.Bind(bar, "catalog.detail", _verBox, backBtn, _sharedNote, _isolatedNote);
 		base.Content = shell;
 		ShowSeg(0);
 		Run(LoadVersionsAsync);
@@ -292,6 +293,7 @@ public sealed class InstanceDetailPage : PageBase
 			Background = System.Windows.Media.Brushes.Transparent,
 			Child = g
 		};
+		TipCL.Presentation.SimpleLayoutHost.Bind(row, "catalog.detail.row", (FrameworkElement)g.Children[0]);
 		row.SetResourceReference(Border.BorderBrushProperty, "B.RowLine");
 		row.MouseEnter += delegate
 		{

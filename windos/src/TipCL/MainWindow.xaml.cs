@@ -316,6 +316,7 @@ public partial class MainWindow : Window
 		_desktopPages = new TipCL.Presentation.DesktopPages(this, () => _currentId, NativePage,
 			id => NavigatePage(id, true, false, true), OpenOriginal, id => Navigate(id));
 		TipCL.Presentation.SimpleLayoutHost.Bind(LayoutModeSlot, "mode-switch", BrandName);
+		TipCL.Presentation.SimpleLayoutHost.Bind(LayoutModeSlot, "shell.tabs", TopTabPanel, AccName);
 		BuildDock();
 		Navigate("launch", instant: true);
 		base.Loaded += delegate

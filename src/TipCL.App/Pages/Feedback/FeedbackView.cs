@@ -66,13 +66,18 @@ internal sealed class FeedbackView : SettingsSubView
         var runWizard = U.Btn("重新运行向导", BtnKind.Chip, (_, _) => Run(FirstRunWizard.ShowAsync), "Rocket");
         runWizard.M(8, 0, 0, 0).VCenter();
         searchRow.Add(runWizard, 0, 1);
-        var faqCard = UiClass.Card(UiClass.V(10,
-            UiClass.Section(I18nCore.Tr("常见问题"), "启动、Java、模组、账号、联机的快速说明(点标题展开)"),
+        var faqHeader = UiClass.Section(I18nCore.Tr("常见问题"), I18nCore.Tr("启动、Java、模组、账号、联机的快速说明(点标题展开)"));
+        var faqCard = UiClass.Card(UiClass.V(10, faqHeader,
             searchRow, _articles), 14);
         var aboutCard = UiClass.Card(UiClass.V(10,
             UiClass.Section(I18nCore.Tr("关于"), "TipCL · AI 原生 Minecraft 启动器"),
             UiClass.Small($"启动器版本 {TipCL.Core.Launcher.AppInfo.APP_VERSION}"),
             UiClass.Small($"数据目录 {Utils.ROOT}").Wrap()), 14);
+
+        TipCL.Presentation.SimpleLayoutHost.Bind(formCard, "aux.feedback", _body);
+        TipCL.Presentation.SimpleLayoutHost.Bind(historyCard, "aux.history", _history);
+        TipCL.Presentation.SimpleLayoutHost.Bind(faqCard, "aux.help", faqHeader);
+        TipCL.Presentation.SimpleLayoutHost.Bind(aboutCard, "aux.card");
 
         // [R32-LINMORE] 区块宿主(§2.1-7):header(标题行)/ content(四张卡纵向流,卡片间 10 = 原 _stack 间距)。
         // 块 id / 顺序对齐 Windows FeedbackPage 的 BlockHost("feedback", ...)。两处偏离,登记在报告里:

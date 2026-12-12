@@ -245,6 +245,7 @@ public sealed class DownloadPage : PageBase
             Background = Brushes.Transparent,
             Child = g,
         }.Dyn(Border.BorderBrushProperty, "B.RowLine");
+        TipCL.Presentation.SimpleLayoutHost.Bind(row, "catalog.release", g, b);
         row.PointerEntered += (_, _) =>
         {
             row.Background = UiClass.Brush("B.RowHover");

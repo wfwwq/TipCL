@@ -79,6 +79,7 @@ public static class ModsDialog
 		{
 			PageBase.Run(Reload, I18n.L("读取失败"));
 		}, "\ue72c"));
+		TipCL.Presentation.SimpleLayoutHost.Bind(sPanel, "aux.mods", (Button)sPanel.Children[2], (Button)sPanel.Children[3]);
 		Grid grid = Ui.G(null, "Auto,Auto,*");
 		grid.Add(Ui.Txt(I18n.L("目标"), 12.0, bold: false, "B.InkMuted").VCenter(), 0);
 		grid.Add(target.M(8.0, 0.0, 12.0).VCenter(), 0, 1);
@@ -150,7 +151,9 @@ public static class ModsDialog
 						}
 					}, I18n.L("删除失败"));
 				}).VCenter(), 0, 2);
-				list.Children.Add(Ui.RowCard(grid2, null, 10.0));
+				var modCard = Ui.RowCard(grid2, null, 10.0);
+				TipCL.Presentation.SimpleLayoutHost.Bind(modCard, "aux.mod-row");
+				list.Children.Add(modCard);
 			}
 			Motion.Stagger(list, 16.0);
 		}

@@ -63,11 +63,13 @@ public sealed partial class SettingsPage
 {
     private readonly struct SearchLabel
     {
+        public readonly string Key;
         public readonly string Text;
         public readonly string Terms;
 
         private SearchLabel(string key, string aliases)
         {
+            Key = key;
 #if NETFRAMEWORK
             Text = I18n.L(key);
 #else
@@ -88,6 +90,8 @@ public sealed partial class SettingsPage
         internal string GroupTerms = "";
         internal Element? Row;
         internal Element? Editor;
+        internal string? BlockId;
+        internal Element? Block;
         internal Panel? GroupPanel;
         internal Func<JavaSettings, Element>? JavaEditor;
         internal string Caption => Group.Length == 0 ? Label.Text : Group + "  ›  " + Label.Text;
@@ -102,6 +106,40 @@ public sealed partial class SettingsPage
     private Button _clearSearch = null!;
     private int _searchRevision;
     private SearchTarget? _firstMatch;
+
+    // The extension owns the temporary categories. Expose only declared labels,
+    // live rows and the existing selection path, never form or preference values.
+    internal event Action<int, string?>? SectionSelected;
+    private string? _sectionTarget;
+#if NETFRAMEWORK
+    internal int SelectedSettingsTab => _current;
+#else
+    internal int SelectedSettingsTab => _navSelected;
+#endif
+
+    internal void RefreshSectionSearch()
+    {
+        if (string.IsNullOrWhiteSpace(_settingsSearch.Text)) return;
+#if NETFRAMEWORK
+        RefreshSearch();
+#else
+        // A mode change may be raised by Unloaded halfway through detaching
+        // the results panel. Rebuild only after that tree transition finishes.
+        int revision = _searchRevision;
+        Dispatcher.UIThread.Post(() => { if (revision == _searchRevision) RefreshSearch(); });
+#endif
+    }
+
+    internal void SelectSection(int tab, string? id)
+    {
+        _sectionTarget = id;
+        try { Select(tab); }
+        finally { _sectionTarget = null; }
+    }
+
+    internal IEnumerable<(string Key, Element Row)> SectionFields(string id)
+        => _searchTargets.Where(t => t.BlockId == id && t.Editor != null && t.Row != null && t.Row != t.Block)
+            .Select(t => (t.Label.Key, t.Row!));
 
     private Grid SearchField(SearchLabel label, Element editor, string? hint = null)
         => TrackSearchPanel(label, UiFactory.Field(label.Text, editor, hint), editor);
@@ -152,8 +190,8 @@ public sealed partial class SettingsPage
         {
             if (block.Content == null) continue;
             var groupPanel = block.Content as Panel;
-            if (groupPanel != null && block.Id is "wallpaper" or "themePack" or "storage" or "memory")
-                TipCL.Presentation.SimpleLayoutHost.Bind(groupPanel, "settings.group");
+            if (groupPanel != null)
+                TipCL.Presentation.SimpleLayoutHost.Bind(groupPanel, "settings.block." + block.Id, this);
             string terms = block.Id switch
             {
                 "appearance" => SearchLabel.Tr("外观", "theme appearance").Terms,
@@ -170,7 +208,8 @@ public sealed partial class SettingsPage
             };
             _searchTargets.Add(new SearchTarget
             {
-                Tab = tab, Label = SearchLabel.Tr(block.Title, terms), Row = block.Content, GroupPanel = groupPanel
+                Tab = tab, Label = SearchLabel.Tr(block.Title, terms), Row = block.Content,
+                BlockId = block.Id, Block = block.Content, GroupPanel = groupPanel
             });
             foreach (var field in _searchFields)
             {
@@ -178,7 +217,7 @@ public sealed partial class SettingsPage
                 _searchTargets.Add(new SearchTarget
                 {
                     Tab = tab, Label = field.Label, Group = block.Title, GroupTerms = terms,
-                    Editor = field.Editor, Row = field.Row, GroupPanel = groupPanel
+                    Editor = field.Editor, Row = field.Row, BlockId = block.Id, Block = block.Content, GroupPanel = groupPanel
                 });
             }
         }
@@ -192,8 +231,20 @@ public sealed partial class SettingsPage
         if (!_nav[target.Tab].Pill.IsVisible) return false;
         if (ReferenceEquals(target.Editor, _fps)) return _fps.IsVisible;
 #endif
+        if (SectionSelected != null && target.Block != null)
+        {
+            // A category or saved layout may have unmounted a block. Its own
+            // fields are still searchable, but optional and conditionally hidden
+            // services remain unavailable. No unsaved form text enters the index.
+            if (target.Label.Key == "应用数据" && target.BlockId == "storage") return true;
+            if (CustomAiOnly(target)) return true;
+            return InSection(target.Row, target.Block);
+        }
         return target.Row == null || InSection(target.Row, _views[target.Tab]);
     }
+
+    private bool CustomAiOnly(SearchTarget target) => target.Row != null && target.BlockId == "ai"
+        && _aiCustomRows.Contains(target.Row) && !InSection(target.Row, target.Row);
 
     private Grid WithSettingsSearch(Element body, IEnumerable<BlockSpec> general, IEnumerable<BlockSpec> network)
     {
@@ -243,6 +294,12 @@ public sealed partial class SettingsPage
         root.Children.Add(_searchResults);
         Grid.SetRow(body, 2);
         root.Children.Add(body);
+        TipCL.Presentation.SimpleLayoutHost.Bind(root, "settings.search", _settingsSearch, _searchResults,
+#if NETFRAMEWORK
+            (FrameworkElement)body);
+#else
+            body);
+#endif
 #if NETFRAMEWORK
         _clearSearch.ToolTip = SearchLabel.Tr("Settings.Search.Clear").Text;
         _settingsSearch.TextChanged += (_, _) => RefreshSearch();
@@ -279,7 +336,10 @@ public sealed partial class SettingsPage
         if (text.Length == 0) return;
         var matches = _searchTargets.Where(CanShow)
             .Select(t => (Target: t, Rank: SettingsSearchMatch.Score(text, t.Label.Text, t.Label.Terms, t.GroupTerms)))
-            .Where(x => x.Rank >= 0).OrderBy(x => x.Rank)
+            .Where(x => x.Rank >= 0)
+            // Prefer a whole alias (RAM) over an unrelated substring (frame).
+            .OrderBy(x => SectionSelected != null && x.Rank > 1 &&
+                x.Target.Label.Terms.Split(' ').Contains(text, StringComparer.OrdinalIgnoreCase) ? 1 : x.Rank)
             .ThenBy(x => x.Target.Group.Length == 0 ? 0 : 1);
         foreach (var match in matches)
         {
@@ -309,6 +369,7 @@ public sealed partial class SettingsPage
     private void ResetSearch(bool focus)
     {
         ++_searchRevision;
+        if (string.IsNullOrEmpty(_settingsSearch.Text)) ShowSearchElement(_searchResults, false);
         _settingsSearch.Text = "";
         if (focus) _settingsSearch.Focus();
     }
@@ -350,12 +411,12 @@ public sealed partial class SettingsPage
     private void RevealSetting(SearchTarget target)
     {
         if (!CanShow(target)) { RefreshSearch(); return; }
+        bool explainMode = SectionSelected != null && CustomAiOnly(target);
+        if (explainMode) target = _searchTargets.First(t => t.Editor == _aiMode);
         ResetSearch(false);
-#if NETFRAMEWORK
-        if (_current != target.Tab) Select(target.Tab);
-#else
-        if (_navSelected != target.Tab) Select(target.Tab);
-#endif
+        if (SectionSelected != null && target.BlockId != null)
+            SelectSection(target.Tab, target.BlockId);
+        else if (SelectedSettingsTab != target.Tab) Select(target.Tab);
         int revision = _searchRevision;
         void Reveal()
         {
@@ -367,8 +428,25 @@ public sealed partial class SettingsPage
             var row = target.Row ?? editor ?? _views[target.Tab];
             if (row == null) return;
             // Expand only the selected result, not every candidate as the user types.
-            if (target.GroupPanel is { } panel && panel.Children.Count == 1 && panel.Children[0] is Expander fold)
-                fold.IsExpanded = true;
+            for (Element? current = row; current != null; )
+            {
+                if (current is Expander fold) fold.IsExpanded = true;
+                if (current == target.Block && current != row) break;
+#if NETFRAMEWORK
+                current = (current as FrameworkElement)?.Parent as Element;
+#else
+                current = current.Parent as Element;
+#endif
+            }
+            if (target.GroupPanel is { } panel && panel.Children.Count == 1 && panel.Children[0] is Expander section)
+                section.IsExpanded = true;
+            if (explainMode)
+            {
+                var note = UiFactory.Small(SearchLabel.Tr("此项仅适用于自定义 AI 接口，请先查看接入方式。").Text);
+                note.TextWrapping = TextWrapping.Wrap;
+                _searchList.Children.Add(note);
+                ShowSearchElement(_searchResults, true);
+            }
             UpdateLayout();
             var focus = EditorIn(editor);
             if (focus == null)

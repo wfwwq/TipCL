@@ -120,17 +120,26 @@ public sealed class UiPrefs
 	}
 
 	/// <summary>首页内置卡片按 id 记顺序，前缀 - 表示隐藏。与布局扩展的文档无关。</summary>
-	public List<string> GetHomeCards()
+	public List<string> GetHomeCards() => GetHomeCards(false);
+
+	// No compact key yet: retain the owner's explicit card choices, if any.
+	// A saved empty list is different: the owner reset just the compact starter.
+	public List<string> GetHomeCards(bool compact)
 	{
 		var ids = new List<string>();
-		foreach (object item in Py.ListOr(_node.Get("home_cards")))
+		var source = compact && _node.Get("compact_home_cards") is List<object> custom
+			? custom : Py.ListOr(_node.Get("home_cards"));
+		foreach (object item in source)
 			if (item is string id) ids.Add(id);
 		return ids;
 	}
 
-	public void SetHomeCards(List<string> ids)
+	public void SetHomeCards(List<string> ids) => SetHomeCards(ids, false);
+
+	public void SetHomeCards(List<string> ids, bool compact)
 	{
-		if (ids.Count == 0) _node.Remove("home_cards");
+		if (compact) _node["compact_home_cards"] = ids.ConvertAll(id => (object)id);
+		else if (ids.Count == 0) _node.Remove("home_cards");
 		else _node["home_cards"] = ids.ConvertAll(id => (object)id);
 	}
 

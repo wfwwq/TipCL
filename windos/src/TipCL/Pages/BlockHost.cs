@@ -173,6 +173,8 @@ public static class BlockHostRules
 //   真源是 ui_layout_v2.json(LayoutStoreV2),v1 由 v2 单向写通;BlockSpec / 构造签名 / Root / Changed 均未变。
 public sealed class BlockHost : UserControl
 {
+    internal ISectionLayout? Sections => _editor as ISectionLayout;
+
 	private readonly ILayoutSurface _editor;
 
 	// 主题刷新的稳定委托引用(静态事件必须能对称 -=,所以缓存一份而不是每次都新建闭包)

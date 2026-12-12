@@ -69,9 +69,9 @@ public static class VersionSetupDialog
         var nide8 = UiClass.Input(I18nCore.Tr("统一通行证 ServerId(可空)"), Py.S(data.Get("nide8_id")));
         var hidden = UiClass.Check(I18nCore.Tr("在版本列表中隐藏"), Py.Truthy(data.Get("hidden")));
 
-        var body = new ScrollViewer
-        {
-            Content = UiClass.V(4,
+        var titleRow = UiClass.Field(I18nCore.Tr("窗口标题"), title);
+        var modeRow = UiClass.Field(I18nCore.Tr("窗口模式"), winMode);
+        var fields = UiClass.V(4,
                 UiClass.Field(I18nCore.Tr("版本隔离"), iso, I18nCore.Tr("存档 / 配置是否与实例其它版本分开")),
                 UiClass.Field(I18nCore.Tr("独占内存"), mem, MemoryHint),
                 UiClass.Field(I18nCore.Tr("JVM 参数"), jvm),
@@ -81,16 +81,20 @@ public static class VersionSetupDialog
                 UiClass.Field(I18nCore.Tr("启动前命令"), pre),
                 UiClass.Field("", preWait),
                 UiClass.Field(I18nCore.Tr("退出后命令"), post),
-                UiClass.Field(I18nCore.Tr("窗口标题"), title),
-                UiClass.Field(I18nCore.Tr("窗口模式"), winMode),
+                titleRow,
+                modeRow,
                 UiClass.Field(I18nCore.Tr("绑定账号"), acc, I18nCore.Tr("启动这个版本时强制用该账号")),
                 UiClass.Field(I18nCore.Tr("统一通行证"), nide8),
-                UiClass.Field("", hidden)),
+                UiClass.Field("", hidden));
+        var body = new ScrollViewer
+        {
+            Content = fields,
             MaxHeight = 380,
             MinWidth = 520,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
 
+        TipCL.Presentation.SimpleLayoutHost.Bind(fields, "aux.version", body, titleRow, modeRow);
         if (!await Dlg.Ask(I18nCore.Tr("版本设置 · ") + version, body, I18nCore.Tr("保存"))) return;
 
         var payload = new Dictionary<string, object?>

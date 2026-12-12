@@ -65,6 +65,7 @@ public static class BedrockImportDialog
             Add(_convert, Text(I18nCore.Tr("目标 Java 实例（当前转换器验证版本：") + BedrockConversion.TargetVersion + I18nCore.Tr("）")), _java,
                 _limits, _confirm);
             Add(Body, _native, _convert, Row(_go, _cancel), _status);
+            TipCL.Presentation.SimpleLayoutHost.Bind(Body, "aux.bedrock", _mode);
             _mode.SelectedIndex = 0;
             _nativeRoot.Text = BedrockWorlds.DefaultRoots().FirstOrDefault(Directory.Exists) ?? "";
             _mode.Name = "BedrockMode";

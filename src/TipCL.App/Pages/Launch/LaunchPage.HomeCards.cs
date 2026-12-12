@@ -13,8 +13,8 @@ public sealed partial class LaunchPage
 {
     private void AttachHomeCards(Grid root, List<BlockSpec> specs)
     {
-        HomeCardOptions Draft() => new(specs.Skip(1).Select(s => (s.Id, s.Title, s.DefaultVisible)),
-            UiPrefs.Load().GetHomeCards());
+        HomeCardOptions Draft(bool compact) => new(specs.Skip(1).Select(s => (s.Id, s.Title, s.DefaultVisible)),
+            UiPrefs.Load().GetHomeCards(compact), compact);
 
         HomeCardEditor? editor = null;
         void Mount(HomeCardOptions? options)
@@ -28,7 +28,7 @@ public sealed partial class LaunchPage
                     if (spec.Content?.Parent is Border old) old.Child = null;
             }
             var page = PageDefaultLayouts.LaunchContent();
-            if (options != null && options.Preference().Count > 0)
+            if (options != null && (options.Compact || options.Preference().Count > 0))
             {
                 // A single column fits narrow windows and preserves exact reading order.
                 page.Blocks.RemoveRange(1, page.Blocks.Count - 1);
@@ -59,7 +59,7 @@ public sealed partial class LaunchPage
         editor = new HomeCardEditor(root, Draft, Mount, draft =>
         {
             var prefs = UiPrefs.Load();
-            prefs.SetHomeCards(draft.Preference());
+            prefs.SetHomeCards(draft.Preference(), draft.Compact);
             prefs.Save();
         }, Reserve);
         foreach (var spec in specs)
@@ -71,6 +71,6 @@ public sealed partial class LaunchPage
             editor.Register(spec.Id, frame, body);
             spec.Content = frame;
         }
-        Mount(Draft());
+        Mount(Draft(editor.Compact));
     }
 }

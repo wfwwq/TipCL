@@ -114,9 +114,10 @@ public sealed partial class AiPage : PageBase
         _usageLabel.VerticalAlignment = VerticalAlignment.Center;
         ToolTip.SetTip(_usageLabel, "上下文占用:按本会话每轮平均输入估算");
         _ringHost.Child = AiIcons.Ring(0);
+        var export = ExportReportButton();
         var head = UiClass.Section(I18nCore.Tr("AI 助手"), "问启动、模组、崩溃都行;输入 / 看命令",
-            UiClass.H(8, _model.VCenter(), _permLabel.VCenter(), new TipCL.ExtensionUi.ServiceSlot(TipCL.Core.Plugins.ExtensionPacks.Mcp, () => TipCL.Core.Plugins.AdvancedExtensions.Create<Control>(TipCL.Core.Plugins.ExtensionPacks.Mcp, "TipCL.App.Pages.Ai.McpBadge")), _ringHost, _usageLabel.VCenter(), memoryBtn, permBtn, ExportReportButton(), settings, clear));
-        TipCL.Presentation.SimpleLayoutHost.Bind(head, "assistant.header", memoryBtn);
+            UiClass.H(8, _model.VCenter(), _permLabel.VCenter(), new TipCL.ExtensionUi.ServiceSlot(TipCL.Core.Plugins.ExtensionPacks.Mcp, () => TipCL.Core.Plugins.AdvancedExtensions.Create<Control>(TipCL.Core.Plugins.ExtensionPacks.Mcp, "TipCL.App.Pages.Ai.McpBadge")), _ringHost, _usageLabel.VCenter(), memoryBtn, permBtn, export, settings, clear));
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "market.ai-tools", memoryBtn, export, clear);
         _scroll = new ScrollViewer
         {
             Content = _messages,
@@ -143,6 +144,7 @@ public sealed partial class AiPage : PageBase
 
         _dock.IsVisible = false;
         var bottom = UiClass.V(6, _dock, _slash, imgRow, _input);
+        TipCL.Presentation.SimpleLayoutHost.Bind(bottom, "market.composer", _input, imgRow);
 
         // [layout-fix 第三批] 拆成可拖动的区块(写法同 CatalogPage / PluginsPage / LibraryPage):
         //   header =「标题栏」(标题 + 模型 / 权限 / 用量 / 按钮)、chat =「对话」(消息滚动区)、input =「输入区」

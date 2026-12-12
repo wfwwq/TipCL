@@ -118,13 +118,15 @@ public sealed class JavaPage : PageBase
 		// 页面布局自定义（WP-U3）：区块 = 说明 / 安装方式 / 实例默认 / 已检测的 Java（R34 改名，id 不变）。
 		// 文档里还没有这一页时默认 = 12 列网格：安装方式 + 实例默认各半 / 已检测的 Java 整行；说明默认隐藏。
 		// 已经存过这一页的用户完全照文档，不受影响。
-		base.Content = new BlockHost("java", new List<BlockSpec>
+		var host = new BlockHost("java", new List<BlockSpec>
 		{
 			new BlockSpec { Id = "intro", Title = I18n.L("说明"), Content = grid, DefaultVisible = false },
 			new BlockSpec { Id = "install", Title = I18n.L("安装方式"), Content = border2 },
 			new BlockSpec { Id = "defaults", Title = I18n.L("实例默认"), Content = border3 },
 			new BlockSpec { Id = "list", Title = I18n.L("已检测的 Java"), Content = listBlock }
-		}, null, PageDefaultLayouts.Java()).Root;
+		}, null, PageDefaultLayouts.Java());
+		base.Content = host.Root;
+		TipCL.Presentation.SimpleLayoutHost.Bind(host, "settings.java", border2);
 	}
 
 	protected override async Task LoadAsync()

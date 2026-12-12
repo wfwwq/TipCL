@@ -34,12 +34,16 @@ public sealed class ServersPage : PageBase
 		{
 			PageBase.Run(ExportAsync);
 		}, "\uede1");
-		Grid grid = Ui.Section(I18n.L("服务器"), I18n.L("直接写进实例的 servers.dat，进游戏就能看到"), Ui.H(8.0, _count.VCenter(), button2, button3, button));
+		var actions = Ui.H(8.0, _count.VCenter(), button2, button3, button);
+		Grid grid = Ui.Section(I18n.L("服务器"), I18n.L("直接写进实例的 servers.dat，进游戏就能看到"), actions);
+		TipCL.Presentation.SimpleLayoutHost.Bind(actions, "play.server-files", button2, button3);
 		_inst.SelectionChanged += delegate
 		{
 			PageBase.Run(ReloadAsync);
 		};
-		Border border = Ui.Card(Ui.H(10.0, Ui.Txt(I18n.L("实例"), 12.0, bold: false, "B.InkMuted").VCenter(), _inst.W(200.0), _lan.VCenter()), 12.0);
+		var picker = Ui.H(10.0, Ui.Txt(I18n.L("实例"), 12.0, bold: false, "B.InkMuted").VCenter(), _inst.W(200.0), _lan.VCenter());
+		Border border = Ui.Card(picker, 12.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(picker, "play.server-lan", _lan);
 		// 页面布局自定义（WP-U3）：区块 = 概览 / 实例 / 服务器列表；默认全可见、顺序同旧 ScrollBody 实参
 		base.Content = new BlockHost("servers", new List<BlockSpec>
 		{

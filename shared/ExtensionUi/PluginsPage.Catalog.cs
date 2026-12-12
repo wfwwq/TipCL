@@ -306,7 +306,8 @@ public sealed partial class PluginsPage
         else data.Margin = new Thickness(0, 0, 78, 0);
 
         var body = U.G("Auto,*,Auto,Auto");
-        body.Add(MarketIdentity(row, detail: false), 0);
+        var identity = MarketIdentity(row, detail: false);
+        body.Add(identity, 0);
         body.Add(description.VTop(), 1);
         body.Add(data, 2);
 #if NETFRAMEWORK
@@ -333,7 +334,7 @@ public sealed partial class PluginsPage
             install.Margin = new Thickness(0, 0, 15, 10);
             slot.Children.Add(install);
         }
-        TipCL.Presentation.SimpleLayoutHost.Bind(slot, "extensions.card", description, card);
+        TipCL.Presentation.SimpleLayoutHost.Bind(slot, "market.result", identity, description, card, data);
         return slot;
     }
 
@@ -345,7 +346,8 @@ public sealed partial class PluginsPage
         back.Margin = new Thickness(0, 0, 12, 0);
         var header = U.G(null, "Auto,*");
         header.Add(back, 0);
-        header.Add(MarketIdentity(row, detail: true), 0, 1);
+        var identity = MarketIdentity(row, detail: true);
+        header.Add(identity, 0, 1);
         var content = U.V(14);
         if (!string.IsNullOrWhiteSpace(row.Summary)) content.Children.Add(U.Txt(row.Summary).Wrap());
         if (row.Pack != null) FillPackDetail(content, row);
@@ -362,6 +364,7 @@ public sealed partial class PluginsPage
         header.Margin = new Thickness(0, 0, 0, 12);
         panel.Add(header, 0);
         panel.Add(scroll, 1);
+        TipCL.Presentation.SimpleLayoutHost.Bind(panel, "market.detail", identity, content);
         panel.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;

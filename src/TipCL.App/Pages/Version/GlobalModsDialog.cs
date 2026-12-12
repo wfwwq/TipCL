@@ -47,7 +47,9 @@ public static class GlobalModsDialog
                 grid.Add(sw, 0, 0);
                 grid.Add(UiClass.Txt(file, 12.5).Trim().VCenter(), 0, 1);
                 grid.Add(UiClass.Small(SizeText(Py.Int(d.Get("bytes")))).VCenter(), 0, 2);
-                list.Children.Add(UiClass.RowCard(grid, null, 9));
+                var modCard = UiClass.RowCard(grid, null, 9);
+                TipCL.Presentation.SimpleLayoutHost.Bind(modCard, "aux.mod-row");
+                list.Children.Add(modCard);
             }
         }
 
@@ -55,6 +57,7 @@ public static class GlobalModsDialog
         var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) => _ = Reload(), "Refresh");
         var body = UiClass.V(12, UiClass.H(8, open, refresh),
             new ScrollViewer { Content = list, MaxHeight = 380, MinWidth = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.stack");
         await Reload();
         await Dlg.Panel(I18nCore.Tr("全局模组"), body, 620);
     }

@@ -206,6 +206,7 @@ public sealed class AccountPage : PageBase
 		grid.Add(thumbTile.M(0.0, 0.0, 12.0), 0);
 		grid.Add(Ui.V(3.0, sPanel, Ui.Small(text2)).VCenter(), 0, 1);
 		grid.Add(sPanel2, 0, 2);
+		TipCL.Presentation.SimpleLayoutHost.Bind(grid, "account.row", sPanel, sPanel2);
 		Border border = Ui.RowCard(grid);
 		Motion.HoverLift(border, 1.004, 1.0, 16.0);
 		return border;

@@ -232,6 +232,7 @@ public sealed class AccountPage : PageBase
         grid.Add(tile.Mk(0, 0, 12, 0), 0, 0);
         grid.Add(UiClass.V(3, tags, UiClass.Small(sub)).VCenter(), 0, 1);
         grid.Add(ops, 0, 2);
+        TipCL.Presentation.SimpleLayoutHost.Bind(grid, "account.row", tags, ops);
 
         var card = UiClass.RowCard(grid);
         Motion.HoverLift(card, 1.004);

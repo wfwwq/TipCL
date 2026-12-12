@@ -25,7 +25,7 @@ namespace TipCL.Extensions;
 
 /// <summary>One per window, never a global theme. Every mutation has a matching
 /// inverse, including listeners and the loaded mode button. No page recreation.</summary>
-internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
+internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature, ICompactPresentation
 {
     private bool _compact;
     private Action _modeChanged = null!;
@@ -109,6 +109,13 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
 
     public int Columns(int normal) => !_compact ? normal : normal >= 3 ? 2 : 1;
 
+    bool ICompactPresentation.Compact => _compact;
+
+    partial void ApplyCatalog(Changes change, string role, Element anchor, Element[] parts);
+    partial void ApplyPlay(Changes change, string role, Element anchor, Element[] parts);
+    partial void ApplyMarket(Changes change, string role, Element anchor, Element[] parts);
+    partial void ApplyAux(Changes change, string role, Element anchor, Element[] parts);
+
     public IDisposable? Apply(string role, Element anchor, Element[] parts)
     {
         if (!_compact && role != "mode-switch") return null;
@@ -118,11 +125,8 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
             switch (role)
             {
                 case "mode-switch": ModeSwitch(change, (Border)anchor, parts[0]); break;
+                case "shell.tabs": ShellTabs(change, (Panel)parts[0], parts[1]); break;
                 case "home.hero": Home(change, (Panel)anchor, parts); break;
-                case "library.import":
-                    if (parts[0].Parent is Panel imports)
-                        Disclosure(change, imports, "SimpleImports", Tr("导入"), parts);
-                    break;
                 case "library.tools": Library(change, anchor, parts); break;
                 case "library.version": Version(change, (Border)anchor, parts); break;
                 case "download.sources": Downloads(change, (Grid)anchor, parts); break;
@@ -133,11 +137,13 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
                     break;
                 case "extensions.tabs": change.Margin(anchor, new Thickness(12, 8, 12, 6)); break;
                 case "extensions.card": ExtensionRow(change, anchor, parts); break;
-                case "settings.nav": Settings(change, (Panel)anchor, parts[0]); break;
-                case "settings.group": SettingsGroup(change, (Panel)anchor); break;
+                case "settings.nav": Settings(change, (Panel)anchor, parts[1]); break;
+                case "settings.search": SettingsSearch(change, (Grid)anchor, parts); break;
+                case "settings.java": JavaSettings(change, anchor, (Border)parts[0]); break;
                 case "tasks.header":
                 case "instance.header": CompactHeader(change, (Grid)anchor); break;
                 case "account.identity": Identity(change, (Border)anchor, parts[0]); break;
+                case "account.row": AccountRow(change, (Panel)parts[0], (Panel)parts[1]); break;
                 case "account.methods": AccountMethods(change, (Grid)anchor, parts); break;
                 case "tasks.progress": TaskProgress(change, (Border)anchor, parts[0]); break;
                 case "multiplayer.status": ConnectionStatus(change, (Border)anchor, parts); break;
@@ -151,6 +157,12 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
 #endif
                 default:
                     if (role.StartsWith("blocks:", StringComparison.Ordinal)) Blocks(change, anchor, role);
+                    else if (role.StartsWith("settings.block.", StringComparison.Ordinal))
+                        SettingsBlock(change, role.Substring("settings.block.".Length), (Panel)anchor, parts[0]);
+                    else if (role.StartsWith("catalog.", StringComparison.Ordinal)) ApplyCatalog(change, role, anchor, parts);
+                    else if (role.StartsWith("play.", StringComparison.Ordinal)) ApplyPlay(change, role, anchor, parts);
+                    else if (role.StartsWith("market.", StringComparison.Ordinal)) ApplyMarket(change, role, anchor, parts);
+                    else if (role.StartsWith("aux.", StringComparison.Ordinal)) ApplyAux(change, role, anchor, parts);
                     break;
             }
             return change;

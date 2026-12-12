@@ -23,7 +23,9 @@ public static class GlobalModsDialog
 		{
 			PageBase.Run(Reload, I18n.L("读取失败"));
 		}, "\ue72c");
-		Dlg.Panel(I18n.L("全局模组"), Ui.V(12.0, Ui.H(8.0, button, button2), smoothScroll), 620.0);
+		var body = Ui.V(12.0, Ui.H(8.0, button, button2), smoothScroll);
+		TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.stack");
+		Dlg.Panel(I18n.L("全局模组"), body, 620.0);
 		await Reload();
 		async Task Reload()
 		{
@@ -58,7 +60,9 @@ public static class GlobalModsDialog
 				grid.Add(checkBox.M(0.0, 0.0, 12.0).VCenter(), 0);
 				grid.Add(Ui.Txt(file, 12.5).Trim().VCenter(), 0, 1);
 				grid.Add(Ui.Small(item.Size).VCenter(), 0, 2);
-				list.Children.Add(Ui.RowCard(grid, null, 9.0));
+				var modCard = Ui.RowCard(grid, null, 9.0);
+				TipCL.Presentation.SimpleLayoutHost.Bind(modCard, "aux.mod-row");
+				list.Children.Add(modCard);
 			}
 		}
 	}

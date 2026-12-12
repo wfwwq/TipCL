@@ -27,6 +27,31 @@ internal static class HomeCardHold
     private const int DelayMs = 550;
     private const int Slop = 8;
 
+    // The compact pack makes the native glass controls focusable. Forward
+    // keyboard activation to the same selection, configuration and navigation
+    // paths without creating proxy buttons or synthesizing pointer events.
+    internal static void LaunchKey(
+#if NETFRAMEWORK
+        FrameworkElement target,
+#else
+        Control target,
+#endif
+        Action activate)
+    {
+        target.KeyDown += (_, e) =>
+        {
+            if (!target.IsFocused || e.Key is not (Key.Enter or Key.Space) ||
+                !TipCL.Presentation.SimpleLayoutHost.IsCompact(target)) return;
+#if NETFRAMEWORK
+            if (e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) return;
+#else
+            if (e.KeyModifiers != KeyModifiers.None) return;
+#endif
+            e.Handled = true;
+            activate();
+        };
+    }
+
     private static bool CanStart(Visual? source, Grid root)
     {
         while (source != root && source != null)

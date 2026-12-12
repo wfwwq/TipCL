@@ -285,6 +285,7 @@ public static class PluginSettingsCard
 			}
 		}, "\ue99a");
 		Border card = Ui.Card(Ui.V(2.0, Ui.Section(I18n.L("扩展系统"), I18n.L("扩展市场、加速镜像、未审核扩展")), Ui.Field(I18n.L("扩展市场地址"), Ui.H(10.0, edit, summary.VCenter()), I18n.L("填写扩展市场的索引地址，可以填多个")), Ui.Field("", Ui.V(6.0, Ui.Txt(I18n.L("加速镜像"), 13.0, bold: true), Ui.Small(I18n.L("GitHub 官方源优先。备用源仅下载已锁定校验值的官方扩展；ZIP 镜像仅用于官方索引中的社区扩展。")).Wrap(), mirrorHost, Ui.H(6.0, mirrorAdd, mirrorReset))), Ui.Field(I18n.L("允许安装未审核扩展"), unverified, I18n.L("关着时，市场里未审核的扩展要先打开这里才能安装")), Ui.Field("", Ui.H(8.0, manage, ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? providers : null))));
+		TipCL.Presentation.SimpleLayoutHost.Bind(card, "market.mirrors", mirrorHost, mirrorAdd);
 		card.Loaded += delegate
 		{
 			if (!AppServices.Ready)

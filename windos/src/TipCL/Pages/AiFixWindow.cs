@@ -107,6 +107,8 @@ internal sealed class AiFixWindow : Window
 		Border el = Ui.Card(Ui.V(6.0, _status, Ui.H(8.0, _input, _send)), 12.0);
 		Grid content = Ui.G("Auto,*,Auto").Add(border, 0).Add(Ui.Card(_scroll, 10.0).M(12.0, 10.0, 12.0, 4.0), 1)
 			.Add(el.M(12.0, 0.0, 12.0, 12.0), 2);
+		if (AppServices.Window is MainWindow main)
+			TipCL.Presentation.SimpleLayoutHost.BindFrom(main, content, "market.fix", el, _input, _send);
 		base.Content = content;
 		SyncMainButton();
 		base.Loaded += delegate

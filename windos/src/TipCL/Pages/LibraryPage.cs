@@ -165,7 +165,6 @@ public sealed class LibraryPage : PageBase
 		Border left = Ui.Card(Ui.V(10.0, h, _folderPath, _folders, Ui.Sep(), Ui.Txt(I18n.L("添加或导入"), 13.0, bold: true), add, pack, create, migrate,
 			// PLUGIN-UI-EXT：当前实例卡片挂载点（library.card），context.instance = 当前选中的实例
 			new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.LibraryCard, () => new Dictionary<string, object?> { ["instance"] = _folder })), 14.0);
-		TipCL.Presentation.SimpleLayoutHost.Bind(left, "library.import", add, migrate);
 		// 左栏随窗口比例伸缩，窄窗不挤右栏（2026-11-07 用户反馈：420 固定宽在窄窗占比过大）
 		// 宽度交给网格列(默认布局里 folders 占 4/12):不再写死 MinWidth/MaxWidth。
 		// 原来 300/380 的夹逼在窄窗或 150% 缩放下会让左栏被裁,文件夹行看起来"没闭合"。
@@ -242,6 +241,7 @@ public sealed class LibraryPage : PageBase
 				MinCols = 3
 			}
 		}, null, DefaultLibraryPage());
+		TipCL.Presentation.SimpleLayoutHost.Bind(_host, "catalog.library", left, _folderPath, headActions, _empty, create, pack, add, migrate);
 		LayoutExtension.Open()?.AttachLibrary(_host);
 		base.Content = _host;
 		EnableDrop(() => new FileDrop.DropContext
@@ -818,7 +818,7 @@ public sealed class LibraryPage : PageBase
 			Cursor = Cursors.Hand,
 			Child = g
 		};
-		TipCL.Presentation.SimpleLayoutHost.Bind(row, "library.version", mid, tail);
+		TipCL.Presentation.SimpleLayoutHost.BindAction(row, "library.version", () => Run(() => LaunchVerAsync(inst, id)), mid, tail, del);
 		row.MouseEnter += delegate
 		{
 			row.SetResourceReference(Border.BackgroundProperty, (object)"B.RowHover");

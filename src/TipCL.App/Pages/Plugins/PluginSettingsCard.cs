@@ -240,6 +240,7 @@ public static class PluginSettingsCard
             U.Field(I18nCore.Tr("允许安装未审核扩展"), unverified, I18nCore.Tr("关着时，市场里未审核的扩展要先打开这里才能安装")),
             U.Field("", U.H(8, manage))));
 
+        TipCL.Presentation.SimpleLayoutHost.Bind(card, "market.mirrors", mirrorHost, mirrorAdd);
         Sync();
         RenderMirrors();
         return card;

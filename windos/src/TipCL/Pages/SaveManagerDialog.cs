@@ -168,6 +168,8 @@ public sealed class SaveManagerDialog
 		body.Add(left, 0);
 		body.Add(right, 0, 2);
 		_lockBar.Visibility = Visibility.Collapsed;
+		TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.workspace", right);
+		TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], _batchButtons[3]);
 		var timeline = TimelineUi.Open();
 		return timeline == null ? Ui.V(10.0, toolbar, _lockBar, batch, body)
 			: Ui.V(10.0, toolbar, timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }), _lockBar, batch, body);
@@ -447,6 +449,7 @@ public sealed class SaveManagerDialog
 			Ui.Field(I18n.L("大小"), size, null, 96.0),
 			Ui.Field(I18n.L("所属"), Ui.Small(g.Instance + " · " + g.Label).Trim(), null, 96.0),
 			Ui.Field(I18n.L("位置"), Ui.Small(s.Path).Wrap(), null, 96.0));
+		TipCL.Presentation.SimpleLayoutHost.Bind(info, "aux.world-info");
 		_detail.Children.Add(info);
 		_detail.Children.Add(Ui.Sep());
 		if (TimelineUi.Open() is { } timeline)
@@ -461,6 +464,8 @@ public sealed class SaveManagerDialog
 	private UIElement Actions(SaveGroup g, WorldSummary s)
 	{
 		WrapPanel wrap = new WrapPanel();
+		var secondary = new List<Button>();
+		void More(Button b) { secondary.Add(b); Add(b); }
 		void Add(Button b)
 		{
 			b.Margin = new Thickness(0.0, 0.0, 8.0, 8.0);
@@ -475,11 +480,11 @@ public sealed class SaveManagerDialog
 				version = g.VersionId
 			}));
 		}, "\ue838"));
-		Add(Ui.Btn(I18n.L("重命名…"), BtnKind.Chip, delegate
+		More(Ui.Btn(I18n.L("重命名…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => RenameAsync(g, s), I18n.L("重命名失败"));
 		}));
-		Add(Ui.Btn(I18n.L("复制到…"), BtnKind.Chip, delegate
+		More(Ui.Btn(I18n.L("复制到…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18n.L("复制失败"));
 		}, "\ue8c8"));
@@ -500,7 +505,7 @@ public sealed class SaveManagerDialog
 		{
 			PageBase.Run(() => RestoreAsync(g, s), I18n.L("还原失败"));
 		}));
-		Add(Ui.Btn(I18n.L("导出 zip…"), BtnKind.Chip, delegate
+		More(Ui.Btn(I18n.L("导出 zip…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(async delegate
 			{
@@ -521,14 +526,15 @@ public sealed class SaveManagerDialog
 				}
 			}, I18n.L("导出失败"));
 		}));
-		Add(Ui.Btn(I18n.L("装数据包…"), BtnKind.Chip, delegate
+		More(Ui.Btn(I18n.L("装数据包…"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(() => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18n.L("安装失败"));
 		}, "\ue7b8"));
-		Add(Ui.Btn(I18n.L("删除"), BtnKind.Danger, delegate
+		More(Ui.Btn(I18n.L("删除"), BtnKind.Danger, delegate
 		{
 			PageBase.Run(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18n.L("删除失败"));
 		}, "\ue74d"));
+		TipCL.Presentation.SimpleLayoutHost.Bind(wrap, "aux.world-tools", secondary.ToArray());
 		return wrap;
 	}
 

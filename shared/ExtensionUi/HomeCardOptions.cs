@@ -37,11 +37,15 @@ internal sealed class HomeCardOptions
     private readonly List<(string Id, string Title, bool Visible)> _defaults;
     private readonly List<(string Id, string Title, bool Visible)> _cards = new();
     internal IReadOnlyList<(string Id, string Title, bool Visible)> Cards => _cards;
+    internal bool Compact { get; }
 
     internal HomeCardOptions(IEnumerable<(string Id, string Title, bool Visible)> defaults,
-        IEnumerable<string>? stored)
+        IEnumerable<string>? stored, bool compact = false)
     {
-        _defaults = defaults.ToList();
+        Compact = compact;
+        // The compact starter omits all optional cards without removing them
+        // from the editor. An explicit saved order still wins on first use.
+        _defaults = defaults.Select(c => (c.Id, c.Title, !compact && c.Visible)).ToList();
         var remaining = _defaults.ToDictionary(c => c.Id, StringComparer.Ordinal);
         foreach (var token in stored ?? Array.Empty<string>())
         {
@@ -60,7 +64,7 @@ internal sealed class HomeCardOptions
 
     internal const double HeaderHeight = 48;
 
-    internal HomeCardOptions Copy() => new(_defaults, Preference());
+    internal HomeCardOptions Copy() => new(_defaults, Preference(), Compact);
 
     internal bool Hide(string id)
     {

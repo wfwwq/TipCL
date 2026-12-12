@@ -221,12 +221,15 @@ public sealed partial class PluginsPage
                 }));
             if (status.Enabled && status.Active && !status.RestartRequired && TrustedInstalled(status))
                 AddReloadControl(actions, pack.Id, name);
-            AddAction(actions, U.Btn(Tr("卸载"), BtnKind.Normal, async delegate
+            var remove = U.Btn(Tr("卸载"), BtnKind.Normal, async delegate
             {
                 if (await ConfirmPackageAction(string.Format(Tr("卸载「{0}」？"), name),
                     U.V(0, U.Txt(Tr("仅删除扩展包和缓存，保留设置与存档。")).Wrap()), Tr("卸载"), danger: true))
                     await ChangePackAsync(() => InstalledStore.Uninstall(pack.Id));
-            }));
+            });
+            AddAction(actions, remove);
+            if (actions.Children.Count > 1)
+                TipCL.Presentation.SimpleLayoutHost.Bind(actions, "market.manage", remove);
         }
         body.Children.Add(actions);
         if (!available) body.Children.Add(U.Small(Tr("此构建没有匹配的官方扩展包。")).Wrap());

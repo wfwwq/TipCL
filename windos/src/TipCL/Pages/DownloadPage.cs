@@ -227,6 +227,7 @@ public sealed class DownloadPage : PageBase
 			Child = g
 		};
 		row.SetResourceReference(Border.BorderBrushProperty, "B.RowLine");
+		TipCL.Presentation.SimpleLayoutHost.Bind(row, "catalog.release", g, b);
 		row.MouseEnter += delegate
 		{
 			row.SetResourceReference(Border.BackgroundProperty, "B.RowHover");

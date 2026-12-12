@@ -600,10 +600,12 @@ public static class LaunchZone
 		return new ZoneRect { X = x, Y = y, W = w, H = h, Eff = eff };
 	}
 
-	public static List<ZoneItem> HomeCards(IEnumerable<string>? saved)
+	public static List<ZoneItem> HomeCards(IEnumerable<string>? saved) => HomeCards(saved, false);
+
+	public static List<ZoneItem> HomeCards(IEnumerable<string>? saved, bool compact)
 	{
 		var defaults = Defaults();
-		var cards = new HomeCardOptions(defaults.Skip(1).Select(i => (i.Type, i.Type, true)), saved);
+		var cards = new HomeCardOptions(defaults.Skip(1).Select(i => (i.Type, i.Type, true)), saved, compact);
 		var items = new List<ZoneItem> { defaults[0] };
 		foreach (var card in cards.Cards)
 		{

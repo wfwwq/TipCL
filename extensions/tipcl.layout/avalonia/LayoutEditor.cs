@@ -663,6 +663,7 @@ public sealed partial class LayoutEditor : ILayoutSurface
 	{
 		get
 		{
+			if (CurrentSection != null) return false;
 			return _state.Page.Mode == LayoutSchema.ModeGrid || _state.Page.Mode == LayoutSchema.ModeCanvas;
 		}
 	}
@@ -670,7 +671,7 @@ public sealed partial class LayoutEditor : ILayoutSurface
 	// 单列走纵向流(每块一张卡直接挂 FillPanel);多列才用行内 Grid
 	private void Render()
 	{
-		LayoutPlan plan = _state.Plan();
+		LayoutPlan plan = CurrentSection?.Plan(_state) ?? _state.Plan();
 		if (IsBoxMode)
 		{
 			// grid / canvas:整体交给画布 Panel(自绘 + 两趟测量);stack 的纵向流一行都不执行

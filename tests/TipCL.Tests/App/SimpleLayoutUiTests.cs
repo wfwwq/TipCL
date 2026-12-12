@@ -110,11 +110,34 @@ public sealed class SimpleLayoutUiTests
                 Press(button);
                 Assert.False(detail.IsEffectivelyVisible);
             }
+            var tabs = Named<StackPanel>(window, "TabPanel")!;
+            var title = window.GetVisualDescendants().OfType<TitleBar>().Single();
+            var ordinary = tabs.Children.ToArray();
+            window.Width = 720;
+            title.SetPluginTabs(new[] { ("plugin:example:one", "Example: long page title"), ("plugin:example:two", "Second example") });
+            Tick();
+            var strip = Named<Grid>(window, "SimpleShellTabs")!;
+            var viewport = Named<ScrollViewer>(strip, "SimpleTabViewport")!;
+            var forward = Named<Button>(strip, "SimpleNextTabs")!;
+            Assert.True(forward.IsEffectivelyVisible);
+            Assert.True(strip.Bounds.Right <= Named<Button>(window, "AiBtn")!.TranslatePoint(default, window)!.Value.X + 1);
+            Assert.Same(tabs, viewport.Content);
+            Press(forward);
+            Assert.True(viewport.Offset.X > 0);
+            Press(Named<Button>(strip, "SimplePreviousTabs")!);
+            Assert.Equal(0, viewport.Offset.X);
+            title.SetPluginTabs(Array.Empty<(string, string)>());
+            window.Width = 1080;
+            Tick();
+            Assert.False(forward.IsEffectivelyVisible);
+            Assert.Equal(ordinary, tabs.Children);
             CheckDisclosure(launch, "SimpleLaunchDetails", normal[2]);
 
             Assert.Same(normal[3], hero.Children[1]);
             Assert.Null(Named<Button>(window, "AdjustHomeCards"));
             Toggle();
+            Assert.Null(Named<Grid>(window, "SimpleShellTabs"));
+            Assert.Same(tabs, Named<StackPanel>(window, "TabPanel"));
             Assert.Equal(normal, hero.Children.Take(normal.Length));
             Toggle();
 
@@ -167,13 +190,20 @@ public sealed class SimpleLayoutUiTests
             var query = Named<TextBox>(settings, "SettingsSearch")!;
             Expander[] Groups() => settings.GetVisualDescendants().OfType<Expander>()
                 .Where(x => x.Name == "SimpleSettingsGroup").ToArray();
-            Assert.Equal(4, Groups().Length);
+            Assert.Empty(Groups()); // General starts on launcher settings only.
+            var categories = Named<Grid>(settings, "SimpleSettingsQuick")!;
+            Press(Named<Button>(categories, "SimpleSettings_appearance")!);
+            Assert.Equal(2, Groups().Length);
+            Assert.NotNull(Named<Expander>(settings, "SimpleAdvanced_appearance"));
             Assert.All(Groups(), g => Assert.False(g.IsExpanded));
             var wallpaper = Field<TextBox>(settings, "_bgPath");
+            Press(Named<Button>(categories, "SimpleSettings_game")!);
+            Assert.Empty(Groups());
+            Assert.False(Named<Expander>(settings, "SimpleAdvanced_game")!.IsExpanded);
             query.Focus();
             window.KeyTextInput("壁纸文件");
             Tick();
-            Assert.All(Groups(), g => Assert.False(g.IsExpanded));
+            Assert.Empty(Groups()); // Typing does not reflow the form.
             Press(query, PhysicalKey.Enter);
             Assert.True(wallpaper.IsKeyboardFocusWithin);
             Assert.Single(Groups(), g => g.IsExpanded);
@@ -232,7 +262,26 @@ public sealed class SimpleLayoutUiTests
                 Assert.Null(Named<Grid>(secondary, name));
                 Toggle();
             }
+            window.Width = 720;
+            var accounts = new AccountManager();
+            accounts.AddAccount(accounts.OfflineAccount("CompactTest"));
             var account = Go("account");
+            var loaded = Stopwatch.StartNew();
+            while (Named<Button>(account, "SimpleAccountDetails") == null && loaded.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                Tick();
+                Thread.Sleep(10);
+            }
+            var accountDetails = Named<Button>(account, "SimpleAccountDetails")!;
+            var actions = Assert.IsType<WrapPanel>(accountDetails.Parent);
+            var remove = Assert.Single(actions.Children.OfType<Button>(), button => !button.IsVisible);
+            var uuid = Assert.Single(account.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("UUID ") == true);
+            Assert.False(uuid.IsEffectivelyVisible);
+            Press(accountDetails);
+            Assert.True(uuid.IsEffectivelyVisible);
+            Assert.True(remove.IsEffectivelyVisible);
+            Press(accountDetails);
+            Assert.False(remove.IsEffectivelyVisible);
             var methods = Named<Button>(account, "SimpleAccountMethods")!;
             var choices = Assert.IsType<WrapPanel>(methods.Parent);
             Assert.Equal(2, choices.Children.Count(c => !c.IsVisible));
@@ -243,6 +292,8 @@ public sealed class SimpleLayoutUiTests
             Assert.Same(preview, identity.Children[1]);
             Toggle();
             Assert.Same(preview, identity.Children[0]);
+            Assert.True(remove.IsEffectivelyVisible);
+            Assert.True(uuid.IsEffectivelyVisible);
             Toggle();
             window.Width = 720;
             var assistant = Go("ai");

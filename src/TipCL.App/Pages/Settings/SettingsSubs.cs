@@ -99,7 +99,9 @@ internal sealed class AccountView : SettingsSubView
         ToolTip.SetTip(addMs, I18nCore.Tr("在「账号」页用微软账号登录(设备码)"));
         var addAuthlib = UiClass.Btn(I18nCore.Tr("皮肤站登录"), BtnKind.Chip, (_, _) => OpenAccountPage());
         ToolTip.SetTip(addAuthlib, I18nCore.Tr("在「账号」页用皮肤站(Yggdrasil)登录"));
-        _stack.Children.Add(UiClass.Card(RowsSub(UiClass.Field("", UiClass.H(8, _count.VCenter(), addAuthlib, addMs, addOffline)))));
+        var methods = UiClass.Field("", UiClass.H(8, _count.VCenter(), addAuthlib, addMs, addOffline));
+        TipCL.Presentation.SimpleLayoutHost.Bind(methods, "account.methods", addAuthlib);
+        _stack.Children.Add(UiClass.Card(RowsSub(methods)));
         _stack.Children.Add(_list);
     }
 
@@ -169,6 +171,7 @@ internal sealed class AccountView : SettingsSubView
                 }
             }, I18nCore.Tr("删除失败"))));
             row.Add(ops.VCenter(), 0, 2);
+            TipCL.Presentation.SimpleLayoutHost.Bind(row, "account.row", head, ops);
             _list.Children.Add(UiClass.RowCard(row, padding: 13));
         }
     }
@@ -281,10 +284,11 @@ internal sealed class JavaView : SettingsSubView
         // Ui.Section 标题,不是另造的说明卡)/ install(安装方式)/ defaults(实例默认)/ list(已检测的 Java)。
         // [R35 lin-l5] 「已检测列表」改名「已检测的 Java」(id 不变);文档里还没有这一页时默认 = 12 列网格:
         // 安装方式 + 实例默认各半 / 已检测的 Java 整行;说明默认隐藏。已经存过这一页的用户完全照文档。
-        UseBlockHost("java", "intro", "Java", PageDefaultLayouts.Java(),
+        var host = UseBlockHost("java", "intro", "Java", PageDefaultLayouts.Java(),
             ("install", I18nCore.Tr("安装方式"), installCard),
             ("defaults", I18nCore.Tr("实例默认"), defaultsCard),
             ("list", I18nCore.Tr("已检测的 Java"), listBlock));
+            TipCL.Presentation.SimpleLayoutHost.Bind(host, "settings.java", installCard);
     }
 
     protected override async Task LoadCoreAsync()
@@ -487,6 +491,7 @@ internal sealed class ServersView : SettingsSubView
         var import = UiClass.Btn(I18nCore.Tr("导入"), BtnKind.Chip, (_, _) => Run(ImportServersAsync, I18nCore.Tr("导入失败")));
         var export = UiClass.Btn(I18nCore.Tr("导出"), BtnKind.Chip, (_, _) => Run(ExportServersAsync, I18nCore.Tr("导出失败")));
         var instCard = UiClass.Card(RowsSub(UiClass.Field(I18nCore.Tr("实例"), UiClass.H(8, _inst, _count.VCenter(), export, import, add))));
+        TipCL.Presentation.SimpleLayoutHost.Bind(instCard, "play.servers", _inst, _count, add, import, export);
         _stack.Children.Add(instCard);
         _inst.SelectionChanged += (_, _) => { if (!_sync) Run(ReloadAsync); };
         _stack.Children.Add(_list);
@@ -670,8 +675,11 @@ internal sealed class PlaytimeView : SettingsSubView
         var totalCard = UiClass.Card(UiClass.G(null, "*,Auto")
             .Add(UiClass.V(4, UiClass.Muted(I18nCore.Tr("累计游玩")), _total, _sub), 0)
             .Add(UiClass.Txt("⏱", 44, fg: "B.AccentSoft2").VCenter(), 0, 1), 20);
+        TipCL.Presentation.SimpleLayoutHost.Bind(totalCard, "play.total", _total);
         _stack.Children.Add(totalCard);
-        var rangeCard = UiClass.Card(UiClass.H(10, UiClass.Txt(I18nCore.Tr("范围"), 12, fg: "B.InkMuted").VCenter(), _inst.VCenter(), refresh.VCenter(), clearAll.VCenter()), 12);
+        var label = UiClass.Txt(I18nCore.Tr("范围"), 12, fg: "B.InkMuted").VCenter();
+        var rangeCard = UiClass.Card(UiClass.H(10, label, _inst.VCenter(), refresh.VCenter(), clearAll.VCenter()), 12);
+        TipCL.Presentation.SimpleLayoutHost.Bind(rangeCard, "play.range", label, _inst, refresh, clearAll);
         _stack.Children.Add(rangeCard);
         _inst.SelectionChanged += (_, _) => { if (!_sync) Run(ReloadAsync); };
         _stack.Children.Add(_list);
@@ -719,7 +727,9 @@ internal sealed class PlaytimeView : SettingsSubView
             {
                 long secs = Secs(kv.Value);
                 var row = UiClass.G(null, "*,Auto");
-                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 14, bold: true), UiClass.Small(Format(secs)).Wrap()), 0);
+                var duration = UiClass.Small(Format(secs)).Wrap();
+                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 14, bold: true), duration), 0);
+                TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
                 row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
                 _list.Children.Add(UiClass.Card(row, 14));
             }
@@ -738,7 +748,9 @@ internal sealed class PlaytimeView : SettingsSubView
             {
                 long secs = Py.IntOr(kv.Value, 0);
                 var row = UiClass.G(null, "*,Auto");
-                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 13.5, bold: true), UiClass.Small(Format(secs))), 0);
+                var duration = UiClass.Small(Format(secs));
+                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 13.5, bold: true), duration), 0);
+                TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
                 row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
                 _list.Children.Add(UiClass.Card(row, 13));
             }

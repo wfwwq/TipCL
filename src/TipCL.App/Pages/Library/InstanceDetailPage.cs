@@ -108,6 +108,7 @@ public sealed class InstanceDetailPage : PageBase
         shell.Add(head, 0);
         shell.Add(bar, 1);
         shell.Add(_host, 2);
+        TipCL.Presentation.SimpleLayoutHost.Bind(bar, "catalog.detail", _verBox, backBtn, _note);
         Content = shell;
         ShowSeg(0);
         Run(async () =>
@@ -496,6 +497,7 @@ public sealed class InstanceDetailPage : PageBase
             Background = Brushes.Transparent,
             Child = g,
         };
+        TipCL.Presentation.SimpleLayoutHost.Bind(row, "catalog.detail.row", left);
         row[!Border.BorderBrushProperty] = row.GetResourceObservable("B.RowLine").ToBinding();
         row.PointerEntered += (_, _) => row[!Border.BackgroundProperty] = row.GetResourceObservable("B.RowHover").ToBinding();
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;

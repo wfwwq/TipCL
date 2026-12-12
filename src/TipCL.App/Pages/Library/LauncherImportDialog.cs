@@ -196,7 +196,8 @@ public static class LauncherImportDialog
                 Text(I18nCore.Tr("自动检查常见 .minecraft、桌面、下载和游戏目录，并读取启动器配置。"), 12, false, "B.InkMuted"),
                 Text(I18nCore.Tr("没找到？可以指定文件夹或磁盘深入扫描，随时取消。"), 12, false, "B.InkMuted"), _deep));
             var heading = MakeGrid("Auto", "*,Auto");
-            Put(heading, Column(Text(I18nCore.Tr("把已有的游戏带过来"), 17, true), _sourceCount), 0, 0);
+            var intro = Text(I18nCore.Tr("把已有的游戏带过来"), 17, true);
+            Put(heading, Column(intro, _sourceCount), 0, 0);
             var bedrock = Button(I18nCore.Tr("基岩版存档"), ButtonKind.Soft);
             bedrock.Click += async (_, _) =>
             {
@@ -275,6 +276,7 @@ public static class LauncherImportDialog
             Put(Body, Margin(Column(heading, _advanced), 0, 0, 0, 12), 0, 0);
             Put(Body, _workspace, 1, 0);
             Put(Body, Margin(footer, 0, 12, 0, 0), 2, 0);
+            TipCL.Presentation.SimpleLayoutHost.Bind(Body, "aux.launcher-import", intro, _sourcePane, _detailPane, footer);
             Body.SizeChanged += (_, _) => Reflow(Body.Bounds.Width);
             _quick.Click += (_, _) => Start();
             _manual.Click += (_, _) => Begin(async () =>

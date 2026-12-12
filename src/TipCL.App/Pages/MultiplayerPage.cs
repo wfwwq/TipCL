@@ -71,11 +71,12 @@ public sealed class MultiplayerPage : PageBase
         }, ""));
         _dot.VerticalAlignment = VerticalAlignment.Center;
         _dot.Dyn(Shape.FillProperty, "B.InkFaint");
+        var tools = UiClass.H(8, allowFw, openFw, shutdown);
         var stateCard = UiClass.Card(UiClass.V(10,
             UiClass.H(10, _dot, _state),
             _detail,
-            UiClass.H(8, allowFw, openFw, shutdown)), 18);
-        TipCL.Presentation.SimpleLayoutHost.Bind(stateCard, "multiplayer.status", _state, _detail);
+            tools), 18);
+        TipCL.Presentation.SimpleLayoutHost.Bind(stateCard, "multiplayer.status", _state, _detail, tools);
 
         var copyRoom = UiClass.Btn(I18nCore.Tr("复制邀请码"), BtnKind.Chip, async (_, _) =>
             await CopyAsync(_room.Text ?? "", I18nCore.Tr("已把邀请码复制到剪贴板")));
@@ -93,6 +94,8 @@ public sealed class MultiplayerPage : PageBase
         var header = UiClass.Section(I18nCore.Tr("陶瓦联机"),
             "输入邀请码即可加入。陶瓦是 EasyTier P2P 打洞,不是 FRP 隧道;会与 HMCL 一样带上自定义会合节点。PCL 房间号不互通,局域网请用下面的地址。");
 
+        var info = UiClass.V(10, _nodes, footer);
+        TipCL.Presentation.SimpleLayoutHost.Bind(info, "play.network-info", _nodes, footer);
         var intro = UiClass.V(10, header, _lan);
         TipCL.Presentation.SimpleLayoutHost.Bind(intro, "multiplayer.help", header, _lan);
         // [R35 lin-l5] §5.5:块名改成用户看得懂的说法(id 不变);文档里还没有这一页时默认就是 12 列网格:
@@ -105,7 +108,7 @@ public sealed class MultiplayerPage : PageBase
             new() { Id = "room", Title = I18nCore.Tr("房间"), Content = _roomCard },
             new() { Id = "actions", Title = I18nCore.Tr("快捷操作"), Content = _actions },
             new() { Id = "players", Title = I18nCore.Tr("玩家"), Content = UiClass.V(10, _playersTitle, _players) },
-            new() { Id = "nodes", Title = I18nCore.Tr("节点说明"), Content = UiClass.V(10, _nodes, footer) },
+            new() { Id = "nodes", Title = I18nCore.Tr("节点说明"), Content = info },
         }, null, PageDefaultLayouts.Multiplayer()).Root;
 
         _timer.Tick += (_, _) => RunSafe(ReloadAsync, "");
@@ -350,6 +353,7 @@ public sealed class MultiplayerPage : PageBase
         grid.Add(UiClass.V(2, UiClass.Txt(title, 13.5, bold: true), UiClass.Small(desc).Wrap()).VCenter(), 0, 1);
         grid.Add(btn.VCenter().Mk(14, 0, 0, 0), 0, 2);
         var card = UiClass.Card(grid, 14);
+        TipCL.Presentation.SimpleLayoutHost.Bind(card, "play.network-action", tile);
         Motion.HoverLift(card, 1.004);
         _actions.Children.Add(card);
     }

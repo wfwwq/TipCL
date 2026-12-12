@@ -140,7 +140,11 @@ public sealed partial class PluginsPage
         var row = new Listing(status);
         var body = U.V(10);
         if (TrustedInstalled(status))
-            body.Children.Add(MarketIdentity(row, detail: false));
+        {
+            var identity = MarketIdentity(row, detail: false);
+            TipCL.Presentation.SimpleLayoutHost.Bind(identity, "market.identity");
+            body.Children.Add(identity);
+        }
         else
         {
             // Never present an unknown archive as a verified current version.
@@ -187,6 +191,7 @@ public sealed partial class PluginsPage
             if (status.Enabled && status.Active && !status.RestartRequired && TrustedInstalled(status))
                 AddReloadControl(actions, row.Id, row.Name);
             body.Children.Add(actions);
+            TipCL.Presentation.SimpleLayoutHost.Bind(actions, "market.installed", state);
         }
         else body.Children.Add(U.Txt(Tr("已移除，重启后生效"), 13, fg: "B.Warn").Wrap());
 

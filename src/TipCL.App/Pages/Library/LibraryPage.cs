@@ -129,7 +129,6 @@ public sealed class LibraryPage : PageBase
         var h = UiClass.Txt(I18nCore.Tr("文件夹列表"), 18, bold: true);
         h.FontWeight = FontWeight.ExtraBold;
         var left = UiClass.Card(UiClass.V(10, h, _folderPath, _folders, UiClass.Sep(), UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, external, pack, create, migrate), 14);
-        TipCL.Presentation.SimpleLayoutHost.Bind(left, "library.import", add, external, migrate);
         // [layout-fix] 规格 §3-问题1:去掉 MaxWidth,宽度完全由 4/12 列决定(对齐 Windows 冻结件的同款改动)
         left.HorizontalAlignment = HorizontalAlignment.Stretch;
         left.VerticalAlignment = VerticalAlignment.Top;
@@ -178,6 +177,7 @@ public sealed class LibraryPage : PageBase
             new BlockSpec { Id = FoldersBlockId, Title = I18nCore.Tr("文件夹列表"), Content = left },
             new BlockSpec { Id = ListBlockId, Title = I18nCore.Tr("版本选择"), Content = _rightCol },
         }, null, LibraryDefaultPage());
+        TipCL.Presentation.SimpleLayoutHost.Bind(host, "catalog.library", left, _folderPath, toolbar, _empty, create, pack, add, external, migrate);
         Content = host;
         _shell = host;
     }
@@ -650,7 +650,7 @@ public sealed class LibraryPage : PageBase
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = g,
         };
-        TipCL.Presentation.SimpleLayoutHost.Bind(row, "library.version", mid, tail);
+        TipCL.Presentation.SimpleLayoutHost.BindAction(row, "library.version", () => Run(() => LaunchVerAsync(inst, id)), mid, tail, del);
         row.PointerEntered += (_, _) => row[!Border.BackgroundProperty] = row.GetResourceObservable("B.RowHover").ToBinding();
         row.PointerExited += (_, _) => row.Background = Brushes.Transparent;
         row.DoubleTapped += (_, e) =>

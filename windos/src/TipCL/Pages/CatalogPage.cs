@@ -306,6 +306,7 @@ public sealed class CatalogPage : PageBase
 				Content = _listHost
 			}
 		}, new Thickness(26.0, 20.0, 26.0, 20.0));
+		TipCL.Presentation.SimpleLayoutHost.Bind(el2, "catalog.channels", el3, filters, button, _source, _inst);
 		base.Content = host;
 		EnableDrop(() => new FileDrop.DropContext
 		{
@@ -688,6 +689,7 @@ public sealed class CatalogPage : PageBase
 			}
 		}, 13.0));
 		obj.ToolTip = (string.IsNullOrWhiteSpace(item.ProjectUrl) ? null : I18n.L("打开介绍页"));
+		TipCL.Presentation.SimpleLayoutHost.Bind(obj, "catalog.result", sPanel2, toggleButton, install);
 		Motion.HoverLift(obj, 1.004, 1.0, 16.0);
 		return obj;
 	}

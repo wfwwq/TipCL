@@ -101,6 +101,7 @@ internal static class InstanceJvmEditor
             UiClass.Field(Tr("实例内存"), memory, Tr("单位 MB")),
             UiClass.Field(Tr("垃圾回收器"), gcBox),
             hint);
+        TipCL.Presentation.SimpleLayoutHost.Bind(body, "catalog.jvm", memory, gcBox, hint);
         return new Form { Memory = memory, Gc = gcBox, Body = body };
     }
 

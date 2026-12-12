@@ -43,6 +43,7 @@ public sealed class TasksPage : PageBase
 
 	private readonly Dictionary<string, Card> _cards = new Dictionary<string, Card>();
 
+	private readonly Button _clearFinished;
 	private readonly TextBlock _summary = Ui.Muted("");
 
 	private static readonly TimeSpan LogInterval = TimeSpan.FromMilliseconds(100.0);
@@ -51,14 +52,15 @@ public sealed class TasksPage : PageBase
 
 	public TasksPage()
 	{
-		Button button = Ui.Btn(I18n.L("清除已完成"), BtnKind.Chip, delegate
+		_clearFinished = Ui.Btn(I18n.L("清除已完成"), BtnKind.Chip, delegate
 		{
 			TaskStore.ClearFinished();
 			Rebuild();
 		}, "\uea99");
-		Grid grid = Ui.Section(I18n.L("下载任务"), I18n.L("安装、下载、启动都在这里排队"), Ui.H(8.0, _summary.VCenter(), button));
+		Grid grid = Ui.Section(I18n.L("下载任务"), I18n.L("安装、下载、启动都在这里排队"), Ui.H(8.0, _summary.VCenter(), _clearFinished));
 		TipCL.Presentation.SimpleLayoutHost.Bind(grid, "tasks.header");
 		// 布局自定义：概览与任务列表各成一个区块，默认顺序与可见性和旧版完全一致
+		TipCL.Presentation.SimpleLayoutHost.Bind(_list, "aux.stack");
 		base.Content = new BlockHost("tasks", new List<BlockSpec>
 		{
 			new BlockSpec { Id = "header", Title = I18n.L("概览"), Content = grid },
@@ -101,7 +103,10 @@ public sealed class TasksPage : PageBase
 		_summary.Text = ((list.Count == 0) ? "" : I18n.L("进行中 {0} · 共 {1}", TaskStore.RunningCount, list.Count));
 		if (list.Count == 0)
 		{
-			_list.Children.Add(Ui.Empty("\ue896", I18n.L("还没有任务"), I18n.L("到「下载」页装个版本或模组试试")));
+			var empty = Ui.Empty("\ue896", I18n.L("还没有任务"), I18n.L("到「下载」页装个版本或模组试试"));
+			TipCL.Presentation.SimpleLayoutHost.BindAction(empty, "aux.empty-tasks",
+				() => PageBase.Win?.Navigate("download"), _clearFinished);
+			_list.Children.Add(empty);
 			return;
 		}
 		foreach (TaskRow item in list)
@@ -158,6 +163,7 @@ public sealed class TasksPage : PageBase
 		grid2.Add(textBlock3.M(10.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
 		Border border = Ui.Card(Ui.V(9.0, grid, grid2, logWrap), 14.0);
 		TipCL.Presentation.SimpleLayoutHost.Bind(border, "tasks.progress", grid2);
+		TipCL.Presentation.SimpleLayoutHost.Bind(grid, "aux.task", textBlock, textBlock2, textBlock3);
 		Motion.HoverLift(border, 1.004, 1.0, 16.0);
 		Card card = new Card
 		{

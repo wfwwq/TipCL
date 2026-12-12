@@ -26,7 +26,7 @@ namespace TipCL.App.Pages.Launch;
 internal sealed class HomeCardEditor
 {
     private readonly Grid _root;
-    private readonly Func<HomeCardOptions> _read;
+    private readonly Func<bool, HomeCardOptions> _read;
     private readonly Action<HomeCardOptions> _preview, _save;
     private readonly Action<bool> _reserveHeader;
     private readonly Dictionary<string, (Grid Frame, Border Body)> _cards = new();
@@ -39,9 +39,10 @@ internal sealed class HomeCardEditor
     private int _step;
 
     internal bool Editing => _draft != null;
+    internal bool Compact { get; private set; }
     private static string Tr(string text) => HomeCardOptions.Tr(text);
 
-    internal HomeCardEditor(Grid root, Func<HomeCardOptions> read, Action<HomeCardOptions> preview,
+    internal HomeCardEditor(Grid root, Func<bool, HomeCardOptions> read, Action<HomeCardOptions> preview,
         Action<HomeCardOptions> save, Action<bool> reserveHeader)
     {
         _root = root;
@@ -94,6 +95,19 @@ internal sealed class HomeCardEditor
                 _angles[i].Angle = (i % 2 == 0 ? tilt : -tilt);
         };
         HomeCardHold.Watch(root, () => Editing, Begin, () => Finish(false), () => Finish(false, false));
+        TipCL.Presentation.SimpleLayoutHost.BindGrid(root, RefreshMode);
+    }
+
+    private void RefreshMode()
+    {
+        // A mode switch must never transfer an open draft to another profile.
+        if (Editing) return;
+        bool compact = TipCL.Presentation.SimpleLayoutHost.IsCompact(_root);
+        if (Compact == compact) return;
+        var previous = _read(Compact);
+        Compact = compact;
+        var next = _read(Compact);
+        if (!previous.Cards.SequenceEqual(next.Cards)) _preview(next);
     }
 
     internal void Register(string id, Grid frame, Border body)
@@ -105,7 +119,7 @@ internal sealed class HomeCardEditor
     private void Begin()
     {
         if (Editing) return;
-        _draft = _read();
+        _draft = _read(Compact);
         _reserveHeader(true);
         _root.Children.Add(_bar);
         _done.Focus();
@@ -115,7 +129,7 @@ internal sealed class HomeCardEditor
     private void Finish(bool apply, bool focus = true)
     {
         if (_draft is not { } current) return;
-        var original = _read();
+        var original = _read(Compact);
         bool changed = !current.Preference().SequenceEqual(original.Preference());
         if (apply && changed) _save(current);
         _draft = null;
@@ -123,7 +137,11 @@ internal sealed class HomeCardEditor
         _root.Children.Remove(_bar);
         _reserveHeader(false);
         if (!apply && changed) _preview(original);
-        if (focus) _root.Focus();
+        if (focus)
+        {
+            RefreshMode();
+            _root.Focus();
+        }
     }
 
     private void Redraw()

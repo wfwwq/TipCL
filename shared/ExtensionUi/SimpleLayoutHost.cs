@@ -22,9 +22,16 @@ internal interface ISimpleLayoutFeature
     int Columns(int normal);
 }
 
+// Optional: an earlier pack that implements only the original contract still loads.
+internal interface ICompactPresentation
+{
+    bool Compact { get; }
+}
+
 internal sealed class SimpleLayoutHost
 {
     private static readonly ConditionalWeakTable<Window, SimpleLayoutHost> Windows = new();
+    private static readonly ConditionalWeakTable<Element, Action> PrimaryActions = new();
     private readonly List<Binding> _attached = new();
     private ISimpleLayoutFeature? _active;
 
@@ -71,14 +78,42 @@ internal sealed class SimpleLayoutHost
 #else
         var window = TopLevel.GetTopLevel(anchor) as Window;
 #endif
-        return window != null && Windows.TryGetValue(window, out var host) ? host : null;
+        // An owned dialog belongs to its launcher's presentation, not to
+        // another open window or a process-wide preference.
+        for (; window != null; window = window.Owner as Window)
+            if (Windows.TryGetValue(window, out var host)) return host;
+        return null;
     }
 
     internal static void Bind(Element anchor, string role, params Element[] parts)
         => _ = new Binding(anchor, role, parts, null);
 
+    // A row contributes its own primary command, not a copy of its validation
+    // or launch logic. A detached control cannot trigger a stale command.
+    internal static void BindAction(Element anchor, string role, Action primary, params Element[] parts)
+    {
+        PrimaryActions.Add(anchor, primary);
+        Bind(anchor, role, parts);
+    }
+
+    internal static void InvokePrimary(Element anchor)
+    {
+        if (anchor.IsLoaded && anchor.IsEnabled && IsCompact(anchor) && PrimaryActions.TryGetValue(anchor, out var command))
+            command();
+    }
+
+#if NETFRAMEWORK
+    // A modeless repair window has no Owner. Resolve its presentation from
+    // the originating launcher, but retain the panel's own attach/detach.
+    internal static void BindFrom(MainWindow context, Element anchor, string role, params Element[] parts)
+        => _ = new Binding(anchor, role, parts, null, context);
+#endif
+
     internal static void BindGrid(Element grid, Action reflow)
         => _ = new Binding(grid, "grid", Array.Empty<Element>(), reflow);
+
+    internal static bool IsCompact(Element anchor)
+        => For(anchor)?._active is ICompactPresentation { Compact: true };
 
     internal static int Columns(Element grid, int normalColumnCount)
         => For(grid)?._active?.Columns(normalColumnCount) ?? normalColumnCount;
@@ -89,14 +124,16 @@ internal sealed class SimpleLayoutHost
     {
         internal readonly string Role;
         private readonly Element _anchor;
+        private readonly Element _context;
         private readonly Element[] _parts;
         private readonly Action? _reflow;
         private SimpleLayoutHost? _host;
         private IDisposable? _applied;
 
-        internal Binding(Element anchor, string role, Element[] parts, Action? reflow)
+        internal Binding(Element anchor, string role, Element[] parts, Action? reflow, Element? context = null)
         {
             _anchor = anchor;
+            _context = context ?? anchor;
             Role = role;
             _parts = parts;
             _reflow = reflow;
@@ -107,7 +144,7 @@ internal sealed class SimpleLayoutHost
 
         private void Attach()
         {
-            var host = For(_anchor);
+            var host = For(_context);
             if (host == null || host == _host) return;
             Detach();
             _host = host;

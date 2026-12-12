@@ -132,6 +132,8 @@ public sealed class SaveManagerDialog
         var body = UiClass.G(null, "300,14,*");
         body.Add(left, 0, 0);
         body.Add(right, 0, 2);
+        TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.workspace", right);
+        TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], batchDelete);
         var timeline = TimelineUi.Open();
         return timeline == null ? UiClass.V(10, toolbar, batch, body)
             : UiClass.V(10, toolbar, timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }), batch, body);
@@ -313,12 +315,14 @@ public sealed class SaveManagerDialog
             }
         });
         copySeed.IsVisible = s.Seed.Length > 0;
-        _detail.Children.Add(UiClass.V(6,
+        var info = UiClass.V(6,
             UiClass.Field(I18nCore.Tr("种子"), UiClass.H(6, UiClass.Mono(s.Seed.Length > 0 ? s.Seed : I18nCore.Tr("未知")).VCenter(), copySeed), null, 96),
             UiClass.Field(I18nCore.Tr("最后游玩"), UiClass.Small(FormatTime(s.LastPlayedMs)), null, 96),
             UiClass.Field(I18nCore.Tr("大小"), size, null, 96),
             UiClass.Field(I18nCore.Tr("所属"), UiClass.Small(g.Instance + " · " + g.Label).Trim(), null, 96),
-            UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96)));
+            UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96));
+        TipCL.Presentation.SimpleLayoutHost.Bind(info, "aux.world-info");
+        _detail.Children.Add(info);
         _detail.Children.Add(UiClass.Sep());
         if (TimelineUi.Open() is { } timeline)
         {
@@ -364,28 +368,30 @@ public sealed class SaveManagerDialog
     private Control Actions(SaveGroup g, WorldSummary s)
     {
         var wrap = new WrapPanel();
+        var secondary = new List<Button>();
+        void More(Button b) { secondary.Add(b); Add(b); }
         void Add(Button b)
         {
             b.Margin = new Thickness(0, 0, 8, 8);
             wrap.Children.Add(b);
         }
         Add(Chip(I18nCore.Tr("打开文件夹"), async () => { await _api.CallAsync<string>("open_save", new { instance = g.Instance, name = s.Folder, version = g.VersionId }); }));
-        Add(Chip(I18nCore.Tr("重命名…"), () => RenameAsync(g, s), I18nCore.Tr("重命名失败")));
-        Add(Chip(I18nCore.Tr("复制到…"), () => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("复制失败")));
+        More(Chip(I18nCore.Tr("重命名…"), () => RenameAsync(g, s), I18nCore.Tr("重命名失败")));
+        More(Chip(I18nCore.Tr("复制到…"), () => CopyToAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("复制失败")));
         Add(Chip(I18nCore.Tr("备份"), async () =>
         {
             await Task.Run(() => Saves.BackupSave(new Instance(g.Instance), s.Folder, g.VersionId.Length == 0 ? null : g.VersionId));
             ToastHost.Show(I18nCore.Tr("存档备份完成"), s.DisplayName, ToastKind.Success);
         }, I18nCore.Tr("备份失败")));
         Add(Chip(I18nCore.Tr("从备份恢复…"), () => RestoreAsync(g, s), I18nCore.Tr("还原失败")));
-        Add(Chip(I18nCore.Tr("导出 zip…"), async () =>
+        More(Chip(I18nCore.Tr("导出 zip…"), async () =>
         {
             string? dest = await Dlg.SaveFile(I18nCore.Tr("导出存档"), s.Folder + ".zip");
             if (dest == null) return;
             await _api.CallAsync<string>("export_save", new { instance = g.Instance, name = s.Folder, dest, version = g.VersionId });
             ToastHost.Show(I18nCore.Tr("已导出"), dest, ToastKind.Success);
         }, I18nCore.Tr("导出失败")));
-        Add(Chip(I18nCore.Tr("装数据包…"), () => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18nCore.Tr("安装失败")));
+        More(Chip(I18nCore.Tr("装数据包…"), () => SavesDialog.InstallDatapackAsync(g.Instance, g.VersionId, s.Folder), I18nCore.Tr("安装失败")));
         // 插件动作槽（与原存档对话框同一个槽位 saves.world-row）：单独一条横向按钮条，按 order 排列，整体参与换行
         var pluginStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 8, 8) };
         foreach (PyDict action in PluginFacade.ActionsForSlot(PluginActions.SavesWorldRow))
@@ -393,7 +399,8 @@ public sealed class SaveManagerDialog
         if (pluginStrip.Children.Count > 0) wrap.Children.Add(pluginStrip);
         var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger);
         del.Click += (_, _) => _ = RunAction(() => DeleteAsync(new List<(SaveGroup, string)> { (g, s.Folder) }), I18nCore.Tr("删除失败"));
-        Add(del);
+        More(del);
+        TipCL.Presentation.SimpleLayoutHost.Bind(wrap, "aux.world-tools", secondary.ToArray());
         return wrap;
     }
 

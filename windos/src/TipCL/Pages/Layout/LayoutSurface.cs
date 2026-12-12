@@ -84,7 +84,7 @@ internal interface ILayoutSurface
 
 /// <summary>The base launcher renders factory blocks only. It never loads user layouts,
 /// creates widgets or writes profiles. Keep the same grid and native page geometry.</summary>
-internal sealed class DefaultLayout : ILayoutSurface
+internal sealed partial class DefaultLayout : ILayoutSurface
 {
     private readonly ScrollViewer? _scroll;
     public FrameworkElement Root { get; }
@@ -112,6 +112,7 @@ internal sealed class DefaultLayout : ILayoutSurface
     {
         var blocks = specs.Where(x => x != null && !string.IsNullOrEmpty(x.Id))
             .GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.Last());
+        if (pageId is "settings:general" or "settings:network" or "java") _sectionBlocks = blocks;
         var refs = blocks.Values.Select(x => new LayoutBlockRef(x.Id, x.DefaultVisible)).ToList();
         State = LayoutEngine.LoadState(pageId, defaultPage?.Clone(), refs);
         if (native?.Root != null)

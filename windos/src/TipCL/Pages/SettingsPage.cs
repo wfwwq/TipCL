@@ -743,7 +743,15 @@ public sealed partial class SettingsPage : PageBase
 		Grid tmAiRow = SearchField(SearchLabel.Tr("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
 		if (timeline == null) tmAiRow.Visibility = Visibility.Collapsed;
 		Border border5 = Ui.Card(Rows(gameLangRow, SearchField(SearchLabel.Tr("游戏目录", "game directory minecraft folder 路径 实例目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), SearchField(SearchLabel.Tr("默认内存", "ram memory heap xmx 分配内存 JVM"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), SearchField(SearchLabel.Tr("默认分辨率", "screen resolution width height 宽度 高度"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), SearchField(SearchLabel.Tr("默认实例", "default instance"), _inst, I18n.L("安装与启动缺省使用的实例")), SearchField(SearchLabel.Tr("新版本默认隔离", "isolation 版本隔离 存档隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), SearchField(SearchLabel.Tr("内存回收器", "gc g1 zgc garbage collector 垃圾回收"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), SearchField(SearchLabel.Tr("默认游戏窗口", "window fullscreen 全屏"), _win, I18n.L("可被版本设置覆盖")), SearchField(SearchLabel.Tr("默认 JVM 参数", "jvm args arguments java 虚拟机参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), SearchField(SearchLabel.Tr("允许多开", "multi instance multiple games 多窗口"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
-		Border border6 = Ui.Card(Rows(SearchField(SearchLabel.Tr("共享 libraries", "libraries shared 依赖库"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")), SearchField(SearchLabel.Tr("共享 assets 资源", "assets shared 资源文件"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")), SearchField(SearchLabel.Tr("空间清理", "disk cleanup disk space 扫描"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删", SearchField(SearchLabel.Tr("应用数据", "cache logs temporary 缓存 日志 临时文件"), Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"))))));
+		// The legacy application-data row was accidentally passed to I18n.L as a
+		// formatting argument. Keep it available for the compact Storage surface.
+		var appData = SearchField(SearchLabel.Tr("应用数据", "cache logs temporary 缓存 日志 临时文件"),
+			Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"));
+		appData.Visibility = Visibility.Collapsed;
+		Border border6 = Ui.Card(Ui.V(0, Rows(
+			SearchField(SearchLabel.Tr("共享 libraries", "libraries shared 依赖库"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")),
+			SearchField(SearchLabel.Tr("共享 assets 资源", "assets shared 资源文件"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")),
+			SearchField(SearchLabel.Tr("空间清理", "disk cleanup disk space 扫描"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))), appData));
 		Grid aiBaseRow = SearchField(SearchLabel.Tr("端点地址", "api endpoint base url OpenAI 接口地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
 		Grid aiKeyRow = SearchField(SearchLabel.Tr("API Key", "token api key 密钥 令牌"), SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
 		Grid aiModelRow = SearchField(SearchLabel.Tr("模型", "model"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
@@ -840,7 +848,7 @@ public sealed partial class SettingsPage : PageBase
 		var navigation = Ui.Scroll(navPlate);
 		navigation.Name = "SettingsNavigation";
 		root.SetLeft(navigation);
-		TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState);
+		TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState, this);
 		root.SetRight(WithSettingsSearch(_view, generalBlocks, networkBlocks));
 		base.Content = root;
 		Select(0);
@@ -938,6 +946,7 @@ public sealed partial class SettingsPage : PageBase
 			_views[LayoutView] = _layoutSettings?.BuildLayoutView();
 		}
 		_view.Content = _views[i];
+		SectionSelected?.Invoke(i, _sectionTarget);
 	}
 
 	private void ShowSub()

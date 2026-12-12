@@ -257,6 +257,7 @@ public sealed partial class LaunchPage : PageBase
         _titleRow.HorizontalAlignment = HorizontalAlignment.Left;
         _titleRow.Margin = new Thickness(0, 6, 0, 2);
         _titleRow.PointerReleased += (_, e) => { OpenSwitchPopup(); e.Handled = true; };
+        HomeCardHold.LaunchKey(_titleRow, OpenSwitchPopup);
 
         _chipRow.Margin = new Thickness(0, 10, 0, 24);
 
@@ -325,7 +326,7 @@ public sealed partial class LaunchPage : PageBase
         UpdateStatusRow();
 
         _hero = UiClass.V(0, kicker, _titleRow, _chipRow, launchRow, statusRow);
-        TipCL.Presentation.SimpleLayoutHost.Bind(_hero, "home.hero", kicker, _titleRow, _chipRow, launchRow, statusRow);
+        TipCL.Presentation.SimpleLayoutHost.Bind(_hero, "home.hero", kicker, _titleRow, _chipRow, launchRow, statusRow, _goVer);
         _hero.MaxWidth = 680;
         _hero.HorizontalAlignment = HorizontalAlignment.Left;
         // 英雄区现在是布局里的一块(AI6-L1):左右留白由区块宿主的页边距给(56 / 24),
@@ -445,6 +446,7 @@ public sealed partial class LaunchPage : PageBase
         };
         Glass(b);
         b.PointerReleased += (_, e) => { click(); e.Handled = true; };
+        HomeCardHold.LaunchKey(b, click);
         return b;
     }
 

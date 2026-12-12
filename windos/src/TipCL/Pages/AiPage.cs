@@ -446,6 +446,7 @@ public sealed partial class AiPage : PageBase
 		};
 		_composer.SetResourceReference(Border.BackgroundProperty, "B.Paper");
 		HookImageDrop(_composer);
+		TipCL.Presentation.SimpleLayoutHost.Bind(_composer, "market.composer", grid3, _sendStop, grid4, _model);
 		_composer.SetResourceReference(Border.BorderBrushProperty, "B.Line");
 		_input.GotKeyboardFocus += delegate
 		{

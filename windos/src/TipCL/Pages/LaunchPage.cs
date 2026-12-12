@@ -407,6 +407,7 @@ public sealed partial class LaunchPage : PageBase
 		_titleRow.Background = Brushes.Transparent;
 		_titleRow.HorizontalAlignment = HorizontalAlignment.Left;
 		_titleRow.Margin = new Thickness(0.0, 4.0, 0.0, 2.0);
+		HomeCardHold.LaunchKey(_titleRow, OpenSwitchPopup);
 		_titleRow.MouseLeftButtonUp += delegate
 		{
 			OpenSwitchPopup();
@@ -551,6 +552,7 @@ public sealed partial class LaunchPage : PageBase
 			Child = ((label == null) ? icon : (UIElement)Ui.H(8.0, icon, Ui.Txt(label, 13.0, bold: true).VCenter()))
 		};
 		Glass(b);
+		HomeCardHold.LaunchKey(b, click);
 		b.MouseLeftButtonUp += delegate
 		{
 			click();

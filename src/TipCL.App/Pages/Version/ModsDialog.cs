@@ -59,8 +59,9 @@ public static class ModsDialog
         bar.Add(target, 0, 1);
         bar.Add(count.VCenter(), 0, 2);
 
-        var body = UiClass.V(12, bar,
-            UiClass.H(8, importBtn, updateBtn, openBtn, globalBtn, refreshBtn),
+        var tools = UiClass.H(8, importBtn, updateBtn, openBtn, globalBtn, refreshBtn);
+        TipCL.Presentation.SimpleLayoutHost.Bind(tools, "aux.mods", openBtn, globalBtn);
+        var body = UiClass.V(12, bar, tools,
             new ScrollViewer { Content = list, MaxHeight = 300, MinWidth = 560, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
         api.BridgeEvent += OnEvent;
@@ -120,7 +121,9 @@ public static class ModsDialog
                 grid.Add(text, 0, 1);
                 del.VCenter();
                 grid.Add(del, 0, 2);
-                list.Children.Add(UiClass.RowCard(grid, null, 10));
+                var modCard = UiClass.RowCard(grid, null, 10);
+                TipCL.Presentation.SimpleLayoutHost.Bind(modCard, "aux.mod-row");
+                list.Children.Add(modCard);
             }
         }
 

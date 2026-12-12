@@ -60,6 +60,8 @@ public sealed class PlaytimePage : PageBase
 		rangeRow.Add(_inst.VCenter(), 0, 1);
 		rangeRow.Add(Ui.H(8.0, button2, button).M(10.0, 0.0, 0.0, 0.0).VCenter(), 0, 3);
 		Border border2 = Ui.Card(rangeRow, 12.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "play.total", _total);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border2, "play.range", (FrameworkElement)rangeRow.Children[0], _inst, button2, button);
 		Grid head = Ui.Section(I18n.L("游戏时长"), I18n.L("按实例与版本统计，每次退出游戏后自动累加"));
 		// 页面布局自定义（WP-U3）：区块 = 概览 / 累计时长 / 时间范围 / 明细（R34 改名，id 不变）。
 		// 文档里还没有这一页时默认 = 12 列网格：累计时长 + 时间范围各半 / 明细整行；概览默认隐藏（在「添加」里找回）。

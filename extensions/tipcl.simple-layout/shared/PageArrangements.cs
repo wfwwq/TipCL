@@ -31,14 +31,15 @@ internal sealed partial class SimpleLayoutFeature
         change.Margin(p[1], new Thickness(0, 0, 0, 10));
         if (p[1] is Panel title && title.Children.Count > 0 && title.Children[0] is TextBlock name)
         {
-            change.Set(name.FontSize, 26, v => name.FontSize = v);
+            change.Set(name.FontSize, 30, v => name.FontSize = v);
 #if !NETFRAMEWORK
             change.Set(name.FontWeight, FontWeight.Bold, v => name.FontWeight = v);
+            change.Set(name.MaxWidth, 460, v => name.MaxWidth = v);
 #endif
         }
         change.Margin(p[2], new Thickness(0, 10, 0, 2));
         change.Margin(p[4], new Thickness(0, 8, 0, 0));
-        Disclosure(change, hero, "SimpleLaunchDetails", Tr("详情"), new[] { p[0], p[2] });
+        LaunchTools(change, hero, p);
     }
 
     // The toolbar becomes the list header. Keep its count, every importer,
@@ -71,6 +72,7 @@ internal sealed partial class SimpleLayoutFeature
         change.Set(row.MinHeight, 50, v => row.MinHeight = v);
         change.Set(row.Padding, new Thickness(6, 4, 6, 4), v => row.Padding = v);
         change.Margin(p[0], new Thickness(8, 0, 6, 0));
+        LibraryActions(change, row, (Panel)p[1], p[2]);
         // Long IDs and loader badges must not paint over row actions.
         change.Set(p[0].ClipToBounds, true, v => p[0].ClipToBounds = v);
     }
@@ -175,8 +177,10 @@ internal sealed partial class SimpleLayoutFeature
     // remains searchable even when the native Expander is closed.
     private static void SettingsGroup(Changes change, Panel group)
     {
-        if (group.Children.Count != 2 || group.Children[0] is not TextBlock title
+        if (group.Children.Count != 2 || group.Children[0] is not Element title
             || group.Children[1] is not Border card) return;
+        var label = title as TextBlock ?? (title as Border)?.Child as TextBlock;
+        if (label == null) return;
         var fold = new Expander
         {
             Name = "SimpleSettingsGroup",
@@ -187,7 +191,7 @@ internal sealed partial class SimpleLayoutFeature
             ContentTransition = null,
 #endif
         };
-        AutomationProperties.SetName(fold, title.Text);
+        AutomationProperties.SetName(fold, label.Text);
         change.OnUndo(() =>
         {
             group.Children.Remove(fold);
@@ -201,57 +205,11 @@ internal sealed partial class SimpleLayoutFeature
         group.Children.Add(fold);
     }
 
-    // Keep the search and inline matches at the top of the page. Bring save
-    // progress to the top of the rail and group the two most frequent sections
-    // together. No form or text box is moved out of its original parent.
-    private static void Settings(Changes change, Panel nav, Element saveState)
-    {
-        if (nav.Children.Count < 3) return;
-        var first = (Element)nav.Children[0];
-        var second = (Element)nav.Children[1];
-        var quick = new Grid { Name = "SimpleSettingsQuick" };
-        quick.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        quick.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        change.OnUndo(() =>
-        {
-            nav.Children.Remove(quick);
-            quick.Children.Clear();
-            nav.Children.Insert(0, first);
-            nav.Children.Insert(1, second);
-        });
-        nav.Children.Remove(first);
-        nav.Children.Remove(second);
-        quick.Children.Add(first);
-        quick.Children.Add(second);
-        change.Set(Grid.GetColumn(second), 1, v => Grid.SetColumn(second, v));
-        nav.Children.Insert(0, quick);
-
-        foreach (Element item in quick.Children)
-        {
-#if NETFRAMEWORK
-            var tab = (System.Windows.Controls.Primitives.ToggleButton)item;
-            var label = (TextBlock)tab.Content;
-#else
-            var tab = (Border)item;
-            var label = (TextBlock)tab.Child!;
-            change.Set(tab.MinWidth, 0, v => tab.MinWidth = v);
-#endif
-            change.Set(tab.HorizontalAlignment, HorizontalAlignment.Stretch, v => tab.HorizontalAlignment = v);
-            change.Set(tab.Padding, new Thickness(4, 6, 4, 6), v => tab.Padding = v);
-            change.Set(label.Width, double.NaN, v => label.Width = v);
-            change.Set(label.TextWrapping, TextWrapping.Wrap, v => label.TextWrapping = v);
-        }
-        change.Move(nav, saveState, 0);
-        change.Margin(saveState, new Thickness(6, 0, 0, 4));
-#if !NETFRAMEWORK
-        change.Margin(nav, new Thickness(10, 6, 0, 4));
-#endif
-    }
-
     // Secondary routes share factory block containers. Avoid authored profiles:
     // these slots are registered only by DefaultLayout, never by the editor.
     private static void Blocks(Changes change, Element blocks, string role)
     {
+        PlayGrid(change, blocks, role);
         var m = blocks.Margin;
         change.Margin(blocks, new Thickness(Math.Min(m.Left, role == "blocks:launch" ? 26 : 12),
             Math.Min(m.Top, 8), Math.Min(m.Right, 12), Math.Min(m.Bottom, 10)));

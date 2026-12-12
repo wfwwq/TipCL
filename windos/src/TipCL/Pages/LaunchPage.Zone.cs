@@ -229,17 +229,18 @@ public sealed partial class LaunchPage
 		}
 		else
 		{
-			HomeCardOptions Draft() => new(LaunchZone.Defaults().Skip(1).Select(i =>
+			HomeCardOptions Draft(bool compact) => new(LaunchZone.Defaults().Skip(1).Select(i =>
 				(i.Type, i.Type == "play" ? I18n.L("本周游戏时长") : ZName(i), true)),
-				AppServices.Window?.Prefs.GetHomeCards());
+				AppServices.Window?.Prefs.GetHomeCards(compact), compact);
 			_homeEditor = new HomeCardEditor(root, Draft, options =>
 			{
-				_zItems = LaunchZone.HomeCards(options.Preference());
+				if (!_zLoaded) return;
+				_zItems = LaunchZone.HomeCards(options.Preference(), options.Compact);
 				ZoneLayout(_zItems, null);
 			}, options =>
 			{
 				if (AppServices.Window is not { } window) return;
-				window.Prefs.SetHomeCards(options.Preference());
+				window.Prefs.SetHomeCards(options.Preference(), options.Compact);
 				window.SaveUiPrefs();
 			}, editing =>
 			{
@@ -329,7 +330,8 @@ public sealed partial class LaunchPage
 			return;
 		}
 		_zLoaded = true;
-		_zItems = _zoneEditor?.LoadZoneItems() ?? LaunchZone.HomeCards(AppServices.Window?.Prefs.GetHomeCards());
+		bool compact = _homeEditor?.Compact == true;
+		_zItems = _zoneEditor?.LoadZoneItems() ?? LaunchZone.HomeCards(AppServices.Window?.Prefs.GetHomeCards(compact), compact);
 		if (base.Content is FrameworkElement root)
 		{
 			ZoneMeasure(root.ActualWidth, root.ActualHeight, force: true);

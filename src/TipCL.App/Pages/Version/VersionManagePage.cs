@@ -135,7 +135,7 @@ public sealed class VersionManagePage : PageBase
             UiClass.Txt(I18nCore.Tr("添加或导入"), 13, bold: true), add, pack, create, migrate), 14);
         folderCard.VerticalAlignment = VerticalAlignment.Top;
         folderCard.MaxWidth = 272;
-        TipCL.Presentation.SimpleLayoutHost.Bind(folderCard, "library.import", add, migrate);
+        TipCL.Presentation.SimpleLayoutHost.Bind(folderCard, "catalog.manager", create, add, pack, migrate);
 
         // ── 右栏:版本选择 ──
         var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) => Run(LoadAsync), "Refresh");
@@ -491,6 +491,7 @@ public sealed class VersionManagePage : PageBase
             Cursor = new Cursor(StandardCursorType.Hand),
             Margin = new Thickness(0, 0, 0, 4),
         };
+        TipCL.Presentation.SimpleLayoutHost.BindAction(rowCard, "catalog.manager.row", () => VerMenu(rowCard, v), col, actions, uninstall, setup);
         rowCard.PointerEntered += (_, _) => rowCard[!Border.BackgroundProperty] = Res.Bind("B.Paper2");
         rowCard.PointerExited += (_, _) => rowCard.Background = null;
         rowCard.DoubleTapped += (_, e) =>

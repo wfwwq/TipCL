@@ -236,15 +236,17 @@ public static class SavesDialog
         kindBar.Add(kind, 0, 1);
         kindBar.Add(mediaCount.VCenter(), 0, 2);
 
+        var worlds = Scroll(list, 200);
         var body = UiClass.V(12,
             // PLUGIN-UI-EXT：saves.toolbar 挂载点（无插件按钮时是空 WrapPanel，不占高度）
             new TipCL.App.Pages.Plugins.PluginSlotHost(PluginSlots. SavesToolbar, () => PyDict.Of("instance", instance, "version", version ?? "")),
-            Scroll(list, 200),
+            worlds,
             UiClass.Sep(),
             UiClass.V(6, Scroll(backups, 150)),
             UiClass.Sep(),
             kindBar,
             Scroll(media, 170));
+        TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.classic", worlds);
 
         Action<string> onPluginsChanged = id => Dispatcher.UIThread.Post(() =>
         {

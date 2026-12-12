@@ -88,8 +88,9 @@ public sealed class MultiplayerPage : PageBase
 				await ReloadAsync();
 			});
 		});
-		Border border = Ui.Card(Ui.V(10.0, Ui.H(10.0, _dot.VCenter(), _state), _detail.Wrap(), Ui.H(8.0, button, button2, button3)), 18.0);
-		TipCL.Presentation.SimpleLayoutHost.Bind(border, "multiplayer.status", _state, _detail);
+		var tools = Ui.H(8.0, button, button2, button3);
+		Border border = Ui.Card(Ui.V(10.0, Ui.H(10.0, _dot.VCenter(), _state), _detail.Wrap(), tools), 18.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "multiplayer.status", _state, _detail, tools);
 		Button el = Ui.Btn(I18n.L("复制邀请码"), BtnKind.Chip, delegate
 		{
 			Copy(_room.Text);
@@ -103,6 +104,8 @@ public sealed class MultiplayerPage : PageBase
 			Ui.OpenUrl(ProjectHome, "multiplayer.home");
 		}, "\ue71b"), Ui.Small(I18n.L("Terracotta | 陶瓦联机  © burningtnt  ·  基于 EasyTier")).VCenter());
 		Grid head = Ui.Section(I18n.L("陶瓦联机"), I18n.L("输入邀请码即可加入。陶瓦是 EasyTier P2P 打洞，不是 FRP 隧道；") + I18n.L("会与 HMCL 一样带上自定义会合节点。PCL 房间号不互通，局域网请用下面的地址。"));
+		var info = Ui.V(10.0, _nodes.Wrap(), sPanel);
+		TipCL.Presentation.SimpleLayoutHost.Bind(info, "play.network-info", _nodes, sPanel);
 		var intro = Ui.V(10.0, head, _lan.Wrap());
 		TipCL.Presentation.SimpleLayoutHost.Bind(intro, "multiplayer.help", head, _lan);
 		// 页面布局自定义（WP-U3）：块内组合沿用旧 ScrollBody 的 10 间距包一层
@@ -117,7 +120,7 @@ public sealed class MultiplayerPage : PageBase
 			new BlockSpec { Id = "room", Title = I18n.L("房间"), Content = _roomCard },
 			new BlockSpec { Id = "actions", Title = I18n.L("快捷操作"), Content = _actions },
 			new BlockSpec { Id = "players", Title = I18n.L("玩家"), Content = Ui.V(10.0, _playersTitle, _players) },
-			new BlockSpec { Id = "nodes", Title = I18n.L("节点说明"), Content = Ui.V(10.0, _nodes.Wrap(), sPanel) }
+			new BlockSpec { Id = "nodes", Title = I18n.L("节点说明"), Content = info }
 		}, null, PageDefaultLayouts.Multiplayer()).Root;
 		_timer.Tick += delegate
 		{
@@ -477,6 +480,7 @@ public sealed class MultiplayerPage : PageBase
 		grid.Add(Ui.V(2.0, Ui.Txt(title, 13.5, bold: true), Ui.Small(desc).Wrap()).VCenter(), 0, 1);
 		grid.Add(button.VCenter().M(14.0, 0.0, 0.0, 0.0), 0, 2);
 		Border border = Ui.Card(grid, 14.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "play.network-action", (FrameworkElement)grid.Children[0]);
 		Motion.HoverLift(border, 1.004, 1.0, 16.0);
 		_actions.Children.Add(border);
 	}

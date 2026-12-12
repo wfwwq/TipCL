@@ -200,6 +200,8 @@ public static class BlockHostRules
 /// </summary>
 public sealed class BlockHost : UserControl
 {
+    internal ISectionLayout? Sections => _editor as ISectionLayout;
+
     private readonly ILayoutSurface _editor;
 
     // [R35 lin-l5] 页面交给宿主的内置块数(只数页面自己的块,不含文档里的自建 / 插件块;口径同 Windows _specCount)

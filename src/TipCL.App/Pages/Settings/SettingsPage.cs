@@ -463,7 +463,7 @@ public sealed partial class SettingsPage : PageBase
         var root = new PageLayoutHost("settings", "nav", new GridLength(168.0), new GridLength(1.0, GridUnitType.Star));
         _view.Margin = new Thickness(-18.0, 0.0, 0.0, 0.0);
         root.SetLeft(navColumn);
-        TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState);
+        TipCL.Presentation.SimpleLayoutHost.Bind(nav, "settings.nav", _saveState, this);
         root.SetRight(WithSettingsSearch(_view, generalBlocks, networkBlocks));
         Body = root;
 
@@ -565,6 +565,7 @@ public sealed partial class SettingsPage : PageBase
             _views[PluginSettingsView] = BuildPluginSettingsView();
         }
         _view.Content = _views[i];
+        SectionSelected?.Invoke(i, _sectionTarget);
     }
 
     // ───────────────────────────── 构建小工具 ─────────────────────────────

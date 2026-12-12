@@ -236,6 +236,7 @@ public sealed class InstallPage : UserControl
 		root.Add(head, 0);
 		root.Add(body, 1);
 		root.Add(footBar, 2);
+		TipCL.Presentation.SimpleLayoutHost.Bind(lds, "catalog.install", footBar, foot, bk);
 		Content = root;
 		Select(0);
 		PageBase.Run(LoadAsync);

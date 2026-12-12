@@ -43,11 +43,22 @@ public sealed class UiPrefs
 	[JsonConverter(typeof(OptionalPreference<List<string>>))]
 	public List<string>? HomeCards { get; set; }
 
-	public IEnumerable<string> GetHomeCards() => HomeCards ?? (IEnumerable<string>)System.Array.Empty<string>();
+	// null inherits any explicit prior card choices; [] resets only compact mode.
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	[JsonConverter(typeof(OptionalPreference<List<string>>))]
+	public List<string>? CompactHomeCards { get; set; }
 
-	public void SetHomeCards(List<string> ids)
+	public IEnumerable<string> GetHomeCards() => GetHomeCards(false);
+
+	public IEnumerable<string> GetHomeCards(bool compact) =>
+		(compact ? CompactHomeCards : null) ?? HomeCards ?? (IEnumerable<string>)System.Array.Empty<string>();
+
+	public void SetHomeCards(List<string> ids) => SetHomeCards(ids, false);
+
+	public void SetHomeCards(List<string> ids, bool compact)
 	{
-		HomeCards = ids.Count == 0 ? null : new List<string>(ids);
+		if (compact) CompactHomeCards = new List<string>(ids);
+		else HomeCards = ids.Count == 0 ? null : new List<string>(ids);
 	}
 }
 

@@ -181,6 +181,7 @@ public sealed class CatalogPage : PageBase
             new BlockSpec { Id = "filters", Title = I18nCore.Tr("筛选"), Content = card },
             new BlockSpec { Id = "results", Title = I18nCore.Tr("结果列表"), Content = listHost },
         }, null, CatalogDefaultPage());
+        TipCL.Presentation.SimpleLayoutHost.Bind(card, "catalog.channels", head, filters, resetBtn, _source, _inst);
         Content = host;
 
         void Labeled(string label, Control ctl)
@@ -606,6 +607,7 @@ public sealed class CatalogPage : PageBase
         grid.Add(install, 0, 3);
 
         var rowCard = UiClass.RowCard(grid, null, 13);
+        TipCL.Presentation.SimpleLayoutHost.Bind(rowCard, "catalog.result", col, star, install);
         if (!string.IsNullOrWhiteSpace(item.ProjectUrl))
         {
             ToolTip.SetTip(rowCard, I18nCore.Tr("打开介绍页"));

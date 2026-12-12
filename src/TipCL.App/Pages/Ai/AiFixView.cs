@@ -92,6 +92,7 @@ internal sealed class AiFixView : Border
         body.Height = 520;
         Child = body;
         _scroll.Height = 380;
+        TipCL.Presentation.SimpleLayoutHost.Bind(body, "market.fix", _scroll);
 
         Loaded += (_, _) => KickOff();
     }

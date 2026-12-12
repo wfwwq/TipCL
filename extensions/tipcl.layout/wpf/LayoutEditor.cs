@@ -633,6 +633,7 @@ public sealed partial class LayoutEditor : ILayoutSurface
 	{
 		get
 		{
+			if (CurrentSection != null) return false;
 			return _state.Page.Mode == LayoutSchema.ModeGrid || _state.Page.Mode == LayoutSchema.ModeCanvas;
 		}
 	}
@@ -649,7 +650,7 @@ public sealed partial class LayoutEditor : ILayoutSurface
 		}
 		LeaveNativeHost();
 		_list.Children.Clear();
-		LayoutPlan plan = _state.Plan();
+		LayoutPlan plan = CurrentSection?.Plan(_state) ?? _state.Plan();
 		if (!IsBoxMode)
 		{
 			// 从 grid/canvas 回到 stack(完成编辑时还原、窄窗变体切换):卡片还挂在画布上,
