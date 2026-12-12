@@ -140,7 +140,7 @@ dotnet test windos/tests/TipCL.Tests
 python3 tools/package-extensions.py avalonia
 ```
 
-打包成 AppImage / `.deb` 要 Linux 环境，脚本是 `tools/package.sh` 与 `tools/deb.sh`；发版时由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 在 CI 上跑。
+打包成 AppImage / `.deb` 要 Linux 环境，脚本是 `tools/package.sh` 与 `tools/deb.sh`；1.4.0 发行流程见[发布说明](docs/releases/v1.4.0.md)。
 
 ## 🔗 MCP Server
 
@@ -160,13 +160,13 @@ python3 tools/package-extensions.py avalonia
 
 ## 🔄 更新机制
 
-启动器默认读取本仓库的 [`update.json`](update.json) 检查更新(移植侧读 [`update-linux.json`](update-linux.json)，见[`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md))；发布新版本时修改其中的 `version`、`url`（下载地址）和 `sha256` 即可。
+启动器默认读取本仓库的 [`update.json`](update.json) 检查更新(移植侧读 [`update-linux.json`](update-linux.json)，见[`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md))；打包和验证新版本期间保留上一版清单。新发行版的 Windows 与 Linux 资产均已公开、且校验值核对通过后，才同时更新两个清单的版本、说明、下载地址和 SHA-256。
 
 ## 🛡️ 安全说明
 
 exe 没有代码签名，首次运行 Windows 可能弹出 SmartScreen 提示，点「更多信息 → 仍要运行」即可。个别杀软会对未签名的单文件程序报启发式误报，源码完全公开，也可以自己编译。
 
-- v1.3.0 SHA-256:`278626d34a02af88e5f2a0d6b3d1c781cb18449ed8327432018cd0c9b08752b3`(Windows 的 `TipCL.exe` 每个 Release 都带同名 `.sha256` 附件，可自行校验(与仓库根 [`update.json`](update.json) 的 `sha256` 逐字一致)或上传到 [VirusTotal](https://www.virustotal.com) 扫描)
+- Windows 的 `TipCL.exe` 发布时附 `TipCL.exe.sha256`。先执行 `Get-FileHash .\TipCL.exe -Algorithm SHA256`，将结果与同一发行版附件核对。自动更新清单只在发行版资产验证后切换。
 - Linux 的 AppImage 与 `.deb` 自 v1.3 起每个 Release 都带同名 `.sha256` 附件（格式同 Windows：一行 64 位十六进制），下载后 `sha256sum TipCL-linux-x64.AppImage` 比对即可；v1.2.0 及更早的 Linux 包没有附件，SHA-256 见 Actions 日志。
 - Linux 版的微软账号令牌优先存进系统密钥环（GNOME Keyring / KWallet，经 `secret-tool`）；没有密钥环时存到数据目录下权限 600 的 `secrets.json`，`accounts.json` 也收紧到 600。设 `TIPCL_SECRET_STORE=file` 可强制只用文件。
 

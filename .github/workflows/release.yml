@@ -28,6 +28,7 @@ env:
 
 jobs:
   windows:
+    if: (github.event.release.tag_name || inputs.tag) != 'v1.4.0'
     name: windows (TipCL.exe)
     runs-on: windows-latest
     steps:
@@ -54,6 +55,7 @@ jobs:
           gh release upload "$TAG" TipCL.exe TipCL.exe.sha256 dist/extensions/wpf/*.tipclx dist/extensions/wpf/catalog-wpf.json --clobber
 
   linux:
+    if: (github.event.release.tag_name || inputs.tag) != 'v1.4.0'
     name: linux (AppImage + .deb)
     runs-on: ubuntu-latest
     steps:

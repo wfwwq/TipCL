@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from xml.etree import ElementTree
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -96,7 +97,11 @@ def main():
     run = os.environ.get("GITHUB_RUN_ID", "")
     if os.environ.get("GITHUB_REPOSITORY") != "wfwwq/TipCL" or not re.fullmatch("[1-9][0-9]{0,19}", run):
         run = ""
-    preview = args.preview or (not args.release_tag and preview_push(os.environ))
+    product = ElementTree.parse(ROOT / "src/TipCL.App/TipCL.App.csproj").findtext("PropertyGroup/Version")
+    if args.release_tag and args.release_tag != "v" + product:
+        parser.error("Release tag does not match the launcher version")
+    # Never point a new product version at the archived 1.3 preview distribution.
+    preview = args.preview or (product == "1.3.0" and not args.release_tag and preview_push(os.environ))
     host = (ROOT / "windos/src/TipCL/TipCL.csproj" if target == "wpf"
             else ROOT / "src/TipCL.App/TipCL.App.csproj")
     core = host.parent if target == "wpf" else ROOT / "src/TipCL.Core"
@@ -119,7 +124,10 @@ def main():
         market = {"schema": 1, "repository": "wfwwq/TipCL", "target": target, "runId": run,
                   "releaseTag": args.release_tag, "preview": preview, "packs": listings}
         if run and re.fullmatch("[0-9a-f]{40}", os.environ.get("GITHUB_SHA", "")):
-            market["sourceCommit"] = os.environ["GITHUB_SHA"]
+            # A release activation commit is never the package source. The checkout is
+            # explicitly pinned to the previously tested release candidate.
+            market["sourceCommit"] = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         data = (json.dumps(market, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
         if len(data) > 256 * 1024:
             raise ValueError("Official market catalog exceeds 256 KiB")

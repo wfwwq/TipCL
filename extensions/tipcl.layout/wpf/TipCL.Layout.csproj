@@ -6,7 +6,7 @@
     <LangVersion>12.0</LangVersion>
     <Nullable>annotations</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../windos/src/TipCL/TipCL.csproj" Private="false" />

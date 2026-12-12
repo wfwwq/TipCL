@@ -115,7 +115,11 @@ def lifecycle(target, host, archives, home):
         require(not metadata["releaseTag"] and all(
             row["Download"] == prefix + sha256(archives[row["Id"]].read_bytes()).hexdigest() + ".tipclx"
             for row in rows), "Preview source does not match the actual launcher pins")
-    elif not metadata["releaseTag"]:
+    elif metadata["releaseTag"]:
+        prefix = "https://github.com/wfwwq/TipCL/releases/download/" + metadata["releaseTag"] + "/"
+        require(all(row["Download"] == prefix + archives[row["Id"]].name
+                    for row in rows), "Release URLs do not match launcher metadata")
+    else:
         require(all(row["Download"] is None for row in rows), "Unexpected online source")
     bad_catalog = home / "different.json"
     bad_catalog.write_bytes(catalog.read_bytes() + b" ")

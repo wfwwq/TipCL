@@ -1,51 +1,9 @@
-// M4-H R22 收尾(task-21):把「清单里的占位 sha256 不能再是一个"看起来合法"的值」钉成守卫用例。
-//
-// 背景(R22 抓到的真洞,PROGRESS.md:1094-1097 / docs/PARITY.md:658-659):
-//   `Updater.ValidSha256` 只校验 `\A[0-9a-fA-F]{64}\z`,所以当年那个占位值
-//   `"sha256": "000...0"`(64 个 0)**完全合法** —— 客户端会照常弹「发现新版本」,一路走到下载才失败,
-//   "格式不对就拒绝"这层兜底在最常见的占位值上失效了。修法是把占位值写成**格式非法**的形状
-//   (`REPLACE-WITH-THE-REAL-SHA256`),当天也补了真机证据(T2)。
-//
-// 但"占了位的那份清单长什么样"是个**仓库里的事实**,不是代码里的事实:任何人手一滑把 sha256 换回
-// 64 个 0(或真去填一个没发布过的 sha),行为就会悄悄退回旧洞。所以本文件直接读**仓库里那份
-// `update-linux.json`**,把它当输入喂给 `Updater.Check`,断言它被当场拒绝。
-//
-// ────────────────────────────────────────────────────────────────────────────────────────────
-// R31-B2 修订(2026-11-15,用户拍板;成员 rel-guard 执行)——把「什么时候允许真 sha」这半边
-// 改成与发版纪律自洽。**注意:这不是"为了过测试而放宽",是旧断言与已定稿的发版口径自相矛盾。**
-//
-// 修订前的判据(原文):`if (!Updater.Newer(version, AppInfo.APP_VERSION)) { sha256 必须格式非法 }`
-//   ⇒ 只要清单 `version` **不比客户端新**(`Newer(version, APP_VERSION)` 为假),sha 就必须是格式非法值。
-//   ⇒ R31 要发的版本就是 **1.2.0**(= `AppInfo.APP_VERSION`,用户 2026-11-15 定稿),而发版日清单必须写
-//     `"version": "1.2.0"` + 那支 AppImage 的**真 sha256**;此时 `Newer("1.2.0", "1.2.0")` 为假
-//     (**相等不算"更新"**)⇒ 旧规则会把"如实回填真值"判成**伪造发布状态** ⇒ **这条守卫禁止了它自己
-//     为之设计的那个发版动作**,Linux 全量套件(487)在发版日会当场变红。
-//     它注释里给的唯一出路(「要真闭环自动更新,得发一个版本号高于 1.2.0 的包」)在当前流程里**不可达**:
-//     发版日发的就是 1.2.0,清单 version 天然等于客户端版本。
-//   ⇒ 用户拍板:**修订守卫规则,两份清单都填真值**(`update.json` / `update-linux.json`)。
-//
-// 修订后的规则(逐条,本文件按这四条实现):
-//   R-a(原样保留):`sha256` **不许是 64 个 0** —— R22 那个洞不许回来。
-//   R-b(原样保留):`notes` **不许为空**。
-//   R-c(收紧 + 新增结构校验):**当 `sha256` 格式合法时**,必须同时满足
-//     1. `version` **不早于**本构建 —— `!Updater.Newer(AppInfo.APP_VERSION, version)`,
-//        即"清单指向当前版本**或更新**的版本"。发版日 `version == AppInfo.APP_VERSION` 属**合规**状态。
-//     2. `url` 非空,且形如 `https://github.com/wfwwq/TipCL/releases/download/v<version>/<资产名>`
-//        (新增:挡住"sha 和 version 都改了、url 却指到别处/别的 tag 目录"这种改一半的清单 ——
-//         客户端就是按这个 url 下载的,指错了要么 404、要么装错版本的包)。
-//   R-d(保留旧洞口,只把边界从"≤"收到"<"):**清单 `version` 严格早于本构建**
-//        (`Updater.Newer(AppInfo.APP_VERSION, version)` 为真,即"还没发版的占位状态")时,
-//        `sha256` **必须是格式非法值** —— 继续拦住"填一个 64 位十六进制假值"这条 R22 老洞(伪造发布状态)。
-//
-// 一句话:修订只动了**一处**边界 —— `version == AppInfo.APP_VERSION` 从"算未发版、必须留占位"变成
-// "算已发版、允许真值";两端语义都没变(`<` 仍必须占位、`>` 仍允许真值)。
-// ────────────────────────────────────────────────────────────────────────────────────────────
-//
-// 与 `Core/UpdaterTests.cs` 的分工:那个文件测 `Updater` 的逻辑(注入假清单);
-// 本文件测**仓库那份真清单**与逻辑的一致性(发版纪律的守卫)。
+// 仓库中的两个更新源只能一起切换。未发布的构建不能把假摘要暴露给已安装的客户端。
+// 1.4.0 发布准备阶段仅接受 1.3.0 已发布清单的固定指纹；拿到正式资产后一起回填。
+// R22: 64 个 0 能通过运行时格式校验，所以仓库守卫必须额外拒绝它和其他占位值。
 using System;
 using System.IO;
-using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using TipCL.Core;
 using TipCL.Core.Launcher;
@@ -61,9 +19,6 @@ public class UpdaterManifestGuardTests
 
     /// <summary>合成的**格式非法**占位值(R22 修法里给仓库清单用的就是它这个形状)。第三个用例拿它当输入,与仓库清单当前状态解耦。</summary>
     private const string PlaceholderSha = "REPLACE-WITH-THE-REAL-SHA256";
-
-    /// <summary>发版资产 url 的固定前缀:`https://github.com/wfwwq/TipCL/releases/download/v{version}/`(后面接资产名)。</summary>
-    private const string ReleaseUrlPrefix = "https://github.com/wfwwq/TipCL/releases/download/v";
 
     /// <summary>仓库根那份清单:从测试输出目录往上找(仓库布局:`update-linux.json` 在仓库根)。</summary>
     private static string ManifestPath()
@@ -86,88 +41,81 @@ public class UpdaterManifestGuardTests
         return (Str(root, "version"), Str(root, "sha256"), Str(root, "url"), Str(root, "notes"));
     }
 
-    /// <summary>
-    /// 仓库里那份清单必须在**两种状态**下都自洽(两种状态都要能过,这就是 R31-B2 修订的目的):
-    /// <br/>① **未发版占位态**(`version` 严格早于本构建)⇒ `sha256` 必须是**格式非法**的占位值,
-    ///     绝不许是"64 个 0"这种能过格式校验的假值(R-a + R-d);
-    /// <br/>② **已发版态**(`version` 不早于本构建,例如发版日 `1.2.0 == AppInfo.APP_VERSION` 配真 sha256)
-    ///     ⇒ 允许真值,但 `url` 必须指向**同一个 version** 的 release 资产(R-c)。
-    /// <br/>本用例读的是**仓库里那份真清单** ⇒ 两种状态都成立 = 发版前"留占位"与发版日"回填真值"**都不会判红**。
-    /// </summary>
     [Fact]
-    public void CommittedManifest_IsConsistentInBothStates_PlaceholderBeforeRelease_RealShaAtRelease()
+    public void CommittedManifests_AreACompleteReleaseOrThePinnedPreviousPair()
     {
-        (string version, string sha, string url, string notes) = ReadManifest();
-
-        // ── R-a(原样保留):全零占位值这条老洞不许回来。
-        //    它格式合法,会被当成真 sha 接受,一路走到下载才失败。
-        Assert.False(
-            sha.Length == 64 && sha.All(c => c == '0'),
-            "update-linux.json 的 sha256 又变回 64 个 0 了 —— 这正好是 R22 修掉的那个洞(格式合法 ⇒ 兜底失效)");
-
-        // ── R-b(原样保留):两种状态都要在 notes 里把话说清楚(避免下一位当成"忘了填"):
-        //    占位态要说清"这是占位",已发版态要说清这版更新了什么。
-        Assert.False(
-            string.IsNullOrWhiteSpace(notes),
-            "update-linux.json 的 notes 不许为空 —— 它是给读清单的人看的");
-
-        // 先证明下面那两条「sha 必须格式非法」的断言不是摆设:`ValidSha256` 对"64 个 0"这种假值**是**
-        // 返回 true 的,所以 R-a / R-d 真的拦得住它(当年就是这里漏了)。
-        Assert.True(
-            Updater.ValidSha256(AllZeroSha),
-            "`ValidSha256` 竟然不认 64 个 0 了 —— 那 R22 那个洞的前提变了,请复核这条守卫到底在守什么");
-
-        bool shaIsFormatLegal = Updater.ValidSha256(sha);
-        bool versionIsStrictlyBehindBuild = Updater.Newer(AppInfo.APP_VERSION, version);
-
-        // ── R-d(保留洞口,边界从"≤"收到"<"):version 严格早于本构建 ⇒ 还没发过版 ⇒ sha 只能是格式非法值。
-        if (versionIsStrictlyBehindBuild)
-        {
-            Assert.False(
-                shaIsFormatLegal,
-                $"清单的 version({version})**严格早于**本构建({AppInfo.APP_VERSION}),说明它还没发版,"
-                + "sha256 却是一个格式合法的 64 位十六进制值 —— 要么它是个假的真值(伪造发布状态:那个 release 资产"
-                + "并不存在,而 `ValidSha256` 会把它当可用更新接受),要么该真发一次版、把 version 抬到本构建之上。"
-                + "(注:修订前这条的判据是「不比本构建新」,连 version **相等**都算未发版,于是禁止了 version=1.2.0 的发版回填)");
-        }
-
-        // ── R-c(收紧 + 新增结构校验):sha 格式合法 ⇒ 清单必须自称「当前版本或更新的版本」,且 url 指对。
-        if (shaIsFormatLegal)
-        {
-            // R-c-1:version **不早于**本构建(相等合规 —— 发版日填的就是 AppInfo.APP_VERSION)。
-            Assert.False(
-                versionIsStrictlyBehindBuild,
-                $"清单的 sha256 已经是格式合法的真值,但 version({version})**早于**本构建({AppInfo.APP_VERSION})"
-                + " —— 这是「sha 填真了、version 还是旧的」的改一半状态:客户端根本不会认这个更新,而 url 还会指着旧 tag");
-
-            // R-c-2:url 非空,且形如 https://github.com/wfwwq/TipCL/releases/download/v<version>/<资产名>
-            Assert.False(
-                string.IsNullOrWhiteSpace(url),
-                $"清单的 version({version})已指向发版状态(sha256 是格式合法的真值),url 却是空的 —— 客户端拿不到下载地址,更新链断在第一步");
-
-            string expectedPrefix = ReleaseUrlPrefix + version + "/";
-            Assert.True(
-                url.StartsWith(expectedPrefix, StringComparison.Ordinal),
-                $"清单的 url 必须形如 `{ReleaseUrlPrefix}<version>/<资产名>`,即前缀必须是 `{expectedPrefix}`"
-                + $"(此刻清单 version = {version}),实际是 `{url}` —— url 里的 tag 目录必须与清单 version 是同一个版本,"
-                + "否则客户端会下到别的版本(或直接 404)");
-            Assert.True(
-                url.Length > expectedPrefix.Length,
-                $"清单的 url(`{url}`)只到 tag 目录、没带资产名 —— 形如 `{expectedPrefix}<资产名>`");
-        }
+        string root = Path.GetDirectoryName(ManifestPath())!;
+        Assert.True(Updater.ValidSha256(AllZeroSha)); // 运行时仅检查格式，不能将其等同于有效发布。
+        Assert.True(ReleaseManifestPair.Read(root).Matches(AppInfo.APP_VERSION),
+            "两个清单必须同时匹配当前版本，或精确匹配 1.4.0 构建期间允许的整对 1.3.0 已发布清单");
+        Assert.True(Updater.ValidSha256(ReadManifest().Sha256));
     }
 
-    /// <summary>
-    /// 仓库里那份清单**原样**喂给 `Updater.Check()`:它**绝不能**让客户端以为「有更新」。
-    ///
-    /// R31-B2 修订:本用例要求**两种状态下都成立**——
-    /// <br/>· 占位态(`version` 比客户端旧,如 `0.1.0-m3`):`Newer` 为假 ⇒ `has_update=false`、`ok=true`、文案「已是最新版本」;
-    /// <br/>· 已发版态(`version` = `1.2.0` = `AppInfo.APP_VERSION`,配真 sha256):`Newer("1.2.0", "1.2.0")`
-    ///    **仍为假**(相等不算"更新")⇒ 同样 `has_update=false`、文案「已是最新版本」。
-    ///
-    /// 读法:这份清单是**中性**的 —— 既不伪造更新,也不会误报「被拒绝」。跑在 1.2.0 上的客户端读到自己的
-    /// release 清单,正确行为本来就是「已是最新版本」(它已经是最新的了)。
-    /// </summary>
+    // 固定的历史样本：发布后工作树会换成新清单，测试仍须覆盖过渡期和 Windows CRLF 检出。
+    private const string Notes130 = "布局 v3:编辑条上移、区块改虚线框+悬停标签、新增「添加」抽屉、只留列表/网格;设置→布局分成外观/导航/页面/方案/高级五组,JSON 改在独立窗口,旧布局照读。Linux 补齐账号/存档/整合包/模组开发等 AI 工具与 MCP Server;微软账号重启后不用重登(优先密钥环,否则 600 权限文件);MCP 只收 JSON、拒绝异常 Origin/Host,Windows 外部写操作也弹确认;Linux 包附 .sha256。 2026-12-01 重新打包：含插件运行时（启动自动加载、启用前权限确认、宿主 AI/工具/钩子 API）与 macOS 预览版（arm64/x64，未签名）。";
+
+    private static string Manifest(string version, string name, string digest, string notes) =>
+        $$"""
+        {
+          "version": "{{version}}",
+          "notes": "{{notes}}",
+          "url": "https://github.com/wfwwq/TipCL/releases/download/v{{version}}/{{name}}",
+          "sha256": "{{digest}}"
+        }
+        """.Replace("\r\n", "\n") + "\n";
+
+    private static ReleaseManifestPair Previous => new(
+        Manifest("1.3.0", "TipCL.exe", ReleaseManifestPair.WindowsAsset130, Notes130),
+        Manifest("1.3.0", "TipCL-linux-x64.AppImage", ReleaseManifestPair.LinuxAsset130, Notes130));
+
+    private static string FixtureHash(string platform) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(platform))).ToLowerInvariant();
+
+    private static ReleaseManifestPair Published => new(
+        Manifest("1.4.0", "TipCL.exe", FixtureHash("windows"), "Windows release"),
+        Manifest("1.4.0", "TipCL-linux-x64.AppImage", FixtureHash("linux"), "Linux release"));
+
+    [Fact]
+    public void StagingIsPinnedToOneRuntimeAndTwoExactFiles()
+    {
+        var previous = Previous;
+        Assert.True(previous.Matches("1.3.0"));
+        Assert.True(previous.Matches("1.4.0"));
+        Assert.True(new ReleaseManifestPair(previous.Windows.Replace("\n", "\r\n"),
+            previous.Linux.Replace("\n", "\r\n")).Matches("1.4.0"));
+        Assert.False(previous.Matches("1.4.1"));
+        Assert.False((previous with { Windows = previous.Windows + " " }).Matches("1.4.0"));
+        Assert.False((previous with { Linux = previous.Linux.Replace(Notes130, "edited") }).Matches("1.4.0"));
+        Assert.False((previous with { Windows = previous.Windows.Replace(ReleaseManifestPair.WindowsAsset130,
+            FixtureHash("unpublished")) }).Matches("1.4.0"));
+    }
+
+    [Fact]
+    public void BackfillRequiresBothAssetsAndTheirMatchingReleaseUrls()
+    {
+        var published = Published;
+        Assert.True(published.Matches("1.4.0"));
+        Assert.False(published.Matches("1.3.0"));
+        Assert.False((published with { Windows = Previous.Windows }).Matches("1.4.0"));
+        Assert.False((published with { Linux = Previous.Linux }).Matches("1.4.0"));
+        foreach (var invalid in new[]
+        {
+            published.Windows.Replace("v1.4.0/", "v1.3.0/"),
+            published.Windows.Replace("github.com", "example.com"),
+            published.Windows.Replace("TipCL.exe", "TipCL-linux-x64.AppImage"),
+            published.Windows.Replace("Windows release", " "),
+            published.Windows.Replace(FixtureHash("windows"), ReleaseManifestPair.WindowsAsset130),
+            published.Windows.Replace(FixtureHash("windows"), FixtureHash("linux")),
+            published.Windows.Replace(FixtureHash("windows"), AllZeroSha),
+            published.Windows.Replace(FixtureHash("windows"), PlaceholderSha),
+            published.Windows.Replace(FixtureHash("windows"), new string('a', 64)),
+        })
+            Assert.False((published with { Windows = invalid }).Matches("1.4.0"));
+        Assert.False((published with { Linux = published.Linux.Replace(FixtureHash("linux"),
+            ReleaseManifestPair.LinuxAsset130) }).Matches("1.4.0"));
+    }
+
+    // 版本相同或正在准备下一版本时，已发布清单均不得被误报为可升级版本。
     [Fact]
     public void CommittedManifest_AsIs_NeverClaimsAnUpdateIsAvailable()
     {

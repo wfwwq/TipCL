@@ -71,7 +71,7 @@ public class RepoConsistencyTests
     }
 
     [Fact]
-    public void VersionIsIdenticalEverywhereItIsSpelled()
+    public void RuntimeVersionsMatchAndTheTwoUpdateFeedsStayInSync()
     {
         string? root = RepoRoot();
         if (root is null)
@@ -86,6 +86,8 @@ public class RepoConsistencyTests
         string updLinux = ExtractManifestVersion(root, "update-linux.json") ?? "";
         // 运行时自报的那一个(启动横幅 / HTTP UA / 插件宿主默认版本都读它)
         string runtime = TipCL.Core.Launcher.AppInfo.APP_VERSION;
+        string winRuntime = Regex.Match(Read(root, "windos/src/TipCL/Core/Launcher/AppInfo.cs"),
+            @"\bAPP_VERSION\s*=\s*""([^""]+)""").Groups[1].Value;
 
         Assert.False(string.IsNullOrEmpty(core), "src/TipCL.Core/CoreInfo.cs 里没找到 Version 常量");
         Assert.False(string.IsNullOrEmpty(app), "src/TipCL.App/TipCL.App.csproj 里没找到 <Version>");
@@ -96,11 +98,12 @@ public class RepoConsistencyTests
         // CI 的 verify-linux 判据里就有一条「.deb 文件名 == tipcl_<CoreInfo 版本>_amd64.deb」,
         // 所以这几处必须逐字一致;不一致时把全部取值打印出来,别让人靠猜。
         string all = $"CoreInfo={core} / App.csproj={app} / windos.csproj={win} / update.json={upd} / update-linux.json={updLinux} / AppInfo.APP_VERSION={runtime}";
+        Assert.Equal(runtime, winRuntime);
         Assert.True(core == runtime, "CoreInfo.Version 与 AppInfo.APP_VERSION(运行时自报版本)不一致:" + all);
         Assert.True(core == app, "CoreInfo.Version 与 src/TipCL.App 的 <Version> 不一致:" + all);
         Assert.True(core == win, "CoreInfo.Version 与 windos/src/TipCL 的 <Version> 不一致:" + all);
-        Assert.True(core == upd, "CoreInfo.Version 与 update.json 的 version 不一致(客户端会永远认为自己是最新):" + all);
-        Assert.True(core == updLinux, "CoreInfo.Version 与 update-linux.json 的 version 不一致(Linux 自更新会失效):" + all);
+        Assert.True(ReleaseManifestPair.Read(root).Matches(runtime),
+            "更新清单必须成对指向本构建的正式资产。仅 1.4.0 构建可在发布前保留完全未改动的 1.3.0 清单对:" + all);
     }
 
     [Fact]
@@ -122,8 +125,10 @@ public class RepoConsistencyTests
             string url = doc.RootElement.GetProperty("url").GetString() ?? "";
             string sha = doc.RootElement.GetProperty("sha256").GetString() ?? "";
 
-            Assert.EndsWith("/" + expectedName, url, StringComparison.Ordinal);
-            Assert.Matches("^[0-9a-f]{64}$", sha);
+            string version = doc.RootElement.GetProperty("version").GetString() ?? "";
+            Assert.Equal($"https://github.com/wfwwq/TipCL/releases/download/v{version}/{expectedName}", url);
+            Assert.Matches(@"\A[0-9a-f]{64}\z", sha);
+            Assert.True(sha.Any(c => c != sha[0]), file + " 不允许全零或重复字符的占位摘要");
         }
     }
 

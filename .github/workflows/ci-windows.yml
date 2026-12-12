@@ -11,6 +11,8 @@ on:
       - "extensions/**"
       - "tools/package-extensions.py"
       - ".github/workflows/ci-windows.yml"
+      - ".github/workflows/release-1.4.0.yml"
+      - "tools/*release-v14.py"
   pull_request:
     paths:
       - "windos/**"

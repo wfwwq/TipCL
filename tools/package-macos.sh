@@ -31,11 +31,15 @@ DIST="$ROOT/dist"
 ICON_SRC="$ROOT/tools/AppImage/tipcl.png"
 BUNDLE_ID="app.tipcl.launcher"
 APP_VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/TipCL.App/TipCL.App.csproj | head -1)"
-APP_VERSION="${APP_VERSION:-1.3.0}"
+APP_VERSION="${APP_VERSION:-1.4.0}"
 
 echo "===== 打包 macOS（${CONFIG}，${RIDS[*]}）====="
 mkdir -p "$DIST"
-python3 tools/package-extensions.py avalonia
+if [[ "${TIPCL_USE_RELEASE_PINS:-}" == "v1.4.0" ]]; then
+    python3 -I tools/release-v14.py bind
+else
+    python3 tools/package-extensions.py avalonia
+fi
 
 # 1024 的图标源不存在时退到现有 PNG;有 sips/iconutil 才做 .icns
 make_icns() {

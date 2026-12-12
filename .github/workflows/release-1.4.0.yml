@@ -1,0 +1,221 @@
+name: TipCL 1.4.0 candidate
+on:
+  push:
+    branches: [main, refactor/optional-extensions]
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: 'Publish only the exact, already validated 1.4.0 main SHA'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tipcl-v140-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  TIPCL_NO_GAMEDIR_SCAN: "1"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    if: github.repository == 'wfwwq/TipCL'
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+      source: ${{ steps.gate.outputs.source }}
+      run: ${{ steps.gate.outputs.run }}
+      name: ${{ steps.gate.outputs.name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check gate and negative cases offline
+        run: python3 -I tools/test-release-v14.py
+      - name: Select dry build or an already validated immutable main bundle
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/release-v14.py gate
+
+  packs:
+    if: needs.prepare.outputs.publish == 'false'
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: avalonia
+            os: ubuntu-latest
+          - target: wpf
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Package and exercise the actual offline marketplace lifecycle
+        shell: bash
+        run: |
+          python tools/package-extensions.py ${{ matrix.target }} --release-tag v1.4.0
+          python tools/verify-extension-packs.py ${{ matrix.target }}
+      - name: Stage verified WPF desktop client
+        if: matrix.target == 'wpf'
+        run: Copy-Item windos/src/TipCL/bin/Release/net48/TipCL.exe dist/extensions/wpf/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc140-${{ matrix.target }}
+          path: dist/extensions/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  clients:
+    needs: [prepare, packs]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+          - os: windows-11-arm
+            rid: win-arm64
+          - os: macos-latest
+            rid: macos
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v5
+        with:
+          name: rc140-avalonia
+          path: dist/extensions/avalonia
+      - name: Bind canonical Avalonia packages and compile Windows client
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -I tools/release-v14.py bind
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = "dist/TipCL-$env:RID"
+          dotnet publish src/TipCL.App -c Release -r $env:RID --self-contained true -m:1 -nr:false -p:UseSharedCompilation=false -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I tools/release-v14.py probe "$dir/TipCL.App.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path dist/release
+          python -I -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2])" "dist/release/TipCL-$env:RID" "$dir"
+      - name: Package Apple Silicon and Intel clients with the same pins
+        if: runner.os == 'macOS'
+        env:
+          TIPCL_USE_RELEASE_PINS: v1.4.0
+        run: |
+          bash tools/package-macos.sh osx-arm64 osx-x64
+          for arch in arm64 x64; do
+            codesign --verify --deep --strict "dist/TipCL-osx-$arch.app"
+          done
+          python3 -I tools/release-v14.py probe dist/TipCL-osx-arm64.app/Contents/MacOS/TipCL.App
+          mkdir dist/release
+          cp dist/TipCL-osx-{arm64,x64}.{dmg,zip} dist/release/
+      - name: Package and smoke-test the actual Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          python3 -I tools/release-v14.py bind
+          dotnet publish src/TipCL.App -c Release -r linux-x64 -o dist/TipCL-linux-x64 \
+            --self-contained true -m:1 -nr:false -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -p:UseSharedCompilation=false
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq file xvfb
+          curl -fsSL --proto '=https' --retry 3 -o linuxdeploy.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          echo 'c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy.AppImage' | sha256sum -c -
+          chmod +x linuxdeploy.AppImage
+          LINUXDEPLOY="$PWD/linuxdeploy.AppImage" bash tools/package.sh --appimage-only --deb
+          app="$PWD/dist/TipCL-linux-x64.AppImage"
+          python3 -I tools/release-v14.py probe "$app"
+          stage=$(mktemp -d)
+          mkdir -p "$stage/home" "$stage/run"
+          echo '{"first_run":false,"feedback_consent":false}' > "$stage/home/config.json"
+          (cd "$stage/run" && APPIMAGE_EXTRACT_AND_RUN=1 TIPCL_HOME="$stage/home" timeout 300 xvfb-run -a "$app" --smoke) > "$stage/log" 2>&1
+          test "$(stat -c%s "$stage/run/smoke.png")" -gt 10240
+          if grep -E '\[(WARN|ERROR)\]' "$stage/log"; then exit 1; fi
+          mkdir dist/release
+          cp "$app" dist/tipcl_1.4.0_amd64.deb dist/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc140-${{ matrix.rid }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  assemble:
+    runs-on: ubuntu-latest
+    needs: [prepare, clients]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: rc140-*
+          merge-multiple: true
+          path: dist/bundle
+      - name: Match both catalogs, inspect embedded resources and generate checksums
+        id: bundle
+        run: python3 -I tools/release-v14.py assemble
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: dist/bundle/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: prepare
+    if: github.repository == 'wfwwq/TipCL' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source }}
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ${{ needs.prepare.outputs.name }}
+          run-id: ${{ needs.prepare.outputs.run }}
+          github-token: ${{ github.token }}
+          path: dist/bundle
+      - name: Upload once to a draft and confirm every GitHub SHA-256 before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V140_SOURCE: ${{ needs.prepare.outputs.source }}
+          V140_BUNDLE: ${{ needs.prepare.outputs.name }}
+        run: python3 -I tools/release-v14.py publish
