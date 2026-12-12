@@ -223,7 +223,10 @@ public class R35WinFix2Tests
 		Assert.Same(page, LayoutV3Compat.FillMissingSpans(page, new PageLayoutV2 { Mode = LayoutSchema.ModeGrid }));
 		// 实例库的默认布局登记了「实例状态」的列宽
 		string lib = Src("src/TipCL/Pages/LibraryPage.cs");
-		string def = Between(lib, "private static PageLayoutV2 DefaultLibraryPage()", "private bool FoldersVisible()");
+		string def = Between(lib, "private static PageLayoutV2 DefaultLibraryPage()", "protected override async Task LoadAsync()");
+		Assert.Contains("LayoutExtension.Open()?.AttachLibrary(_host);", lib);
+		Assert.DoesNotContain("PageLayoutIO.", lib);
+		Assert.DoesNotContain("_host.ContextMenu =", lib);
 		Assert.Contains("Id = \"status\"", def);
 		Assert.Contains("Span = 4", def);
 	}

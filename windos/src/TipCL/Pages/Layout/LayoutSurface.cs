@@ -36,6 +36,7 @@ internal interface ILaunchZoneEditor
 internal interface ILayoutFeature
 {
     void RegisterWidgets();
+    void AttachLibrary(BlockHost host);
     ILaunchZoneEditor LaunchEditor(LaunchPage page, Grid root, Grid host, StackPanel foot);
     ILayoutSurface Create(string pageId, IReadOnlyList<BlockSpec> specs, Thickness? contentMargin, PageLayoutV2? defaultPage, BlockNativeLayout? native);
     ILayoutSettings Settings(SettingsPage owner);

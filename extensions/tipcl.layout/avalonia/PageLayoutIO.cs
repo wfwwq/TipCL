@@ -1,21 +1,3 @@
-// 来源: Windows 参考件 windos/src/TipCL/Pages/PageLayoutIO.cs(冻结件 @0a304a7)+
-// Mac 移植件 26097e5:src/TipCL.App/Pages/PageLayoutIO.cs(185 行,语义已与 Windows 对齐)。
-//
-// R32-LIN-IO:本文件原先是 v1 版(导出 = PageLayoutStore.LoadAll() + ExportJson,只有 id/hidden;
-// 导入 = PageLayoutStore.ParseImport,硬性 kind=tipcl-page-layout + version=1)⇒
-// 导出的文件丢 mode/cols/几何/样式/分栏/方案,导入 Windows/Mac 导出的 v2 文件必报「导入失败」,
-// 导入 v1 文件在 ui_layout_v2.json 已存在时又被 v2 真源盖掉(界面零变化)。现按 SPEC §2.3 原地重写:
-//   导出:LayoutStoreV2.ExportJson(LayoutStoreV2.Load()) —— 整份 v2 文档(mode/cols/x-y-w-h/
-//         style/splits/shell/profiles/widgets 全在),与设置页「导出整机方案(v2)」同一格式;
-//   导入:v2 文件按页整条覆盖(连同响应式变体与页里引用到的自建区块定义),旧版 v1 文件只并入
-//         顺序与显隐(同一块的其它 v2 字段按 id 保留),两条路都落到 v2 真源再单向写通 v1。
-//
-// 结构约束(Core 是独立程序集,**不能引用 App**):Windows/Mac 版里的
-//   LayoutEngine.ApplyPage / LayoutEngine.MergeV1 / LayoutEngine.WidgetIdOf
-// 在这里按「逐字等价」内联成 3 个小私有方法(见文件末尾),不新增任何语义。
-//
-// 对话框与 Toast 仍走三个静态委托(App 侧 TipCL.App/Pages/Layout/LayoutFx.cs 启动时接线),
-// 因此**工具条的两个调用点零改动**。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -24,32 +6,6 @@ using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Layout;
 
 namespace TipCL.Core.Layout;
-
-/// <summary>
-/// 文案门面:保留给同程序集内既有的 v1 调用点(<see cref="PageLayoutStore"/> 的两条错误消息),
-/// 实现改为真正转调 <see cref="I18nCore.Tr"/> —— 不再是"键即文案"的假门面,英文界面能翻出来。
-/// </summary>
-public static class LayoutText
-{
-	public static string L(string key)
-	{
-		return I18nCore.Tr(key ?? "");
-	}
-
-	public static string L(string key, params object[] args)
-	{
-		string text = I18nCore.Tr(key ?? "");
-		return args == null || args.Length == 0 ? text : Py.Fmt(text, args);
-	}
-}
-
-public enum ToastKind
-{
-	Success,
-	Error,
-	Warning,
-	Info
-}
 
 // 页面布局导入/导出(编辑器工具条 / 设置页方案共用):文件对话框 + Toast 反馈(经委托注入),不依赖具体 UI 框架。
 // v2 是唯一真源;导入后由调用方(LayoutEditor.ImportLayout)自己 LoadFromStore + Render,所以「选完文件当场生效」。

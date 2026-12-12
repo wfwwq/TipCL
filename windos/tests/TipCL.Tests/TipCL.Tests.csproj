@@ -8,6 +8,10 @@
     <DefineConstants>$(DefineConstants);WPF_CLIENT_TESTS</DefineConstants>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- The net8 test project reaches TipCL.exe both directly (explicit net48)
+         and through each net48 pack. Do not compile those edges concurrently
+         into the same obj/<configuration>/net48/TipCL.exe on Windows. -->
+    <BuildInParallel>false</BuildInParallel>
     <NoWarn>$(NoWarn);NU1702;MSB3277</NoWarn>
   </PropertyGroup>
 
