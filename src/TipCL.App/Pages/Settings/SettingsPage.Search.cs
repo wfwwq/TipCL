@@ -109,6 +109,20 @@ public sealed partial class SettingsPage
     private T TrackSearchPanel<T>(SearchLabel label, T row, Element? editor = null) where T : Element
     {
         _searchFields.Add((row, editor ?? row, label));
+        // Live optional panels can be enabled or removed while Settings is cached.
+        // Keep the current query and user-entered values; rebuild only its matches.
+        if (editor == null)
+        {
+            void Changed()
+            {
+                if (_clearSearch != null && !string.IsNullOrWhiteSpace(_settingsSearch.Text)) RefreshSearch();
+            }
+#if NETFRAMEWORK
+            row.IsVisibleChanged += (_, _) => Changed();
+#else
+            row.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) Changed(); };
+#endif
+        }
         return row;
     }
 

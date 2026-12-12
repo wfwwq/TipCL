@@ -76,6 +76,7 @@ public sealed class AccountPage : PageBase
 		grid2.Add(Ui.V(2.0, _heroName, _heroKind).VCenter().M(10.0, 0.0, 0.0, 0.0), 0, 1);
 		Border border = Ui.Card(Ui.V(10.0, _heroBody, grid2));
 		border.Width = 240.0;
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "account.identity", _heroBody);
 		_heroBody.Visibility = Visibility.Collapsed;
 		RenderOptions.SetBitmapScalingMode(_heroBody, BitmapScalingMode.NearestNeighbor);
 		// L4 分栏(设计 §4.E 第 9 处):左栏 = 头像卡(现状 Width=240),右栏 = 账号列表。

@@ -93,25 +93,9 @@ public partial class BackendApi
 		return _pm().SetEnabled(Py.S(id), Py.Truthy(enabled));
 	}
 
-	/// <summary>重新加载（后台进行，状态变化看 plugins.changed）。</summary>
-	public object plugins_reload(object id)
-	{
-		PluginManager m = _pm();
-		string pid = Py.S(id);
-		m.Require(pid);
-		ThreadPool.QueueUserWorkItem(delegate
-		{
-			try
-			{
-				m.Reload(pid);
-			}
-			catch (Exception ex)
-			{
-				m.Log(pid, "error", "重载失败：" + ex.Message);
-			}
-		});
-		return PyDict.Of("ok", true);
-	}
+	/// <summary>The legacy WPF runtime cannot attest a safe reload. Do not queue one.</summary>
+	public object plugins_reload(object id) => PyDict.Of("ok", false,
+		"restartRequired", true, "error", I18nCore.Tr("旧版扩展需重启。更改文件后请重新检查安装包。"));
 
 	/// <summary>
 	/// 自动设置页数据：{schema: manifest.config, values: {key: value}（secret 项为空串）, secrets: {key: {configured}},

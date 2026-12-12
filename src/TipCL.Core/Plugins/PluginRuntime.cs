@@ -831,10 +831,8 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
     {
         var record = _store.Get(m.Id);
         if (record?.Managed != true) return;
-        if (!record.Enabled || record.RequiresConsent || m.Version != record.Version ||
-            PluginLifecycle.ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions)
-            || (record.ContentHash.Length != 0 && record.ContentHash != PluginLifecycle.ContentHash(_dirs.PluginDir(m.Id))))
-            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        if (!record.Enabled) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        PluginLifecycle.VerifyReviewedFiles(_dirs, record, m);
         foreach (var dep in m.Dependencies)
             if (_store.Get(dep.Key)?.Enabled != true || !IsLoaded(dep.Key)
                 || _store.Get(dep.Key)?.HostMode == "isolated" || !SemVer.Satisfies(_store.Get(dep.Key)?.Version ?? "", dep.Value))

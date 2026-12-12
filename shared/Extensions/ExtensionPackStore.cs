@@ -169,7 +169,7 @@ public sealed partial class ExtensionPackStore
                     string saved = Path.Combine(_directory, "retained", previous + ".tipclx");
                     if (LocalHash(saved) != previous)
                     {
-                        byte[] bytes = File.ReadAllBytes(Archive(pack));
+                        byte[] bytes = VerifiedPack.ReadBounded(Archive(pack));
                         if (VerifiedPack.Hash(bytes) != previous) throw new IOException("Extension changed.");
                         WriteAtomic(saved, bytes);
                     }

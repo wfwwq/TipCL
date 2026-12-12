@@ -1605,6 +1605,7 @@ public sealed partial class AiPage : PageBase
 		sPanel.HorizontalAlignment = HorizontalAlignment.Center;
 		sPanel.VerticalAlignment = VerticalAlignment.Center;
 		sPanel.Margin = new Thickness(0.0, 90.0, 0.0, 40.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(sPanel, "assistant.welcome", border, textBlock, textBlock2, uniformGrid);
 		return sPanel;
 	}
 

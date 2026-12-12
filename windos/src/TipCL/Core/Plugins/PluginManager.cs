@@ -235,6 +235,7 @@ public sealed partial class PluginManager
 			try
 			{
 				p.Watcher?.Dispose();
+				p.ReloadTimer?.Dispose();
 			}
 			catch (Exception)
 			{
@@ -363,7 +364,7 @@ public sealed partial class PluginManager
 			p.Error = Py.ExcStr(ex);
 		}
 		// Keep existing links and their enabled status. Only the developer pack can watch for changes.
-		if (r.Source == "dev" && ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
+		if (r.Source == "dev" && HostBlock(r).Length == 0)
 		{
 			WatchDev(p);
 		}
@@ -501,7 +502,10 @@ public sealed partial class PluginManager
 		foreach (PluginInstance p in Snapshot())
 		{
 			PluginRecord r = State.Get(p.Id);
-			all[p.Id] = (p.Manifest, r != null && r.Enabled && p.Manifest != null);
+			string blocked = HostBlock(r);
+			if (r?.Enabled == true && blocked.Length > 0 && p.State != "running")
+				SetState(p, "error", blocked);
+			all[p.Id] = (p.Manifest, r != null && r.Enabled && p.Manifest != null && blocked.Length == 0);
 		}
 		Dictionary<string, string> errors = new Dictionary<string, string>(StringComparer.Ordinal);
 		List<string> order = LoadOrder(all, errors);
@@ -1000,33 +1004,21 @@ public sealed partial class PluginManager
 		EmitChanged();
 	}
 
-	/// <summary>重新读清单并加载（开发者模式热重载、plugins_reload、plugin.reload）。</summary>
+	// The legacy WPF runtime does not issue per-installation package receipts.
+	// Re-entering DiscoverOne here used to apply unreviewed file edits under old grants.
 	public void Reload(string id)
 	{
-		PluginInstance p = Require(id);
-		if (p.IsDotnet && p.DotNetLoaded)
-		{
-			SetState(p, "restart_required", "重启 TipCL 后生效");
-			EmitChanged();
-			return;
-		}
-		if (p.IsNode && (p.State == "running" || p.State == "loading"))
-		{
-			UnloadNode(p);
-		}
-		PluginRecord r = State.Get(id);
-		if (r != null)
-		{
-			DiscoverOne(r);
-		}
-		if (r != null && r.Enabled)
-		{
-			LoadEnabled();
-		}
-		else
-		{
-			EmitChanged();
-		}
+		Require(id);
+		throw new PluginRpcException("unsupported", I18nCore.Tr("旧版扩展需重启。更改文件后请重新检查安装包。"));
+	}
+
+	internal static string HostBlock(PluginRecord record)
+	{
+		if (record?.ManagedElsewhere == true)
+			return I18nCore.Tr("请使用安装此扩展的 Avalonia 版管理它。");
+		if (record?.Source == "dev" && !ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
+			return AdvancedExtensions.DevToolsRequired;
+		return "";
 	}
 
 	public void SetState(PluginInstance p, string state, string error)
@@ -1092,6 +1084,10 @@ public sealed partial class PluginManager
 	public PyDict SetEnabled(string id, bool enabled)
 	{
 		PluginInstance p = Require(id);
+		var record = State.Get(id);
+		string blocked = HostBlock(record);
+		if (blocked.Length > 0 && (enabled || record?.ManagedElsewhere == true))
+			throw new ValueError(blocked);
 		if (!enabled)
 		{
 			State.Update(id, delegate(PluginRecord r)
@@ -1954,17 +1950,16 @@ public sealed partial class PluginManager
 						PluginRecord r = State.Get(p.Id);
 						if (r != null && r.Enabled)
 						{
-							Log(p.Id, "info", "检测到文件变化，重新加载");
-							Reload(p.Id);
+							Log(p.Id, "info", I18nCore.Tr("已变更的开发目录需要重新检查，未自动执行。"));
 						}
 					}
 					catch (Exception ex)
 					{
-						Log(p.Id, "error", "热重载失败：" + ex.Message);
+						Log(p.Id, "error", "目录监视出错：" + ex.Message);
 					}
 				}, null, -1, -1);
 			}
-			// 防抖：最后一次变化 600ms 后才重载
+			// 防抖：最后一次变化 600ms 后才提示，不执行变化的代码
 			p.ReloadTimer.Change(600, -1);
 		}
 	}
@@ -2009,7 +2004,7 @@ public sealed partial class PluginManager
 	{
 		NodeHostProcess h = Host;
 		NodeRuntime.NodeInfo n = _node;
-		bool needNode = Snapshot().Any((PluginInstance p) => p.IsNode && State.Get(p.Id)?.Enabled == true);
+		bool needNode = Snapshot().Any(p => p.IsNode && State.Get(p.Id)?.Enabled == true && HostBlock(State.Get(p.Id)).Length == 0);
 		string hostState;
 		string hostError;
 		lock (_hostLock)
@@ -2029,7 +2024,7 @@ public sealed partial class PluginManager
 		};
 		PluginManifest m = p.Manifest;
 		bool hasSettings = m != null && (m.Config.Count > 0 || m.Credentials.Count > 0 || FindUi(p.Id, "settings", "settings") != null);
-		return PyDict.Of("id", p.Id, "name", m?.Name ?? p.Id, "version", m?.Version ?? r.Version, "author", m?.Author ?? "", "description", m?.Description ?? "", "icon", IconOf(p, m?.Icon), "runtime", m?.Runtime ?? "", "enabled", r.Enabled, "state", p.State, "error", p.Error ?? "", "source", r.Source, "permissions", (m?.Permissions ?? new List<string>()).Cast<object>().ToList(), "granted", r.GrantedPermissions.Cast<object>().ToList(), "hasSettings", hasSettings, "devPath", r.DevPath ?? "", "updateAvailable", p.UpdateAvailable ?? "", "homepage", m?.Homepage ?? "", "installedAt", r.InstalledAt ?? "", "market", r.Market ?? "", "dir", p.Dir ?? "", "presets", AgentPresets.All().Where((AgentPreset x) => x.Plugin == p.Id).Select((AgentPreset x) => (object)x.ToInfo()).ToList(), "tools", PluginTools.All().Where((PluginToolEntry x) => x.Plugin == p.Id).Select((PluginToolEntry x) => (object)x.Name).ToList());
+		return PyDict.Of("id", p.Id, "name", m?.Name ?? p.Id, "version", m?.Version ?? r.Version, "author", m?.Author ?? "", "description", m?.Description ?? "", "icon", IconOf(p, m?.Icon), "runtime", m?.Runtime ?? "", "enabled", r.Enabled && HostBlock(r).Length == 0, "managedElsewhere", r.ManagedElsewhere, "state", p.State, "error", p.Error ?? "", "source", r.Source, "permissions", (m?.Permissions ?? new List<string>()).Cast<object>().ToList(), "granted", r.GrantedPermissions.Cast<object>().ToList(), "hasSettings", hasSettings, "devPath", r.DevPath ?? "", "updateAvailable", p.UpdateAvailable ?? "", "homepage", m?.Homepage ?? "", "installedAt", r.InstalledAt ?? "", "market", r.Market ?? "", "dir", p.Dir ?? "", "presets", AgentPresets.All().Where((AgentPreset x) => x.Plugin == p.Id).Select((AgentPreset x) => (object)x.ToInfo()).ToList(), "tools", PluginTools.All().Where((PluginToolEntry x) => x.Plugin == p.Id).Select((PluginToolEntry x) => (object)x.Name).ToList());
 	}
 
 	/// <summary>测试用：直接放进一个扩展实例。</summary>

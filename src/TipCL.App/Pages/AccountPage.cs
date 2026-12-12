@@ -83,6 +83,7 @@ public sealed class AccountPage : PageBase
                 .Add(_heroAvatar, 0, 0)
                 .Add(UiClass.V(2, _heroName, _heroKind).VCenter().Mk(10, 0, 0, 0), 0, 1)));
         heroCard.Width = 240;
+        TipCL.Presentation.SimpleLayoutHost.Bind(heroCard, "account.identity", _heroBody);
 
         // R32-LINSPLIT:分栏(设计 §4.E 第 9 处)= 左栏头像卡(现状 Width=240)+ 14px 分隔条 + 账号列表。
         // 现状那 14px 右外边距改成 14px 分隔条(卡片外边距去掉)⇒ 两栏几何与改动前完全等价

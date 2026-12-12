@@ -141,6 +141,7 @@ public sealed class VersionManagePage : PageBase
         _search.TextChanged += (_, _) => RenderGroups();
         var head = UiClass.Section(I18nCore.Tr("版本选择"), "双击版本直接启动;卡片右侧:收藏 / 卸载 / 设置",
             UiClass.H(8, _count.VCenter(), _search.VCenter(), refresh));
+        TipCL.Presentation.SimpleLayoutHost.Bind(head, "instance.header");
         var list = UiClass.V(12, _groupsHost, _empty);
         list.VerticalAlignment = VerticalAlignment.Top;
         _empty.IsVisible = false;

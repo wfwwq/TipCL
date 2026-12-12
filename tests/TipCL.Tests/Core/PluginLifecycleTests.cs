@@ -137,6 +137,77 @@ public sealed class PluginLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void CannotPersistChangedFilesAsApprovedAndBrokenManifestDoesNotPreventDisabling()
+    {
+        Install(Source("1.0.0"));
+        _host.StateStore.Update("sample", r =>
+        {
+            r.RequiresConsent = false;
+            r.GrantedPermissions = new List<string> { "ui", PluginPermissions.System };
+        });
+        var directory = _host.Dirs.PluginDir("sample");
+        File.AppendAllText(Path.Combine(directory, "main.js"), "// changed since the last successful review");
+        Assert.Throws<ValueError>(() => _host.SetEnabled("sample", true));
+        Assert.False(_host.StateStore.Get("sample").Enabled);
+        Assert.False(_host.Runtime.HostRunning);
+        File.WriteAllText(Path.Combine(directory, PluginManifest.FileName), "{");
+        _host.StateStore.Update("sample", r => r.Enabled = true);
+        Assert.True(Py.Truthy(_host.SetEnabled("sample", false).Get("ok")));
+        Assert.False(_host.StateStore.Get("sample").Enabled);
+    }
+
+    [Theory]
+    [InlineData("isolated")]
+    [InlineData("shared")]
+    public void TransientFailureCanOnlyRecoverTheReviewedCodeWithoutDuplicateContributions(string mode)
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return;
+        var path = Source("1.0.0");
+        File.WriteAllText(Path.Combine(path, "main.js"),
+            "module.exports = { apply(ctx) { ctx.ui.page({id:'status',label:'Status',view:'page.html'}); } };");
+        Install(path);
+        _manager.SetHostMode("sample", mode);
+        var approved = _host.Info("sample").Manifest.Permissions.ToArray();
+        Assert.Contains(PluginPermissions.System, approved);
+        _host.ApproveAndEnable("sample", approved);
+        Assert.True(SpinWait.SpinUntil(() => _host.CanReload("sample"), TimeSpan.FromSeconds(3)));
+        var runtime = _host.Runtime;
+        var old = runtime.CurrentHost("sample");
+        var locate = runtime.Locate;
+        int attempts = 0;
+        runtime.Locate = d => old.ConfirmedStopped && Interlocked.Increment(ref attempts) == 1
+            ? throw new IOException("simulated transient provisioning error") : locate(d);
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        Assert.True(old.ConfirmedStopped);
+        Assert.Equal(2, attempts);
+        Assert.NotSame(old, runtime.CurrentHost("sample"));
+        Assert.True(_host.IsRunning("sample"));
+        Assert.Single(_host.UiContributions());
+        Assert.Single(runtime.LoadedIds());
+        Assert.Equal(approved, _host.StateStore.Get("sample").GrantedPermissions);
+    }
+
+    [Fact]
+    public void ASecondSharedExtensionBlocksProcessReplacementWithoutDisturbingEither()
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return;
+        foreach (var id in new[] { "sample", "other" })
+        {
+            var path = Source("1.0.0", id);
+            File.WriteAllText(Path.Combine(path, "main.js"), "module.exports = { apply(ctx) {} };");
+            Install(path);
+            _host.ApproveAndEnable(id, _host.Info(id).Manifest.Permissions);
+        }
+        var old = _host.Runtime.CurrentHost("sample");
+        Assert.NotNull(old);
+        Assert.Same(old, _host.Runtime.CurrentHost("other"));
+        Assert.False(_host.CanReload("sample"));
+        Assert.Throws<ValueError>(() => _host.Reload("sample"));
+        Assert.Same(old, _host.Runtime.CurrentHost("other"));
+        Assert.Equal(2, _host.Runtime.LoadedIds().Count);
+    }
+
+    [Fact]
     public void InstallationIsInertAndApprovalMustMatchReviewedVersionAndRights()
     {
         Install(Source("1.0.0"));

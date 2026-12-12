@@ -12,6 +12,7 @@ using Element = System.Windows.FrameworkElement;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using TipCL.App.Ui;
 using TipCL.Core.Launcher;
@@ -84,7 +85,7 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
 #endif
         }
         Label();
-        button.Click += (_, _) =>
+        void ToggleMode(object? sender, RoutedEventArgs e)
         {
             _compact = !_compact;
             try { _modeChanged(); }
@@ -96,11 +97,13 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
             }
             Label();
             SaveMode();
-        };
+        }
         change.Hide(wordmark);
         var old = slot.Child;
         change.OnUndo(() => slot.Child = old);
         slot.Child = button;
+        button.Click += ToggleMode;
+        change.OnUndo(() => button.Click -= ToggleMode);
     }
 
     public int Columns(int normal) => !_compact ? normal : normal >= 3 ? 2 : 1;
@@ -125,6 +128,15 @@ internal sealed partial class SimpleLayoutFeature : ISimpleLayoutFeature
                 case "extensions.tabs": change.Margin(anchor, new Thickness(12, 8, 12, 6)); break;
                 case "extensions.card": ExtensionRow(change, anchor, parts); break;
                 case "settings.nav": Settings(change, (Panel)anchor, parts[0]); break;
+                case "tasks.header":
+                case "instance.header": CompactHeader(change, (Grid)anchor); break;
+                case "account.identity": Identity(change, (Border)anchor, parts[0]); break;
+                case "tasks.progress": TaskProgress(change, (Border)anchor, parts[0]); break;
+                case "multiplayer.status": ConnectionStatus(change, (Border)anchor, parts); break;
+                case "assistant.welcome": Assistant(change, anchor, parts); break;
+#if !NETFRAMEWORK
+                case "assistant.header": AssistantHeader(change, (Grid)anchor, parts[0]); break;
+#endif
                 default:
                     if (role.StartsWith("blocks:", StringComparison.Ordinal)) Blocks(change, anchor, role);
                     break;

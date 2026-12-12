@@ -99,6 +99,19 @@ public sealed class SettingsSearchTests
 
             Query("MCP Server");
             Assert.Empty(results);
+            var slots = page._views[0]!.GetVisualDescendants().OfType<TipCL.ExtensionUi.ServiceSlot>().ToArray();
+            Assert.NotEmpty(slots);
+            using (ExtensionScope.Use(typeof(McpSettings).Assembly))
+            {
+                foreach (var slot in slots) slot.Update();
+                Tick();
+                Assert.Single(results);
+                Assert.Equal("MCP Server", search.Text);
+            }
+            foreach (var slot in slots) slot.Update();
+            Tick();
+            Assert.Empty(results);
+            Assert.Equal("opaque-unsubmitted-input", Get<TextBox>("_cfKey").Text);
             Query("手机同步");
             Assert.Empty(results);
             Query("fallback model");

@@ -555,6 +555,7 @@ public sealed class PluginMarket
 			throw new ValueError(string.Join("；", depErrs));
 		}
 		PluginRecord old = _mgr.State.Get(m.Id);
+		if (old?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(old));
 		PluginInstance oldInst = _mgr.Get(m.Id);
 		bool isUpdate = oldInst?.Manifest != null;
 		List<string> granted = old?.GrantedPermissions ?? new List<string>();
@@ -817,6 +818,7 @@ public sealed class PluginMarket
 	{
 		PluginInstance p = _mgr.Require(id);
 		PluginRecord r = _mgr.State.Get(id);
+		if (r?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(r));
 		bool restart = p.IsDotnet && p.DotNetLoaded;
 		_mgr.Unload(id);
 		_mgr.ClearRegistrations(id, keepManifest: false);

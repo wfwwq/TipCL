@@ -370,17 +370,7 @@ public sealed class PluginHostApi
 			PluginHooks.Unregister(plugin, Py.S(prm.Get("hook")));
 			return null;
 		case "plugin.reload":
-			ThreadPool.QueueUserWorkItem(delegate
-			{
-				try
-				{
-					_mgr.Reload(plugin);
-				}
-				catch (Exception ex)
-				{
-					_mgr.Log(plugin, "error", "重载失败：" + ex.Message);
-				}
-			});
+			_mgr.Reload(plugin); // Throws unsupported synchronously; never report a queued success.
 			return null;
 		case "plugin.info":
 			return _mgr.InfoRow(p);

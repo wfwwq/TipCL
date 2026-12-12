@@ -89,6 +89,7 @@ public sealed class MultiplayerPage : PageBase
 			});
 		});
 		Border border = Ui.Card(Ui.V(10.0, Ui.H(10.0, _dot.VCenter(), _state), _detail.Wrap(), Ui.H(8.0, button, button2, button3)), 18.0);
+		TipCL.Presentation.SimpleLayoutHost.Bind(border, "multiplayer.status", _state, _detail);
 		Button el = Ui.Btn(I18n.L("复制邀请码"), BtnKind.Chip, delegate
 		{
 			Copy(_room.Text);

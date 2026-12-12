@@ -155,6 +155,11 @@ public sealed class SimpleLayoutUiTests
                 Assert.Same(settings, window.CurrentPage);
                 Assert.Same(query, Named<TextBox>(settings, "SettingsSearch"));
                 Assert.True(query.IsKeyboardFocusWithin);
+                // A queued click or a stale automation reference to the old
+                // button cannot write mode preferences after deactivation.
+                var savedMode = UiPrefs.Load().SimpleLayout;
+                switcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(savedMode, UiPrefs.Load().SimpleLayout);
             }
             SimpleLayoutHost.Refresh(window);
             SimpleLayoutHost.Refresh(window);
@@ -163,13 +168,47 @@ public sealed class SimpleLayoutUiTests
             Assert.NotNull(Named<Grid>(settings, "SimpleSettingsQuick"));
             switcher = Mode()!;
             Assert.Same(library, Go("library"));
-            Assert.Single(toolbar.Children.Where(c => c == count));
+            Assert.Single(toolbar.Children, c => c == count);
             Assert.Same(downloads, Go("download"));
             Assert.Equal(1, Grid.GetColumn(content));
             Assert.Same(extensions, Go("plugins"));
             Assert.Equal(2, cards.Columns);
             Assert.Same(settings, Go("settings"));
             Assert.NotNull(Named<Grid>(settings, "SimpleSettingsQuick"));
+
+            foreach (var (route, name) in new[]
+            {
+                ("tasks", "SimpleListHeader"), ("instance", "SimpleListHeader"),
+                ("multiplayer", "SimpleSessionStatus")
+            })
+            {
+                var secondary = Go(route);
+                Assert.NotNull(Named<Grid>(secondary, name));
+                Toggle();
+                Assert.Null(Named<Grid>(secondary, name));
+                Toggle();
+            }
+            var account = Go("account");
+            var preview = Field<Image>(account, "_heroBody");
+            var identity = Assert.IsType<StackPanel>(preview.Parent);
+            Assert.Same(preview, identity.Children[1]);
+            Toggle();
+            Assert.Same(preview, identity.Children[0]);
+            Toggle();
+            window.Width = 720;
+            var assistant = Go("ai");
+            var status = Named<WrapPanel>(assistant, "SimpleAssistantStatus")!;
+            Assert.NotNull(status);
+            Assert.True(status.IsEffectivelyVisible);
+            var header = Assert.IsType<Grid>(status.Parent);
+            foreach (var action in header.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible))
+            {
+                double left = action.TranslatePoint(default, window)!.Value.X;
+                Assert.InRange(left + action.Bounds.Width, 0, window.Width);
+            }
+            Toggle();
+            Assert.Null(Named<WrapPanel>(assistant, "SimpleAssistantStatus"));
+            Toggle();
             Assert.Same(launch, Go("launch"));
             Assert.Same(normal[3], hero.Children[1]);
             Toggle();

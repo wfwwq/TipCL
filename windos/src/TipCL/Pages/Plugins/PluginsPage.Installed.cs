@@ -77,6 +77,7 @@ public sealed partial class PluginsPage
 		name.FontWeight = FontWeights.ExtraBold;
 		name.ToolTip = p.Id;
 		CheckBox sw = Ui.Switch(p.Enabled);
+		sw.IsEnabled = !p.ManagedElsewhere;
 		sw.ToolTip = p.Enabled ? I18n.L("点击禁用") : I18n.L("点击启用");
 		sw.Click += delegate
 		{
@@ -111,7 +112,7 @@ public sealed partial class PluginsPage
 		desc.Margin = new Thickness(0.0, 10.0, 0.0, 12.0);
 		Button more = Ui.IconBtn("\ue712", I18n.L("更多"));
 		ContextMenu menu = new ContextMenu();
-		if (p.UpdateAvailable)
+		if (p.UpdateAvailable && !p.ManagedElsewhere)
 		{
 			AddItem(menu, I18n.L("更新"), "\ue896", delegate
 			{
@@ -149,8 +150,8 @@ public sealed partial class PluginsPage
 			//   「配置」= manifest 有 config / credentials 或扩展注册了 kind=settings 视图（内核 hasSettings）；
 			//   「扩展设置」= 扩展运行中且用 ctx.settings.page 注册了独立设置界面。
 			PluginInfo cur = PluginUi.Plugin(p.Id) ?? p;
-			config.Visibility = cur.HasSettings ? Visibility.Visible : Visibility.Collapsed;
-			pluginSettings.Visibility = PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
+			config.Visibility = cur.HasSettings && !cur.ManagedElsewhere ? Visibility.Visible : Visibility.Collapsed;
+			pluginSettings.Visibility = !cur.ManagedElsewhere && PluginSettingsForm.HasPage(cur) ? Visibility.Visible : Visibility.Collapsed;
 			PluginSlotHost.AppendMenu(menu, PluginSlotHost.MenuPluginsCard, () => new Dictionary<string, object?> { ["plugin"] = p.Id });
 		};
 		// This legacy host cannot guarantee a reviewed, reversible live reload.
@@ -180,11 +181,14 @@ public sealed partial class PluginsPage
 				Ui.OpenUrl(p.Homepage);
 			});
 		}
-		menu.Items.Add(new Separator());
-		AddItem(menu, (p.Source == "dev") ? I18n.L("取消链接") : I18n.L("卸载"), "\ue74d", delegate
+		if (!p.ManagedElsewhere)
 		{
-			PageBase.Run(() => UninstallAsync(p), I18n.L("卸载失败"));
-		});
+			menu.Items.Add(new Separator());
+			AddItem(menu, (p.Source == "dev") ? I18n.L("取消链接") : I18n.L("卸载"), "\ue74d", delegate
+			{
+				PageBase.Run(() => UninstallAsync(p), I18n.L("卸载失败"));
+			});
+		}
 		more.ContextMenu = menu;
 		more.Click += delegate
 		{
@@ -195,7 +199,9 @@ public sealed partial class PluginsPage
 		foot.Add(Ui.H(6.0, Ui.Muted((p.Source == "dev") ? I18n.L("开发链接") : ((p.Version.Length > 0) ? ("v" + p.Version) : "")).VCenter(), (p.State == "running" && p.Enabled) ? null : StateBadge(p), (p.Source == "dev") ? Ui.Tag(I18n.L("开发"), "B.Warn", "B.WarnSoft").Tip(p.DevPath) : null, (p.Source == "local") ? Ui.Tag(I18n.L("本地")) : null, (p.Runtime == "dotnet") ? Ui.Tag(".NET") : null, p.UpdateAvailable ? Ui.Tag(I18n.L("有更新"), "B.Warn", "B.WarnSoft") : null).VCenter(), 0);
 		foot.Add(more.VCenter(), 0, 1);
 		SPanel body = Ui.V(0.0, top, desc, foot);
-		if (p.Error.Length > 0)
+		if (p.ManagedElsewhere)
+			body.Children.Add(Ui.Small(I18n.L("请使用安装此扩展的 Avalonia 版管理它。")).Wrap());
+		else if (p.Error.Length > 0)
 		{
 			body.Children.Add(Ui.Txt(p.Error, 12.0, bold: false, "B.Danger").Wrap().M(0.0, 6.0, 0.0, 0.0));
 		}

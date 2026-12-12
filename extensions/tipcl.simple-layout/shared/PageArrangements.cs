@@ -28,6 +28,13 @@ internal sealed partial class SimpleLayoutFeature
         change.Move(hero, p[0], 4);
         change.Move(hero, p[2], 3);
         change.Margin(p[1], new Thickness(0, 0, 0, 10));
+        if (p[1] is Panel title && title.Children.Count > 0 && title.Children[0] is TextBlock name)
+        {
+            change.Set(name.FontSize, 26, v => name.FontSize = v);
+#if !NETFRAMEWORK
+            change.Set(name.FontWeight, FontWeight.Bold, v => name.FontWeight = v);
+#endif
+        }
         change.Margin(p[2], new Thickness(0, 10, 0, 2));
         change.Margin(p[4], new Thickness(0, 8, 0, 0));
     }
@@ -62,6 +69,8 @@ internal sealed partial class SimpleLayoutFeature
         change.Set(row.MinHeight, 50, v => row.MinHeight = v);
         change.Set(row.Padding, new Thickness(6, 4, 6, 4), v => row.Padding = v);
         change.Margin(p[0], new Thickness(8, 0, 6, 0));
+        // Long IDs and loader badges must not paint over row actions.
+        change.Set(p[0].ClipToBounds, true, v => p[0].ClipToBounds = v);
     }
 
     // Wide: persistent source rail, with a task dock below it. The right-hand

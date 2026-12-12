@@ -521,11 +521,11 @@ public sealed partial class PluginHost : IDisposable
         if (enabled && record?.Source == "dev") AdvancedExtensions.RequireDevTools();
         if (enabled && record?.RequiresConsent == true) throw new ValueError("Explicit approval required.");
         if (record?.Managed == true) granted = null; // Only ApproveAndEnable may replace managed grants.
-		PluginInstanceInfo info = Info(id);
-		if (info == null)
-		{
-			throw new PyException("PluginError", "扩展不存在:" + id);
-		}
+        // A damaged/unmounted development directory must not trap a running extension.
+        var info = enabled || record == null ? Info(id) : null;
+        if (info == null && (enabled || record == null))
+            throw new PyException("PluginError", "扩展不存在:" + id);
+        if (enabled) PluginLifecycle.VerifyReviewedFiles(_dirs, record, info.Manifest);
 		_store.Update(id, delegate (PluginRecord r)
 		{
 			r.Enabled = enabled;

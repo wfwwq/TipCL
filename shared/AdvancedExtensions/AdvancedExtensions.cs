@@ -7,12 +7,14 @@ namespace TipCL.Core.Plugins;
 /// Do not fall back to assembly probing or the user's plugin path if a component is missing.</summary>
 internal static class AdvancedExtensions
 {
+    internal static string DevToolsRequired => Launcher.I18nCore.CurrentLanguage() == "en"
+        ? "Enable Developer tools and restart before linking a development directory."
+        : "请先启用开发工具扩展并重启，再链接开发目录。";
+
     internal static void RequireDevTools()
     {
         if (!ExtensionPacks.IsEnabled(ExtensionPacks.DevTools))
-            throw new ValueError(Launcher.I18nCore.CurrentLanguage() == "en"
-                ? "Enable Developer tools and restart before linking a development directory."
-                : "请先启用开发工具扩展并重启，再链接开发目录。");
+            throw new ValueError(DevToolsRequired);
     }
 
     internal static T? Create<T>(string id, string entryPoint, params object[] args) where T : class

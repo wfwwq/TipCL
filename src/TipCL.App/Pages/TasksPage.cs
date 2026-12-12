@@ -63,6 +63,7 @@ public sealed class TasksPage : PageBase
         });
         var header = UiClass.Section(I18nCore.Tr("下载任务"), I18nCore.Tr("安装、下载、启动都在这里排队"),
             UiClass.H(8, _summary.VCenter(), clear));
+        TipCL.Presentation.SimpleLayoutHost.Bind(header, "tasks.header");
         Body = new BlockHost("tasks", new List<BlockSpec>
         {
             new() { Id = "header", Title = I18nCore.Tr("概览"), Content = header },
@@ -152,6 +153,7 @@ public sealed class TasksPage : PageBase
         barRow.Add(speed.Mk(10, 0, 0, 0).VCenter(), 0, 1);
 
         var root = UiClass.Card(UiClass.V(9, head, barRow, logWrap), 14);
+        TipCL.Presentation.SimpleLayoutHost.Bind(root, "tasks.progress", barRow);
         Motion.HoverLift(root, 1.004);
 
         var card = new Card

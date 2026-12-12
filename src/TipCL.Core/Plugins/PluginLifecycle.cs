@@ -107,6 +107,16 @@ public sealed class PluginLifecycle
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    // Check before saving a new enabled state, then again at the actual process boundary.
+    internal static void VerifyReviewedFiles(PluginDirs dirs, PluginRecord record, PluginManifest m)
+    {
+        if (record?.Managed != true) return;
+        if (record.RequiresConsent || m.Version != record.Version ||
+            ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions)
+            || (record.ContentHash.Length != 0 && record.ContentHash != ContentHash(dirs.PluginDir(m.Id))))
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+    }
+
     public void ProvisionNode(string id)
     {
         Cancellation.ThrowIfCancellationRequested();
