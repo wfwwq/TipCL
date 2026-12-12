@@ -1,23 +1,28 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 #if NETFRAMEWORK
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
 using System.Windows.Input;
 using TipCL.Services;
 using U = TipCL.Services.Ui;
 #else
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
+using U = TipCL.App.Ui.Ui;
 #endif
 
 #if NETFRAMEWORK
@@ -34,76 +39,174 @@ public sealed partial class PluginsPage
     {
         public readonly ExtensionPack? Pack;
         public readonly MarketItem? Community;
+        public readonly string[] Tags;
         public string Id => Pack?.Id ?? Community!.Id;
         public string Name => Pack != null ? (English ? Pack.NameEn : Pack.Name) : Community!.DisplayName;
+        public string Author => Pack != null ? ExtensionPacks.Market.Publisher : Community!.Author;
         public string Version => Pack?.Version ?? Community!.Version;
         public string Description => Pack != null ? (English ? Pack.DescriptionEn : Pack.Description) : Community!.Description;
         public string Summary => !string.IsNullOrWhiteSpace(Community?.Summary) ? Community!.Summary : Description;
-        public Listing(ExtensionPack pack) => Pack = pack;
-        public Listing(MarketItem plugin) => Community = plugin;
+
+        public Listing(ExtensionPack pack)
+        {
+            Pack = pack;
+            Tags = new[] { pack.Id switch
+            {
+                ExtensionPacks.Layout or ExtensionPacks.Wallpaper => Tr("个性化"),
+                ExtensionPacks.TimeMachine => Tr("存档"),
+                ExtensionPacks.Mcp or ExtensionPacks.PhoneSync => Tr("互联"),
+                ExtensionPacks.DevTools => Tr("开发工具"),
+                _ => Tr("其他")
+            } };
+        }
+
+        public Listing(MarketItem plugin, HashSet<string> reserved)
+        {
+            Community = plugin;
+            Tags = plugin.Tags.Where(t => t.Length is > 0 and <= 24 && t.Trim() == t &&
+                    !t.Any(char.IsControl) && !reserved.Contains(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (Tags.Length == 0) Tags = new[] { Tr("其他") };
+        }
+
+        public bool Compatible
+        {
+            get
+            {
+                if (Pack != null) return Pack.Compatible;
+#if !NETFRAMEWORK
+                if (Community!.Runtime == "dotnet") return false;
+#endif
+                return Community!.Compatible;
+            }
+        }
+
+        public bool Matches(string query)
+        {
+            if (query.Length == 0) return true;
+            IEnumerable<string> terms = new[] { Name, Id, Author, Description, Summary }.Concat(Tags);
+            if (Pack != null)
+                terms = terms.Concat(new[] { Pack.Name, Pack.NameEn, Pack.Description, Pack.DescriptionEn }).Concat(Pack.Capabilities);
+            return terms.Any(s => s.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        // Read once per render, never again inside a comparison or a measure pass.
+        private ExtensionPackStatus? _packStatus;
+        public ExtensionPackStatus PackStatus => _packStatus ??= ExtensionPacks.Store.Status(Pack!.Id);
+        public bool Installed => Pack != null ? PackStatus.Installed : Community!.Installed;
+        public string State => !Compatible ? Tr("不兼容") :
+            Pack != null ? (PackStatus.RestartRequired ? Tr("重启后生效") : PackState(PackStatus)) :
+            Community!.Updatable ? Tr("有更新") : Community.Installed ? Tr("已安装") : Tr("未安装");
     }
 
     private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(
         p => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
 
     private readonly ContentControl _marketDetail = new ContentControl { Focusable = false };
+    private readonly UniformGrid _marketGrid = new UniformGrid { Columns = 1, Margin = new Thickness(-5, 0, -5, 0) };
+    private ComboBox _marketOrder = null!;
+    private CheckBox _compatibleOnly = null!;
+    private TextBlock _marketCount = null!;
 
     private Panel MarketToolbar(Button sources)
     {
-        var bar = U.G(null, "*,Auto");
-        _search.Margin = new Thickness(0, 0, 8, 0);
-        bar.Add(_search, 0);
-        bar.Add(sources.VCenter(), 0, 1);
-        return U.V(0, bar, _marketInfo.Wrap());
+        _marketOrder = U.Combo(new[] { Tr("更新优先"), Tr("名称排序"), Tr("已安装优先") }, width: English ? 155 : 115);
+        AutomationProperties.SetName(_marketOrder, Tr("排序"));
+        AutomationProperties.SetName(_search, Tr("搜索扩展、作者、标签或 ID"));
+        _marketOrder.SelectionChanged += delegate { RenderMarket(); };
+        _compatibleOnly = U.Check(Tr("仅兼容"), false, delegate { RenderMarket(); });
+        _compatibleOnly.Margin = new Thickness(12, 0, 12, 0);
+        var controls = new WrapPanel();
+        controls.Children.Add(_marketOrder.VCenter());
+        controls.Children.Add(_compatibleOnly.VCenter());
+        controls.Children.Add(sources.VCenter());
+        var bar = U.G("Auto,Auto", "*,Auto");
+        bar.Add(_search.VCenter(), 0);
+        bar.Add(controls.VCenter(), 0, 1);
+        bar.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < (English ? 710 : 620);
+            Grid.SetRow(controls, narrow ? 1 : 0);
+            Grid.SetColumn(controls, narrow ? 0 : 1);
+            _search.Margin = narrow ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 12, 0);
+        };
+
+        _marketCount = U.Txt("", 13, bold: true, "B.Ink");
+        var summary = U.G(null, "Auto,*");
+        summary.Add(_marketCount, 0);
+        _marketInfo.Margin = new Thickness(12, 0, 0, 0);
+        summary.Add(_marketInfo.Wrap(), 0, 1);
+        _marketHost.Children.Add(summary);
+        _marketGrid.SizeChanged += (_, e) =>
+            _marketGrid.Columns = e.NewSize.Width >= 930 ? 3 : e.NewSize.Width >= 615 ? 2 : 1;
+        return U.V(0, bar);
     }
 
-    private void RenderTags()
+    private void RenderTags(List<Listing> all, List<Listing> matches)
     {
+        // Categories are descriptive only. The counters reflect the search and
+        // compatibility filters; a zero-count category can still be cleared.
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var tags = all.SelectMany(r => r.Tags).GroupBy(t => t, comparer)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(g => g.Key).Take(10).ToList();
+        if (!tags.Contains(_tag, comparer)) _tag = "";
         _tagBar.Children.Clear();
-        // Tags are community keywords, not trusted provenance filters.
-        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            I18nCore.Tr("官方", "zh_CN"), I18nCore.Tr("官方扩展", "zh_CN"), I18nCore.Tr("第三方扩展", "zh_CN"),
-            I18nCore.Tr("官方", "en"), I18nCore.Tr("官方扩展", "en"), I18nCore.Tr("第三方扩展", "en"), Tr("全部")
-        };
-        var tags = _market.SelectMany(m => m.Tags)
-            .Where(t => t.Length is > 0 and <= 24 && t.Trim() == t && !t.Any(char.IsControl) && !reserved.Contains(t))
-            .GroupBy(t => t).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-            .Select(g => g.Key).Take(12).ToList();
-        if (!tags.Contains(_tag)) _tag = "";
-        if (tags.Count == 0) return;
         foreach (var key in new[] { "" }.Concat(tags))
         {
-            var b = U.Btn(key.Length == 0 ? Tr("全部") : key, _tag == key ? BtnKind.Primary : BtnKind.Chip);
-            b.Margin = new Thickness(0, 0, 6, 4);
-            b.Click += delegate
+            int count = key.Length == 0 ? matches.Count : matches.Count(r => r.Tags.Contains(key, comparer));
+            string label = key.Length == 0 ? Tr("全部") : key;
+            var button = U.Btn(label + "  " + count, _tag == key ? BtnKind.Primary : BtnKind.Chip);
+            button.Margin = new Thickness(0, 0, 6, 4);
+            button.Click += delegate
             {
                 _tag = key;
-                RenderTags();
                 RenderMarket();
+                FocusWhenVisible(_tagBar.Children.OfType<Button>().First(b => b.Tag as string == _tag));
             };
-            _tagBar.Children.Add(b);
+            button.Tag = key;
+            _tagBar.Children.Add(button);
         }
     }
 
     private void RenderMarket()
     {
-        _marketHost.Children.Clear();
+        _marketGrid.Children.Clear();
 #if NETFRAMEWORK
         foreach (var bars in _bars.Values) bars.RemoveAll(b => b.Tag as string == "market");
 #endif
+        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            I18nCore.Tr("官方", "zh_CN"), I18nCore.Tr("官方扩展", "zh_CN"), I18nCore.Tr("第三方扩展", "zh_CN"),
+            I18nCore.Tr("官方", "en"), I18nCore.Tr("官方扩展", "en"), I18nCore.Tr("第三方扩展", "en"), Tr("全部")
+        };
+        var all = ExtensionPacks.Market.Listings.Select(p => new Listing(p))
+            .Concat(_market.Select(m => new Listing(m, reserved))).ToList();
         var query = (_search.Text ?? "").Trim();
-        var rows = ExtensionPacks.Market.Search(query).Where(_ => _tag.Length == 0).Select(p => new Listing(p))
-            .Concat(_market.Where(m => (_tag.Length == 0 || m.Tags.Contains(_tag)) &&
-                (query.Length == 0 || new[] { m.DisplayName, m.Id, m.Author, m.Description, m.Summary }
-                    .Any(s => s.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))).Select(m => new Listing(m)))
-            .OrderByDescending(x => x.Community?.Updatable == true)
+        var matches = all.Where(r => (_compatibleOnly.IsChecked != true || r.Compatible) && r.Matches(query)).ToList();
+        RenderTags(all, matches);
+        var rows = matches.Where(r => _tag.Length == 0 || r.Tags.Contains(_tag, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(x => _marketOrder.SelectedIndex switch
+            {
+                0 => x.Community?.Updatable == true,
+                2 => x.Installed,
+                _ => false
+            })
             .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(x => x.Id, StringComparer.Ordinal).ToList();
-        foreach (var row in rows) _marketHost.Children.Add(MarketCard(row));
-        if (rows.Count == 0)
+
+        _marketCount.Text = string.Format(Tr("{0} 个扩展"), rows.Count);
+        if (_marketHost.Children.Count > 1) _marketHost.Children.RemoveAt(1);
+        if (rows.Count > 0)
+        {
+            foreach (var row in rows) _marketGrid.Children.Add(MarketCard(row));
+            _marketHost.Children.Add(_marketGrid);
+        }
+        else
+        {
             _marketHost.Children.Add(U.Empty("⌕", !_marketLoaded ? Tr("正在读取市场……") :
-                query.Length == 0 && _tag.Length == 0 ? Tr("市场里还没有扩展") : Tr("没有找到匹配的扩展")));
+                all.Count == 0 ? Tr("市场里还没有扩展") : Tr("没有找到匹配的扩展")));
+        }
 
         // Rebind after installation, catalog updates or a removed index. Never
         // leave an install button pointing at a stale community market entry.
@@ -118,49 +221,70 @@ public sealed partial class PluginsPage
     private static string SingleLine(string text) =>
         text.Trim().Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
 
-    private static Grid MarketTitle(Listing row, bool detail)
+    // A local text mark is available offline, has no tracking URL and never
+    // takes its color from untrusted catalog data.
+    private static Border MarketAvatar(Listing row, int diameter)
     {
-        var title = U.Txt(detail ? row.Name : SingleLine(row.Name), detail ? 19 : 14, bold: true);
-        var grid = U.G(null, "*,Auto");
-        grid.Add(detail ? title.Wrap() : title.Trim(), 0);
+        string name = row.Name.Trim();
+        string letter = StringInfo.GetNextTextElement(name.Length == 0 ? row.Id : name).ToUpperInvariant();
+        var glyph = U.Txt(letter, diameter > 50 ? 27 : 20, bold: true, "B.AccentText").Center().VCenter();
+        var avatar = U.Pane(glyph, "B.AccentSoft", padding: 0);
+        avatar.Width = avatar.Height = diameter;
+        avatar.CornerRadius = new CornerRadius(diameter / 2.0);
+        avatar.Margin = new Thickness(0, 0, 12, 0);
+        avatar.VerticalAlignment = VerticalAlignment.Top;
+        return avatar;
+    }
+
+    private static Grid MarketIdentity(Listing row, bool detail)
+    {
+        var name = U.Txt(SingleLine(row.Name), detail ? 21 : 15, bold: true, "B.Ink");
+        string author = SingleLine(row.Author);
+        var byline = U.Small((author.Length > 0 ? author + "  ·  " : "") +
+            (detail ? row.Id : "v" + row.Version));
+        var grid = U.G(null, "Auto,*,Auto");
+        grid.Add(MarketAvatar(row, detail ? 64 : 44), 0);
+        grid.Add(U.V(4, detail ? name.Wrap() : name.Trim(), detail ? byline.Wrap() : byline.Trim()).VCenter(), 0, 1);
         if (row.Pack != null)
         {
             var badge = U.Tag(Tr("官方"), "B.AccentText", "B.AccentSoft");
-            badge.Margin = new Thickness(8, 0, 0, 0);
-            grid.Add(badge, 0, 1);
+            badge.Margin = new Thickness(8, 2, 0, 0);
+            grid.Add(badge.VTop(), 0, 2);
         }
         return grid;
     }
 
     private Button MarketCard(Listing row)
     {
-        var meta = new List<string> { "v" + row.Version };
-        if (row.Pack != null)
-        {
-            var status = ExtensionPacks.Store.Status(row.Id);
-            if (status.Installed) meta.Add(PackState(status));
-            if (status.RestartRequired) meta.Add(Tr("重启后生效"));
-        }
-        else
-        {
-            var plugin = row.Community!;
-            if (!plugin.Compatible) meta.Add(Tr("不兼容"));
-            else if (plugin.Updatable) meta.Add(Tr("有更新"));
-            else if (plugin.Installed) meta.Add(Tr("已安装"));
-            if (plugin.Author.Length > 0) meta.Add(SingleLine(plugin.Author));
-        }
-        var body = U.V(4, MarketTitle(row, false),
-            row.Summary.Length == 0 ? null : U.Muted(SingleLine(row.Summary)).Trim(),
-            U.Small(string.Join("  ·  ", meta)).Trim());
-#if NETFRAMEWORK
-        if (row.Community != null) body.Children.Add(MarketProgress(row.Id));
+        var description = U.Txt(SingleLine(row.Summary), 13, fg: "B.InkSoft").Wrap().Trim();
+        description.LineHeight = 19;
+        description.MaxHeight = 38;
+#if !NETFRAMEWORK
+        description.MaxLines = 2;
 #endif
-        // A single native button covers the entire card (pointer, Enter, Space).
-        // Installation is a separate, explicit action inside the detail page.
+        description.Margin = new Thickness(0, 10, 0, 10);
+        var data = U.G(null, "*,Auto");
+        data.Add(U.Small(string.Join("  ·  ", row.Tags.Take(2))).Trim(), 0);
+        var state = row.State;
+        if (row.Compatible && !row.Installed && row.Community?.Downloads > 0)
+            state = row.Community.Downloads.ToString("N0") + Tr(" 下载");
+        var status = U.Txt(state, 12, fg: row.Installed || !row.Compatible ? "B.AccentText" : "B.InkMuted");
+        status.Margin = new Thickness(8, 0, 0, 0);
+        data.Add(status, 0, 1);
+        var body = U.G("Auto,*,Auto,Auto");
+        body.Add(MarketIdentity(row, detail: false), 0);
+        body.Add(description.VTop(), 1);
+        body.Add(data, 2);
+#if NETFRAMEWORK
+        if (row.Community != null) body.Add(MarketProgress(row.Id), 3);
+#endif
         var card = U.Btn(row.Name, BtnKind.Normal, delegate { ShowMarketDetail(row); });
         card.Tag = row.Id;
         card.HorizontalAlignment = card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        card.Padding = new Thickness(15, 11, 15, 11);
+        card.VerticalAlignment = card.VerticalContentAlignment = VerticalAlignment.Stretch;
+        card.MinHeight = 150;
+        card.Margin = new Thickness(5);
+        card.Padding = new Thickness(16, 14, 16, 14);
         card.Content = body;
         return card;
     }
@@ -170,13 +294,14 @@ public sealed partial class PluginsPage
         var back = U.Btn(Tr("返回"), BtnKind.Chip, delegate { ReturnToMarket(); });
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.Margin = new Thickness(0, 0, 0, 12);
-        var content = U.V(12, MarketTitle(row, true));
-        if (row.Pack != null) FillPackDetail(content, row.Pack);
-        else FillCommunityDetail(content, row.Community!);
+        var content = U.V(14, MarketIdentity(row, detail: true));
+        if (!string.IsNullOrWhiteSpace(row.Summary)) content.Children.Add(U.Txt(row.Summary).Wrap());
+        if (row.Pack != null) FillPackDetail(content, row);
+        else FillCommunityDetail(content, row);
 
         var scroll = new ScrollViewer
         {
-            Content = U.Card(content, 18),
+            Content = content,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
@@ -210,7 +335,7 @@ public sealed partial class PluginsPage
         var id = _marketDetail.Tag as string;
         _body.Content = _marketView;
         _marketDetail.Content = null;
-        var card = _marketHost.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == id);
+        var card = _marketGrid.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == id);
         if (card != null) FocusWhenVisible(card);
         else _search.Focus();
     }
@@ -221,54 +346,99 @@ public sealed partial class PluginsPage
         actions.Children.Add(button);
     }
 
-    private void FillCommunityDetail(Panel body, MarketItem m)
+    private static Border MarketFacts(Listing row)
     {
-        var meta = new List<string> { "v" + m.Version, m.Id };
-        if (m.Author.Length != 0) meta.Add(Tr("作者") + ": " + m.Author);
-        if (m.Size > 0) meta.Add(Fmt.Size(m.Size));
-        if (m.Downloads > 0) meta.Add(m.Downloads.ToString("N0") + Tr(" 下载"));
-        body.Children.Add(U.Small(string.Join("  ·  ", meta)).Wrap());
+        string engine = row.Pack?.Engine ?? row.Community!.Engine;
+        var facts = new UniformGrid { Columns = 4 };
+        void Field(string name, string value)
+        {
+            var cell = U.V(5, U.Small(name).Wrap(), U.Txt(value, 13, bold: true, "B.Ink").Wrap());
+            cell.Margin = new Thickness(10, 8, 10, 8);
+            facts.Children.Add(cell);
+        }
+        Field(Tr("版本"), "v" + row.Version);
+        Field(Tr("适用 TipCL"), string.IsNullOrWhiteSpace(engine) ? Tr("未注明") : engine);
+        Field(Tr("运行环境"), row.Pack != null ? string.Join(" / ", row.Pack.Platforms) :
+            row.Community!.Runtime == "dotnet" ? ".NET" : "Node.js");
+        Field(Tr("状态"), row.Pack != null && row.PackStatus.RestartRequired && row.Compatible
+            ? PackState(row.PackStatus) + "  ·  " + Tr("重启后生效") : row.State);
+        facts.SizeChanged += (_, e) =>
+            facts.Columns = e.NewSize.Width < 320 ? 1 : e.NewSize.Width < 720 ? 2 : 4;
+        return U.Pane(facts, "B.Paper2", padding: 5);
+    }
+
+    private static Panel MarketSections(params (string Title, Panel? Body)[] sections)
+    {
+        var strip = new WrapPanel();
+        var content = new ContentControl { Focusable = false };
+        var choices = new List<(Button Selector, Panel Body)>();
+        void Select(Panel chosen)
+        {
+            foreach (var (selector, body) in choices)
+            {
+                bool isSelected = ReferenceEquals(body, chosen);
+                selector.BorderThickness = new Thickness(0, 0, 0, isSelected ? 2 : 0);
+                selector.Dyn(Button.BorderBrushProperty, isSelected ? "B.Accent" : "B.Line");
+                selector.Content = U.Txt((string)selector.Tag!, 13, isSelected, isSelected ? "B.AccentText" : "B.InkSoft");
+            }
+            content.Content = chosen;
+        }
+        foreach (var (title, body) in sections)
+        {
+            if (body == null || body.Children.Count == 0) continue;
+            var button = U.Btn(title, BtnKind.Ghost, delegate { Select(body); });
+            button.Tag = title;
+            button.Padding = new Thickness(10, 7, 10, 7);
+            button.Margin = new Thickness(0, 0, 5, 0);
+            strip.Children.Add(button);
+            choices.Add((button, body));
+        }
+        if (choices.Count == 0) return U.V(0);
+        Select(choices[0].Body);
+        return U.V(8, strip, U.Card(content, 16));
+    }
+
+    private void FillCommunityDetail(Panel body, Listing row)
+    {
+        var m = row.Community!;
         var source = Uri.TryCreate(m.Market, UriKind.Absolute, out var url) &&
             (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)
             ? url.Authority : Tr("本地索引");
-        body.Children.Add(U.Small(Tr("来源") + ": " + source + "  ·  " +
-            (m.Verified ? Tr("市场标注已审核") : Tr("未审核"))).Wrap());
-        var runtime = m.Runtime == "dotnet" ? ".NET" : "Node.js";
-        var engine = string.IsNullOrWhiteSpace(m.Engine) ? Tr("未注明") : m.Engine;
-        bool supported = m.Compatible;
-#if !NETFRAMEWORK
-        supported &= m.Runtime != "dotnet";
-#endif
-        body.Children.Add(U.Small("TipCL " + engine + "  ·  " + runtime +
-            (supported ? "" : "  ·  " + Tr("不兼容"))).Wrap());
-
         var actions = new WrapPanel();
         var install = InstallButton(m);
-        install.IsEnabled &= supported;
+        install.IsEnabled &= row.Compatible;
         AddAction(actions, install);
         AddExternalLink(actions, Tr("扩展主页"), m.Homepage);
         body.Children.Add(actions);
 #if NETFRAMEWORK
         body.Children.Add(MarketProgress(m.Id, detail: true));
 #endif
-        foreach (var text in new[] { m.Summary, m.Description, m.LongDescription }
-            .Where(s => !string.IsNullOrWhiteSpace(s)).Distinct())
-            body.Children.Add(U.Txt(text).Wrap());
-        body.Children.Add(U.H3(Tr("需要的权限")));
-#if NETFRAMEWORK
-        body.Children.Add(PluginPerms.List(PluginPerms.Effective(m.Permissions, m.Runtime)));
-#else
-        body.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
-#endif
-        if (m.Changelog.Length > 0)
-        {
-            body.Children.Add(U.H3(Tr("更新日志")));
-            body.Children.Add(U.Muted(m.Changelog).Wrap());
-        }
+        body.Children.Add(MarketFacts(row));
+        var overview = U.V(10);
+        foreach (var text in new[] { m.Description, m.LongDescription }
+            .Where(s => !string.IsNullOrWhiteSpace(s) && s != row.Summary).Distinct())
+            overview.Children.Add(U.Txt(text).Wrap());
+        var meta = new List<string> { Tr("来源") + ": " + source, m.Verified ? Tr("市场标注已审核") : Tr("未审核") };
+        if (m.Size > 0) meta.Add(Fmt.Size(m.Size));
+        if (m.Downloads > 0) meta.Add(m.Downloads.ToString("N0") + Tr(" 下载"));
+        overview.Children.Add(U.Muted(string.Join("  ·  ", meta)).Wrap());
         var images = new WrapPanel();
         foreach (string image in m.Screenshots.Take(8))
             AddExternalLink(images, Tr("截图") + " " + (images.Children.Count + 1), image);
-        if (images.Children.Count > 0) body.Children.Add(images);
+        if (images.Children.Count > 0) overview.Children.Add(images);
+
+        // The index only previews the requested permissions. Installation still
+        // checks the actual manifest, dependencies and effective privileges.
+        var permissions = U.V(10);
+#if NETFRAMEWORK
+        permissions.Children.Add(PluginPerms.List(PluginPerms.Effective(m.Permissions, m.Runtime)));
+#else
+        permissions.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
+#endif
+        body.Children.Add(MarketSections(
+            (Tr("介绍"), overview),
+            (Tr("需要的权限"), permissions),
+            (Tr("更新日志"), string.IsNullOrWhiteSpace(m.Changelog) ? null : U.V(8, U.Txt(m.Changelog).Wrap()))));
     }
 
     // Do not fetch a third-party icon, screenshot or README on view. Only an

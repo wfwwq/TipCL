@@ -365,7 +365,11 @@ public static class PluginPermsView
         {
             if (!PluginPermissions.IsKnown(p)) continue;
             any = true;
-            host.Children.Add(U.RowCard(U.H(8, U.Txt(p, 12.5, bold: true), U.Small(PluginPermissions.Describe(p))).VCenter(), null, 8));
+            bool fullAccess = p == PluginPermissions.System;
+            var name = U.Txt(p, 12.5, bold: true, fullAccess ? "B.Danger" : "B.Ink");
+            var description = U.Txt(I18nCore.Tr(PluginPermissions.Describe(p)), 12,
+                fg: fullAccess ? "B.Danger" : "B.InkSoft").Wrap();
+            host.Children.Add(U.RowCard(U.V(3, name, description), null, 8));
         }
         if (!any) host.Children.Add(U.Muted(I18nCore.Tr("（无已知权限）")));
         return host;
