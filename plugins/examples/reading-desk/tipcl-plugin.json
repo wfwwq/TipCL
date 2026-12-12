@@ -1,0 +1,43 @@
+{
+  "id": "reading-desk",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "name": "阅读角",
+  "description": "用本地快捷卡片替换启动页资讯，或把新闻切换为仅使用缓存。",
+  "permissions": [
+    "slot.launch.news",
+    "service.news"
+  ],
+  "config": {
+    "showDownloads": {
+      "type": "boolean",
+      "label": "显示下载页入口",
+      "default": true
+    }
+  },
+  "contributes": {
+    "providers": [
+      {
+        "capability": "slot.launch.news",
+        "title": "阅读角",
+        "cards": [
+          {
+            "title": "我的游戏",
+            "text": "回到实例库，继续上次的冒险。",
+            "route": "library"
+          },
+          {
+            "title": "探索资源",
+            "text": "打开启动器的下载页面。",
+            "route": "download",
+            "when": "showDownloads"
+          }
+        ]
+      },
+      {
+        "capability": "service.news",
+        "policy": "cacheOnly"
+      }
+    ]
+  }
+}

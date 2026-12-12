@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -39,6 +40,7 @@ public static class Saves
 
 	public static List<object> ListSaves(Instance instance, object version_id = null)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
 		string text = PPath.Join(_game_dir(instance, version_id), "saves");
 		if (!LocalFs.IsDir(text))
 		{
@@ -60,7 +62,7 @@ public static class Saves
 				list.Add(PyDict.Of("name", name, "path", item, "icon", LocalFs.IsFile(text2) ? text2 : "", "bytes", _dir_size(item), "mtime", LocalFs.MTimeInt(item)));
 			}
 		}
-		return list;
+		return Modules.SaveCatalog.Worlds(list);
 	}
 
 	public static void DeleteSave(Instance instance, object name, object version_id = null)
@@ -335,6 +337,7 @@ public static class Saves
 
 	private static PyDict BackupCore(Instance instance, object name, object version_id, Action<string, long, long> on_progress, string mark)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
 		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), name);
 		if (!LocalFs.IsDir(text))
 		{
@@ -391,6 +394,8 @@ public static class Saves
 
 	public static List<object> ListBackups(Instance instance, object save_name = null, object version_id = null)
 	{
+		using var serviceLease = Modules.Hold(Modules.Saves);
+		var index = Modules.SaveCatalog;
 		string text = BackupsDir(instance, version_id);
 		if (!LocalFs.IsDir(text))
 		{
@@ -405,20 +410,21 @@ public static class Saves
 			{
 				string text2 = StripStamp(pPath.Stem);
 				// 按存档名过滤不区分大小写：只改了大小写的存档也要看得到它以前的备份
-				if (!Py.Truthy(save_name) || string.Equals(text2, Py.Str(save_name), StringComparison.OrdinalIgnoreCase))
+				if (index.Matches(save_name, text2))
 				{
 					bool rollback = pPath.Stem.EndsWith(ROLLBACK_BACKUP_MARK, StringComparison.OrdinalIgnoreCase);
 					list.Add(PyDict.Of("name", name, "path", item, "save", text2, "bytes", LocalFs.Size(item), "mtime", LocalFs.MTimeInt(item), "kind", rollback ? "rollback" : "manual"));
 				}
 			}
 		}
-		return list.OrderByDescending((PyDict r) => (long)r["mtime"]).Cast<object>().ToList();
+		return index.Backups(list);
 	}
 
 
 	public static PyDict RestoreBackup(Instance instance, object backup_name, object version_id = null, object target_name = null, bool overwrite = false,
         Action<string, long, long> on_progress = null)
     {
+        using var serviceLease = Modules.Hold(Modules.Saves);
         string archivePath = _safe_child(BackupsDir(instance, version_id), backup_name, "备份");
         if (!File.Exists(archivePath)) throw new SaveError("备份不存在: " + backup_name);
         string saves = PPath.Join(_game_dir(instance, version_id), "saves");

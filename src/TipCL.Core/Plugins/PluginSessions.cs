@@ -143,18 +143,13 @@ public sealed class PluginSessions
 	{
 		PyDict data = Store.Load();
 		string running = RunningChat();
-		List<object> r = new List<object>();
+		var presentation = BusinessServices.Models;
+		var r = new List<object>();
 		foreach (PyDict c in Py.ListOr(data.Get("chats")).OfType<PyDict>())
 		{
 			string id = Py.S(c.Get("id"));
-			r.Add(PyDict.Of(
-				"chatId", id,
-				"title", Py.S(c.Get("title")),
-				"preset", Py.S(c.Get("preset")),
-				"view", Py.S(c.Get("view")),
-				"updatedAt", Py.IntOr(c.Get("updated"), 0L) * 1000,
-				"running", id == running && id.Length > 0,
-				"active", Py.Eq(data.Get("active_id"), id)));
+			r.Add(presentation.Session(id, Py.S(c.Get("title")), Py.S(c.Get("preset")), Py.S(c.Get("view")),
+				Py.IntOr(c.Get("updated"), 0L), id == running && id.Length > 0, Py.Eq(data.Get("active_id"), id)));
 		}
 		return r;
 	}

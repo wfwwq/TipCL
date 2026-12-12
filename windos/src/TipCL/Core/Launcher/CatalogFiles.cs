@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -117,21 +118,8 @@ public static class CatalogFiles
 
 	private static string _source_of(PyDict extra)
 	{
-		string text = Py.Lower(Py.S(extra?["source"]));
-		if (text.StartsWith("curse", StringComparison.Ordinal))
-		{
-			return "curseforge";
-		}
-		if (text.StartsWith("modrinth", StringComparison.Ordinal))
-		{
-			return "modrinth";
-		}
-		if (Py.Truthy(extra["id"]) && !Py.Truthy(extra["slug"]))
-		{
-			return "curseforge";
-		}
-		Py.Truthy(extra["slug"]);
-		return "modrinth";
+		return Modules.Metadata.IsCurseForge(Py.Lower(Py.S(extra?["source"])),
+			Py.Truthy(extra["id"]), Py.Truthy(extra["slug"])) ? "curseforge" : "modrinth";
 	}
 
 	private static string _kind_of(PyDict extra)
@@ -180,6 +168,7 @@ public static class CatalogFiles
 
 	public static List<object> ListProjectFiles(DownloadManager dm, PyDict extra)
 	{
+		using var serviceLease = Modules.Hold(Modules.Catalog);
 		extra = new PyDict(extra ?? new PyDict());
 		dm = dm ?? new DownloadManager(2L);
 		if (_source_of(extra) == "curseforge")
@@ -372,83 +361,18 @@ public static class CatalogFiles
 
 	public static List<object> SearchProjects(DownloadManager dm, string kind, object query, object source, PyDict extra = null)
 	{
-		extra = extra ?? new PyDict();
-		dm = dm ?? new DownloadManager(2L);
-		kind = Py.Lower((Py.Or(kind, "mod") as string) ?? "mod");
-		string text = Py.Lower(Py.Str(Py.Or(source, extra["source"], "")));
-		string game_version = _game_version(new PyDict(extra) { ["game_version"] = Py.Or(extra["game_version"], extra["version"]) });
-		object label = Py.Or(extra["category"], extra["type"], "");
-		List<object> categories = CategoryFacets(label);
-		if (text == null || text.Length != 0)
-		{
-			switch (text)
-			{
-			case "全部":
-			case "all":
-			case "modrinth":
-				break;
-			default:
-				goto IL_0112;
-			}
-		}
-		int num = (KIND_MR.ContainsKey(kind) ? 1 : 0);
-		goto IL_0115;
-		IL_0112:
-		num = 0;
-		goto IL_0115;
-		IL_0115:
-		bool flag = (byte)num != 0;
-		int num2 = (((text != null && text.Length == 0) || text == "全部" || text == "all" || text.StartsWith("curse", StringComparison.Ordinal)) ? 1 : 0);
-		bool flag2 = (byte)num2 != 0;
-		if (text.StartsWith("modrinth", StringComparison.Ordinal))
-		{
-			flag2 = false;
-		}
-		if (text.StartsWith("curse", StringComparison.Ordinal))
-		{
-			flag = false;
-		}
-		if (kind == "world")
-		{
-			flag = false;
-			flag2 = true;
-		}
-		List<object> list = new List<object>();
-		string text2 = Py.Strip(Py.S(query));
-		string api_key = Config.CurseforgeKey();
-		if (flag)
-		{
-			try
-			{
-				foreach (object item in (kind == "mod") ? Mods.SearchMods(dm, text2, 30L, game_version, categories) : Mods.SearchModrinthProjects(dm, text2, KIND_MR[kind], 30L, game_version, categories))
-				{
-					list.Add(_hit_row((PyDict)item, "modrinth"));
-				}
-			}
-			catch (Exception)
-			{
-			}
-		}
-		if (flag2)
-		{
-			try
-			{
-				long value;
-				foreach (PyDict item2 in Mods.SearchCurseforge(dm, (text2.Length > 0) ? text2 : null, 30L, api_key, KIND_CF.TryGetValue(kind, out value) ? value : 6, null, game_version, CfCategoryTokens(label)))
-				{
-					PyDict pyDict2 = _hit_row(item2, "curseforge");
-					pyDict2["description"] = Py.Or(item2["summary"], pyDict2["description"]);
-					list.Add(pyDict2);
-				}
-			}
-			catch (Exception)
-			{
-			}
-		}
-		return Mods.RankHits(list, text2, kind);
+		using var serviceLease = Modules.Hold(Modules.Search);
+		return Modules.SearchSource.Find(dm, kind, query, source, extra);
 	}
 
-	private static PyDict _hit_row(PyDict h, string default_source)
+	// Network credentials stay inside the built-in catalogue transport.
+	internal static List<object> SearchCurseForge(DownloadManager dm, string text, long category, string version, object label)
+	{
+		return Mods.SearchCurseforge(dm, text.Length > 0 ? text : null, 30L, Config.CurseforgeKey(),
+			category, null, version, CfCategoryTokens(label));
+	}
+
+	internal static PyDict HitRow(PyDict h, string default_source)
 	{
 		return PyDict.Of("name", Py.Or(h["title"], h["name"], "?"), "author", Py.Or(h["author"], "?"), "downloads", Py.Int(Py.Or(h["downloads"], 0L)), "id", h["id"], "slug", h["slug"], "source", Py.Or(h["source"], default_source), "description", Py.Or(h["description"], h["summary"], ""), "tags", Py.Or(h["tags"], new List<object>()), "updated", Py.Slice(Py.Str(Py.Or(h["updated"], h["date_modified"], "")), null, 10));
 	}

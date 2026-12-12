@@ -91,6 +91,11 @@ public partial class App : Application
 	protected override void OnStartup(StartupEventArgs e)
 	{
 		base.OnStartup(e);
+		if (e.Args.Length > 0 && e.Args[0] == TipCL.ExtensionUi.BundleCommand.Flag)
+		{
+			Shutdown(TipCL.ExtensionUi.BundleCommand.Run(e.Args, Console.Out, Console.Error));
+			return;
+		}
 		if (e.Args.Length > 0 && e.Args[0] == TipCL.Core.Plugins.ExtensionCommand.Flag)
 		{
 			Shutdown(TipCL.Core.Plugins.ExtensionCommand.Run(e.Args, Console.Out, Console.Error));
@@ -131,6 +136,8 @@ public partial class App : Application
 		}
 		InitPlatform();
 		I18n.Init(e.Args);
+		TipCL.Presentation.DesktopPages.EnsureDefaults();
+		Exit += (_, _) => TipCL.Presentation.DesktopPages.Shutdown();
 		TipCL.Services.TimedWallpaper.EnsureRegistered();
 		TipCL.ExtensionUi.InstanceIcons.EnsureRegistered();
 		TipCL.ExtensionUi.ServiceSlot.EnsureRegistered();

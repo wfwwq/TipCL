@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using TipCL.Core.Launcher;
+
+namespace TipCL.Core.Plugins;
+
+/// <summary>Only data the two trusted desktop renderers and source policies understand.</summary>
+public static class ProviderManifest
+{
+    private static readonly string[] Routes =
+        { "launch", "library", "instance", "download", "ai", "multiplayer", "tasks" };
+    public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
+        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news" }).ToArray());
+
+    public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
+    public static string Describe(string permission) => permission switch
+    {
+        "service.download.search" => I18nCore.Tr("提供内置搜索来源选项，不接收你的搜索词。"),
+        "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
+        _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
+    };
+
+    internal static bool HasProviders(PyDict manifest) =>
+        manifest.Get("contributes") is PyDict c && c.ContainsKey("providers");
+
+    internal static string ProviderId(string plugin) => "community." + plugin;
+
+    private static readonly Regex Version = new Regex(@"\A(?:0|[1-9][0-9]{0,7})(?:\.(?:0|[1-9][0-9]{0,7})){2}\z");
+    private static ValueError Error(string reason) => new ValueError("contributes.providers: " + reason);
+
+    // The legacy JSON parser intentionally accepts duplicate keys. A reviewable
+    // declaration must instead have one interpretation, including on older hosts.
+    internal static void CheckJson(string text)
+    {
+        if (text.Length > 65536) throw Error("manifest too large");
+        try
+        {
+            using var json = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 16 });
+            Check(json.RootElement);
+        }
+        catch (JsonException) { throw Error("invalid JSON"); }
+
+        static void Check(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+                foreach (var child in element.EnumerateArray()) Check(child);
+            if (element.ValueKind != JsonValueKind.Object) return;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var pair in element.EnumerateObject())
+            {
+                if (!seen.Add(pair.Name)) throw Error("duplicate key");
+                Check(pair.Value);
+            }
+        }
+    }
+
+    private static void Fields(PyDict value, params string[] keys)
+    {
+        if (value.Keys.Any(k => !keys.Contains(k))) throw Error("unknown field");
+    }
+
+    private static string Text(object value, int max)
+    {
+        if (!(value is string s) || string.IsNullOrWhiteSpace(s) || s.Length > max ||
+            s.Any(c => char.IsControl(c) || c == '\u2028' || c == '\u2029' ||
+                char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
+            throw Error("invalid plain text");
+        return s;
+    }
+
+    private static PyDict Object(object value) => value as PyDict ?? throw Error("expected object");
+
+    private static List<object> Items(object value, int max)
+    {
+        if (!(value is List<object> list) || list.Count > max) throw Error("invalid or oversized list");
+        return list;
+    }
+
+    private static void CheckConfig(PyDict config)
+    {
+        if (config.Count > 8) throw Error("too many options");
+        foreach (var pair in config)
+        {
+            var field = Object(pair.Value);
+            Fields(field, "type", "label", "description", "default");
+            if (!Regex.IsMatch(pair.Key, @"\A[a-zA-Z][A-Za-z0-9_]{0,31}\z") ||
+                !(field.Get("type") is "boolean") || !(field.Get("default") is bool))
+                throw Error("only boolean options are supported");
+            Text(field.Get("label"), 64);
+            if (field.ContainsKey("description")) Text(field.Get("description"), 160);
+        }
+    }
+
+    private static string[] Requirements(PyDict spec, string owner)
+    {
+        if (!spec.ContainsKey("requires")) return Array.Empty<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var requires = new List<string>();
+        foreach (var item in Items(spec.Get("requires"), 6))
+        {
+            var parts = Text(item, 96).Split('@');
+            if (parts.Length != 2 || !IsCapability(parts[0]) || parts[0] == owner ||
+                !Version.IsMatch(parts[1]) || !seen.Add(parts[0])) throw Error("expected a unique capability@x.y.z");
+            requires.Add((string)item);
+        }
+        return requires.ToArray();
+    }
+
+    private static PagePresentation Page(PyDict spec, PyDict config, PyDict? values)
+    {
+        Fields(spec, "capability", "requires", "title", "cards");
+        var cards = new List<PageCard>();
+        var permanent = false;
+        foreach (var item in Items(spec.Get("cards"), 8))
+        {
+            var row = Object(item);
+            Fields(row, "title", "text", "route", "when");
+            var title = Text(row.Get("title"), 64);
+            var text = Text(row.Get("text"), 320);
+            string? route = row.ContainsKey("route") ? Text(row.Get("route"), 32) : null;
+            if (route != null && !Routes.Contains(route)) throw Error("unknown route");
+            if (row.ContainsKey("when"))
+            {
+                var key = Text(row.Get("when"), 32);
+                var field = Object(config.Get(key));
+                if (!(field.Get("default") is bool initial)) throw Error("expected boolean option");
+                if (!(values?.Get(key) is bool value ? value : initial)) continue;
+            }
+            else permanent = true;
+            cards.Add(new PageCard(title, text, route));
+        }
+        if (!permanent) throw Error("expected an unconditional card");
+        return new PagePresentation(Text(spec.Get("title"), 64), cards);
+    }
+
+    internal sealed class Definition
+    {
+        public string Capability = "";
+        public string[] Requires = Array.Empty<string>();
+        public object Value = null!;
+    }
+
+    internal static List<Definition> Read(PyDict manifest, PyDict? values = null)
+    {
+        var result = new List<Definition>();
+        var inert = manifest.Get("runtime") is "declarative";
+        if (!inert && !HasProviders(manifest))
+        {
+            if (Py.ListOr(manifest.Get("permissions")).OfType<string>().Any(IsCapability))
+                throw Error("capability without declaration");
+            return result;
+        }
+
+        var id = Text(manifest.Get("id"), 54);
+        if (!PluginManifest.IsValidId(id) || id.StartsWith("tipcl.", StringComparison.Ordinal) ||
+            !Regex.IsMatch(id, @"\A[a-z0-9][a-z0-9_.\-]*[a-z0-9]\z") || !Version.IsMatch(Text(manifest.Get("version"), 26)))
+            throw Error("invalid community id or version");
+        var contributes = Object(manifest.Get("contributes"));
+        var config = new PyDict();
+        if (inert)
+        {
+            Fields(manifest, "id", "name", "version", "author", "description", "runtime", "permissions",
+                "engines", "config", "contributes");
+            Fields(contributes, "providers");
+            if (manifest.ContainsKey("engines")) Fields(Object(manifest.Get("engines")), "tipcl");
+            foreach (var key in new[] { "name", "author", "description" })
+                if (manifest.ContainsKey(key)) Text(manifest.Get(key), key == "description" ? 320 : 80);
+            if (manifest.ContainsKey("config")) CheckConfig(config = Object(manifest.Get("config")));
+        }
+        else
+        {
+            if (manifest.Get("runtime", "node") is not "node" || manifest.ContainsKey("install")
+                || manifest.ContainsKey("dependencies") || manifest.ContainsKey("optionalDependencies"))
+                throw Error("use a reviewed isolated Node package without installation scripts or shared objects");
+#if NETFRAMEWORK
+            throw Error("Node providers require the isolated Avalonia host");
+#endif
+        }
+        var grants = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in Items(manifest.Get("permissions"), 24))
+            if (!(p is string key) || (inert && !IsCapability(key)) || !grants.Add(key))
+                throw Error("invalid or duplicate permission");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in Items(contributes.Get("providers"), 8))
+        {
+            var spec = Object(raw);
+            var key = Text(spec.Get("capability"), 48);
+            if (!IsCapability(key) || !grants.Contains(key) || !seen.Add(key))
+                throw Error("unknown, ungranted or duplicate capability");
+            var def = new Definition { Capability = key, Requires = Requirements(spec, key) };
+            if (key.StartsWith("service.", StringComparison.Ordinal))
+            {
+                Fields(spec, "capability", "requires", "policy");
+                def.Value = (key, spec.Get("policy")) switch
+                {
+                    ("service.news", "cacheOnly") => new NewsPolicy(NewsMode.CacheOnly),
+                    ("service.download.search", "modrinth") => new DownloadSearchPolicy(DownloadSourceChoice.Modrinth),
+                    ("service.download.search", "curseforge") => new DownloadSearchPolicy(DownloadSourceChoice.CurseForge),
+                    _ => throw Error("unsupported service policy")
+                };
+            }
+            else def.Value = Page(spec, config, values);
+            result.Add(def);
+        }
+        if (seen.Count == 0 || grants.Where(IsCapability).Any(p => !seen.Contains(p)))
+            throw Error("missing capability declaration");
+        return result;
+    }
+
+    // The manifest is the entire payload. No adjacent script, nested project, link,
+    // executable, copied host library or package manager metadata is needed or accepted.
+    internal static void CheckPackage(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw Error("links are not supported");
+        if (File.Exists(path))
+        {
+            using var zip = ZipFile.OpenRead(path);
+            if (zip.Entries.Count != 1 || zip.Entries[0].FullName != PluginManifest.FileName ||
+                zip.Entries[0].Length > 65536) throw Error("ZIP must contain just tipcl-plugin.json at its root");
+            return;
+        }
+        var file = Path.Combine(path, PluginManifest.FileName);
+        if (Directory.EnumerateFileSystemEntries(path).Take(2).Count() != 1 || !File.Exists(file) ||
+            (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 || new FileInfo(file).Length > 65536)
+            throw Error("folder must contain only tipcl-plugin.json");
+    }
+}

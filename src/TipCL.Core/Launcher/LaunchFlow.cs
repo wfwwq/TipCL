@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -81,14 +82,8 @@ public static class LaunchFlow
 
 	public static object[] ResolveResolution(PyDict prep, object width = null, object height = null)
 	{
-		object obj = Py.Or(prep.Get("window_width"), width);
-		object obj2 = Py.Or(prep.Get("window_height"), height);
-		if (Py.Or(prep.Get("window_mode"), "window") is string value && VersionSettings.FULLSCREEN_MODES.Contains<string>(value))
-		{
-			obj = Math.Max(Py.Int(Py.Or(obj, 0L)), 1280L);
-			obj2 = Math.Max(Py.Int(Py.Or(obj2, 0L)), 720L);
-		}
-		return new object[2] { obj, obj2 };
+		return Modules.LaunchView.Resolution(Py.Or(prep.Get("window_width"), width),
+			Py.Or(prep.Get("window_height"), height), Py.Or(prep.Get("window_mode"), "window"));
 	}
 
 	private static List<string> ShlexNonPosix(string s)

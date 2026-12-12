@@ -230,6 +230,7 @@ public sealed partial class PluginManager
 			return;
 		}
 		_shuttingDown = true;
+        lock (_loadLock) Providers.Clear();
 		foreach (PluginInstance p in Snapshot())
 		{
 			try
@@ -348,6 +349,8 @@ public sealed partial class PluginManager
 		try
 		{
 			p.Manifest = PluginManifest.LoadDir(dir);
+            if ((p.Manifest.IsDeclarative || r.Source == "wpf-view") && !r.ManagedElsewhere)
+                ReviewedView(p, r);
 			if (p.Manifest.Id != r.Id)
 			{
 				throw new ValueError("清单里的 id（" + p.Manifest.Id + "）和安装目录不一致");
@@ -360,6 +363,8 @@ public sealed partial class PluginManager
 		}
 		catch (Exception ex)
 		{
+            Providers.Revoke(p.Id);
+            p.Manifest = null;
 			p.State = "error";
 			p.Error = Py.ExcStr(ex);
 		}
@@ -530,7 +535,12 @@ public sealed partial class PluginManager
 				SetState(p3, "error", engErr);
 				continue;
 			}
-			if (p3.IsDotnet)
+            if (p3.Manifest.IsDeclarative || State.Get(id)?.Source == "wpf-view")
+            {
+                try { MountView(p3); }
+                catch (Exception ex) { Providers.Revoke(id); SetState(p3, "error", ex.Message); }
+            }
+			else if (p3.IsDotnet)
 			{
 				LoadDotNet(p3);
 			}
@@ -985,6 +995,17 @@ public sealed partial class PluginManager
 	public void Unload(string id)
 	{
 		PluginInstance p = Require(id);
+        if (p.Manifest?.IsDeclarative == true || State.Get(id)?.Source == "wpf-view")
+        {
+            lock (_loadLock)
+            {
+                _pendingViewReviews.Remove(id);
+                Providers.Revoke(id);
+                SetState(p, "stopped", "");
+            }
+            EmitChanged();
+            return;
+        }
 		if (p.IsDotnet)
 		{
 			if (p.DotNetLoaded)
@@ -1090,6 +1111,7 @@ public sealed partial class PluginManager
 			throw new ValueError(blocked);
 		if (!enabled)
 		{
+            lock (_loadLock) _pendingViewReviews.Remove(id);
 			State.Update(id, delegate(PluginRecord r)
 			{
 				r.Enabled = false;
@@ -1102,6 +1124,8 @@ public sealed partial class PluginManager
 		{
 			return PyDict.Of("ok", false, "error", p.Error);
 		}
+        if (p.Manifest.IsDeclarative || record?.Source == "wpf-view")
+            lock (_loadLock) return EnableView(p, record);
 		List<string> missing = p.Manifest.Permissions.Except(Granted(id)).ToList();
 		if (missing.Count == 0)
 		{
@@ -1556,7 +1580,7 @@ public sealed partial class PluginManager
 			}
 			else
 			{
-				dotnetTargets.Add(p.Id);
+				if (p.IsDotnet) dotnetTargets.Add(p.Id);
 			}
 		}
 		if (nodeTargets.Count > 0)
@@ -1719,6 +1743,7 @@ public sealed partial class PluginManager
 			});
 		}
 		NodeHostProcess h = Host;
+        if (p.Manifest.IsDeclarative && p.State == "running") ReloadView(id);
 		if (p.IsNode && h != null && h.Running && p.State == "running")
 		{
 			try

@@ -435,6 +435,7 @@ public static class PluginPerms
 			"ui" => I18n.L("界面"),
 			"ui.overlay" => I18n.L("主窗口浮层"),
 			"system" => I18n.L("完整电脑权限"),
+            _ when TipCL.Core.Plugins.ProviderManifest.IsCapability(perm) => I18n.L("提供替换选项"),
 			_ => perm,
 		};
 	}
@@ -452,6 +453,7 @@ public static class PluginPerms
 			"ui" => I18n.L("顶栏页签、AI 标签、首页卡片、设置页、提示框"),
 			"ui.overlay" => I18n.L("在主窗口上显示浮层"),
 			"system" => I18n.L("可以读写你的文件、访问网络、运行程序。Node 扩展做不到沙箱，只安装你信任的扩展"),
+            _ when TipCL.Core.Plugins.ProviderManifest.IsCapability(perm) => TipCL.Core.Plugins.ProviderManifest.Describe(perm),
 			_ => I18n.L("未知权限"),
 		};
 	}

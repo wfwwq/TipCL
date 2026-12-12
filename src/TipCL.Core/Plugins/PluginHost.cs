@@ -258,7 +258,7 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = PluginManifest.LoadDir(dir);
         if (m.Id != id) throw new ValueError("Extension identity does not match its folder.");
 		PluginRecord r = _store.Get(id);
-		bool enabled = r?.Enabled == true && !r.RequiresConsent;
+		bool enabled = r?.Enabled == true && !r.RequiresConsent && r.Source != "wpf-view";
         if (r?.Managed == true && r.ManifestHash != PluginLifecycle.ManifestHash(m)) enabled = false;
 		bool dev = r?.Source == "dev";
 		string state;
@@ -525,7 +525,11 @@ public sealed partial class PluginHost : IDisposable
         var info = enabled || record == null ? Info(id) : null;
         if (info == null && (enabled || record == null))
             throw new PyException("PluginError", "扩展不存在:" + id);
-        if (enabled) PluginLifecycle.VerifyReviewedFiles(_dirs, record, info.Manifest);
+        if (enabled)
+        {
+            PluginLifecycle.VerifyReviewedFiles(_dirs, record, info.Manifest);
+            if (info.Manifest.HasProviders) Runtime.Providers.Preflight(info.Manifest, record);
+        }
 		_store.Update(id, delegate (PluginRecord r)
 		{
 			r.Enabled = enabled;
@@ -638,6 +642,7 @@ public sealed partial class PluginHost : IDisposable
 	public PluginManifest InstallFromMarket(PyDict entry, IList<string> granted = null, Action<string> log = null)
 	{
 		PluginManifest m = Installer.InstallFromMarket(entry, granted, log);
+        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		Changed?.Invoke(m.Id);
 		Changed?.Invoke("");
@@ -650,6 +655,7 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = dev
 			? Installer.LinkDev(path, granted)
 			: Installer.InstallPackage(path, "local", "", null, null, granted, log);
+        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		AppendLog(m.Id, dev ? "[host] 已链接开发文件夹:" + path : "[host] 已本地安装:" + path);
 		Changed?.Invoke(m.Id);

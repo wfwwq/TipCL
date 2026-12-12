@@ -205,7 +205,15 @@ public sealed partial class PluginsPage
 		{
 			body.Children.Add(Ui.Txt(p.Error, 12.0, bold: false, "B.Danger").Wrap().M(0.0, 6.0, 0.0, 0.0));
 		}
-		if (p.Enabled && p.State != "restart_required")
+        if (ProviderActions(p, TipCL.Core.Plugins.CompositionHost.Current, DrawInstalled) is WrapPanel options)
+            body.Children.Add(options);
+        if (p.Runtime == "declarative" && p.Enabled && p.State == "running")
+        {
+            var actions = new WrapPanel();
+            AddReloadControl(actions, p.Id, p.DisplayName, official: false);
+            body.Children.Add(actions);
+        }
+		else if (p.Runtime != "declarative" && p.Enabled && p.State != "restart_required")
 			body.Children.Add(Ui.Small(I18n.L("不支持热重载，更改需重启。")).Wrap());
 		if (p.State == "restart_required")
 		{

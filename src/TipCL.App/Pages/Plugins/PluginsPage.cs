@@ -275,7 +275,8 @@ public sealed partial class PluginsPage : PageBase
     {
         var note = U.V(4,
             U.Section(I18nCore.Tr("第三方扩展")),
-            U.Small(I18nCore.Tr("仅支持 Node 扩展。它们可访问文件、网络和本机程序，请只安装可信来源。旧版 WPF 扩展仅限 Windows 桌面版。")).Wrap());
+            U.Small(I18nCore.Tr("声明式扩展只提供视图或内置选项，不运行代码。旧版 WPF 扩展仅限 Windows 桌面版。")).Wrap(),
+            U.Small(I18nCore.Tr("Node 扩展启用后可以读写文件、联网和运行程序。请只安装你信任的扩展。")).Wrap());
         var card = U.Card(note, 12);
         card.Margin = new Thickness(15, 8, 15, 4);
         return card;

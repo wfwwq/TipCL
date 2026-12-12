@@ -58,6 +58,7 @@ public sealed class PluginLifecycle
     {
         r.Enabled = false;
         r.Managed = r.RequiresConsent = true;
+        if (m.HasProviders) r.HostMode = m.IsNode ? "isolated" : "shared";
         r.ManifestHash = ManifestHash(m);
         r.ContentHash = "";
         r.GrantedPermissions.Clear();
@@ -110,11 +111,22 @@ public sealed class PluginLifecycle
     // Check before saving a new enabled state, then again at the actual process boundary.
     internal static void VerifyReviewedFiles(PluginDirs dirs, PluginRecord record, PluginManifest m)
     {
+        RejectForeign(record);
+        if (m.HasProviders && (record?.Managed != true || record.Source == "dev" || record.ContentHash.Length != 64 ||
+            (m.IsNode && record.HostMode != "isolated")))
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
         if (record?.Managed != true) return;
+        if (m.IsDeclarative) ProviderManifest.CheckPackage(dirs.PluginDir(m.Id));
         if (record.RequiresConsent || m.Version != record.Version ||
             ManifestHash(m) != record.ManifestHash || !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions)
             || (record.ContentHash.Length != 0 && record.ContentHash != ContentHash(dirs.PluginDir(m.Id))))
             throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+    }
+
+    internal static void RejectForeign(PluginRecord record)
+    {
+        if (record?.Source == "wpf-view")
+            throw new ValueError(I18nCore.Tr("请使用安装此扩展的 WPF 版管理它。"));
     }
 
     public void ProvisionNode(string id)
@@ -191,6 +203,7 @@ public sealed class PluginLifecycle
 
     public void GuardRemoval(string id)
     {
+        RejectForeign(_store.Get(id));
         var users = Dependents(id);
         if (users.Count > 0) throw new ValueError(I18nCore.Tr("请先停用依赖此扩展的扩展：") + string.Join(", ", users));
     }
@@ -199,6 +212,7 @@ public sealed class PluginLifecycle
     {
         lock (Gate)
         {
+            RejectForeign(_store.Get(id));
             if (_store.Get(id)?.Source == "dev") AdvancedExtensions.RequireDevTools();
             if (_store.Get(id) == null) throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
             _store.Update(id, r => r.PinnedVersion = pinned ? r.Version : "");
@@ -211,8 +225,11 @@ public sealed class PluginLifecycle
         lock (Gate)
         {
             var record = _store.Get(id) ?? throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
+            RejectForeign(record);
             if (record.Source == "dev") AdvancedExtensions.RequireDevTools();
             var manifest = PluginManifest.LoadDir(InstalledDir(record));
+            if (manifest.HasProviders && mode == "shared" && manifest.IsNode)
+                throw new ValueError(I18nCore.Tr("提供替换功能的 Node 扩展必须使用独立进程。"));
             if (mode == "isolated" && (!manifest.IsNode || manifest.Dependencies.Count > 0 ||
                 manifest.OptionalDependencies.Count > 0 || Dependents(id, false).Count > 0 ||
                 _store.All().Where(r => r.Id != id && Directory.Exists(InstalledDir(r)))
@@ -356,6 +373,9 @@ public sealed class PluginLifecycle
                 var m = pair.Value.Manifest;
                 if (!m.EngineOk(AppInfo.APP_VERSION, out string engineError)) { error = engineError; return false; }
                 ValidateId(m.Id);
+                RejectForeign(_store.Get(m.Id));
+                if (m.IsDeclarative) ProviderManifest.CheckPackage(pair.Value.Package);
+                if (m.HasProviders && pair.Value.Source == "dev") throw new ValueError("Install a reviewed provider package.");
                 if ((_store.Get(m.Id)?.HostMode == "isolated" && (m.Dependencies.Count > 0 || m.OptionalDependencies.Count > 0))
                     || m.Dependencies.Keys.Concat(m.OptionalDependencies.Keys).Any(k => _store.Get(k)?.HostMode == "isolated"))
                 { error = I18nCore.Tr("依赖扩展使用独立进程，请先切回共享模式：") + m.Id; return false; }
@@ -607,7 +627,7 @@ public sealed class PluginLifecycle
                 RequireApproval(restored, manifest);
                 restored.ContentHash = content;
                 restored.PinnedVersion = "";
-                restored.HostMode = _store.Get(id)?.HostMode ?? "shared";
+                if (!manifest.HasProviders) restored.HostMode = _store.Get(id)?.HostMode ?? "shared";
                 record = restored.ToDict();
             }
             _store.Replace(id, record);

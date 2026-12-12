@@ -1,0 +1,103 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using TipCL.Core.Plugins;
+using TipCL.Presentation;
+
+namespace TipCL.ExtensionUi;
+
+/// <summary>Pre-GUI CLI entry point on both desktops. It does not start a Node process,
+/// scan third-party directories, initialize an account, launch a game, or fetch news.</summary>
+internal static class BundleCommand
+{
+    internal const string Flag = "--composition";
+
+    internal static int Run(string[] args, TextWriter output, TextWriter errors)
+    {
+        try
+        {
+            var host = args.Length == 2 && args[1] == "safe"
+                ? new CompositionHost(null, safeMode: true) : CompositionHost.Current;
+            using var services = new DefaultServiceBundle(host);
+            using var pages = new DesktopPageBundle(host);
+            return Execute(host, args, output, errors);
+        }
+        catch (Exception)
+        {
+            errors.WriteLine("Composition change rejected. Check the profile, provider versions, file access and active tasks. Use --composition safe to inspect built-in defaults.");
+            return 1;
+        }
+    }
+
+    internal static int Execute(CompositionHost host, string[] args, TextWriter output, TextWriter errors)
+    {
+        string operation = args.Length > 1 ? args[1] : "";
+        bool? migrated = null;
+        switch (args.Length)
+        {
+            case 2 when operation == "list" || operation == "doctor" || operation == "safe":
+                break;
+            case 2 when operation == "migrate":
+                migrated = BundleProfiles.Migrate(host);
+                break;
+            case 2 when operation == "export":
+                output.WriteLine(host.ExportJson());
+                return 0;
+            case 3 when operation == "show":
+                output.WriteLine(BundleProfiles.Get(args[2]).Json);
+                return 0;
+            case 3 when operation == "use":
+                BundleProfiles.Apply(host, args[2]);
+                break;
+            case 3 when operation == "import":
+                BundleProfiles.Import(host, args[2]);
+                break;
+            case 4 when operation == "select":
+                host.Select(args[2], args[3]);
+                break;
+            case 3 when operation == "revoke":
+                host.Select(args[2], null);
+                break;
+            default:
+                errors.WriteLine("--composition list | doctor | safe | migrate | export | show ID | use ID | import FILE.json | select CAPABILITY PROVIDER[@VERSION] | revoke CAPABILITY");
+                return 2;
+        }
+
+        var offers = host.Describe();
+        var selected = offers.Where(x => x.Selected)
+            .ToDictionary(x => x.Capability, x => x.Provider, StringComparer.Ordinal);
+        var launch = host.Resolve<IPageProvider>("page.launch");
+        var cards = (launch as PagePresentation)?.Cards;
+        var news = host.Resolve<INewsPolicy>("service.news");
+        var search = host.Resolve<IDownloadSearchPolicy>("service.download.search");
+        var transfer = host.Resolve<TransferPlan>("service.download.transfer");
+        var instances = host.Resolve<InstanceIndex>("service.instances");
+        var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x)).ToArray();
+        bool healthy = string.IsNullOrEmpty(host.LastError) && host.Pending.Count == 0 &&
+            missing.Length == 0 && launch != null && news != null && search != null && transfer != null && instances != null;
+        output.WriteLine(JsonSerializer.Serialize(new
+        {
+            schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
+            active = BundleProfiles.Active(host), safeMode = host.SafeMode, hasProfile = host.HasProfile,
+            migrated, healthy, missing, pending = host.Pending, generation = host.Generation,
+            profiles = BundleProfiles.All.Select(x => new { id = x.Id, sha256 = x.Sha256 }),
+            selected,
+            runtime = new
+            {
+                launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
+                news = news?.Mode.ToString(), search = search?.Source.ToString(),
+                // Typed probes on synthetic data only; never read actual instances or queue downloads.
+                probeWorkers = transfer?.WorkerCount(4, 8),
+                probeOrder = instances?.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
+            },
+            providers = offers.Select(x => new
+            {
+                capability = x.Capability, provider = x.Provider, version = x.Version,
+                isDefault = x.IsDefault, selected = x.Selected, requires = x.Requires
+            })
+        }));
+        return operation == "doctor" && !healthy ? 1 : 0;
+    }
+}

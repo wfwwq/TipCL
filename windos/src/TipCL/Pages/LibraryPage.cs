@@ -932,11 +932,11 @@ public sealed class LibraryPage : PageBase
 	{
 		await InstancePage.SetDefaultAsync(inst);
 		_defaultInstance = inst;
-		if (Win?.GetPage("launch") is LaunchPage launchPage)
+		if (Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 		{
 			launchPage.PreferInstance(inst, ver);
 		}
-		Win?.Navigate("launch");
+		Win?.OpenOriginal("launch");
 	}
 
 	// 页内切换到实例详情：get_version_rows 只认当前默认实例，进入前把选中文件夹设为默认（与双击启动同模式），返回后不回滚

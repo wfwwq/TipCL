@@ -327,6 +327,7 @@ public sealed partial class SettingsPage : PageBase
 
         var launcherCard = UiClass.Card(Rows(
             SearchField(SearchLabel.Tr("启动器可见性", "hide minimize 隐藏 最小化 启动后"), _vis, I18nCore.Tr("游戏启动后启动器窗口怎么处理")),
+            SearchField(SearchLabel.Tr("组合方案", "composition profile bundle 轻量 替换 恢复默认"), new TipCL.ExtensionUi.BundlePicker()),
             SearchField(SearchLabel.Tr("启动页主页", "home page homepage 新闻"), _home, I18nCore.Tr("新闻、自定义 HTML 或留空")),
             SearchField(SearchLabel.Tr("自定义主页", "html 本地路径"), _homePath, I18nCore.Tr("本地 .html 文件路径")),
             SearchField(SearchLabel.Tr("自动检查更新", "auto update 检查更新"), UiClass.H(8, _autoUpdate, UiClass.Btn(I18nCore.Tr("检查更新"), BtnKind.Chip, (_, _) => Run(CheckUpdateAsync, I18nCore.Tr("检查更新失败")))), I18nCore.Tr("启动时检查启动器更新")),

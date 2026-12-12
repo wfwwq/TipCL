@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -285,6 +286,7 @@ public class DownloadManager
 
 	public string Download(object url, string dest, string sha1 = null, long? size = null, bool force = false, object timeout = null, string sha512 = null, string sha256 = null, object urls = null, bool expand = true)
 	{
+		using var serviceLease = Modules.Hold(Modules.Transfer);
 		timeout = timeout ?? ((object)300L);
 		sha1 = (string.IsNullOrEmpty(sha1) ? null : sha1);
 		sha256 = (string.IsNullOrEmpty(sha256) ? null : sha256);
@@ -940,6 +942,8 @@ public class DownloadManager
 
 	public bool DownloadAll(IEnumerable<DownloadTask> tasksIn, string message = "下载中")
 	{
+		using var serviceLease = Modules.Hold(Modules.Transfer);
+		var transfer = Modules.TransferPlanner;
 		Dictionary<string, DownloadTask> merged = new Dictionary<string, DownloadTask>();
 		Dictionary<string, List<object>> mergedUrls = new Dictionary<string, List<object>>();
 		List<string> list = new List<string>();
@@ -1003,7 +1007,7 @@ public class DownloadManager
 			Queue<DownloadTask> queue = new Queue<DownloadTask>(list4);
 			BlockingCollection<KeyValuePair<DownloadTask, Exception>> results = new BlockingCollection<KeyValuePair<DownloadTask, Exception>>();
 			bool stop = false;
-			int num3 = Math.Min(threads, Math.Max(1, count));
+			int num3 = transfer.WorkerCount(threads, count);
 			List<Thread> list6 = new List<Thread>();
 			for (int num4 = 0; num4 < num3; num4++)
 			{

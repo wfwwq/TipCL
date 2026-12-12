@@ -1,0 +1,92 @@
+{
+  "width": 980,
+  "height": 640,
+  "theme": "light",
+  "fixture": false,
+  "settleMs": 260,
+  "steps": [
+    {
+      "op": "navigate",
+      "page": "launch"
+    },
+    {
+      "op": "expect",
+      "name": "OpenOriginalPage",
+      "absent": false
+    },
+    {
+      "op": "shot",
+      "name": "launch-replaced"
+    },
+    {
+      "op": "click",
+      "name": "ProviderRoute0"
+    },
+    {
+      "op": "expect",
+      "name": "LibraryToolbar",
+      "absent": false
+    },
+    {
+      "op": "navigate",
+      "page": "launch"
+    },
+    {
+      "op": "click",
+      "name": "ResetPageProvider"
+    },
+    {
+      "op": "expect",
+      "name": "OpenOriginalPage",
+      "absent": true
+    },
+    {
+      "op": "expect",
+      "name": "OpenSlotCards",
+      "absent": false
+    },
+    {
+      "op": "shot",
+      "name": "news-replaced"
+    },
+    {
+      "op": "click",
+      "name": "ResetDesktopSlot"
+    },
+    {
+      "op": "expect",
+      "name": "OpenSlotCards",
+      "absent": true
+    },
+    {
+      "op": "shot",
+      "name": "launch-default"
+    },
+    {
+      "op": "navigate",
+      "page": "download"
+    },
+    {
+      "op": "expect",
+      "name": "DownloadSourcePicker",
+      "absent": false
+    },
+    {
+      "op": "shot",
+      "name": "download-replaced"
+    },
+    {
+      "op": "click",
+      "name": "ResetDesktopSlot"
+    },
+    {
+      "op": "expect",
+      "name": "DownloadSourcePicker",
+      "absent": true
+    },
+    {
+      "op": "shot",
+      "name": "download-default"
+    }
+  ]
+}

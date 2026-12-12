@@ -142,6 +142,8 @@ public sealed partial class LaunchPage : PageBase
     private readonly StackPanel _newsHost = new() { Spacing = 6 };
 
     private Border? _newsCard;
+    private TipCL.Presentation.DesktopSlot _newsSlot = null!;
+    private int _newsGeneration;
 
     // —— 底部区块(下载任务 / 游戏时长 / 便签 / 日志,默认收起)——
     private readonly StackPanel _taskHost = UiClass.V(6);
@@ -354,7 +356,13 @@ public sealed partial class LaunchPage : PageBase
             Child = UiClass.H(10, tag, _newsTicker, arrow),
         };
         Glass(_newsCard);
-        _newsCard.PointerReleased += (_, e) => { OpenNewsPopup(); e.Handled = true; };
+        _newsSlot = TipCL.Presentation.DesktopSlot.News(_newsCard, LoadNewsAsync);
+        _newsCard.PointerReleased += (_, e) =>
+        {
+            if (!_newsSlot.IsOriginal) return;
+            OpenNewsPopup();
+            e.Handled = true;
+        };
         var logCard = UiClass.Card(_log, 10);
         logCard.Height = 240;
         _notes.Text = Py.S(Config.CONFIG.Get("ui_notes", ""));
@@ -945,6 +953,9 @@ public sealed partial class LaunchPage : PageBase
 
     private async Task LoadNewsAsync()
     {
+        int generation = ++_newsGeneration, revision = _newsSlot.Revision;
+        bool Current() => generation == _newsGeneration && revision == _newsSlot.Revision && _newsSlot.IsOriginal;
+        if (!Current()) return;
         _newsHost.Children.Clear();
         string mode = Py.S(Config.CONFIG.Get("homepage_mode", "news"));
         if (mode == "blank")
@@ -962,19 +973,23 @@ public sealed partial class LaunchPage : PageBase
                 string text = string.IsNullOrWhiteSpace(path) || !File.Exists(path)
                     ? I18nCore.Tr("未设置自定义主页。到设置 → 启动页主页 填本地 HTML 路径。")
                     : await Task.Run(() => File.ReadAllText(path));
+                if (!Current()) return;
                 _newsHost.Children.Add(UiClass.Muted(text.Length > 2000 ? text.Substring(0, 2000) + "…" : text));
                 _newsTicker.Text = text.Length > 60 ? text.Substring(0, 60) + "…" : text;
             }
             catch (Exception ex)
             {
+                if (!Current()) return;
                 _newsHost.Children.Add(UiClass.Muted(I18nCore.Tr("读不了自定义主页：") + ex.Message));
                 _newsTicker.Text = I18nCore.Tr("读不了自定义主页");
             }
             return;
         }
         var rows = await Api.TryCallAsync<List<object>>("cached_news", new List<object>()) ?? new List<object>();
+        if (!Current()) return;
         FillNews(rows);
         var fresh = await Api.TryCallAsync<List<object>>("fetch_news", new List<object>());
+        if (!Current()) return;
         if (fresh is { Count: > 0 })
             FillNews(fresh);
     }

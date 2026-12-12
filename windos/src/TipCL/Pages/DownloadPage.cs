@@ -47,6 +47,7 @@ public sealed class DownloadPage : PageBase
 	private List<VersionRow> _all = new List<VersionRow>();
 
 	private int _seg;
+	private readonly TipCL.Presentation.DesktopSlot _sourceSlot;
 
 	private int _filter;
 
@@ -87,6 +88,7 @@ public sealed class DownloadPage : PageBase
 		Grid top = Ui.G(null, "*,Auto");
 		top.Margin = new Thickness(22.0, 16.0, 22.0, 12.0);
 		top.Add(segRail, 0);
+		_sourceSlot = TipCL.Presentation.DesktopSlot.Sources(segRail, Segs, () => _seg, ShowSeg);
 		// PLUGIN-UI-EXT：下载页工具栏挂载点（download.toolbar），在「任务」按钮左边
 		top.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.DownloadToolbar), task).VCenter(), 0, 1);
 		_shell.Add(top, 0);
@@ -168,6 +170,7 @@ public sealed class DownloadPage : PageBase
 	{
 		_subs[_seg]?.OnHidden();
 		_seg = k;
+		_sourceSlot.SyncSelection();
 		for (int i = 0; i < 7; i++)
 		{
 			_segBtns[i].IsChecked = i == k;

@@ -34,6 +34,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	private NodeHostProcess _host;
     private readonly PluginIsolatedHosts _isolated;
+    internal readonly PluginProviderBindings Providers = new PluginProviderBindings();
 
 	private NodeRuntime.NodeInfo _node;
 
@@ -116,13 +117,23 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
         _isolated.ValidateStart = id => ValidateStart(RequireManifest(id));
         _isolated.Log = (id, text) => OnPluginLog(id, "info", text);
         _isolated.Loaded = id => {
-            var m = RequireManifest(id);
-            lock (_lock) { _loaded.Add(id); _perms[id] = GrantedOf(m); }
-            RememberReceipt(id);
-            RegisterManifestPresets(m);
-            OnState(id, "running", "");
+            lock (_transition)
+            {
+                if (_disposed || _isolated.For(id)?.Running != true) throw new ValueError("Provider stopped.");
+                var m = RequireManifest(id);
+                if (m.HasProviders)
+                {
+                    ValidateStart(m);
+                    Providers.Bind(m, _store.Get(id));
+                }
+                lock (_lock) { _loaded.Add(id); _perms[id] = GrantedOf(m); }
+                RememberReceipt(id);
+                RegisterManifestPresets(m);
+                OnState(id, "running", "");
+            }
         };
         _isolated.Failed = (id, error, blocked) => {
+            Providers.Revoke(id);
             lock (_lock) { _loaded.Remove(id); _perms.Remove(id); _subs.Remove(id); }
             PluginTools.UnregisterPlugin(id); PluginHooks.UnregisterPlugin(id); PluginActions.UnregisterPlugin(id);
             TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
@@ -223,8 +234,15 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 		PluginManifest m;
 		try
 		{
-			m = RequireManifest(id);
+            m = ReadManifest(id);
             ValidateStart(m);
+            if (m.IsDeclarative)
+            {
+                if (!m.EngineOk(_tipclVersion, out string why)) throw new ValueError(why);
+                Providers.Bind(m, _store.Get(id));
+                OnState(id, "running", "");
+                return PyDict.Of("ok", true, "state", "running");
+            }
 		}
 		catch (Exception ex)
 		{
@@ -313,6 +331,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 	{
         bool isolated = _isolated.Contains(id);
         _isolated.Stop(id);
+        Providers.Revoke(id);
 		NodeHostProcess h;
 		bool wasLoaded;
 		lock (_lock)
@@ -359,6 +378,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 	public void ShutdownHost()
 	{
         _isolated.StopAll();
+        var retired = Providers.Clear();
 		NodeHostProcess h;
 		List<string> wasLoaded;
 		lock (_lock)
@@ -374,6 +394,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 			_restartBlocked = false;
 			_restart.Reset();
 		}
+        foreach (var id in retired) OnState(id, "stopped", "");
 		// 宿主没了：运行时注册的动作不能留在世界行上（重启后扩展会重新注册），
 		// 没结束的任务也要标失败，否则任务列表里会留下永远转圈的条目。
 		foreach (string id in wasLoaded)
@@ -733,6 +754,17 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 			}
 			return null;
 		}
+        case "composition.describe":
+            if (plugin.Length == 0 || !ReferenceEquals(host, _isolated.For(plugin)) ||
+                prm.Count != 2 || !(prm.Get("capability") is string key) || !ProviderManifest.IsCapability(key))
+                throw new PluginRpcException("permission_denied", "Expected an isolated, approved provider.");
+            var declared = RequireManifest(plugin);
+            if (!declared.HasProviders || !declared.Permissions.Contains(key))
+                throw PluginRpcException.Denied(plugin, key);
+            ValidateStart(declared);
+            string provider = ProviderManifest.ProviderId(plugin);
+            return PyDict.Of("capability", key, "provider", provider, "version", declared.Version,
+                "hostVersion", Providers.Host.Version(key), "selected", Providers.Host.Provider(key) == provider);
 		case "config.get":
 			return EffectiveConfig(RequireManifest(plugin));
 		case "config.set":
@@ -810,6 +842,14 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 
 	/// <summary>扩展清单（不存在/非法 id 都回 unknown_plugin）。</summary>
 	public PluginManifest RequireManifest(string plugin)
+    {
+        var manifest = ReadManifest(plugin);
+        PluginLifecycle.RejectForeign(_store.Get(plugin));
+        if (manifest.IsDeclarative) throw new PluginRpcException("permission_denied", "Declarative views do not use RPC.");
+        return manifest;
+    }
+
+    private PluginManifest ReadManifest(string plugin)
 	{
 		if (string.IsNullOrEmpty(plugin) || PluginManifest.IsValidId(plugin) == false)
 		{
@@ -830,9 +870,11 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 	private void ValidateStart(PluginManifest m)
     {
         var record = _store.Get(m.Id);
-        if (record?.Managed != true) return;
-        if (!record.Enabled) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        PluginLifecycle.RejectForeign(record);
+        if (record?.Managed != true && !m.HasProviders) return;
+        if (record?.Enabled != true) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
         PluginLifecycle.VerifyReviewedFiles(_dirs, record, m);
+        if (m.HasProviders) Providers.Preflight(m, record);
         foreach (var dep in m.Dependencies)
             if (_store.Get(dep.Key)?.Enabled != true || !IsLoaded(dep.Key)
                 || _store.Get(dep.Key)?.HostMode == "isolated" || !SemVer.Satisfies(_store.Get(dep.Key)?.Version ?? "", dep.Value))

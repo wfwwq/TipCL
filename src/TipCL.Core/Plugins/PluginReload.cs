@@ -16,8 +16,8 @@ public sealed partial class PluginHost
     {
         var record = _store.Get(id);
         return record?.Managed == true && record.Enabled && !record.RequiresConsent &&
-            record.Source != "dev" && record.ContentHash.Length == 64 && _runtime.IsValueCreated &&
-            Runtime.CanReplaceHost(id, record);
+            record.Source != "dev" && record.ContentHash.Length == 64 && _runtime.IsValueCreated && !Runtime.Providers.Busy(id) &&
+            (Runtime.CanReplaceHost(id, record) || Runtime.HasRunningView(id));
     }
 
     private readonly object _reloadGate = new object();
@@ -35,6 +35,7 @@ public sealed partial class PluginHost
                 PluginLifecycle.ValidateId(id);
                 if (!CanReload(id)) throw new ValueError(I18nCore.Tr("当前扩展无法重载。请确认启用状态或重启启动器。"));
                 manager.GuardRemoval(id);
+                if (Runtime.HasRunningView(id)) return Runtime.ReloadView(id);
                 return Runtime.ReloadReviewed(id);
             }
         }
@@ -44,6 +45,21 @@ public sealed partial class PluginHost
 
 public sealed partial class PluginRuntime
 {
+    internal bool HasRunningView(string id) => Providers.Bound(id) && !IsLoaded(id);
+
+    internal PyDict ReloadView(string id)
+    {
+        lock (_transition)
+        {
+            if (!HasRunningView(id)) throw new ValueError("View not active.");
+            var m = ReadManifest(id);
+            if (!m.IsDeclarative) throw new ValueError("Invalid view.");
+            ValidateStart(m);
+            Providers.Bind(m, _store.Get(id));
+            return PyDict.Of("ok", true, "state", "running");
+        }
+    }
+
     private readonly object _transition = new object();
     private readonly Dictionary<string, int> _inUse = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _receipts = new(StringComparer.Ordinal);

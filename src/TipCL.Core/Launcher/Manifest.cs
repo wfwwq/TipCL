@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -44,7 +45,7 @@ public static class Manifest
 				{
 					throw new AttributeError("'" + Py.TypeName(obj) + "' object has no attribute 'get'");
 				}
-				if (Py.Time() - Py.Float(pyDict.Get("fetched_at", 0L)) < 14400.0)
+				if (Modules.Metadata.CacheValid(Py.Time(), Py.Float(pyDict.Get("fetched_at", 0L))))
 				{
 					object obj2 = Utils.ReadJson(text2);
 					if (Py.Truthy(obj2))
@@ -113,25 +114,9 @@ public static class Manifest
 
 	public static PyDict ListRemoteVersions(DownloadManager dm, bool force = false)
 	{
-		object versionManifest = GetVersionManifest(dm, force);
-		PyDict pyDict = new PyDict();
-		foreach (object item in Py.ListOr((versionManifest as PyDict)?.Get("versions", new List<object>())))
-		{
-			if (item is string)
-			{
-				throw new TypeError("string indices must be integers, not 'str'");
-			}
-			if (item is List<object>)
-			{
-				throw new TypeError("list indices must be integers or slices, not str");
-			}
-			if (!(item is PyDict))
-			{
-				throw new TypeError("'" + ((item == null) ? "NoneType" : ((item is bool) ? "bool" : ((item is long) ? "int" : ((item is double) ? "float" : "object")))) + "' object is not subscriptable");
-			}
-			pyDict[Py.Str(((PyDict)item).Req("id"))] = item;
-		}
-		return pyDict;
+		using var serviceLease = Modules.Hold(Modules.Catalog);
+		var metadata = Modules.Metadata;
+		return metadata.Versions(GetVersionManifest(dm, force));
 	}
 
 	public static List<long> McVersionTuple(object version_id)

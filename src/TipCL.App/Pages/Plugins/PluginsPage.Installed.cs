@@ -67,7 +67,7 @@ public sealed partial class PluginsPage
                 Id = rec.Id,
                 Name = rec.Id,
                 Version = rec.Version,
-                Enabled = rec.Enabled && !rec.RequiresConsent,
+                Enabled = rec.Enabled && !rec.RequiresConsent && rec.Source != "wpf-view",
                 Source = rec.Source,
                 DevPath = rec.DevPath,
                 Error = (rec.Source == "dev" && rec.DevPath.Length > 0) ? I18nCore.Tr("开发文件夹不存在：") + rec.DevPath : I18nCore.Tr("扩展目录缺失"),
@@ -147,14 +147,15 @@ public sealed partial class PluginsPage
                 Description = m.Description,
                 Runtime = m.Runtime,
                 Homepage = m.Homepage,
-                Enabled = rec?.Enabled == true && !rec.RequiresConsent,
+                Enabled = rec?.Enabled == true && !rec.RequiresConsent && rec.Source != "wpf-view",
                 Source = rec?.Source ?? "local",
                 DevPath = rec?.DevPath ?? "",
                 Permissions = m.Permissions,
                 Granted = rec?.GrantedPermissions ?? new List<string>(),
+                ReviewedContentHash = rec?.ContentHash ?? "",
                 // 状态必须问宿主:此前这里写死 "stopped",扩展真的在跑(或崩了)也一直显示「已停止」。
                 State = LiveState(id),
-                Error = LiveError(id),
+                Error = rec?.Source == "wpf-view" ? I18nCore.Tr("请使用安装此扩展的 WPF 版管理它。") : LiveError(id),
             };
         }
         catch (Exception ex)
@@ -163,7 +164,7 @@ public sealed partial class PluginsPage
             {
                 Id = id,
                 Name = id,
-                Enabled = rec?.Enabled == true && !rec.RequiresConsent,
+                Enabled = rec?.Enabled == true && !rec.RequiresConsent && rec.Source != "wpf-view",
                 Source = rec?.Source ?? "local",
                 DevPath = rec?.DevPath ?? "",
                 Error = I18nCore.Tr("清单读取失败：") + ex.Message,
@@ -229,7 +230,7 @@ public sealed partial class PluginsPage
         name.FontWeight = FontWeight.ExtraBold;
         name.Tip(p.Id);
         var sw = U.Switch(p.Enabled);
-        bool devAvailable = p.Source != "dev" || ExtensionPacks.IsEnabled(ExtensionPacks.DevTools);
+        bool devAvailable = p.Source != "wpf-view" && (p.Source != "dev" || ExtensionPacks.IsEnabled(ExtensionPacks.DevTools));
         sw.IsEnabled = devAvailable || p.Enabled; // Still allow disabling or unlinking an existing link.
         sw.Tip(p.Enabled ? I18nCore.Tr("点击禁用") : I18nCore.Tr("点击启用"));
         // 代码回弹开关时不要再走一遍处理器:否则「取消启用」会接着执行一次禁用,写日志还弹「已禁用」
@@ -265,7 +266,7 @@ public sealed partial class PluginsPage
                     return;
                 }
                 var r = await Task.Run(() => approve
-                    ? PluginRuntime.Host.ApproveAndEnable(p.Id, requested)
+                    ? PluginRuntime.Host.ApproveAndEnable(p.Id, requested, p.ReviewedContentHash)
                     : PluginRuntime.SetEnabled(p.Id, on));
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
@@ -317,7 +318,7 @@ public sealed partial class PluginsPage
         menu.Items.Add(pluginSettingsItem);
         menu.Opening += delegate
         {
-            configItem.IsVisible = PluginRuntime.HasConfig(p.Id);
+            configItem.IsVisible = p.Source != "wpf-view" && PluginRuntime.HasConfig(p.Id);
             pluginSettingsItem.IsVisible = PluginSettingsForm.HasPage(p.Id);
             PluginSlotHost.AppendMenu(menu, PluginSlots.MenuPluginsCard, () => PyDict.Of("plugin", p.Id));
         };
@@ -339,7 +340,7 @@ public sealed partial class PluginsPage
             AddItem(menu, I18nCore.Tr("扩展主页"), "⌘", delegate { OpenUrl(p.Homepage); });
         }
         menu.Items.Add(new Separator());
-        AddItem(menu, p.Source == "dev" ? I18nCore.Tr("取消链接") : I18nCore.Tr("卸载"), "✕", async delegate { await UninstallAsync(p); });
+        if (p.Source != "wpf-view") AddItem(menu, p.Source == "dev" ? I18nCore.Tr("取消链接") : I18nCore.Tr("卸载"), "✕", async delegate { await UninstallAsync(p); });
         moreBtn.ContextMenu = menu;
         moreBtn.Click += delegate
         {
@@ -369,7 +370,9 @@ public sealed partial class PluginsPage
             p.Runtime == "dotnet" ? U.Tag(".NET") : null).VCenter(), 0);
         foot.Add(moreBtn.VCenter(), 0, 1);
         var body = U.V(0, top, desc, foot);
-        if (p.Enabled && p.State == "running" && p.Runtime == "node" && p.Error.Length == 0)
+        if (ProviderActions(p, CompositionHost.Current, DrawInstalled) is WrapPanel options)
+            body.Children.Add(options);
+        if (p.Enabled && p.State == "running" && (p.Runtime == "node" || p.Runtime == "declarative") && p.Error.Length == 0)
         {
             var reload = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             AddReloadControl(reload, p.Id, p.DisplayName, official: false);

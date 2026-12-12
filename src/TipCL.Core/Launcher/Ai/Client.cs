@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -224,12 +225,8 @@ public static class Client
 	/// </summary>
 	public static string EffectiveModel(PyDict settings)
 	{
-		if (IsCustom(Mode(settings)))
-		{
-			return CustomModel(settings);
-		}
-		string custom = Py.Strip(Py.S((settings ?? new PyDict()).Get("ai_model")));
-		return (custom.Length > 0) ? custom : Defaults.DEFAULT_MODEL;
+		bool custom = IsCustom(Mode(settings));
+		return Modules.Models.Model(custom, CustomModel(settings ?? new PyDict()), Defaults.DEFAULT_MODEL);
 	}
 
 	public static PyDict ModelCaps(PyDict settings)

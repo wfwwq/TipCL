@@ -346,11 +346,11 @@ public sealed class InstancePage : PageBase
 	{
 		await SetDefaultAsync(instance);
 		_defaultInstance = instance;
-		if (PageBase.Win?.GetPage("launch") is LaunchPage launchPage)
+		if (PageBase.Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 		{
 			launchPage.PreferInstance(instance);
 		}
-		PageBase.Win?.Navigate("launch");
+		PageBase.Win?.OpenOriginal("launch");
 		await LoadAsync();
 	}
 

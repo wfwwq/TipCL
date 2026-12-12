@@ -874,11 +874,11 @@ public sealed class VersionManagePage : PageBase
 	{
 		await InstancePage.SetDefaultAsync(inst);
 		_defaultInstance = inst;
-		if (PageBase.Win?.GetPage("launch") is LaunchPage launchPage)
+		if (PageBase.Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 		{
 			launchPage.PreferInstance(inst, ver);
 		}
-		PageBase.Win?.Navigate("launch");
+		PageBase.Win?.OpenOriginal("launch");
 	}
 
 	private async Task UninstallAsync(string inst, string ver)

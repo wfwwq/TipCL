@@ -189,6 +189,57 @@ public sealed partial class PluginsPage
         return card;
     }
 
+    private static string CapabilityLabel(string key) => key switch
+    {
+        "slot.launch.news" => Tr("启动页资讯"),
+        "slot.download.sources" => Tr("下载页来源"),
+        "service.download.search" => Tr("自动搜索来源"),
+        "service.news" => Tr("新闻加载方式"),
+        "page.launch" => Tr("启动页"),
+        "page.library" => Tr("实例库"),
+        "page.download" => Tr("下载"),
+        "page.instance" => Tr("实例详情"),
+        "page.multiplayer" => Tr("联机"),
+        "page.tasks" => Tr("任务"),
+        "page.ai" => Tr("AI 助手"),
+        _ => key
+    };
+
+    // Only actually registered, enabled and reviewed offers are actionable.
+    // Selecting an offer never installs, grants, enables or launches anything.
+    internal static WrapPanel? ProviderActions(PluginInfo plugin, CompositionHost host, Action redraw)
+    {
+        if (!plugin.Enabled || plugin.State != "running" || plugin.Error.Length > 0 ||
+            !plugin.Granted.Any(ProviderManifest.IsCapability)) return null;
+        var entries = host.Describe();
+        var actions = new WrapPanel();
+        var owner = ProviderManifest.ProviderId(plugin.Id);
+        foreach (var entry in entries.Where(e => e.IsAdapter && e.Provider == owner && e.Version == plugin.Version &&
+            plugin.Granted.Contains(e.Capability) && entries.Any(d => d.IsDefault && d.Capability == e.Capability)))
+        {
+            string label = (entry.Selected ? Tr("恢复默认") : Tr("选用")) + " · " + CapabilityLabel(entry.Capability);
+            var button = U.Btn(label, entry.Selected ? BtnKind.Soft : BtnKind.Chip);
+            button.IsEnabled = !host.SafeMode;
+            AutomationProperties.SetAutomationId(button, "provider." + entry.Capability);
+            AutomationProperties.SetName(button, label + " · " + plugin.DisplayName);
+            button.Tip(entry.Capability + " · " + owner + "@" + entry.Version);
+            button.Click += async delegate
+            {
+                try
+                {
+                    if (!host.Describe().Any(now => now.IsAdapter && now.Provider == owner &&
+                        now.Version == entry.Version && now.Capability == entry.Capability && now.Selected == entry.Selected))
+                        return;
+                    host.Select(entry.Capability, entry.Selected ? null : owner + "@" + entry.Version);
+                }
+                catch (Exception ex) { await Dlg.Alert(Tr("无法切换此功能"), ex.Message); }
+                finally { redraw(); }
+            };
+            AddAction(actions, button);
+        }
+        return actions.Children.Count == 0 ? null : actions;
+    }
+
     private readonly HashSet<string> _reloading = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     private void AddReloadControl(Panel container, string id, string name, bool official = true)
@@ -201,7 +252,7 @@ public sealed partial class PluginsPage
             return;
         }
 #if NETFRAMEWORK
-        bool supported = official && ExtensionPacks.CanRefresh(id);
+        bool supported = official ? ExtensionPacks.CanRefresh(id) : PluginManager.Instance?.Providers.Bound(id) == true;
 #else
         bool supported = official ? ExtensionPacks.CanRefresh(id) : PluginRuntime.CanReload(id);
 #endif
@@ -226,7 +277,7 @@ public sealed partial class PluginsPage
                 // state. Never replace a native assembly or launch a new host here.
                 if (official) ExtensionPacks.Refresh(id);
 #if NETFRAMEWORK
-                else return;
+                else PluginManager.Instance.ReloadView(id);
                 PageBase.Toast(Tr("已重新加载"), name, ToastKind.Success);
 #else
                 else

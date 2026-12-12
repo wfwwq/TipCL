@@ -59,7 +59,7 @@ public sealed class InstanceDetailPage : PageBase
 		string meta = string.Join(" · ", new string[2] { string.IsNullOrEmpty(info.Mc) ? "" : ("Minecraft " + info.Mc), info.Pack }.Where((string s) => !string.IsNullOrEmpty(s)));
 		Button launch = Ui.Btn(I18n.L("启动"), BtnKind.Primary, delegate
 		{
-			if (Win?.GetPage("launch") is LaunchPage lp)
+			if (Win?.GetOriginalPage("launch") is LaunchPage lp)
 			{
 				Run(() => lp.LaunchNowAsync(_inst));
 			}

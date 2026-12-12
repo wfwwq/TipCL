@@ -757,7 +757,9 @@ public sealed partial class SettingsPage : PageBase
 		Grid aiLineRow = SearchField(SearchLabel.Tr("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
 		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(SearchField(SearchLabel.Tr("接入方式", "AI provider custom OpenAI 自定义 模式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, SearchField(SearchLabel.Tr("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
-		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性", "hide minimize 隐藏 最小化 启动后"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")), SearchField(SearchLabel.Tr("启动页主页", "home page homepage 新闻"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页", "html 本地路径"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新", "auto update 检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言", "language locale english 中文 英文"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
+		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性", "hide minimize 隐藏 最小化 启动后"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")),
+			SearchField(SearchLabel.Tr("组合方案", "composition profile bundle 轻量 替换 恢复默认"), new TipCL.ExtensionUi.BundlePicker()),
+			SearchField(SearchLabel.Tr("启动页主页", "home page homepage 新闻"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页", "html 本地路径"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新", "auto update 检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言", "language locale english 中文 英文"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
 		}, "\ue7c1").Left(), I18n.L("目录、下载源、内存、隔离会再问一遍，最后一步还会指一遍容易错过的功能"))));

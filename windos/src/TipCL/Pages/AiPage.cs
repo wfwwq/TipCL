@@ -2495,8 +2495,8 @@ public sealed partial class AiPage : PageBase
 					string version = AiChatOps.InstalledVersionOf(card.FinishMessage);
 					PageBase.Run(async delegate
 					{
-						PageBase.Win?.Navigate("launch");
-						if (PageBase.Win?.GetPage("launch") is LaunchPage launchPage)
+						PageBase.Win?.OpenOriginal("launch");
+						if (PageBase.Win?.GetOriginalPage("launch") is LaunchPage launchPage)
 						{
 							await launchPage.LaunchNowAsync(instance, (version.Length > 0) ? version : null);
 						}

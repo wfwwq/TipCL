@@ -27,11 +27,16 @@ public partial class MainWindow : Window
     private bool _closed;
 
     private readonly Dictionary<string, Control> _pages = new();
+    private readonly TipCL.Presentation.DesktopPages _desktopPages;
 
     public MainWindow()
     {
         InitializeComponent();
         TipCL.Presentation.SimpleLayoutHost.Connect(this);
+        _desktopPages = new TipCL.Presentation.DesktopPages(this, () => _currentId,
+            factory => _pages.GetOrAdd(factory.Id, factory.Create),
+            id => NavigatePage(id, original: false, refresh: true),
+            id => NavigatePage(id, original: true, refresh: true), id => Navigate(id));
         // 全局快捷键（对齐 Windows MainWindow.PreviewKeyDown += OnShortcut，
         // windos/src/TipCL/MainWindow.xaml.cs:279）。挂 Tunnel 阶段 = WinForms 的 PreviewKeyDown：
         // 页面里的输入框/按钮也监听 KeyDown，冒泡阶段再抢就晚了。
@@ -402,13 +407,8 @@ public partial class MainWindow : Window
     public void PreferLaunch(string instance, string version = "")
     {
         TipCL.App.Pages.Launch.LaunchPage.Prefer(instance, version);
-        if (_currentId == "launch")
-        {
-            // 已经停在启动页:直接让页面重新拉一次数据
-            (GetPage("launch") as TipCL.App.Common.PageBase)?.ShellAttach(null);
-            return;
-        }
-        Navigate("launch");
+        if (CurrentPage is LaunchPage launch) launch.ShellAttach(null);
+        else NavigatePage("launch", original: true, refresh: true);
     }
 
     /// <summary>是否深色主题。</summary>
@@ -421,19 +421,22 @@ public partial class MainWindow : Window
         {
             return;
         }
-        Navigate("ai");
-        if (GetPage("ai") is TipCL.App.Pages.Ai.AiPage page)
+        NavigatePage("ai", original: true, refresh: true);
+        if (CurrentPage is TipCL.App.Pages.Ai.AiPage page)
         {
             page.OpenPluginChat(chatId, view);
         }
     }
 
     /// <summary>切换到指定页。</summary>
-    public void Navigate(string id, bool instant = false)
+    public void Navigate(string id, bool instant = false) =>
+        NavigatePage(id, original: false, refresh: false);
+
+    private void NavigatePage(string id, bool original, bool refresh)
     {
-        if (_closed || _currentId == id) return;
-        var page = GetPage(id);
-        if (page is null) return;
+        if (_closed || (_currentId == id && !refresh)) return;
+        var page = original ? _desktopPages.Resolve(id, true) : GetPage(id);
+        if (page is null || ReferenceEquals(page, PageHost.Content)) return;
         if (PageHost.Content is TipCL.App.Common.PageBase prev) prev.ShellDetach();
         _currentId = id;
         PageHost.Content = page;
@@ -555,25 +558,7 @@ public partial class MainWindow : Window
         TitleBarHost.SyncThemeIndicator(dark);
     }
 
-    // 页面工厂:键与 Windows `MainWindow` 的 NavDefs / 标题栏钮一致。
-    // 尚未移植的页(ai=AI 助手、account=账号)用占位;Java / 关于 在设置页内层导航里,不在此列。
-    private Control? GetPage(string id) => id switch
-    {
-        "launch" => _pages.GetOrAdd(id, () => new LaunchPage()),
-        "library" => _pages.GetOrAdd(id, () => new TipCL.App.Pages.Library.LibraryPage()),
-        // 「版本管理」= Windows NavDefs 的 "instance"(不在顶部 5 页签里,由启动页版本弹层「管理」/
-        // 版本管理相关链接内跳进入)
-        "instance" => _pages.GetOrAdd(id, () => new TipCL.App.Pages.Version.VersionManagePage()),
-        "download" => _pages.GetOrAdd(id, () => new DownloadPage()),
-        "plugins" => _pages.GetOrAdd(id, () => new Pages.Plugins.PluginsPage()),
-        "settings" => _pages.GetOrAdd(id, () => new Pages.Settings.SettingsPage()),
-        "multiplayer" => _pages.GetOrAdd(id, () => new MultiplayerPage()),
-        "ai" => _pages.GetOrAdd(id, () => new TipCL.App.Pages.Ai.AiPage()),
-        "account" => _pages.GetOrAdd(id, () => new AccountPage()),
-        // 「下载任务」在 Windows 不是顶级页,由下载/安装/目录页内跳入(Navigate("tasks"))
-        "tasks" => _pages.GetOrAdd(id, () => new TasksPage()),
-        _ => PluginPage(id),
-    };
+    private Control? GetPage(string id) => _desktopPages.Resolve(id) ?? PluginPage(id);
 
     /// <summary>插件页面(plugin:&lt;plugin&gt;:&lt;id&gt;):由 PluginUi 快照里的贡献建,插件没了返回 null。</summary>
     private Control? PluginPage(string id)

@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core;
 
@@ -144,12 +145,7 @@ public partial class BackendApi
 
 	public object get_account_rows()
 	{
-		List<object> list = new List<object>();
-		foreach (PyDict account in accounts.accounts)
-		{
-			list.Add(PyDict.Of("name", Py.Or(account["name"], ""), "type", Py.Or(account["type"], "offline"), "uuid", Py.Or(account["uuid"], ""), "api", Py.Or(account["api"], ""), "avatar", Skin.AvatarUrl(account), "body", Skin.BodyUrl(account), "active", Py.Eq(account["name"], accounts.active), "skin_file", Py.Or(account["skin_file"], ""), "skin_model", Skin.SkinModel(account)));
-		}
-		return list;
+		return accounts.StatusRows();
 	}
 
 	public object remove_account(object name)
@@ -1543,7 +1539,10 @@ public partial class BackendApi
 
 	public object search_modpacks(object query, object source, object extra = null)
 	{
-		string src = _catalog_source(source);
+		using var serviceLease = Modules.Hold(Modules.Search);
+		string requested = _catalog_source(source);
+		string src = Modules.SearchSource.SelectSource(requested, "project");
+		bool restricted = src != requested;
 		PyDict pyDict = ExtraOr(extra);
 		string q = Py.Strip(Py.S(query));
 		if (q.Length == 0)
@@ -1558,6 +1557,7 @@ public partial class BackendApi
 				object obj2 = obj[2];
 				object obj3 = obj[3];
 				bool flag = Py.Eq(obj2, 1238396L);
+				if (restricted && src != text2) continue;
 				if ((src != "all" && text2 != src && text2 == "modrinth") || (src != "all" && text2 != src && !flag))
 				{
 					continue;
@@ -1581,7 +1581,7 @@ public partial class BackendApi
 			return list;
 		}
 		DownloadManager dm = new DownloadManager(2L);
-		string key2 = Config.CurseforgeKey();
+		string key2 = src == "modrinth" && restricted ? null : Config.CurseforgeKey();
 		List<object> list2 = CatalogFiles.CategoryFacets(Py.Or(pyDict["category"], pyDict["type"], ""));
 		object obj4 = GvFilter(pyDict);
 		object gvArg = (Py.Truthy(obj4) ? obj4 : null);
@@ -1589,7 +1589,7 @@ public partial class BackendApi
 		List<object> list3;
 		try
 		{
-			list3 = Modpack.SearchModpacksChinese(dm, q, 25L, key2, gvArg, catsArg);
+			list3 = restricted ? new List<object>() : Modpack.SearchModpacksChinese(dm, q, 25L, key2, gvArg, catsArg);
 		}
 		catch (Exception)
 		{
@@ -1639,7 +1639,10 @@ public partial class BackendApi
 
 	public object search_mods(object query, object source, object extra = null)
 	{
-		string src = _catalog_source(source);
+		using var serviceLease = Modules.Hold(Modules.Search);
+		string requested = _catalog_source(source);
+		string src = Modules.SearchSource.SelectSource(requested, "project");
+		bool restricted = src != requested;
 		string q = Py.Strip(Py.S(query));
 		DownloadManager dm = new DownloadManager(2L);
 		PyDict pyDict = ExtraOr(extra);
@@ -1648,7 +1651,7 @@ public partial class BackendApi
 		object label = Py.Or(pyDict["category"], pyDict["type"], "");
 		List<object> cats = CatalogFiles.CategoryFacets(label);
 		List<object> cfCats = CatalogFiles.CfCategoryTokens(label);
-		if (q.Length > 0)
+		if (!restricted && q.Length > 0)
 		{
 			List<object> list;
 			try
@@ -1696,8 +1699,9 @@ public partial class BackendApi
 
 	private List<object> _search_content(string kind, object query, object source, object extra)
 	{
+		using var serviceLease = Modules.Hold(Modules.Search);
 		PyDict spec = Mods.CONTENT_KINDS[kind];
-		string text = Py.Lower(Py.S(source));
+		string text = Modules.SearchSource.SelectSource(Py.Lower(Py.S(source)), kind);
 		PyDict pyDict = ExtraOr(extra);
 		int num = (((text != null && text.Length == 0) || text == "全部" || text == "all" || text == "modrinth") ? 1 : 0);
 		bool flag = (byte)num != 0;
@@ -3160,6 +3164,7 @@ public partial class BackendApi
 
 	private object _launch_game_impl(TaskContext ctx, object instance, object version, object account, object username, object memory_mb, object width, object height, object java, object extra_game_args, object force)
 	{
+		using var serviceLease = Modules.Hold(Modules.Launch);
 		Action<string> action = delegate(string t)
 		{
 			ctx.Log(t);
@@ -3184,14 +3189,7 @@ public partial class BackendApi
 		}
 		PyDict pyDict = Preflight.CheckLaunch(_instance(instance), text, Py.Int(Py.Or(memory_mb, 0L)), text2);
 		List<PyDict> list = Py.ListOr(Py.Or(pyDict.Get("items"), new List<object>())).Cast<PyDict>().ToList();
-		foreach (PyDict item in list)
-		{
-			object obj = item.Get("level");
-			if (Py.Eq(obj, "error") || Py.Eq(obj, "warn"))
-			{
-				action("[预检:" + Py.Str(obj) + "] " + Py.Str(item.Get("title")) + ": " + Py.Str(item.Get("detail")));
-			}
-		}
+		foreach (string notice in Modules.LaunchView.Notices(list)) action(notice);
 		if (!Py.Truthy(pyDict.Get("ok", true)))
 		{
 			List<PyDict> list2 = list.Where((PyDict it) => Py.Eq(it.Get("level"), "error")).ToList();

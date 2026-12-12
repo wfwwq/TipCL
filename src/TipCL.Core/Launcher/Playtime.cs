@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -115,59 +116,7 @@ public static class Playtime
 		return obj;
 	}
 
-	public static string FormatDuration(object seconds)
-	{
-		if (seconds is double num)
-		{
-			if (num < 0.0)
-			{
-				num = 0.0;
-			}
-			double num2 = Math.Floor(num / 3600.0);
-			double num3 = Math.Floor(PyMod(num, 3600.0) / 60.0);
-			double d = PyMod(num, 60.0);
-			if (num2 > 0.0)
-			{
-				return Py.FloatRepr(num2) + " 小时 " + Py.FloatRepr(num3) + " 分钟";
-			}
-			if (num3 > 0.0)
-			{
-				return Py.FloatRepr(num3) + " 分钟 " + Py.FloatRepr(d) + " 秒";
-			}
-			return Py.FloatRepr(d) + " 秒";
-		}
-		if (!(seconds is long) && !(seconds is bool))
-		{
-			throw new TypeError("'<' not supported between instances of '" + Py.TypeName(seconds) + "' and 'int'");
-		}
-		long num4 = ((seconds is bool flag) ? (flag ? 1 : 0) : ((long)seconds));
-		if (num4 < 0)
-		{
-			num4 = 0L;
-		}
-		long num5 = num4 / 3600;
-		long num6 = num4 % 3600 / 60;
-		long num7 = num4 % 60;
-		if (num5 > 0)
-		{
-			return num5 + " 小时 " + num6 + " 分钟";
-		}
-		if (num6 > 0)
-		{
-			return num6 + " 分钟 " + num7 + " 秒";
-		}
-		return num7 + " 秒";
-	}
-
-	private static double PyMod(double a, double b)
-	{
-		double num = a % b;
-		if (num != 0.0 && num < 0.0 != b < 0.0)
-		{
-			num += b;
-		}
-		return num;
-	}
+	public static string FormatDuration(object seconds) => Modules.Duration.Format(seconds);
 
 	public static void ClearPlaytime(object instance_name, object version_id)
 	{

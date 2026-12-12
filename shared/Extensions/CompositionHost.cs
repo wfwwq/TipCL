@@ -1,0 +1,397 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+
+namespace TipCL.Core.Plugins;
+
+/// <summary>
+/// Per-process registry shared by Avalonia and WPF. A select is a choice among
+/// typed contributions, never a way to load code, acquire a grant or run a plugin.
+/// Changes are serialized. Changed runs on the caller thread after publication.
+/// UI owners must marshal to their dispatcher and re-read the current selection.
+/// </summary>
+public sealed class CompositionHost
+{
+    private static readonly Lazy<CompositionHost> Shared = new Lazy<CompositionHost>(() =>
+        new CompositionHost(Path.Combine(new PluginDirs().Home, "composition.json"),
+            Environment.GetEnvironmentVariable("TIPCL_SAFE_MODE") == "1"));
+
+    private static readonly AsyncLocal<CompositionHost?> TestHost = new AsyncLocal<CompositionHost?>();
+    public static CompositionHost Current => TestHost.Value ?? Shared.Value;
+
+    internal static IDisposable UseForTests(CompositionHost host)
+    {
+        var previous = TestHost.Value;
+        TestHost.Value = host ?? throw new ArgumentNullException(nameof(host));
+        return new Token(host._gate, () => TestHost.Value = previous);
+    }
+    private readonly object _gate = new object();
+    private readonly string? _path;
+    private string? _source;
+    private CompositionProfile _profile = new CompositionProfile();
+    private List<CompositionOffer> _offers = new List<CompositionOffer>();
+    private CompositionGraph _graph = new CompositionGraph();
+    private readonly Dictionary<string, int> _busy = new Dictionary<string, int>(StringComparer.Ordinal);
+    private readonly List<Binding> _bindings = new List<Binding>();
+    private bool _changing;
+    private long _generation;
+    private string? _error;
+
+    public bool SafeMode { get; }
+    public bool HasProfile { get { lock (_gate) return _source != null || (_path != null && File.Exists(_path)); } }
+    public string? LastError { get { lock (_gate) return _error; } }
+    public long Generation { get { lock (_gate) return _generation; } }
+    public IReadOnlyList<string> Pending { get { lock (_gate) return _graph.Pending; } }
+    public event Action<string>? Changed;
+
+    public CompositionHost(string? profilePath = null, bool safeMode = false)
+    {
+        _path = profilePath == null ? null : Path.GetFullPath(profilePath);
+        SafeMode = safeMode;
+        if (_path == null || safeMode) return;
+        try
+        {
+            _source = CompositionProfile.Read(_path);
+            if (_source != null) _profile = CompositionProfile.Parse(_source);
+            // Real providers arrive during app startup. Retain unresolved choices
+            // without creating files or disabling unrelated default capabilities.
+            _graph = CompositionGraph.Plan(_offers, _profile, strict: false);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+            ex is InvalidDataException || ex is JsonException || ex is ArgumentException || ex is InvalidOperationException)
+        {
+            _profile = new CompositionProfile();
+            SafeMode = true;
+            _error = "Invalid or unreadable composition profile. Defaults are active; file left unchanged.";
+        }
+    }
+
+    public IReadOnlyList<CompositionEntry> Describe()
+    {
+        lock (_gate)
+            return _offers.OrderBy(o => o.Capability, StringComparer.Ordinal).ThenBy(o => o.Provider, StringComparer.Ordinal)
+                .Select(o => new CompositionEntry(o, Active(o.Capability) == o)).ToArray();
+    }
+
+    private CompositionOffer? Active(string key) => _graph.Active.TryGetValue(key, out var item) ? item : null;
+    public string? Provider(string capability) { lock (_gate) return Active(capability)?.Provider; }
+    public string? Version(string capability) { lock (_gate) return Active(capability)?.Version; }
+    public T? Resolve<T>(string capability) where T : class
+    {
+        lock (_gate)
+        {
+            var item = Active(capability);
+            return item?.Contract == typeof(T) ? (T)item.Value : null;
+        }
+    }
+
+    public string ExportJson() { lock (_gate) return _profile.Export(); }
+
+    private void EnsureWritable()
+    {
+        if (SafeMode) throw new InvalidOperationException("Composition safe mode is read-only.");
+    }
+
+    public void ApplyJson(string json)
+    {
+        lock (_gate)
+        {
+            EnsureWritable();
+            Commit(_offers, CompositionProfile.Parse(json), strict: true, save: true);
+        }
+    }
+
+    public void Reload()
+    {
+        lock (_gate)
+        {
+            EnsureWritable();
+            if (_path == null) return;
+            string? source = CompositionProfile.Read(_path);
+            Commit(_offers, source == null ? new CompositionProfile() : CompositionProfile.Parse(source),
+                strict: true, reload: true, source: source);
+        }
+    }
+
+    public void Select(string capability, string? provider)
+    {
+        lock (_gate)
+        {
+            EnsureWritable();
+            if (!_offers.Any(o => o.IsDefault && o.Capability == capability))
+                throw new InvalidOperationException("Unknown capability.");
+            Commit(_offers, _profile.With(capability, provider), save: true, target: capability);
+        }
+    }
+
+    // Registration is deliberately assembly-internal. Community documents pass
+    // through the host's audited, non-executable adapter bridge, not this API.
+    internal IDisposable RegisterDefault<T>(string capability, string provider, T implementation,
+        string version = "1.0.0", string[]? requires = null) where T : class =>
+        Add(new CompositionOffer(capability, provider, typeof(T), implementation, version, requires, true, false));
+
+    internal IDisposable Register<T>(string capability, string provider, T implementation,
+        string version = "1.0.0", string[]? requires = null) where T : class =>
+        Add(new CompositionOffer(capability, provider, typeof(T), implementation, version, requires, false, false));
+
+    private static CompositionOffer Adapter<T>(string capability, string provider, T implementation,
+        string version, string[] requires, string[] grants) where T : class
+    {
+        bool dataOnly = capability switch
+        {
+            "page.launch" or "page.library" or "page.instance" or "page.ai" or "page.multiplayer" or
+            "page.tasks" or "page.download" or "slot.launch.news" or "slot.download.sources" =>
+                typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
+            "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
+            "service.download.search" => typeof(T) == typeof(IDownloadSearchPolicy) &&
+                implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
+            _ => false
+        };
+        if (!dataOnly || grants == null || !grants.Contains(capability, StringComparer.Ordinal))
+            throw new UnauthorizedAccessException("The requested composition contribution is not approved.");
+        return new CompositionOffer(capability, provider, typeof(T), implementation, version, requires, false, true);
+    }
+
+    internal void ValidateAdapter<T>(string capability, string provider, T implementation, string version,
+        string[] requires, string[] grants) where T : class
+    {
+        ValidateAdapters(provider, set => set.Add(capability, implementation, version, requires, grants));
+    }
+
+    internal IDisposable RegisterAdapter<T>(string capability, string provider, T implementation,
+        string version, string[] requires, string[] grants) where T : class =>
+        Add(Adapter(capability, provider, implementation, version, requires, grants));
+
+    // One owner per reviewed receipt. A renewed receipt cannot remove a neighbour's
+    // offerings or inject capabilities under a different provider identity.
+    internal sealed class AdapterSet
+    {
+        private readonly string _provider;
+        private readonly List<CompositionOffer> _items = new List<CompositionOffer>();
+
+        internal AdapterSet(string provider)
+        {
+            if (!CompositionProfile.Id(provider).StartsWith("community.", StringComparison.Ordinal))
+                throw new InvalidOperationException("Only an approved adapter owner can be replaced.");
+            _provider = provider;
+        }
+
+        internal void Add<T>(string capability, T implementation, string version,
+            string[] requires, string[] grants) where T : class
+        {
+            if (_items.Any(x => x.Capability == capability))
+                throw new InvalidOperationException("Duplicate contribution in an adapter set.");
+            _items.Add(Adapter(capability, _provider, implementation, version, requires, grants));
+        }
+
+        internal static CompositionOffer[] Read(string provider, Action<AdapterSet> configure)
+        {
+            var set = new AdapterSet(provider);
+            configure(set);
+            if (set._items.Count == 0) throw new InvalidOperationException("An adapter set cannot be empty.");
+            return set._items.ToArray();
+        }
+    }
+
+    private List<CompositionOffer> PlanAdapters(string provider, CompositionOffer[] additions)
+    {
+        var items = _offers.Where(o => !o.IsAdapter || o.Provider != provider).ToList();
+        foreach (var offer in additions)
+        {
+            ValidateOffer(items, offer);
+            items.Add(offer);
+        }
+        CompositionGraph.ValidateAdapters(items, _profile, additions);
+        return items;
+    }
+
+    internal void ValidateAdapters(string provider, Action<AdapterSet> configure)
+    {
+        var additions = AdapterSet.Read(provider, configure);
+        lock (_gate) PlanAdapters(provider, additions);
+    }
+
+    internal IDisposable ReplaceAdapters(string provider, Action<AdapterSet> configure)
+    {
+        var additions = AdapterSet.Read(provider, configure);
+        lock (_gate)
+        {
+            Commit(PlanAdapters(provider, additions), _profile);
+            // Compare registration identity rather than strings: a late Dispose
+            // from an old Node generation must not remove the new generation.
+            return new Token(_gate, () =>
+            {
+                var remaining = _offers.Where(o => !additions.Contains(o)).ToList();
+                if (remaining.Count != _offers.Count) Commit(remaining, _profile, revoke: true);
+            });
+        }
+    }
+
+    internal bool IsBusy(string capability) { lock (_gate) return _busy.ContainsKey(capability); }
+
+    private static void ValidateOffer(List<CompositionOffer> items, CompositionOffer candidate)
+    {
+        if (items.Count >= 512) throw new InvalidOperationException("Too many composition registrations.");
+        foreach (var other in items.Where(o => o.Capability == candidate.Capability))
+        {
+            if (other.Contract != candidate.Contract)
+                throw new InvalidOperationException("Incompatible capability contract: " + candidate.Capability);
+            if (other.Provider == candidate.Provider || (other.IsDefault && candidate.IsDefault))
+                throw new InvalidOperationException("Duplicate provider or default: " + candidate.Capability);
+        }
+    }
+
+    private IDisposable Add(CompositionOffer offer)
+    {
+        lock (_gate)
+        {
+            ValidateOffer(_offers, offer);
+            var next = new List<CompositionOffer>(_offers) { offer };
+            if (offer.IsAdapter) CompositionGraph.ValidateAdapters(next, _profile, new[] { offer });
+            Commit(next, _profile);
+            return new Token(_gate, () =>
+            {
+                var remaining = new List<CompositionOffer>(_offers);
+                if (remaining.Remove(offer)) Commit(remaining, _profile, revoke: true);
+            });
+        }
+    }
+
+    /// <summary>Protect a long operation from a profile switch. Revocation
+    /// always removes a provider from new lookups; existing data stays valid.</summary>
+    public IDisposable Acquire(string capability)
+    {
+        lock (_gate)
+        {
+            if (Active(capability) == null) return new Token(_gate, () => { });
+            _busy.TryGetValue(capability, out int count);
+            _busy[capability] = checked(count + 1);
+            return new Token(_gate, () =>
+            {
+                if (--_busy[capability] == 0) _busy.Remove(capability);
+            });
+        }
+    }
+
+    private sealed class Token : IDisposable
+    {
+        private readonly object _gate;
+        private Action? _remove;
+        internal Token(object gate, Action remove) { _gate = gate; _remove = remove; }
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                _remove?.Invoke();
+                _remove = null;
+            }
+        }
+    }
+
+    private sealed class Binding
+    {
+        internal readonly string Capability;
+        internal readonly Func<CompositionOffer, IDisposable> Mount;
+        internal IDisposable? Effect;
+        internal Binding(string key, Func<CompositionOffer, IDisposable> mount) { Capability = key; Mount = mount; }
+    }
+
+    // Reversible, trusted subscriptions. Prepare the replacement before retiring
+    // the old effect. No provider source or plugin-supplied callback runs here.
+    internal IDisposable Bind<T>(string capability, Func<T, IDisposable> mount) where T : class
+    {
+        var binding = new Binding(CompositionProfile.Id(capability), o => o.Contract == typeof(T)
+            ? mount((T)o.Value) ?? throw new InvalidOperationException("A binding must return a disposer.")
+            : throw new InvalidOperationException("Binding contract mismatch."));
+        lock (_gate)
+        {
+            if (_changing) throw new InvalidOperationException("Composition transaction in progress.");
+            _changing = true;
+            try
+            {
+                var live = Active(capability);
+                if (live != null) binding.Effect = binding.Mount(live);
+                _bindings.Add(binding);
+            }
+            finally { _changing = false; }
+            return new Token(_gate, () =>
+            {
+                if (_changing) throw new InvalidOperationException("Composition transaction in progress.");
+                if (_bindings.Remove(binding)) Retire(binding.Effect);
+            });
+        }
+    }
+
+    private void Retire(IDisposable? effect)
+    {
+        try { effect?.Dispose(); }
+        catch (Exception) { _error = "A composition effect failed to detach."; }
+    }
+
+    private void Commit(List<CompositionOffer> items, CompositionProfile profile, bool strict = false,
+        bool save = false, bool reload = false, string? source = null, bool revoke = false, string? target = null)
+    {
+        if (_changing) throw new InvalidOperationException("Composition transaction in progress.");
+        var next = CompositionGraph.Plan(items, profile, strict);
+        if (target != null && (next.Pending.Contains(target) || next.Pending.Except(_graph.Pending).Any()))
+            throw new InvalidOperationException("Unavailable provider or incompatible dependencies: " + target);
+        var changed = next.ChangesFrom(_graph);
+        if (!revoke && changed.Any(_busy.ContainsKey))
+            throw new InvalidOperationException("An affected composition service is busy.");
+        var removed = _graph.Order.AsEnumerable().Reverse().Where(changed.Contains).ToList();
+        var added = next.Order.Where(changed.Contains).ToList();
+        var staged = new List<KeyValuePair<Binding, IDisposable>>();
+        _changing = true;
+        try
+        {
+            try
+            {
+                foreach (var key in added)
+                    foreach (var binding in _bindings.Where(b => b.Capability == key))
+                    {
+                        try { staged.Add(new KeyValuePair<Binding, IDisposable>(binding, binding.Mount(next.Active[key]))); }
+                        catch (Exception) when (revoke)
+                        {
+                            // An extension losing approval can never survive a failed UI rebind.
+                            _error = "Failed to mount a fallback composition effect.";
+                        }
+                    }
+                if (save)
+                {
+                    string json = profile.Export();
+                    source = _path == null ? json : CompositionProfile.Save(_path, _source, json);
+                }
+            }
+            catch
+            {
+                for (int i = staged.Count - 1; i >= 0; --i) Retire(staged[i].Value);
+                throw;
+            }
+
+            _offers = items;
+            _profile = profile;
+            _graph = next;
+            if (save || reload) { _source = source; _error = null; }
+            ++_generation;
+            foreach (var key in removed)
+                foreach (var binding in _bindings.AsEnumerable().Reverse().Where(b => b.Capability == key))
+                {
+                    Retire(binding.Effect);
+                    binding.Effect = null;
+                }
+            foreach (var pair in staged) pair.Key.Effect = pair.Value;
+            // Observer failures are diagnostics, not rollback after durable commit.
+            var listeners = Changed?.GetInvocationList();
+            if (listeners != null)
+                foreach (var key in removed.Where(k => !next.Active.ContainsKey(k)).Concat(added))
+                    foreach (Action<string> listener in listeners)
+                        try { listener(key); }
+                        catch (Exception) { _error = "A composition observer failed to refresh."; }
+        }
+        finally { _changing = false; }
+    }
+}

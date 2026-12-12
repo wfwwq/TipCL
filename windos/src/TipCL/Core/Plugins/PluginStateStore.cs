@@ -18,7 +18,13 @@ public sealed class PluginRecord
 	// Both launchers can use the same TIPCL_HOME. Preserve Avalonia's signed-off
 	// installation metadata on round trips. Its review cannot authorize the other host.
 	private readonly PyDict _review = new PyDict();
-	internal bool ManagedElsewhere => Py.Truthy(_review.Get("managed")) ||
+	internal string ViewReceipt
+    {
+        get => Source == "wpf-view" ? Py.S(_review.Get("manifestHash")) : "";
+        set => _review["manifestHash"] = value;
+    }
+
+    internal bool ManagedElsewhere => Py.Truthy(_review.Get("managed")) ||
 		Py.Truthy(_review.Get("requiresConsent")) || Py.S(_review.Get("contentHash")).Length > 0 ||
 		Py.S(_review.Get("hostMode")) == "isolated";
 

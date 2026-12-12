@@ -42,6 +42,7 @@ public partial class App : Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            TipCL.Presentation.DesktopPages.EnsureDefaults();
             TipCL.App.Pages.Layout.LayoutFx.Wire(); // M2-B4：布局 JSON 导出/导入与 Toast 接线
             // R32-LW:注入 v1 投影实现(对齐 windos App.xaml.cs:97 LayoutStoreV2.V1Bridge = new PagesLayoutV1Bridge())。
             // 必须在建窗口之前装配:v2 首次加载/迁移时就要能读旧的 ui_page_layouts.json,并把 v2 写回 v1。
@@ -82,7 +83,8 @@ public partial class App : Application
             }
             desktop.Exit += (_, _) =>
             {
-                TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); // 收起扩展宿主,别留 node 孤儿进程
+                try { TipCL.App.Common.Plugins.PluginRuntime.Shutdown(); }
+                finally { TipCL.Presentation.DesktopPages.Shutdown(); }
             };
         }
 

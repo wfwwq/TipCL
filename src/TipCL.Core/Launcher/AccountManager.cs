@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TipCL.Core.Platform;
+using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
@@ -31,6 +32,20 @@ public class AccountManager
 	public AccountManager()
 	{
 		Load();
+	}
+
+	internal List<object> StatusRows()
+	{
+		var projection = Modules.Identity;
+		var rows = new List<object>();
+		foreach (object item in accounts)
+		{
+			var account = Py.D(item);
+			rows.Add(projection.Row(account.Get("name"), account.Get("type"), account.Get("uuid"),
+				account.Get("api"), Skin.AvatarUrl(account), Skin.BodyUrl(account), account.Get("skin_file"),
+				Skin.SkinModel(account), Py.Eq(account.Get("name"), active)));
+		}
+		return rows;
 	}
 
 	public void Load()
