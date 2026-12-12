@@ -1,0 +1,82 @@
+name: Refresh 479231063 attachments (one reviewed activation)
+on:
+  push:
+    branches: [maintenance/v1.4.0-refresh]
+    paths:
+      - .github/releases/v1.4.0-refresh.approved.json
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tipcl-v140-479231063
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    if: github.repository == 'wfwwq/TipCL' && github.ref == 'refs/heads/maintenance/v1.4.0-refresh' && github.event_name == 'push' && github.actor_id == '336064844' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      candidate: ${{ steps.snapshot.outputs.artifact }}
+      backup: ${{ steps.backup.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify only locally simulated faults; no release writes
+        run: |
+          python3 -I -B tools/test-refresh140.py
+          python3 -I -B tools/test-refresh140-swap.py
+      - name: Check reviewed marker and download exactly 32 original public files
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B tools/refresh140-swap.py snapshot
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: backup
+        with:
+          name: v140-rollback-479231063-${{ github.run_id }}
+          path: dist/swap/original/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Record immutable backup reference
+        env:
+          ASSET_ID: ${{ steps.backup.outputs.artifact-id }}
+          SHA256: ${{ steps.backup.outputs.artifact-digest }}
+        run: |
+          test -n "$ASSET_ID" && test -n "$SHA256" || exit 1
+          echo "Rollback artifact $ASSET_ID | ZIP SHA-256 $SHA256" >> "$GITHUB_STEP_SUMMARY"
+
+  replace:
+    needs: snapshot
+    if: github.repository == 'wfwwq/TipCL' && github.ref == 'refs/heads/maintenance/v1.4.0-refresh' && needs.snapshot.outputs.backup && needs.snapshot.outputs.candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ needs.snapshot.outputs.backup }}
+          merge-multiple: true
+          path: dist/swap/original
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ needs.snapshot.outputs.candidate }}
+          merge-multiple: true
+          run-id: 48955731049
+          github-token: ${{ github.token }}
+          path: dist/swap/new
+      - name: Reverify both byte sets before the first release mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B tools/refresh140-swap.py apply
