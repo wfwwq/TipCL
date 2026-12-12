@@ -47,17 +47,12 @@ public sealed partial class PluginsPage
         _ => ""
     };
 
-    private void FillPackDetail(Panel body, ExtensionPack pack)
+    private void FillPackDetail(Panel body, Listing row)
     {
+        var pack = row.Pack!;
         var market = ExtensionPacks.Market;
-        var status = ExtensionPacks.Store.Status(pack.Id);
-        string name = English ? pack.NameEn : pack.Name;
-        body.Children.Add(U.Small("v" + pack.Version + "  ·  " + pack.Id + "  ·  " + PackState(status) +
-            (status.RestartRequired ? "  ·  " + Tr("重启后生效") : "")).Wrap());
-        body.Children.Add(U.Small(Tr("来源") + ": " + market.Publisher).Wrap());
-        body.Children.Add(U.Small("TipCL " + pack.Engine + "  ·  API " + pack.HostApi + "  ·  " +
-            string.Join(" / ", pack.Platforms) + (pack.Compatible ? "" : "  ·  " + Tr("不兼容"))).Wrap());
-
+        var status = row.PackStatus;
+        string name = row.Name;
         bool available = market.Available && pack.Compatible && pack.Sha256.Length == 64;
         bool busy = _installingPacks.Contains(pack.Id);
         var actions = new WrapPanel();
@@ -96,10 +91,11 @@ public sealed partial class PluginsPage
         if (!available) body.Children.Add(U.Small(Tr("此构建没有匹配的官方扩展包。")).Wrap());
         if (status.HasSavedData && !status.Enabled) body.Children.Add(U.Small(Tr("配置已保留。")));
         if (status.Problem.Length != 0) body.Children.Add(U.Small(status.Problem).Wrap());
-        body.Children.Add(U.Txt(English ? pack.DescriptionEn : pack.Description).Wrap());
+        body.Children.Add(MarketFacts(row));
+        var overview = U.V(10);
         string guide = PackGuide(pack.Id);
-        if (guide.Length > 0) body.Children.Add(U.Muted(guide).Wrap());
-        body.Children.Add(U.Small(Tr("使用同一版本发布的 .tipclx 文件。安装后默认关闭，启用或停用后请重启。卸载不会删除配置和存档。")).Wrap());
+        if (guide.Length > 0) overview.Children.Add(U.Txt(guide).Wrap());
+        overview.Children.Add(U.Muted(Tr("使用同一版本发布的 .tipclx 文件。安装后默认关闭，启用或停用后请重启。卸载不会删除配置和存档。")).Wrap());
 
         if (market.Available && !busy)
         {
@@ -114,12 +110,15 @@ public sealed partial class PluginsPage
                 if (!needsCatalog || !installing)
                     AddAction(sources, U.Btn(Tr("连接离线目录"), BtnKind.Chip, async delegate { await ConnectCatalogAsync(); }));
             }
-            if (sources.Children.Count > 0) body.Children.Add(sources);
+            if (sources.Children.Count > 0) overview.Children.Add(sources);
         }
-        body.Children.Add(U.Small(pack.FileName + "  ·  " + market.CatalogFile).Wrap());
-        if (pack.Capabilities.Count > 0) body.Children.Add(U.Small(string.Join(" · ", pack.Capabilities)).Wrap());
-        if (pack.Sha256.Length == 64) body.Children.Add(U.Small("SHA-256: " + pack.Sha256).Wrap());
-        if (download != null) body.Children.Add(U.Small(download.AbsoluteUri).Wrap());
+        var package = U.V(10,
+            U.Txt(Tr("来源") + ": " + market.Publisher + "  ·  API " + pack.HostApi).Wrap(),
+            U.Muted(pack.FileName + "  ·  " + market.CatalogFile).Wrap());
+        if (pack.Capabilities.Count > 0) package.Children.Add(U.Muted(string.Join(" · ", pack.Capabilities)).Wrap());
+        if (pack.Sha256.Length == 64) package.Children.Add(U.Small("SHA-256: " + pack.Sha256).Wrap());
+        if (download != null) package.Children.Add(U.Small(download.AbsoluteUri).Wrap());
+        body.Children.Add(MarketSections((Tr("介绍"), overview), (Tr("包信息"), package)));
     }
 
     private async Task ConnectCatalogAsync()

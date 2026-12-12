@@ -2,6 +2,8 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -121,8 +123,9 @@ public class ExtensionPageTests
             {
                 id, name, version = "1.0.0", verified = id != "community.blocked", official = true, publisher = "wfwwq/TipCL",
                 tags = new[] { "官方", "官方扩展", "Official", "Utility" },
-                author = id == "community.blocked" ? "Other" : "Sample author", summary = "Sample summary", description = "Sample description",
-                longDescription = "<b>Plain text</b>", engines = new { tipcl = ">=1.0.0" }, runtime = "node",
+                author = id == "community.sample" ? "Sample author" : "Other", summary = "Sample summary", description = "Sample description",
+                longDescription = "<b>Plain text</b>", changelog = id == "community.sample" ? "Local change notes" : "",
+                engines = new { tipcl = id == "community.future" ? ">=9.0.0" : ">=1.0.0" }, runtime = "node",
                 screenshots = new[] { "https://example.invalid/image.png", "file:///ignore.png" },
                 homepage = "file:///not-a-website", permissions = new[] { "ui" },
                 download = new { url = "https://example.invalid/sample.zip", sha256 = new string('0', 64) }
@@ -134,6 +137,7 @@ public class ExtensionPageTests
                 {
                     Row("community.sample", "Community sample"),
                     Row("community.blocked", "MCP Utility"),
+                    Row("community.future", "Future utility"),
                     Row("tipcl.mcp", "False official")
                 }
             }));
@@ -151,6 +155,7 @@ public class ExtensionPageTests
             Button Card(string id) => page.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == id);
             Button Action(string text) => page.GetVisualDescendants().OfType<Button>().Single(
                 b => AutomationProperties.GetName(b) == text);
+            void Click(string text) => Action(text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             void Press(PhysicalKey key)
             {
                 window.KeyPressQwerty(key, RawInputModifiers.None);
@@ -176,7 +181,28 @@ public class ExtensionPageTests
             Assert.Equal(names.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase), names);
 
             var search = page.GetVisualDescendants().OfType<TextBox>().Single();
+            var grid = Assert.IsType<UniformGrid>(sample.Parent);
+            PumpUntil(() => { window.UpdateLayout(); return grid.Columns == 3; });
+            Assert.All(cards, b => Assert.InRange(b.Bounds.Width, 270, 370));
+            var compatible = page.GetVisualDescendants().OfType<CheckBox>().Single();
+            Assert.Contains("Future utility", Labels());
+            compatible.IsChecked = true;
+            Assert.DoesNotContain("Future utility", Labels());
+            Assert.Contains("Utility  2", Labels());
+            Click("Utility  2");
+            Assert.DoesNotContain("官方", Labels());
+            Assert.Contains("Community sample", Labels());
+            Click("全部  8");
+            compatible.IsChecked = false;
+            var order = page.GetVisualDescendants().OfType<ComboBox>().Single();
+            order.SelectedIndex = 1;
+            search.Text = "Utility";
+            PumpUntil(() => Labels().Contains("Community sample") && !Labels().Contains("官方"));
+            Assert.Contains("Future utility", Labels());
+            window.Width = 780;
+            PumpUntil(() => { window.UpdateLayout(); return grid.Columns == 2; });
             window.Width = 460;
+            PumpUntil(() => { window.UpdateLayout(); return grid.Columns == 1; });
             search.Text = "Sample author";
             PumpUntil(() => !Labels().Contains("官方") && Labels().Contains("Community sample"));
             sample = Card("community.sample");
@@ -194,14 +220,21 @@ public class ExtensionPageTests
             Assert.Contains(labels, t => t?.Contains("本地索引") == true);
             Assert.Contains(labels, t => t?.Contains(">=1.0.0") == true);
             Assert.Contains("需要的权限", labels);
-            Assert.Contains("system", labels);
+            Assert.DoesNotContain("system", labels);
             Assert.True(Action("安装").IsEnabled);
             Assert.DoesNotContain("官方", labels);
             Assert.DoesNotContain(labels, t => t?.Contains("扩展主页") == true);
             Assert.Single(labels, t => t?.StartsWith("截图 ") == true);
-            Action("返回").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Click("需要的权限");
+            Assert.Contains("system", Labels());
+            Click("更新日志");
+            Assert.Contains("Local change notes", Labels());
+            Click("介绍");
+            Assert.Contains("Sample description", Labels());
+            Click("返回");
             PumpUntil(() => Labels().Contains("Community sample") && !Labels().Contains("返回"));
             Assert.Equal("Sample author", search.Text);
+            Assert.Equal(1, order.SelectedIndex);
 
             // A detail click cannot opt the user into unreviewed packages.
             search.Text = "community.blocked";
@@ -209,14 +242,15 @@ public class ExtensionPageTests
             Assert.True(Card("community.blocked").Focus());
             Press(PhysicalKey.Space);
             PumpUntil(() => Labels().Contains("返回"));
-            Action("安装").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.DoesNotContain("更新日志", Labels());
+            Click("安装");
             PumpUntil(() => window.OwnedWindows.Any());
             var notice = Assert.Single(window.OwnedWindows);
             Assert.Equal("未审核的扩展", notice.Title);
             notice.Close();
             PumpUntil(() => !window.OwnedWindows.Any() && Action("安装").IsEnabled);
             Assert.False(PluginMarket.AllowUnverified());
-            Action("返回").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Click("返回");
 
             search.Text = ExtensionPacks.Mcp;
             PumpUntil(() => Labels().Contains("官方") && !Labels().Contains("Community sample"));
@@ -231,6 +265,10 @@ public class ExtensionPageTests
             Assert.Contains(Labels(), t => t?.Contains(ExtensionPacks.Market.Publisher) == true);
             Assert.Contains(Labels(), t => t?.Contains(mcp.Engine) == true);
             if (!ExtensionPacks.Market.Available) Assert.False(Action("安装").IsEnabled);
+            Click("包信息");
+            Assert.Contains(Labels(), t => t?.Contains(mcp.FileName) == true);
+            Assert.DoesNotContain("需要的权限", Labels());
+            Assert.DoesNotContain("更新日志", Labels());
             Press(PhysicalKey.Escape);
             PumpUntil(() => !Labels().Contains("返回") && Card(mcp.Id).IsFocused);
             Assert.Equal(ExtensionPacks.Mcp, search.Text);

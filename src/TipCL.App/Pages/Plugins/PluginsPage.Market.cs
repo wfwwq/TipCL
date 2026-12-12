@@ -30,7 +30,7 @@ public sealed partial class PluginsPage
 
     private void BuildMarketChrome()
     {
-        _search = U.Input(I18nCore.Tr("搜索扩展名称、作者或简介"));
+        _search = U.Input(I18nCore.Tr("搜索扩展、作者、标签或 ID"));
         _search.TextChanged += delegate { RenderMarket(); };
         var sources = U.Btn(I18nCore.Tr("市场地址"), BtnKind.Chip, async delegate
         {
@@ -77,7 +77,6 @@ public sealed partial class PluginsPage
         // Background update-badge refreshes must not touch Avalonia controls.
         if (Dispatcher.UIThread.CheckAccess())
         {
-            RenderTags();
             RenderMarket();
         }
         List<MarketItem> items = new List<MarketItem>();
@@ -123,7 +122,6 @@ public sealed partial class PluginsPage
                 _marketLoaded = true;
                 _market.Clear();
                 _entries.Clear();
-                RenderTags();
                 RenderMarket();
                 _marketInfo.Text = I18nCore.Tr("扩展市场打不开");
                 ToolTip.SetTip(_marketInfo, ex.Message);
@@ -138,7 +136,6 @@ public sealed partial class PluginsPage
             foreach (var kv in entries) _entries[kv.Key] = kv.Value;
             _marketInfo.Text = errors.Count > 0 ? string.Format(I18nCore.Tr("{0} 个市场地址读取失败"), errors.Count) : "";
             ToolTip.SetTip(_marketInfo, errors.Count > 0 ? string.Join("\n", errors) : null);
-            RenderTags();
             RenderMarket();
         });
     }

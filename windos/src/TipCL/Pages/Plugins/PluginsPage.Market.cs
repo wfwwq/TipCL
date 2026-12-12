@@ -34,7 +34,7 @@ public sealed partial class PluginsPage
 
 	private void BuildMarketChrome()
 	{
-		_search = Ui.Input(I18n.L("搜索扩展名称、作者或简介"));
+		_search = Ui.Input(I18n.L("搜索扩展、作者、标签或 ID"));
 		_search.TextChanged += delegate
 		{
 			RenderMarket();
@@ -80,7 +80,6 @@ public sealed partial class PluginsPage
 
 	private async Task LoadMarketAsync(bool refresh)
 	{
-		RenderTags();
 		RenderMarket();
 		if (!AppServices.Ready)
 		{
@@ -96,7 +95,6 @@ public sealed partial class PluginsPage
 		{
 			_marketLoaded = true;
 			_market.Clear();
-			RenderTags();
 			RenderMarket();
 			_marketInfo.Text = I18n.L("扩展市场打不开");
 			_marketInfo.ToolTip = ex.Message;
@@ -115,7 +113,6 @@ public sealed partial class PluginsPage
 		}
 		_marketInfo.Text = (errors.Count > 0) ? I18n.L("{0} 个市场地址读取失败", errors.Count) : "";
 		_marketInfo.ToolTip = (errors.Count > 0) ? string.Join("\n", errors) : null;
-		RenderTags();
 		RenderMarket();
 	}
 
