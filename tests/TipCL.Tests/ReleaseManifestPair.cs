@@ -6,12 +6,12 @@ using System.Text.RegularExpressions;
 namespace TipCL.Tests;
 
 /// <summary>
-/// Both update feeds are published together. A 1.4.0 build may temporarily retain the exact
-/// 1.3.0 release until real binaries are available. These file pins are independent of asset hashes.
+/// WPF can update from its own verified executable. Older Avalonia clients on different
+/// platforms share one feed, so they must not all be offered a Linux AppImage.
 /// </summary>
 internal readonly record struct ReleaseManifestPair(string Windows, string Linux)
 {
-    private const string WindowsFile130 = "479751a52f7e38f0824029a9dd6b736771f5b3f9c743248906a8ff8db91a2568";
+    internal const string WindowsAsset140 = "ee055d09baca528d5dededba6bea5b4ae8483b27f3df1c06a348637fef617e43";
     private const string LinuxFile130 = "35bb59ff36a89a97918088f1b1dd0d7110eb4d5b377e8f5e82e6e3e46c6c2c2d";
     internal const string WindowsAsset130 = "04b18e9ea6c5c7cdf0afceb2995399bde0b73b634c5b8961c24d887bd60852f1";
     internal const string LinuxAsset130 = "474402a0e99734fb4bb05d2faa23294999945fa8356d579f37465d59a88a1271";
@@ -29,16 +29,15 @@ internal readonly record struct ReleaseManifestPair(string Windows, string Linux
     internal bool Matches(string runtime)
     {
         if (string.IsNullOrWhiteSpace(runtime)) return false;
-        bool staging = runtime == "1.4.0" &&
-            Fingerprint(Windows) == WindowsFile130 && Fingerprint(Linux) == LinuxFile130;
-        string version = staging ? "1.3.0" : runtime;
-        string? win = ArtifactHash(Windows, version, "TipCL.exe");
-        string? linux = ArtifactHash(Linux, version, "TipCL-linux-x64.AppImage");
+        bool published140 = runtime == "1.4.0";
+        string? win = ArtifactHash(Windows, runtime, "TipCL.exe");
+        string? linux = ArtifactHash(Linux, published140 ? "1.3.0" : runtime, "TipCL-linux-x64.AppImage");
         if (win == null || linux == null || win == linux) return false;
 
-        // Changing only the version and URL is not a backfill of actual 1.4.0 binaries.
-        return version != "1.4.0" ||
-            (win is not (WindowsAsset130 or LinuxAsset130) && linux is not (WindowsAsset130 or LinuxAsset130));
+        // Check the actual WPF asset, not just a plausible digest. Keep the shared
+        // legacy feed byte-for-byte pinned, allowing only Git checkout line endings.
+        return !published140 || (win == WindowsAsset140 && linux == LinuxAsset130
+            && Fingerprint(Linux) == LinuxFile130);
     }
 
     private static string? ArtifactHash(string text, string version, string name)

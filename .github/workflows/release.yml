@@ -5,9 +5,8 @@
 #   * linux  :Linux/Avalonia 移植(AppImage + .deb),源码在仓库根;另外打印一份
 #              `update-linux.json` 需要的 sha256 片段,省得发版的人自己算
 #
-# **发版后要人工做的一件事**:把 `update-linux.json` 的 version / url / sha256 改成刚发布的这一版
-# (Windows 侧同规矩:`update.json` 的 version / url / sha256)。两份清单都留在仓库根 —— 它们是外部接口
-# (客户端按固定 URL 读取),不属于任何一个子项目。
+# 1.4.0 仅在核验公开的 TipCL.exe 后更新 WPF 的 update.json。
+# 旧版 Avalonia 在多个系统上共用 update-linux.json；不要照抄下方的 AppImage 示例到该清单。
 name: Release
 
 on:

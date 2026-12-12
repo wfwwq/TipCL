@@ -1,5 +1,4 @@
-// 仓库中的两个更新源只能一起切换。未发布的构建不能把假摘要暴露给已安装的客户端。
-// 1.4.0 发布准备阶段仅接受 1.3.0 已发布清单的固定指纹；拿到正式资产后一起回填。
+// WPF 使用已核验的 1.4.0 可执行文件；旧版 Avalonia 的多系统共用清单不可推送 AppImage。
 // R22: 64 个 0 能通过运行时格式校验，所以仓库守卫必须额外拒绝它和其他占位值。
 using System;
 using System.IO;
@@ -42,16 +41,16 @@ public class UpdaterManifestGuardTests
     }
 
     [Fact]
-    public void CommittedManifests_AreACompleteReleaseOrThePinnedPreviousPair()
+    public void CommittedManifests_MatchTheVerifiedWpfReleaseAndFrozenLegacyFeed()
     {
         string root = Path.GetDirectoryName(ManifestPath())!;
         Assert.True(Updater.ValidSha256(AllZeroSha)); // 运行时仅检查格式，不能将其等同于有效发布。
         Assert.True(ReleaseManifestPair.Read(root).Matches(AppInfo.APP_VERSION),
-            "两个清单必须同时匹配当前版本，或精确匹配 1.4.0 构建期间允许的整对 1.3.0 已发布清单");
+            "WPF 使用正式发布的 TipCL.exe；多系统共用的旧清单不得切换到新的 AppImage");
         Assert.True(Updater.ValidSha256(ReadManifest().Sha256));
     }
 
-    // 固定的历史样本：发布后工作树会换成新清单，测试仍须覆盖过渡期和 Windows CRLF 检出。
+    // 固定的历史样本：校验旧清单指纹，同时覆盖 Windows CRLF 检出。
     private const string Notes130 = "布局 v3:编辑条上移、区块改虚线框+悬停标签、新增「添加」抽屉、只留列表/网格;设置→布局分成外观/导航/页面/方案/高级五组,JSON 改在独立窗口,旧布局照读。Linux 补齐账号/存档/整合包/模组开发等 AI 工具与 MCP Server;微软账号重启后不用重登(优先密钥环,否则 600 权限文件);MCP 只收 JSON、拒绝异常 Origin/Host,Windows 外部写操作也弹确认;Linux 包附 .sha256。 2026-12-01 重新打包：含插件运行时（启动自动加载、启用前权限确认、宿主 AI/工具/钩子 API）与 macOS 预览版（arm64/x64，未签名）。";
 
     private static string Manifest(string version, string name, string digest, string notes) =>
@@ -71,48 +70,48 @@ public class UpdaterManifestGuardTests
     private static string FixtureHash(string platform) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(platform))).ToLowerInvariant();
 
-    private static ReleaseManifestPair Published => new(
-        Manifest("1.4.0", "TipCL.exe", FixtureHash("windows"), "Windows release"),
-        Manifest("1.4.0", "TipCL-linux-x64.AppImage", FixtureHash("linux"), "Linux release"));
+    private static ReleaseManifestPair Published => Previous with
+    {
+        Windows = Manifest("1.4.0", "TipCL.exe", ReleaseManifestPair.WindowsAsset140, "Windows release"),
+    };
 
     [Fact]
-    public void StagingIsPinnedToOneRuntimeAndTwoExactFiles()
+    public void WpfOnlyBackfillRequiresTheExactLegacyFeed()
     {
-        var previous = Previous;
-        Assert.True(previous.Matches("1.3.0"));
-        Assert.True(previous.Matches("1.4.0"));
-        Assert.True(new ReleaseManifestPair(previous.Windows.Replace("\n", "\r\n"),
-            previous.Linux.Replace("\n", "\r\n")).Matches("1.4.0"));
-        Assert.False(previous.Matches("1.4.1"));
-        Assert.False((previous with { Windows = previous.Windows + " " }).Matches("1.4.0"));
-        Assert.False((previous with { Linux = previous.Linux.Replace(Notes130, "edited") }).Matches("1.4.0"));
-        Assert.False((previous with { Windows = previous.Windows.Replace(ReleaseManifestPair.WindowsAsset130,
+        var published = Published;
+        Assert.True(Previous.Matches("1.3.0"));
+        Assert.False(Previous.Matches("1.4.0"));
+        Assert.True(published.Matches("1.4.0"));
+        Assert.True(new ReleaseManifestPair(published.Windows.Replace("\n", "\r\n"),
+            published.Linux.Replace("\n", "\r\n")).Matches("1.4.0"));
+        Assert.False(published.Matches("1.4.1"));
+        Assert.False(published.Matches("1.3.0"));
+        Assert.False((published with { Linux = published.Linux + " " }).Matches("1.4.0"));
+        Assert.False((published with { Linux = published.Linux.Replace(Notes130, "edited") }).Matches("1.4.0"));
+        Assert.False((published with { Linux = published.Linux.Replace(ReleaseManifestPair.LinuxAsset130,
             FixtureHash("unpublished")) }).Matches("1.4.0"));
+        Assert.False((published with { Linux = Manifest("1.4.0", "TipCL-linux-x64.AppImage",
+            FixtureHash("linux"), "Linux release") }).Matches("1.4.0"));
     }
 
     [Fact]
-    public void BackfillRequiresBothAssetsAndTheirMatchingReleaseUrls()
+    public void WpfBackfillRequiresTheVerifiedExecutableDigestAndUrl()
     {
         var published = Published;
-        Assert.True(published.Matches("1.4.0"));
-        Assert.False(published.Matches("1.3.0"));
-        Assert.False((published with { Windows = Previous.Windows }).Matches("1.4.0"));
-        Assert.False((published with { Linux = Previous.Linux }).Matches("1.4.0"));
         foreach (var invalid in new[]
         {
             published.Windows.Replace("v1.4.0/", "v1.3.0/"),
             published.Windows.Replace("github.com", "example.com"),
             published.Windows.Replace("TipCL.exe", "TipCL-linux-x64.AppImage"),
             published.Windows.Replace("Windows release", " "),
-            published.Windows.Replace(FixtureHash("windows"), ReleaseManifestPair.WindowsAsset130),
-            published.Windows.Replace(FixtureHash("windows"), FixtureHash("linux")),
-            published.Windows.Replace(FixtureHash("windows"), AllZeroSha),
-            published.Windows.Replace(FixtureHash("windows"), PlaceholderSha),
-            published.Windows.Replace(FixtureHash("windows"), new string('a', 64)),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, ReleaseManifestPair.WindowsAsset130),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, ReleaseManifestPair.LinuxAsset130),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, FixtureHash("unpublished")),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, AllZeroSha),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, PlaceholderSha),
+            published.Windows.Replace(ReleaseManifestPair.WindowsAsset140, new string('a', 64)),
         })
             Assert.False((published with { Windows = invalid }).Matches("1.4.0"));
-        Assert.False((published with { Linux = published.Linux.Replace(FixtureHash("linux"),
-            ReleaseManifestPair.LinuxAsset130) }).Matches("1.4.0"));
     }
 
     // 版本相同或正在准备下一版本时，已发布清单均不得被误报为可升级版本。

@@ -1,6 +1,6 @@
 {
-  "version": "1.3.0",
-  "notes": "布局 v3:编辑条上移、区块改虚线框+悬停标签、新增「添加」抽屉、只留列表/网格;设置→布局分成外观/导航/页面/方案/高级五组,JSON 改在独立窗口,旧布局照读。Linux 补齐账号/存档/整合包/模组开发等 AI 工具与 MCP Server;微软账号重启后不用重登(优先密钥环,否则 600 权限文件);MCP 只收 JSON、拒绝异常 Origin/Host,Windows 外部写操作也弹确认;Linux 包附 .sha256。 2026-12-01 重新打包：含插件运行时（启动自动加载、启用前权限确认、宿主 AI/工具/钩子 API）与 macOS 预览版（arm64/x64，未签名）。",
-  "url": "https://github.com/wfwwq/TipCL/releases/download/v1.3.0/TipCL.exe",
-  "sha256": "04b18e9ea6c5c7cdf0afceb2995399bde0b73b634c5b8961c24d887bd60852f1"
+  "version": "1.4.0",
+  "notes": "扩展市场改为自适应卡片，可按分类和兼容性筛选。高级时光机、布局编辑器、动态壁纸、开发者工具、MCP 和手机同步改为按需安装，启用后需重启。新增完整客户端 ZIP 导入。原有设置和存档保留。",
+  "url": "https://github.com/wfwwq/TipCL/releases/download/v1.4.0/TipCL.exe",
+  "sha256": "ee055d09baca528d5dededba6bea5b4ae8483b27f3df1c06a348637fef617e43"
 }

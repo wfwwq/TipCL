@@ -71,7 +71,7 @@ public class RepoConsistencyTests
     }
 
     [Fact]
-    public void RuntimeVersionsMatchAndTheTwoUpdateFeedsStayInSync()
+    public void RuntimeVersionsMatchAndEachUpdateFeedUsesItsApprovedAsset()
     {
         string? root = RepoRoot();
         if (root is null)
@@ -103,7 +103,7 @@ public class RepoConsistencyTests
         Assert.True(core == app, "CoreInfo.Version 与 src/TipCL.App 的 <Version> 不一致:" + all);
         Assert.True(core == win, "CoreInfo.Version 与 windos/src/TipCL 的 <Version> 不一致:" + all);
         Assert.True(ReleaseManifestPair.Read(root).Matches(runtime),
-            "更新清单必须成对指向本构建的正式资产。仅 1.4.0 构建可在发布前保留完全未改动的 1.3.0 清单对:" + all);
+            "1.4.0 的 WPF 清单必须指向已核验的 TipCL.exe，跨平台共用的旧清单必须保持 1.3.0 不变:" + all);
     }
 
     [Fact]

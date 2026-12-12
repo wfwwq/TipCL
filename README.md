@@ -160,7 +160,7 @@ python3 tools/package-extensions.py avalonia
 
 ## 🔄 更新机制
 
-启动器默认读取本仓库的 [`update.json`](update.json) 检查更新(移植侧读 [`update-linux.json`](update-linux.json)，见[`docs/AUDIT-NOTES.md`](docs/AUDIT-NOTES.md))；打包和验证新版本期间保留上一版清单。新发行版的 Windows 与 Linux 资产均已公开、且校验值核对通过后，才同时更新两个清单的版本、说明、下载地址和 SHA-256。
+传统 Windows 桌面版（WPF）通过 [update.json](update.json) 获取已核验的 1.4.0 版 TipCL.exe。旧版 Avalonia 在多个系统上共用 [update-linux.json](update-linux.json)，为避免把 Linux AppImage 推送到其他系统，该清单保持 1.3.0。Windows 自包含版、Linux 和 macOS 请从 [1.4.0 发行页](https://github.com/wfwwq/TipCL/releases/tag/v1.4.0) 手动下载对应平台的文件。
 
 ## 🛡️ 安全说明
 
