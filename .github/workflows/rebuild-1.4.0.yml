@@ -1,0 +1,261 @@
+name: Rebuild v1.4.0 assets (read only)
+
+on:
+  push:
+    branches: [maintenance/v1.4.0-refresh]
+    paths:
+      - .github/workflows/rebuild-1.4.0.yml
+      - tools/stage-refresh140.py
+      - tools/test-stage-refresh140.py
+      - tools/refresh140.py
+      - tools/refresh140-original.json
+      - tools/test-refresh140.py
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    if: github.repository == 'wfwwq/TipCL' && github.ref == 'refs/heads/maintenance/v1.4.0-refresh' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 2a957e2e6a53dd724633f7b8cc2d055f1649eb88
+          path: app
+      - run: python3 -I tools/stage-refresh140.py source app
+
+  packs:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: avalonia
+            os: ubuntu-latest
+          - target: wpf
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 2a957e2e6a53dd724633f7b8cc2d055f1649eb88
+          path: app
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.428'
+      - name: Package and exercise the actual offline marketplace lifecycle
+        shell: bash
+        run: |
+          python -I tools/stage-refresh140.py stamp app
+          python -I app/tools/package-extensions.py ${{ matrix.target }} --release-tag v1.4.0
+          python -I app/tools/verify-extension-packs.py ${{ matrix.target }}
+          python -I tools/stage-refresh140.py export app ${{ matrix.target }}
+          if [ "${{ matrix.target }}" = wpf ]; then
+            python -I tools/stage-refresh140.py probe app dist/export/TipCL.exe wpf
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: refresh140-${{ matrix.target }}
+          path: dist/export/
+          if-no-files-found: error
+          retention-days: 7
+
+  converter:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 2a957e2e6a53dd724633f7b8cc2d055f1649eb88
+          path: app
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.428'
+      - name: Prepare the optional, hash-pinned converter separately from the clients
+        working-directory: app
+        run: |
+          python3 -I tools/stage-bedrock-converter.py --output "$RUNNER_TEMP/component" \
+            --archive dist/component/TipCL-bedrock-converter-1.21.0.zip
+      - name: Verify actual offline LevelDB conversion through the Avalonia drop entry
+        working-directory: app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openjdk-21-jre-headless
+          export TIPCL_CHUNKER_TEST_JAR="$RUNNER_TEMP/component/tools/bedrock-converter/chunker-cli-1.21.0.jar"
+          export TIPCL_CHUNKER_TEST_WORLD="$RUNNER_TEMP/world.zip"
+          curl -fsS --proto '=https' --max-time 90 --retry 3 -o "$TIPCL_CHUNKER_TEST_WORLD" \
+            https://raw.githubusercontent.com/HiveGamesOSS/Chunker/50aaf6d82e8b68929279161b790d95fdddfe0a40/cli/src/test/resources/integration/worlds/BEDROCK_R20_80.zip
+          echo "7ea33be4ce3881c6256a379d48d1c4f6b575d645c46e861f0ea5ba73dd8acea3  $TIPCL_CHUNKER_TEST_WORLD" | sha256sum -c -
+          dotnet test tests/TipCL.Tests/TipCL.Tests.csproj -c Release -m:1 -nr:false -p:UseSharedCompilation=false \
+            --filter 'FullyQualifiedName~LauncherImportEntryTests.PinnedWorkerConvertsViaDropAndChecksEveryJavaChunk' \
+            --results-directory "$RUNNER_TEMP/world-test" --logger 'trx;LogFileName=world.trx'
+          python3 -I - "$RUNNER_TEMP/world-test/world.trx" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall(".//{*}UnitTestResult")
+          if len(results) != 1 or results[0].get("outcome") != "Passed":
+              raise SystemExit("Actual conversion must run and pass, not skip")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: refresh140-converter
+          path: app/dist/component/TipCL-bedrock-converter-1.21.0.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  clients:
+    needs: [prepare, packs]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+          - os: windows-11-arm
+            rid: win-arm64
+          - os: macos-latest
+            rid: macos
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 2a957e2e6a53dd724633f7b8cc2d055f1649eb88
+          path: app
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.428'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: refresh140-avalonia
+          path: app/dist/extensions/avalonia
+      - name: Bind the single canonical release catalog before publishing any client
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then python -I tools/stage-refresh140.py bind app; else python3 -I tools/stage-refresh140.py bind app; fi
+      - name: Bind canonical Avalonia packages and compile Windows client
+        if: runner.os == 'Windows'
+        working-directory: app
+        shell: pwsh
+        run: |
+          $dir = "dist/TipCL-$env:RID"
+          dotnet publish src/TipCL.App -c Release -r $env:RID --self-contained true -m:1 -nr:false -p:UseSharedCompilation=false -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $dir
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I ../tools/stage-refresh140.py probe . "$dir/TipCL.App.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path dist/release
+          python -I -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2])" "dist/release/TipCL-$env:RID" "$dir"
+      - name: Package Apple Silicon and Intel clients with the same pins
+        if: runner.os == 'macOS'
+        working-directory: app
+        env:
+          TIPCL_USE_RELEASE_PINS: v1.4.0
+        run: |
+          python3 -I ../tools/stage-refresh140.py macos .
+          for arch in arm64 x64; do
+            hdiutil verify "dist/TipCL-osx-$arch.dmg"
+            codesign --verify --deep --strict "dist/TipCL-osx-$arch.app"
+          done
+          native=arm64
+          if [ "$(uname -m)" = x86_64 ]; then native=x64; fi
+          python3 -I ../tools/stage-refresh140.py probe . "dist/TipCL-osx-$native.app/Contents/MacOS/TipCL.App"
+          mkdir dist/release
+          cp dist/TipCL-osx-{arm64,x64}.{dmg,zip} dist/release/
+      - name: Package and smoke-test the actual Linux AppImage
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: |
+          dotnet publish src/TipCL.App -c Release -r linux-x64 -o dist/TipCL-linux-x64 \
+            --self-contained true -m:1 -nr:false -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+            -p:UseSharedCompilation=false
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq file xvfb
+          curl -fsSL --proto '=https' --retry 3 -o linuxdeploy.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          echo 'c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy.AppImage' | sha256sum -c -
+          chmod +x linuxdeploy.AppImage
+          LINUXDEPLOY="$PWD/linuxdeploy.AppImage" bash tools/package.sh --appimage-only --deb
+          app="$PWD/dist/TipCL-linux-x64.AppImage"
+          python3 -I ../tools/stage-refresh140.py probe . "$app"
+          dpkg-deb -x dist/tipcl_1.4.0_amd64.deb "$RUNNER_TEMP/deb"
+          cmp dist/TipCL-linux-x64/TipCL.App "$RUNNER_TEMP/deb/opt/TipCL/TipCL.App"
+          python3 -I ../tools/stage-refresh140.py probe . "$RUNNER_TEMP/deb/opt/TipCL/TipCL.App"
+          stage=$(mktemp -d)
+          mkdir -p "$stage/home" "$stage/run"
+          echo '{"first_run":false,"feedback_consent":false}' > "$stage/home/config.json"
+          (cd "$stage/run" && APPIMAGE_EXTRACT_AND_RUN=1 TIPCL_HOME="$stage/home" timeout 300 xvfb-run -a "$app" --smoke) > "$stage/log" 2>&1
+          test "$(stat -c%s "$stage/run/smoke.png")" -gt 10240
+          if grep -E '\[(WARN|ERROR)\]' "$stage/log"; then exit 1; fi
+          mkdir dist/release
+          cp "$app" dist/tipcl_1.4.0_amd64.deb dist/release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: refresh140-${{ matrix.rid }}
+          path: app/dist/release/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  assemble:
+    runs-on: ubuntu-latest
+    needs: [prepare, clients, converter]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: 2a957e2e6a53dd724633f7b8cc2d055f1649eb88
+          path: app
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: refresh140-*
+          merge-multiple: true
+          path: dist/bundle
+      - name: Verify 30 raw inputs and embedded pins offline
+        run: python3 -I tools/stage-refresh140.py verify app dist/bundle
+      - name: Check unchanged upstream and prepare one aggregate checksum list
+        id: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/refresh140.py prepare dist/bundle
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: dist/bundle/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
