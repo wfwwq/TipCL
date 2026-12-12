@@ -45,7 +45,7 @@ jobs:
       - name: Feature boundaries and offline protocol tests
         run: >-
           dotnet test ${{ matrix.tests }} --nologo --no-build --no-restore
-          --filter "FullyQualifiedName~ExtensionPack|FullyQualifiedName~AdvancedPack|FullyQualifiedName~Mcp|FullyQualifiedName~Phone|FullyQualifiedName~ModDev|FullyQualifiedName~Workshop|FullyQualifiedName~AiContent|FullyQualifiedName~FullClient|FullyQualifiedName~FileKindsTests|FullyQualifiedName~PlayerPack|FullyQualifiedName~AiPerfSaves"
+          --filter "FullyQualifiedName~ExtensionPack|FullyQualifiedName~ExtensionPageTests|FullyQualifiedName~ExtensionNaming|FullyQualifiedName~AdvancedPack|FullyQualifiedName~Mcp|FullyQualifiedName~Phone|FullyQualifiedName~ModDev|FullyQualifiedName~Workshop|FullyQualifiedName~AiContent|FullyQualifiedName~FullClient|FullyQualifiedName~FileKindsTests|FullyQualifiedName~PlayerPack|FullyQualifiedName~AiPerfSaves"
       - name: Build matching lean launcher and six packs
         run: python tools/package-extensions.py ${{ matrix.target }}
       - name: Verify release artifacts and real launcher install / disable / uninstall

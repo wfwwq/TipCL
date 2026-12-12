@@ -38,7 +38,10 @@ jobs:
       - name: Build
         run: dotnet build windos/src/TipCL/TipCL.csproj -c Release
       - name: Build pinned wpf extension packages
-        run: python tools/package-extensions.py wpf
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: python tools/package-extensions.py wpf --release-tag "$TAG"
 
       - name: Upload TipCL.exe
         shell: bash
@@ -48,7 +51,7 @@ jobs:
         run: |
           cp windos/src/TipCL/bin/Release/net48/TipCL.exe TipCL.exe
           sha256sum TipCL.exe | cut -d' ' -f1 > TipCL.exe.sha256
-          gh release upload "$TAG" TipCL.exe TipCL.exe.sha256 dist/extensions/wpf/*.tipclx --clobber
+          gh release upload "$TAG" TipCL.exe TipCL.exe.sha256 dist/extensions/wpf/*.tipclx dist/extensions/wpf/catalog-wpf.json --clobber
 
   linux:
     name: linux (AppImage + .deb)
@@ -60,7 +63,10 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: Build pinned avalonia extension packages
-        run: python3 tools/package-extensions.py avalonia
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: python3 tools/package-extensions.py avalonia --release-tag "$TAG"
 
       - name: publish linux-x64 (single file)
         run: |
@@ -134,7 +140,7 @@ jobs:
           # 与 Windows 的 TipCL.exe.sha256 同一格式(只有 64 位十六进制),用户下载后可直接核对
           (cd dist && sha256sum TipCL-linux-x64.AppImage | cut -d' ' -f1 > TipCL-linux-x64.AppImage.sha256)
           for f in dist/*.deb; do sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"; done
-          gh release upload "$TAG" dist/TipCL-linux-x64.AppImage dist/TipCL-linux-x64.AppImage.sha256 dist/*.deb dist/*.deb.sha256 dist/extensions/avalonia/*.tipclx --clobber
+          gh release upload "$TAG" dist/TipCL-linux-x64.AppImage dist/TipCL-linux-x64.AppImage.sha256 dist/*.deb dist/*.deb.sha256 dist/extensions/avalonia/*.tipclx dist/extensions/avalonia/catalog-avalonia.json --clobber
           APP_SHA=$(cat dist/TipCL-linux-x64.AppImage.sha256)
           echo "==== 把下面这段填进 update-linux.json(version 用这次的标签去掉 v 前缀)===="
           echo "  \"version\": \"${TAG#v}\","

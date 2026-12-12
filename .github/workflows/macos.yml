@@ -137,7 +137,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tipcl-extensions-macos
-          path: dist/extensions/avalonia/*.tipclx
+          path: |
+            dist/extensions/avalonia/*.tipclx
+            dist/extensions/avalonia/catalog-avalonia.json
           if-no-files-found: error
 
       - name: 打包产物自检(.app 内的可执行文件真的能渲染)

@@ -4,10 +4,22 @@
 
 启动器默认不装官方扩展。账号、版本安装与启动、实例、模组和整合包管理、基础 AI 助手、崩溃诊断、普通存档备份与恢复都在主程序里。
 
-1. 从**同一次构建**下载启动器和想用的 `.tipclx`。Windows 桌面版（`TipCL.exe`）选 `wpf`；Linux、macOS 和 Windows 的 Avalonia 版选 `avalonia`。不要解压。
-2. 在顶栏 **扩展 → 官方扩展** 找到对应卡片，点 **安装** 选择文件。也可以用 **从文件安装** 或拖到扩展页。将文件放在启动器旁的 `extensions/` 里可以省掉文件选择，但不会自动安装。
-3. 核对卡片的 **详情**，点 **启用**，重启。**禁用** 或 **卸载** 后也请重启。已经运行的界面、后台任务和会话不会被热拔除。
+1. 打开顶栏 **扩展 → 扩展市场**。六个官方包来自当前启动器内置的目录，断网也能看到。按名称、简介、能力、ID 或发布者搜索；用 **官方扩展** 和 **第三方扩展** 区分来源。单独的 **官方扩展** 页签也能管理同一组包。
+2. 选好包后在卡片上点 **详情**，核对来源 `wfwwq/TipCL`、版本、宿主 API、平台、能力和 SHA-256。安装方式取决于启动器的构建来源：
+   - **已配套发布的发行版**：点 **下载并安装**。只在点击时访问发行版对应的 GitHub 下载地址，不从可配置的第三方市场或其镜像取官方包。
+   - **分支预览 / 离线**：从**生成该启动器的同一轮构建、同一目标**获取扩展包。GitHub Actions 打包的启动器上可点 **获取离线目录** 打开构建记录。登录 GitHub，下载 `tipcl-extensions-<目标>` 产物，解压外层 ZIP，保留里面的 `.tipclx` 原样。在卡片上点 **连接离线目录**，选解压目录内的 `catalog-wpf.json` 或 `catalog-avalonia.json`。只需连接一次，再分别点想用的包的 **安装**。连接目录本身不会安装任何东西。如果构建产物已过期，请换用新构建的整套文件。
+   - **单个文件**：用 **从文件安装** 或将 `.tipclx` 拖到扩展页。也可将原名文件放在启动器旁边的 `extensions/`，然后点卡片上的 **安装**。放入目录不会自动安装。
+3. 点 **启用**，重启。**禁用** 或 **卸载** 后也请重启。已经运行的界面、后台任务和会话不会被热拔除。
 4. **需要修复** 表示包不匹配、损坏或入口加载失败。重新安装与当前启动器匹配的包。如果是新构建，重新确认启用。不要覆盖原来的数据目录。
+
+| 使用的启动器 | 选择的 Actions 产物 | 目录文件 |
+|---|---|---|
+| Windows 桌面版（WPF / `TipCL.exe`） | `tipcl-extensions-windows-wpf` | `catalog-wpf.json` |
+| Windows Avalonia 版（`TipCL.App.exe`） | `tipcl-extensions-win-x64` 或 `tipcl-extensions-win-arm64` | `catalog-avalonia.json` |
+| Linux | `tipcl-extensions-linux-x64` | `catalog-avalonia.json` |
+| macOS | `tipcl-extensions-macos` | `catalog-avalonia.json` |
+
+离线目录优先，其次是启动器旁的扩展文件；本地文件损坏、目录过期或目录中缺包时不会自动联网替换。**断开离线目录** 只移除目录关联，不会卸载包，也不会删除下载文件。若要使用更新的目录，先断开旧目录再连接。
 
 | 包 | 内容 | 安装后入口 |
 |---|---|---|
@@ -20,7 +32,7 @@
 
 扩展包不会自动下载、安装或注入外部 JAR。伴生模组是单独的 Java 项目，不随启动器分发。如需精确记录，请在对应游戏目录的 mods 中自行安装兼容的 Fabric 1.21.1 伴生模组。没有可用日志时使用快照。
 
-**升级不重置原来的设置。** 首次进入本分支也不会因旧配置而自动启用任何官方包。缺包时，相关入口不显示，普通启动与存档功能仍然可用。卸载只删除本机该包的文件、授权标记和生成的缓存；旧配置、玩家文件、存档、配对信息、自定义场景和布局等都保留。**已安装** 与 **市场** 继续管理原来的第三方扩展，不改动 `plugins/`、`plugins.json`、`plugin-data/` 和 `tipcl-plugin.json`。
+**升级不重置原来的设置。** 首次进入本分支也不会因旧配置而自动启用任何官方包。缺包时，相关入口不显示，普通启动与存档功能仍然可用。卸载只删除本机该包的文件、授权标记和生成的缓存；旧配置、玩家文件、存档、配对信息、自定义场景和布局等都保留。**已安装** 与 **扩展市场** 继续管理原来的第三方扩展，不改动 `plugins/`、`plugins.json`、`plugin-data/` 和 `tipcl-plugin.json`。
 
 ## 离线诊断和部署
 
@@ -29,12 +41,17 @@
 ```sh
 app=src/TipCL.App/bin/Release/net8.0/TipCL.App.dll
 dotnet "$app" --extensions list
-dotnet "$app" --extensions install dist/extensions/avalonia/tipcl.layout-1.0.0-avalonia.tipclx
+dotnet "$app" --extensions market
+dotnet "$app" --extensions connect dist/extensions/avalonia/catalog-avalonia.json
+dotnet "$app" --extensions install tipcl.layout
+dotnet "$app" --extensions disconnect
 dotnet "$app" --extensions enable tipcl.layout
 dotnet "$app" --extensions doctor
 dotnet "$app" --extensions disable tipcl.layout
 dotnet "$app" --extensions uninstall tipcl.layout
 ```
+
+`market` 不联网，列出当前构建支持的官方包、下载源和本地目录状态。`connect` 只记录已校验的本地目录文件路径；`install ID` 使用已连接或邻近的本地包，无本地来源时才可能按编译时指定的地址下载。仍可用 `install FILE.tipclx` 直接安装单个文件。
 
 `list` 和 `doctor` 均输出 JSON Lines，每个扩展一行。前者不加载扩展；后者对已启用包检查程序集与声明的入口类型，不调用入口。退出码：成功 `0`，校验或操作失败 `1`，参数错误 `2`。诊断信息仅供本机查看，分享前请检查路径中是否有个人信息。
 
@@ -47,9 +64,16 @@ python3 tools/package-extensions.py avalonia
 python3 tools/package-extensions.py wpf
 ```
 
-每条命令先编译相应平台的独立项目，生成 `dist/extensions/<target>/*.tipclx`，再将这些文件的 SHA-256 清单嵌入最终的 Release 主程序。程序位于 `src/TipCL.App/bin/Release/net8.0/` 或 `windos/src/TipCL/bin/Release/net48/`。如需另做 `dotnet publish`，在同一检出里执行，不要在两步之间清空 `obj/Release`。修改扩展代码后要重新打包。测试项目直接引用各包以便独立测试，发行的主程序不包含这些程序集。
+每条命令先编译相应平台的独立项目，生成 `dist/extensions/<target>/*.tipclx` 和 `catalog-<target>.json`，再将相同的目录字节与 SHA-256 清单嵌入最终的 Release 主程序。程序位于 `src/TipCL.App/bin/Release/net8.0/` 或 `windos/src/TipCL/bin/Release/net48/`。如需另做 `dotnet publish`，在同一检出里执行，不要在两步之间清空 `obj/Release`。修改扩展代码后要重新打包。测试项目直接引用各包以便独立测试，发行的主程序不包含这些程序集。
 
 - `extensions/<id>/manifest.json` 声明版本、宿主 API、目标平台、能力和各宿主上允许的入口类型。归档只含清单、对应 DLL 及显式 `assets/`，不含整个构建目录或运行时。
 - `shared/Extensions/` 同时编入 Avalonia Core 与 WPF；`shared/ExtensionUi/` 同时编入两个界面。
 - 扩展包安装在 `<TIPCL_HOME>/extensions/<target>/`。先按宿主内置哈希校验，再解析归档；加载时基于相同的已验证内存字节，不从第三方扩展目录探测 DLL。启用标记绑定包哈希。安装使用同目录临时文件原子替换，校验失败不覆盖上一份包。**哈希绑定不是代码沙箱，也不能代替对主程序来源的信任。**
 - 原扩展 API 中有 `launcher` 权限的扩展可调用 `await ctx.launcher.call("extension_capabilities")`，读取本次会话已启用的官方包 ID、版本、宿主 API 版本和能力标识。不暴露停用包、个人路径、配置、诊断或凭据，也不提供远程安装和启停接口。
+
+### 官方分发边界
+
+- 默认构建只查本地文件。对照 `catalog-<target>.json` 校验版本、宿主与目标信息；内置目录和引导程序内的哈希必须一致。外部目录必须逐字节等于内置目录，且不能添加新来源或下载地址。第三方索引继续使用原有的 schema 1 和扩展 ZIP，不接受它提供的同 ID 官方包。
+- 仅已有的 Release 工作流在显式发布或指定发行版标签时传入 `--release-tag <tag>`。对应主程序只会从 `https://github.com/wfwwq/TipCL/releases/download/<tag>/<file>` 获取该版本的包，最多跟随一次 HTTPS 跳转至 GitHub 资产域名。普通分支推送不会创建发布或上传发行版资产。
+- 预览分发是**默认关闭**的编译选项 `--preview`，与发行版标签互斥。启用前，需由维护者另行授权并把同次构建的原始归档按 SHA-256 命名，放在 `wfwwq/TipCL-market` 的 `extension-previews` 分支 `sha256/<sha256>.tipclx`。仅从该仓库固定的 HTTPS raw 地址读取，不接收自定义域名或跳转。构建脚本本身不会上传任何文件或修改市场索引。未部署时请使用离线目录。
+- `python3 tools/verify-extension-packs.py avalonia` 或 `python tools/verify-extension-packs.py wpf` 在对应平台验证六个包、目录、篡改拒绝、从市场按 ID 安装、独立授权和卸载保留数据。跨平台编译 WPF 时可加 `--artifacts-only` 仅检查文件，不代表原生运行通过。

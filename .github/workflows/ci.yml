@@ -178,7 +178,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: tipcl-extensions-linux-x64
-          path: dist/extensions/avalonia/*.tipclx
+          path: |
+            dist/extensions/avalonia/*.tipclx
+            dist/extensions/avalonia/catalog-avalonia.json
           if-no-files-found: error
 
       - name: publish linux-x64 (single file)
@@ -503,7 +505,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: tipcl-extensions-win-x64
-          path: dist/extensions/avalonia/*.tipclx
+          path: |
+            dist/extensions/avalonia/*.tipclx
+            dist/extensions/avalonia/catalog-avalonia.json
           if-no-files-found: error
 
       - name: publish win-x64 (single file)

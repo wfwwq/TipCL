@@ -54,7 +54,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tipcl-extensions-win-arm64
-          path: dist/extensions/avalonia/*.tipclx
+          path: |
+            dist/extensions/avalonia/*.tipclx
+            dist/extensions/avalonia/catalog-avalonia.json
           if-no-files-found: error
 
       - name: publish win-arm64 (self-contained)

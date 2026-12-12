@@ -51,7 +51,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: tipcl-extensions-windows-wpf
-          path: dist/extensions/wpf/*.tipclx
+          path: |
+            dist/extensions/wpf/*.tipclx
+            dist/extensions/wpf/catalog-wpf.json
           if-no-files-found: error
 
       - name: Upload matching Windows host
