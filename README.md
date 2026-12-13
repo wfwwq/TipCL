@@ -156,7 +156,7 @@ python3 tools/package-extensions.py avalonia
 
 - **官方扩展**：只有内置目录中的包带「官方」标记。已发布的 v1.4.0 有六个；本预览分支另加分时壁纸、实例图标和简洁布局，需配套的预览启动器。在线版可直接从卡片安装；离线时请解压同一次构建的扩展包，在详情中点「连接离线目录」，选择其中的 `catalog-wpf.json`（传统 Windows 版）或 `catalog-avalonia.json`（Windows 自包含版、Linux、macOS）。也可以点「从文件安装」选择单个 `.tipclx`。安装后需手动启用。禁用和卸载会保留配置与存档。详见[安装、诊断和构建说明](docs/extensions/README.md)。
 - **第三方扩展**：在「扩展 → ⋯ → 扩展设置」配置市场索引，或从 zip 安装。只安装可信来源：Node 扩展可以访问本机文件、网络和程序；旧版 .NET/WPF 扩展仅支持 Windows 桌面版。
-- **开发与兼容**：`tipcl-plugin.json`、`plugins.json`、原有目录、接口和扩展 ID 无需迁移。启用「开发工具」并重启后，可在「扩展 → ⋯ → 开发者」链接开发目录。参见[界面 API](docs/plugins/扩展界面API.md)、[宿主 API v2](docs/plugins/扩展API-v2-能力契约.md) 和[示例](plugins/examples/ui-ext-demo/README.md)。
+- **开发与兼容**：从[扩展开发指南](docs/extensions/develop.md)开始，用[本地 SDK](plugins/sdk/README.md)创建、测试和打包第一个按钮。`tipcl-plugin.json`、`plugins.json`、原有目录、接口和扩展 ID 无需迁移。启用「开发工具」并重启后，可在「扩展 → ⋯ → 开发者」链接开发目录。参见[界面 API](docs/plugins/扩展界面API.md)、[宿主 API v2](docs/plugins/扩展API-v2-能力契约.md) 和[示例](plugins/examples/ui-ext-demo/README.md)。
 
 ## 🔄 更新机制
 

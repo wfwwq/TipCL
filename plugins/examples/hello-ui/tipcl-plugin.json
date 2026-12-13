@@ -1,0 +1,13 @@
+{
+  "id": "hello-ui",
+  "name": "问候示例",
+  "version": "0.1.0",
+  "description": "在扩展页的工具栏添加一个打招呼按钮。",
+  "runtime": "node",
+  "main": "index.mjs",
+  "permissions": ["ui"],
+  "engines": {
+    "tipcl": ">=1.4.0",
+    "node": ">=22"
+  }
+}
