@@ -11,7 +11,7 @@ namespace TipCL.Tests;
 /// </summary>
 internal readonly record struct ReleaseManifestPair(string Windows, string Linux)
 {
-    internal const string WindowsAsset140 = "6efa967eccf2cc581f0fc4504eb110c3c47e28de2456811e33ae239cb1fbcd7a";
+    internal const string WindowsAsset140 = "911cc810272779af00aa5f32ffd422be041bc69b81978b5eaca2f33b59dfd8e5";
     private const string LinuxFile130 = "35bb59ff36a89a97918088f1b1dd0d7110eb4d5b377e8f5e82e6e3e46c6c2c2d";
     internal const string WindowsAsset130 = "04b18e9ea6c5c7cdf0afceb2995399bde0b73b634c5b8961c24d887bd60852f1";
     internal const string LinuxAsset130 = "474402a0e99734fb4bb05d2faa23294999945fa8356d579f37465d59a88a1271";
