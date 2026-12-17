@@ -240,5 +240,17 @@ public sealed class PageProviderLifecycleTests
         }
         host.Select("page.multiplayer", Owner);
         Assert.Equal(Owner, host.Provider("page.multiplayer"));
+
+        using var slot = host.RegisterAdapter<IPageProvider>("slot.launch.news", Owner,
+            View("资讯示例", "library"), "1.0.0", Array.Empty<string>(), new[] { "slot.launch.news" });
+        using (host.Acquire("slot.launch.news"))
+        {
+            Assert.Throws<InvalidOperationException>(() => host.Select("slot.launch.news", Owner));
+            Assert.Equal("tipcl.launch.news", host.Provider("slot.launch.news"));
+            host.Select("page.launch", "tipcl.launch.quick");
+            Assert.Equal("tipcl.launch.quick", host.Provider("page.launch"));
+        }
+        host.Select("slot.launch.news", Owner);
+        Assert.Equal(Owner, host.Provider("slot.launch.news"));
     }
 }
