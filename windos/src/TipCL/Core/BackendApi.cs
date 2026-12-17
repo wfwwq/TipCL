@@ -3716,7 +3716,8 @@ public partial class BackendApi
 
 	public object fetch_version_list()
 	{
-		return _version_rows(Manifest.ListRemoteVersions(new DownloadManager(2L), force: true));
+		var plan = VersionBrowsePlan.Current(CompositionHost.Current);
+		return plan.Rows(Manifest.ListRemoteVersions(new DownloadManager(2L), force: true));
 	}
 
 	public object list_loader_versions(object mc_version, object loader, [Def(false)] object include_recommendation = null)
