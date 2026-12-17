@@ -343,35 +343,6 @@ public static partial class Java
 		return false;
 	}
 
-	public static string ResolveLaunchJava(PyDict version_json, object prefer = null, DownloadManager dm = null, Action<string, long, long> on_progress = null, Action<string> on_note = null)
-	{
-		long num = RequiredJavaMajor(version_json);
-		string text = PickJavaForVersion(version_json, prefer);
-		if (text != null && !JavaUsableFor(version_json, text))
-		{
-			on_note?.Invoke("候选 Java " + Py.Str(Py.Or(MajorObj(GetJavaMajor(text)), "?")) + " 无法启动此版本（需要 " + num + "+）");
-			text = PickJavaForVersion(version_json);
-		}
-		if ((text == null || !JavaUsableFor(version_json, text)) && dm != null)
-		{
-			on_note?.Invoke("未找到 Java " + num + "，自动下载中…");
-			text = EnsureJavaForVersion(version_json, dm, on_progress);
-		}
-		if (text != null && JavaUsableFor(version_json, text))
-		{
-			return PPath.Norm(text);
-		}
-		foreach (PyDict item in ListInstalledJavas().Concat<object>(FindSystemJavas()))
-		{
-			object obj = item["exe"];
-			if (JavaUsableFor(version_json, obj))
-			{
-				return PPath.Norm(Py.Str(obj));
-			}
-		}
-		return text;
-	}
-
 	internal static string RealPath(string p)
 	{
 		string text = PPath.Abs(p);
@@ -929,54 +900,6 @@ public static partial class Java
 		return 8L;
 	}
 
-	private static string _PreferToExe(object prefer)
-	{
-		if (!Py.Truthy(prefer))
-		{
-			return null;
-		}
-		string text = Py.Str(prefer);
-		PPath pPath = new PPath(text);
-		if (pPath.IsFile())
-		{
-			return pPath.ToString();
-		}
-		if (pPath.IsDir())
-		{
-			string text2 = Utils.FindExecutable(pPath.ToString());
-			if (text2 != null)
-			{
-				return text2;
-			}
-		}
-		foreach (PyDict item in AllJavas())
-		{
-			if (Py.Eq(item.Get("exe"), prefer) || Py.Eq(item.Get("dir"), prefer))
-			{
-				return Py.Str(item["exe"]);
-			}
-		}
-		return null;
-	}
-
-	public static string PickJavaForVersion(PyDict version_json, object prefer = null)
-	{
-		long required = RequiredJavaMajor(version_json);
-		if (Py.Truthy(prefer))
-		{
-			string text = _PreferToExe(prefer);
-			if (text != null)
-			{
-				long? javaMajor = GetJavaMajor(text);
-				if (javaMajor.HasValue && javaMajor.Value >= required)
-				{
-					return text;
-				}
-			}
-		}
-		return MatchInstalled(version_json, ListInstalledJavas(), FindSystemJavas);
-	}
-
 	public static object GetRuntimeManifest(DownloadManager dm, bool force = false)
 	{
 		string text = PPath.Join(Utils.ROOT, "cache", "java_runtime_manifest.json");
@@ -1315,66 +1238,6 @@ public static partial class Java
 			return false;
 		}
 		return Manifest.IsLegacyVersion(version_json);
-	}
-
-	public static string EnsureJavaForVersion(PyDict version_json, DownloadManager dm, Action<string, long, long> on_progress = null, bool force = false)
-	{
-		string text = PickJavaForVersion(version_json);
-		if (text != null && !force)
-		{
-			return text;
-		}
-		PyDict pyDict = Py.DictOr(Py.Or(version_json.Get("javaVersion"), new PyDict()));
-		object obj = pyDict.Get("component");
-		object o = Py.Or(pyDict.Get("majorVersion"), RequiredJavaMajor(version_json));
-		if (Py.Truthy(obj) && !Py.Eq(obj, "jre-legacy"))
-		{
-			try
-			{
-				string text2 = InstallMojangRuntime(dm, Py.Str(obj), on_progress, force);
-				if (text2 != null)
-				{
-					return text2;
-				}
-			}
-			catch (Exception e)
-			{
-				Utils.log.Warning("Mojang 运行时下载失败，回退 Adoptium: %s", Py.ExcStr(e));
-			}
-		}
-		string arch = (_IsLegacy32bit(version_json) ? "x86" : null);
-		return InstallAdoptium(dm, Py.Int(o), on_progress, force, arch);
-	}
-
-	public static string JavaForInstaller(string loader, DownloadManager dm, Action<string, long, long> on_progress = null, long minMajor = 17L)
-	{
-		if (loader == "forge-legacy")
-		{
-			foreach (PyDict item in ListInstalledJavas().Concat<object>(FindSystemJavas()))
-			{
-				if (Py.Eq(item.Get("major"), 8L))
-				{
-					return Py.Str(item["exe"]);
-				}
-			}
-			return InstallAdoptium(dm, 8L, on_progress);
-		}
-		long num = Math.Max(17L, minMajor);
-		foreach (PyDict item2 in ListInstalledJavas())
-		{
-			if (Py.Truthy(item2.Get("major")) && Py.Cmp(item2["major"], num) >= 0)
-			{
-				return Py.Str(item2["exe"]);
-			}
-		}
-		foreach (PyDict item3 in FindSystemJavas())
-		{
-			if (Py.Truthy(item3.Get("major")) && Py.Cmp(item3["major"], num) >= 0)
-			{
-				return Py.Str(item3["exe"]);
-			}
-		}
-		return InstallAdoptium(dm, num, on_progress);
 	}
 
 	public static string InstallJavaVendor(DownloadManager dm, object major, object vendor = null, Action<string, long, long> on_progress = null, bool force = false, string arch = null)

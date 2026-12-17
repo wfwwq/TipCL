@@ -25,8 +25,15 @@ public sealed class GameProcess
 
 	private bool _started;
 
+	private readonly string _sessionToken;
+
 	public GameProcess(IList<string> cmd, string cwd, Action<string> on_line = null, PyDict env = null, string priority = "normal", string window_title = "", bool start_readers = true)
+		: this(cmd, cwd, on_line, env, priority, window_title, start_readers, null) { }
+
+	internal GameProcess(IList<string> cmd, string cwd, Action<string> on_line, PyDict env, string priority,
+		string window_title, bool start_readers, string launchToken)
 	{
+		_sessionToken = string.IsNullOrEmpty(launchToken) || launchToken == "0" ? null : launchToken;
 		ProcessStartInfo startInfo = Utils.MakeStartInfo(cmd, cwd, env);
 		proc = Process.Start(startInfo);
 		try
@@ -95,6 +102,8 @@ public sealed class GameProcess
 			string text;
 			while ((text = r.ReadLine()) != null)
 			{
+				// Scrub before the 200-line crash buffer, callbacks, UI and extension log stream.
+				if (_sessionToken != null) text = text.Replace(_sessionToken, "***");
 				lock (_lk)
 				{
 					lines.AddLast(text);
@@ -102,15 +111,17 @@ public sealed class GameProcess
 					{
 						lines.RemoveFirst();
 					}
-					if (on_line != null)
+				}
+				// 回调放到锁外面调:on_line 可能一路走到 UI 线程(RaiseEvent / Dispatcher),
+				// 那时若另一路正好在 LastLines() 里等 _lk,就是「读日志线程持锁等 UI、UI 等锁」的死锁。
+				if (on_line != null)
+				{
+					try
 					{
-						try
-						{
-							on_line(text);
-						}
-						catch (Exception)
-						{
-						}
+						on_line(text);
+					}
+					catch (Exception)
+					{
 					}
 				}
 			}

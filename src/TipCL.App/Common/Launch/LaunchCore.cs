@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using LaunchAccountPlan = TipCL.Core.Plugins.LaunchAccountPlan;
 using LaunchWorkflow = TipCL.Core.Plugins.LaunchWorkflow;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
@@ -100,17 +101,11 @@ public static class LaunchCore
         Log("实例 Java 设置: " + inst.JavaPref());
         // R36-F3:启动不再自动改写 default_instance(改由用户在设置页 / 实例页显式设定)。
 
-        // 版本绑定账号优先
         var settings = VersionSettings.Load(inst, version);
-        object bound = Py.Or(settings.Get("login_account"), "");
-        object account = args.Get("account");
-        if (Py.Truthy(bound))
-        {
-            account = bound;
-            Log("该版本绑定账号: " + Py.Str(bound));
-        }
+        var accountPlan = LaunchAccountPlan.Require();
         var accounts = new AccountManager();
-        PyDict accountDict = RequireLaunchAccount(accounts, account, args.Get("username"));
+        PyDict accountDict = LaunchRoster.Require(accountPlan, accounts,
+            settings.Get("login_account"), args.Get("account"), args.Get("username"));
         PyDict props = accounts.LaunchProps(accountDict);
         string accountKind = Py.Eq(props.Get("user_type"), "msa") ? I18nCore.Tr("正版")
             : (Py.Truthy(props.Get("authlib_api")) ? I18nCore.Tr("皮肤站")
@@ -133,7 +128,7 @@ public static class LaunchCore
         }
         Log("内存: " + Py.Str(memoryMb) + " MB | 分辨率: " + Py.Str(width) + "x" + Py.Str(height));
 
-        var (prep, javaPath, versionJson, versionJson0) = LaunchPreparation.Run(
+        var (prep, javaPath, versionJson, versionJson0, javaPlan) = LaunchPreparation.Run(
             workflow, inst, version, settings, ArgList(args.Get("extra_game_args")), memoryMb,
             args.Get("java"), Log, ct.ThrowIfCancellationRequested,
             () => progress.Report(I18nCore.Tr("检查 Java"), 1, 4), () => MakeDownloader(progress, ct));
@@ -162,14 +157,11 @@ public static class LaunchCore
         var lc = McLauncher.BuildLaunchCommand(inst, version, props, javaPath, memoryMb, res[0], res[1], extraGameArgs, prep["jvm_args"], gameDir, props.Get("authlib_api"));
         gameDir = lc.game_dir;
 
-        // 插件 launch.before 钩子：可以改 Java / JVM 参数 / 游戏参数 / 环境变量（DESIGN §4）。
-        // 钩子自己出错只记一行日志 —— 绝不能让游戏起不来。
         PyDict pluginEnv = null;
         try
         {
-            var hooked = TipCL.Core.Plugins.LaunchHooks.Before(
-                lc.cmd, Py.S(versionJson.Get("mainClass")), inst.name, version,
-                PyDict.Of("name", Py.S(props.Get("name")), "type", Py.S(Py.Or(props.Get("user_type"), "offline"))), Log);
+            var hooked = LaunchPrivacy.Before(lc.cmd, Py.S(versionJson.Get("mainClass")),
+                inst.name, version, props, Log);
             lc.cmd = hooked.cmd;
             pluginEnv = hooked.env;
         }
@@ -197,9 +189,9 @@ public static class LaunchCore
         try
         {
             var capture = PlayerPack.Timeline as ITimelineCapture;
-            tmLaunch = capture?.BeginLaunch(
-                inst, gameDir, versionJson0, lc.cmd, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t),
-                Log, () => ct.IsCancellationRequested);
+            tmLaunch = LaunchPrivacy.Timeline(lc.cmd, slot => capture?.BeginLaunch(
+                inst, gameDir, versionJson0, slot, (m, d, t) => progress.Report(I18nCore.Tr("时光机快照") + ": " + m, d, t),
+                Log, () => ct.IsCancellationRequested));
             if (tmLaunch != null)
             {
                 tmSessionWorlds = tmLaunch.Worlds;
@@ -236,7 +228,9 @@ public static class LaunchCore
         {
             ct.ThrowIfCancellationRequested();
             workflow.CheckActive();
-            gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
+            accountPlan.CheckActive();
+            javaPlan?.CheckActive();
+            gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false, launchToken: Py.S(props.Get("token")));
         }
         catch (Exception)
         {
@@ -256,9 +250,14 @@ public static class LaunchCore
         }
         long pid = 0;
         try { pid = gp.proc.Id; } catch (Exception) { }
+        void Notify(string phase)
+        {
+            try { api.RaiseEvent(new ApiEvent { Event = phase, Message = instName, Text = version, Current = pid }); }
+            catch (Exception) { Utils.log.Warning("Game lifecycle notification failed: %s", phase); }
+        }
         try
         {
-            api.RaiseEvent(new ApiEvent { Event = "game_started", Message = instName, Text = version, Current = pid });
+            Notify("game_started");
             TipCL.Core.Plugins.PluginHooks.Fire("launch.after", PyDict.Of("instance", instName, "version", version, "pid", pid));
             gp.StartReaders();
         }
@@ -301,7 +300,7 @@ public static class LaunchCore
                 try
                 {
                     long secs = playtime.Stop();
-                    if (Py.Truthy(secs)) Log("本次游玩 " + Py.Str(Playtime.FormatDuration(secs)));
+                    if (Py.Truthy(secs)) Log(Playtime.SessionNotice(instName, secs));
                 }
                 catch (Exception) { }
             }
@@ -310,7 +309,7 @@ public static class LaunchCore
                 if (_gameProc == gp.proc) _gameProc = null;
             }
             TipCL.Core.Launcher.Ai.LaunchedGames.Unregister(progress.TaskId, tracked);
-            api.RaiseEvent(new ApiEvent { Event = "game_exited", Message = instName, Text = version, Current = pid });
+            Notify("game_exited");
 
             // 时光机:退出后算 diff、聚类成「操作」并落时间线。放后台,别让「游戏已退出」等它。
             // 整理完无论有没有操作都推一次 timemachine_sessions(界面据此刷新「正在整理」状态)。
@@ -428,35 +427,10 @@ public static class LaunchCore
             null, ct);
     }
 
-    /// <summary>解析启动账号（对齐 Windows 版 _require_launch_account）。</summary>
-    public static PyDict RequireLaunchAccount(AccountManager accounts, object account, object username)
-    {
-        if (!IsOfflineAccount(account))
-        {
-            PyDict a = accounts.GetAccount(account);
-            if (a == null)
-                throw new LaunchError(Py.Fmt(I18nCore.Tr("账号不存在: {0}"), account));
-            return accounts.EnsureValid(a);
-        }
-        if (accounts.accounts.Count == 0)
-            throw new LaunchError(I18nCore.Tr("启动游戏前请先创建一个离线用户（「账号」页 → 添加离线账号）"));
-        string name = Py.Strip(Py.Str(Py.Or(username, "")));
-        if (name.Length > 0)
-        {
-            PyDict a = accounts.GetAccount(name);
-            if (a == null)
-                throw new LaunchError(Py.Fmt(I18nCore.Tr("离线用户「{0}」还没创建，请先到「账号」页添加"), name));
-            return accounts.EnsureValid(a);
-        }
-        return accounts.EnsureValid(accounts.GetActive() ?? ((PyDict)accounts.accounts[0]));
-    }
+    public static PyDict RequireLaunchAccount(AccountManager accounts, object account, object username) =>
+        LaunchRoster.Require(LaunchAccountPlan.Require(), accounts, null, account, username);
 
-    public static bool IsOfflineAccount(object account)
-    {
-        string s = Py.S(account);
-        if (s.Length != 0 && s != I18nCore.Tr("离线模式")) return s == I18nCore.Tr("离线模式");
-        return true;
-    }
+    public static bool IsOfflineAccount(object account) => LaunchRoster.IsSentinel(Py.S(account));
 
     /// <summary>归一化 Java 偏好：名字 → exe 路径；找不到原样返回（对齐 normalize_java_pref）。</summary>
     public static object NormalizeJavaPref(object java)

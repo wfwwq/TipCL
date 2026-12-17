@@ -1,0 +1,5 @@
+{
+  "capability": "service.launch.account",
+  "schema": 1,
+  "steps": ["bound", "requested", "remembered", "active", "first"]
+}

@@ -951,9 +951,10 @@ public sealed partial class LaunchPage : PageBase
 			_instances = (await PageBase.Api.TryCallAsync("get_instances", null, new List<InstanceInfo>())) ?? new List<InstanceInfo>();
 			_inst.Fill(_instances.Select((InstanceInfo i) => i.Name));
 			string keepAcc = _acc.Str();
-			ComboBox acc = _acc;
-			ComboBox c = acc;
-			c.Fill(await AccountGate.ListAsync(), (keepAcc.Length > 0) ? keepAcc : PageBase.Win?.Prefs.LastUser);
+			var roster = await AccountGate.ReadAsync();
+			var initial = roster.Initial(keepAcc.Length > 0 ? keepAcc : PageBase.Win?.Prefs.LastUser);
+			_acc.Fill(roster.Names, initial ?? "");
+			if (initial == null) _acc.SelectedIndex = -1;
 			Dictionary<string, JsonElement> dictionary = await PageBase.Api.TryCallAsync<Dictionary<string, JsonElement>>("get_settings");
 			if (dictionary != null)
 			{
@@ -1107,13 +1108,19 @@ public sealed partial class LaunchPage : PageBase
 	}
 
 	/// <summary>选中指定实例/版本后直接启动（AI 页任务卡「启动游戏」用）。</summary>
-	public async Task LaunchNowAsync(string name, string? version = null)
+	public async Task LaunchNowAsync(string name, string? version = null, StartArgs? shortcut = null)
 	{
 		await EnsureLoadedAsync();
 		_preferredInstance = name;
 		_preferredVersion = version;
 		await FillCardData();
-		await LaunchAsync();
+		if (shortcut != null && (_inst.Str() != shortcut.Instance ||
+			(shortcut.Version.Length > 0 && _ver.Str() != shortcut.Version)))
+		{
+			PageBase.Toast(I18n.L("启动失败"), I18n.L("找不到快捷方式指定的实例或版本。"), ToastKind.Warning);
+			return;
+		}
+		await LaunchAsync(shortcut);
 	}
 
 	private async Task ApplyPreferenceAsync()
@@ -1430,10 +1437,13 @@ public sealed partial class LaunchPage : PageBase
 		Motion.Stagger(_newsHost, 20.0, 200.0, 8.0);
 	}
 
+	private int _playtimeGeneration;
+
 	private async Task LoadPlaytimeAsync()
 	{
+		int generation = ++_playtimeGeneration;
 		long seconds = await PageBase.Api.TryCallAsync("get_total_playtime", null, 0L);
-		_playTotal.Text = Fmt.Duration(seconds);
+		if (generation == _playtimeGeneration) _playTotal.Text = TipCL.Core.Launcher.Playtime.FormatSummary(seconds);
 	}
 
 	private void SyncTaskCard()
@@ -1477,7 +1487,9 @@ public sealed partial class LaunchPage : PageBase
 		return account;
 	}
 
-	private async Task LaunchAsync()
+	private Task LaunchAsync() => LaunchAsync(null);
+
+	private async Task LaunchAsync(StartArgs? shortcut)
 	{
 		// 重入守卫:见字段 _launching 的注释。真正的启动流程在 LaunchCoreAsync,
 		// 这样任何早退(缺版本 / 预检取消 / 未登录)都会经过 finally 把标记清掉。
@@ -1488,7 +1500,7 @@ public sealed partial class LaunchPage : PageBase
 		_launching = true;
 		try
 		{
-			await LaunchCoreAsync();
+			await LaunchCoreAsync(shortcut);
 		}
 		finally
 		{
@@ -1496,7 +1508,7 @@ public sealed partial class LaunchPage : PageBase
 		}
 	}
 
-	private async Task LaunchCoreAsync()
+	private async Task LaunchCoreAsync(StartArgs? shortcut)
 	{
 		string version = _ver.Str();
 		if (string.IsNullOrEmpty(version))
@@ -1511,12 +1523,14 @@ public sealed partial class LaunchPage : PageBase
 			PageBase.Win?.Navigate("download");
 			return;
 		}
-		string account = await EnsureLaunchAccountAsync();
-		if (account == null)
-		{
-			return;
-		}
 		string instance = _inst.Str();
+		bool named = shortcut != null && (shortcut.Account.Length > 0 || shortcut.Username.Length > 0);
+		string account = named ? shortcut!.Account : await EnsureLaunchAccountAsync();
+		if (account == null) return;
+		// Explicit shortcut names must reach the backend unchanged. A deleted account
+		// is an error, not permission to launch with the next item in the picker.
+		string username = named ? shortcut!.Username : account;
+		if (named && account == "offline") account = "";
 		int memory = (int)_mem.Value;
 		string java = SelectedJava();
 		if (!(await CheckMultiInstanceAsync()))
@@ -1578,7 +1592,7 @@ public sealed partial class LaunchPage : PageBase
 		_stopShell.Visibility = Visibility.Visible;
 		_crashShown = false;
 		Motion.Pulse(_launchBtn);
-		if (PageBase.Win != null)
+		if (!named && PageBase.Win != null)
 		{
 			PageBase.Win.Prefs.LastUser = account;
 			PageBase.Win.SaveUiPrefs();
@@ -1590,7 +1604,7 @@ public sealed partial class LaunchPage : PageBase
 				instance = instance,
 				version = version,
 				account = account,
-				username = account,
+				username = username,
 				memory_mb = memory,
 				width = Int(_wBox.Text, 854),
 				height = Int(_hBox.Text, 480),

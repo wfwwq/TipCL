@@ -9,17 +9,21 @@ namespace TipCL.Core.Launcher;
 /// preflight and authentication; no user operation is retried with a different recipe.</summary>
 internal static class LaunchPreparation
 {
-    internal static (PyDict Options, string JavaPath, PyDict Version, PyDict RawVersion) Run(
+    internal static (PyDict Options, string JavaPath, PyDict Version, PyDict RawVersion, JavaRuntimePlan? Runtime) Run(
         LaunchWorkflow workflow, Instance instance, string version, PyDict settings,
         IEnumerable<object> gameArgs, object memory, object java, Action<string> log,
         Action checkCancellation, Action checkingJava, Func<DownloadManager> downloader)
     {
         PyDict options = null, versionJson = null, raw = null;
         string javaPath = null;
+        var preferred = PreferredRuntime(instance, settings, java);
+        // Resolve pending choices before running workspace mutations or a saved script.
+        var runtime = preferred == null ? JavaRuntimePlan.Require() : null;
         foreach (var stage in workflow.Stages)
         {
             checkCancellation();
             workflow.CheckActive();
+            runtime?.CheckActive();
             switch (stage)
             {
                 case LaunchWorkflow.Stage.Workspace:
@@ -34,7 +38,7 @@ internal static class LaunchPreparation
                     raw = instance.VersionJson(version) as PyDict ?? new PyDict();
                     try { versionJson = Manifest.ResolveInherits(raw, id => instance.VersionJson(id) as PyDict); }
                     catch (Exception) { versionJson = raw; }
-                    javaPath = ResolveRuntime(workflow, instance, settings, java, versionJson, log,
+                    javaPath = ResolveRuntime(workflow, runtime, preferred, versionJson, log,
                         checkCancellation, downloader);
                     break;
                 case LaunchWorkflow.Stage.AfterScript:
@@ -44,7 +48,8 @@ internal static class LaunchPreparation
         }
         checkCancellation();
         workflow.CheckActive();
-        return (options, javaPath, versionJson, raw);
+        runtime?.CheckActive();
+        return (options, javaPath, versionJson, raw, runtime);
     }
 
     internal static object PreferredRuntime(Instance instance, PyDict settings, object java)
@@ -57,29 +62,25 @@ internal static class LaunchPreparation
         return Explicit(java) ? java : null;
     }
 
-    private static string ResolveRuntime(LaunchWorkflow workflow, Instance instance, PyDict settings, object java,
+    private static string ResolveRuntime(LaunchWorkflow workflow, JavaRuntimePlan? runtime, object preferred,
         PyDict versionJson, Action<string> log, Action checkCancellation, Func<DownloadManager> downloader)
     {
-        java = PreferredRuntime(instance, settings, java);
-        object selected = null;
-        if (java != null)
-        {
-            selected = Java.AllJavas().OfType<PyDict>().FirstOrDefault(j => Py.Eq(j.Get("name"), java) || Py.Eq(j.Get("exe"), java))?.Get("exe");
-            if (!Py.Truthy(selected) && new PPath(Py.Str(java)).IsFile()) selected = java;
-        }
-
-        string path = Java.ResolveLaunchJava(versionJson, selected, null, null, log);
-        if (!Java.JavaUsableFor(versionJson, path))
+        string path = Java.ResolveLaunchJava(versionJson, preferred);
+        if (path == null)
         {
             checkCancellation();
             workflow.CheckActive();
+            long required = Java.RequiredJavaMajor(versionJson);
+            if (runtime == null)
+                throw new LaunchError(Py.Fmt(I18nCore.Tr("手动指定的 Java 不可用，当前游戏需要 Java {0} 或更高版本。"), required));
             if (!workflow.DownloadJava)
-                throw new LaunchError(Py.Fmt(I18nCore.Tr("当前启动流程只使用本机 Java，请先安装 Java {0} 或更高版本。"),
-                    Java.RequiredJavaMajor(versionJson)));
+                throw new LaunchError(Py.Fmt(I18nCore.Tr("当前启动流程只使用本机 Java，请先安装 Java {0} 或更高版本。"), required));
+            runtime.CheckProvision(required);
             var dm = downloader();
-            path = Java.ResolveLaunchJava(versionJson, null, dm, dm.on_progress, log);
-            if (!Java.JavaUsableFor(versionJson, path)) throw new LaunchError(I18nCore.Tr("无法确定 Java 路径"));
+            log(Py.Fmt(I18nCore.Tr("未找到 Java {0}，自动下载中…"), required));
+            path = Java.ProvisionGame(runtime, versionJson, dm, dm.on_progress, false);
         }
+        runtime?.CheckActive();
         string line = Py.SplitLines(Java.JavaVersionOutput(path) ?? "").Select(l => Py.Strip(l)).FirstOrDefault(l => l.Length > 0);
         log("Java -version: " + (line ?? "?"));
         log("使用 Java " + (Java.GetJavaMajor(path)?.ToString() ?? "?") + ": " + path);

@@ -20,7 +20,8 @@ ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "sett
 SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog",
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export",
             "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
-            "saves.restore", "instances.copy", "instances.repair", "saves.import"}
+            "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
+            "launch.account", "java.runtime", "crash.diagnosis"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -112,13 +113,15 @@ def exercise(host, target):
             runtime = status["runtime"]
             for policy in ("firstRun", "language", "updateNotice", "settingsSearch", "launchWorkflow",
                            "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
-                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport"):
+                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport",
+                           "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeSummary"):
                 check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),
                   "Actual page presentation did not switch")
             check(runtime["news"] == ("Official" if name == "default" else "CacheOnly"), "Wrong news policy")
             alternate = name == "replacement"
             check(runtime["search"] == ("Modrinth" if alternate else "Auto"), "Wrong search policy")
+            check(runtime["searchPlan"] == ("source" if alternate else "publisher"), "Wrong catalogue search plan")
             check(runtime["probeWorkers"] == (1 if alternate else 4), "Actual transfer planner did not switch")
             check(runtime["probeOrder"] == (["root", "alpha", "zeta"] if alternate else ["root", "zeta", "alpha"]),
                   "Actual instance ordering did not switch")

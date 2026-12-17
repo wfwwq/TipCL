@@ -117,6 +117,20 @@ public sealed class CompositionHost
         }
     }
 
+    // A shortcut can start before general extension discovery. Read only the
+    // explicitly selected community package from one registry snapshot.
+    internal string? PendingPackage(string capability)
+    {
+        lock (_gate)
+        {
+            if (SafeMode || !_graph.Pending.Contains(capability) ||
+                !_profile.Choices().TryGetValue(capability, out var choice)) return null;
+            string owner = CompositionProfile.Reference(choice, out _);
+            const string prefix = "community.";
+            return owner.StartsWith(prefix, StringComparison.Ordinal) ? owner.Substring(prefix.Length) : null;
+        }
+    }
+
     public string ExportJson() { lock (_gate) return _profile.Export(); }
 
     private void EnsureWritable()
@@ -180,6 +194,14 @@ public sealed class CompositionHost
                 implementation is LanguagePlan { Kind: "rules" },
             StartupUpdatePlan.Capability => typeof(T) == typeof(StartupUpdatePlan) &&
                 implementation is StartupUpdatePlan { Kind: "rules" },
+            LaunchAccountPlan.Capability => typeof(T) == typeof(LaunchAccountPlan) &&
+                implementation is LaunchAccountPlan { Kind: "rules" },
+            JavaRuntimePlan.Capability => typeof(T) == typeof(JavaRuntimePlan) &&
+                implementation is JavaRuntimePlan { Kind: "rules" },
+            CrashPlan.Capability => typeof(T) == typeof(CrashPlan) &&
+                implementation is CrashPlan { Kind: "rules" },
+            PlaytimePlan.Capability => typeof(T) == typeof(PlaytimePlan) &&
+                implementation is PlaytimePlan { Kind: "rules" },
             LaunchWorkflow.Capability => typeof(T) == typeof(LaunchWorkflow) &&
                 implementation is LaunchWorkflow { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
@@ -194,7 +216,8 @@ public sealed class CompositionHost
                 implementation is LoaderChoicePlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
             "service.download.search" => typeof(T) == typeof(IDownloadSearchPolicy) &&
-                implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
+                implementation is DownloadSearchPolicy { Kind: "rules" } or
+                    DownloadSearchPolicy { Kind: "source", Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
             BusinessServices.Instances => typeof(T) == typeof(InstanceIndex) && implementation is InstanceIndex { Kind: "rules" },
             BusinessServices.Saves => typeof(T) == typeof(SaveIndex) && implementation is SaveIndex { Kind: "rules" },
             BackupPlan.Capability => typeof(T) == typeof(BackupPlan) && implementation is BackupPlan { Kind: "rules" },

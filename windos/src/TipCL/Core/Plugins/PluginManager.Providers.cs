@@ -44,21 +44,30 @@ public sealed partial class PluginManager
     {
         lock (_loadLock)
         {
-            string? id = LaunchWorkflow.PendingPackage(Providers.Host);
-            if (id == null || !PluginManifest.IsValidId(id)) return;
-            var record = State.Get(id);
-            if (record?.Enabled != true || record.Source != "wpf-view" || record.ManagedElsewhere ||
-                !record.GrantedPermissions.Contains(LaunchWorkflow.Capability)) return;
-            try
-            {
-                ProviderManifest.CheckPackage(Dirs.PluginDir(id));
-                var view = DiscoverOne(record);
-                if (view.Manifest?.IsDeclarative == true) MountView(view);
-            }
-            catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                Providers.Revoke(id);
-            }
+            RestoreSelected(LaunchWorkflow.Capability);
+            RestoreSelected(PlaytimePlan.Capability);
+            RestoreSelected(CrashPlan.Capability);
+            RestoreSelected(JavaRuntimePlan.Capability);
+            RestoreSelected(LaunchAccountPlan.Capability);
+        }
+    }
+
+    private void RestoreSelected(string capability)
+    {
+        string? id = Providers.Host.PendingPackage(capability);
+        if (id == null || !PluginManifest.IsValidId(id)) return;
+        var record = State.Get(id);
+        if (record?.Enabled != true || record.Source != "wpf-view" || record.ManagedElsewhere ||
+            !record.GrantedPermissions.Contains(capability)) return;
+        try
+        {
+            ProviderManifest.CheckPackage(Dirs.PluginDir(id));
+            var view = DiscoverOne(record);
+            if (view.Manifest?.IsDeclarative == true && view.Manifest.Permissions.Contains(capability)) MountView(view);
+        }
+        catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Providers.Revoke(id);
         }
     }
 

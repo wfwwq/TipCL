@@ -34,6 +34,8 @@ public sealed class JavaPage : PageBase
 
 	private readonly TextBlock _instJava = Ui.Small("");
 
+	private readonly TextBlock _runtimeHint = Ui.Small("");
+
 	private readonly TextBox _manual = Ui.Input(I18n.L("手动填 java.exe 路径（可空）"));
 
 	private List<InstanceInfo> _instances = new List<InstanceInfo>();
@@ -114,7 +116,7 @@ public sealed class JavaPage : PageBase
 		Grid grid3 = Ui.G(null, "*,Auto");
 		grid3.Add(_manual, 0);
 		grid3.Add(el.M(8.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
-		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(versionMap).Wrap(), Ui.Field(I18n.L("实例"), _inst), Ui.Field(I18n.L("默认 Java"), _java, I18n.L("「自动选择」由启动器按游戏版本匹配")), Ui.Field(I18n.L("自定义路径"), grid3, I18n.L("填绝对路径后点右边按钮，会先做一次规范化")), Ui.Field("", _instJava)), 13.0);
+		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(versionMap).Wrap(), Ui.Field(I18n.L("实例"), _inst), Ui.Field(I18n.L("默认 Java"), _java), _runtimeHint.Wrap(), Ui.Field(I18n.L("自定义路径"), grid3, I18n.L("填绝对路径后点右边按钮，会先做一次规范化")), Ui.Field("", _instJava)), 13.0);
 		// 页面布局自定义（WP-U3）：区块 = 说明 / 安装方式 / 实例默认 / 已检测的 Java（R34 改名，id 不变）。
 		// 文档里还没有这一页时默认 = 12 列网格：安装方式 + 实例默认各半 / 已检测的 Java 整行；说明默认隐藏。
 		// 已经存过这一页的用户完全照文档，不受影响。
@@ -131,6 +133,7 @@ public sealed class JavaPage : PageBase
 
 	protected override async Task LoadAsync()
 	{
+		_runtimeHint.Text = TipCL.Core.Launcher.Java.AutomaticSelectionHint();
 		_instances = (await PageBase.Api.TryCallAsync("get_instances", null, new List<InstanceInfo>())) ?? new List<InstanceInfo>();
 		_sync = true;
 		_inst.Fill(_instances.Select((InstanceInfo i) => i.Name));

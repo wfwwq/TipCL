@@ -40,6 +40,10 @@ internal sealed class PluginProviderBindings
                 case FirstRunPlan firstRun: Offer(firstRun); break;
                 case LanguagePlan language: Offer(language); break;
                 case StartupUpdatePlan notice: Offer(notice); break;
+                case LaunchAccountPlan account: Offer(account); break;
+                case JavaRuntimePlan java: Offer(java); break;
+                case CrashPlan diagnosis: Offer(diagnosis); break;
+                case PlaytimePlan playtime: Offer(playtime); break;
                 case LaunchWorkflow workflow: Offer(workflow); break;
                 case SettingsSearchPlan settings: Offer(settings); break;
                 case CatalogFavoritesPlan favorites: Offer(favorites); break;

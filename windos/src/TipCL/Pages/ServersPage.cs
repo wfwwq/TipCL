@@ -134,7 +134,7 @@ public sealed class ServersPage : PageBase
 		ComboBox pick = Ui.Combo(list);
 		if (await Dlg.Ask(I18n.L("进入 {0}", row.Name), Ui.V(8.0, Ui.Muted($"{row.Ip}:{row.Port}"), pick), I18n.L("启动并直连")))
 		{
-			string text = await AccountGate.EnsureAsync(PageBase.Win?.Prefs.LastUser);
+			string text = await AccountGate.EnsureAsync(PageBase.Win?.Prefs.LastUser, remembered: true);
 			if (text != null)
 			{
 				BridgeClient api = PageBase.Api;

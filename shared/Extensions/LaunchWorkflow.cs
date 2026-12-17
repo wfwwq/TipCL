@@ -40,17 +40,6 @@ internal sealed class LaunchWorkflow
     internal static LaunchWorkflow Current(CompositionHost host) =>
         host.ResolveKeepingPending(Capability, Default, Off);
 
-    // A shortcut can run before general extension startup. Read only the owner's
-    // exact choice, never scan directories or start other extensions in response.
-    internal static string? PendingPackage(CompositionHost host)
-    {
-        if (host.SafeMode || !host.Pending.Contains(Capability)) return null;
-        if (!CompositionProfile.Parse(host.ExportJson()).Choices().TryGetValue(Capability, out var choice)) return null;
-        string owner = CompositionProfile.Reference(choice, out _);
-        const string prefix = "community.";
-        return owner.StartsWith(prefix, StringComparison.Ordinal) ? owner.Substring(prefix.Length) : null;
-    }
-
     internal static LaunchWorkflow Require()
     {
         var workflow = Current(CompositionHost.Current);

@@ -1,0 +1,25 @@
+{
+  "id": "compact-search",
+  "name": "精简搜索",
+  "version": "1.0.0",
+  "description": "优先查看 CurseForge 和 Modrinth 的高下载量项目。同名同作者的跨站结果只保留一个，每次最多展示 12 条。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.download.search"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.download.search",
+        "sources": [
+          "curseforge",
+          "modrinth"
+        ],
+        "perSource": 8,
+        "limit": 12,
+        "rank": "downloads",
+        "merge": "title-author"
+      }
+    ]
+  }
+}

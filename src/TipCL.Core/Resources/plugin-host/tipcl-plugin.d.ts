@@ -250,13 +250,116 @@ export interface RouteSpec {
 /** Host controls all page rendering, route navigation and network clients. */
 export type PresentationRoute = 'launch' | 'library' | 'instance' | 'download' | 'ai' | 'multiplayer' | 'tasks';
 export type PresentationCapability = `page.${PresentationRoute}` | 'slot.launch.news' | 'slot.download.sources';
-export type ProviderCapability = PresentationCapability | 'service.download.search' | 'service.news';
 export type ProviderRequirement = `${ProviderCapability}@${number}.${number}.${number}`;
 export interface PresentationCard { title: string; text: string; route?: PresentationRoute; when?: string }
-export type ProviderDeclaration = { requires?: ProviderRequirement[] } & (
+/** Data-only plans are interpreted by the host, never executed by a Node plugin. */
+type LibraryMatch = 'phrase' | 'prefix' | 'tokens' | 'exact';
+type SaveOrder = 'name' | 'oldest' | 'newest';
+type SetupStep = 'directory' | 'runtime' | 'import' | 'ai' | 'tips';
+type BackupCompression = 'optimal' | 'fast' | 'store';
+type ProviderSpec =
   | { capability: PresentationCapability; title: string; cards: PresentationCard[] }
   | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
-  | { capability: 'service.news'; policy: 'cacheOnly' });
+  | { capability: 'service.news'; policy: 'cacheOnly' }
+  | {
+      capability: 'service.settings.search';
+      focus: 'editor' | 'section';
+      aliases?: Record<string, string>;
+      groups?: Record<string, { key: string; terms: string }>;
+      rules: {
+        match?: 'exact' | 'prefix' | 'substring' | 'alias' | 'tokens';
+        kind?: 'page' | 'group' | 'field'; scope?: string; compactAlias?: boolean;
+        /** Integer, -1 to 99. */
+        rank: number;
+      }[];
+    }
+  | {
+      capability: 'service.update.notice';
+      /** Local hours [from, until), non-overlapping. Delay is in seconds, 0 to 300. */
+      schedule: { from: number; until: number; delaySeconds: number }[];
+      rules: { when: 'any' | 'preview' | 'major'; show: 'confirm' | 'toast' | 'skip' }[];
+    }
+  | {
+      capability: 'service.instances';
+      order: 'source' | 'name' | 'descending' | 'externalFirst';
+      match: LibraryMatch; prioritize: string[];
+    }
+  | { capability: 'service.saves'; worlds: SaveOrder; backups: SaveOrder; match: LibraryMatch }
+  | {
+      /** Dedicated package: no additional permissions. */
+      capability: 'service.launch.workflow';
+      stages: ['workspace', 'runtime'] | ['runtime', 'workspace']
+        | ['workspace', 'beforeScript', 'runtime', 'afterScript']
+        | ['workspace', 'runtime', 'beforeScript', 'afterScript']
+        | ['runtime', 'workspace', 'beforeScript', 'afterScript'];
+      defaults: ('globalMods' | 'savedServer' | 'downloadJava')[];
+    }
+  | {
+      capability: 'service.install.loader';
+      rules: ({
+        recommend: 'stable' | 'stable-first' | 'first' | 'manual';
+        /** Integer, 1 to 80. */
+        preview?: number;
+      } & (
+        | { loader: 'forge'; sources?: 1 | 2 | 3 }
+        | { loader: 'liteloader'; sources?: 1 | 2 }
+        | { loader: 'fabric' | 'quilt' | 'neoforge' | 'optifine'; sources?: 1 }
+      ) & ({ mc: string; members?: string[] } | { mc?: never; members?: never }))[];
+    }
+  | {
+      capability: 'service.language';
+      order: ['zh_CN', 'en'] | ['en', 'zh_CN'];
+      default: 'zh_CN' | 'en'; fallback: 'zh_CN' | 'en';
+      aliases: Record<string, 'zh_CN' | 'en'>;
+      /** One to six unique keys from the host's bundled dictionaries. */
+      preview: ('设置' | '启动游戏' | '下载任务' | '实例库' | '下载' | '模组' | '扩展')[];
+    }
+  | {
+      capability: 'service.first.run';
+      /** Each list contains distinct steps and must include runtime or directory. */
+      initial: SetupStep[]; revisit: SetupStep[];
+      /** At most three. Memory in MiB from 512 to 32768 in 256 MiB increments. */
+      presets: { memory: number; isolation: 'all' | 'mods' | 'saves' | 'none' }[];
+    }
+  | {
+      capability: 'service.saves.backup'; compression: BackupCompression;
+      /** At most 16 rules. minBytes is an integer from 0 to 2^36. */
+      rules: { kind: 'region' | 'media' | 'archive' | 'other'; minBytes: number; compression: BackupCompression }[];
+    }
+  | {
+      capability: 'service.saves.restore';
+      /** Up to 16 letters or digits; never a path. */
+      copySuffix: string; require: 'any' | 'world' | 'level'; copyOnly: boolean;
+    }
+  | {
+      capability: 'service.instances.copy';
+      excludeFolders: ('logs' | 'crash-reports' | 'screenshots' | 'backups' | 'server-resource-packs')[];
+      upgradeExtras: ('resourcepacks' | 'shaderpacks' | 'options' | 'servers')[];
+    }
+  | ({ capability: 'service.instances.repair' } & (
+      | { client: 'installer'; maxCandidates: 0 }
+      /** Integer, 1 to 32. */
+      | { client: 'preferLocal' | 'requireLocal'; maxCandidates: number }
+    ))
+  | {
+      capability: 'service.saves.import'; directory: 'recognized' | 'level';
+      /** Integer, 0 to 64. Existing worlds cannot be overwritten by a manifest. */
+      maxDepth: number; manualConflict: 'number' | 'refuse'; catalogConflict: 'number' | 'refuse';
+    }
+  | DownloadSearchProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
+export type ProviderCapability = ProviderSpec['capability'];
+export type ProviderDeclaration = ProviderSpec & { requires?: ProviderRequirement[] };
+export interface DownloadSearchProvider {
+  capability: 'service.download.search';
+  requires?: ProviderRequirement[];
+  /** One or both, in priority order. Explicit source selection and world support take precedence. */
+  sources: ['modrinth'] | ['curseforge'] | ['modrinth', 'curseforge'] | ['curseforge', 'modrinth'];
+  /** 1..30 per eligible source, 1..60 overall. */
+  perSource: number;
+  limit: number;
+  rank: 'relevance' | 'downloads' | 'source';
+  merge: 'project' | 'title-author';
+}
 export interface CatalogFavoritesProvider {
   capability: 'service.catalog.favorites';
   requires?: ProviderRequirement[];
@@ -287,12 +390,13 @@ export interface CatalogExportProvider {
 }
 export interface DeclarativeManifest {
   runtime: 'declarative'; id: string; name?: string; description?: string; author?: string; version: string;
-  engines?: { tipcl: string }; permissions: (ProviderCapability | CatalogFavoritesProvider['capability'] | CatalogFilesProvider['capability'] | CatalogExportProvider['capability'])[];
+  engines?: { tipcl: string }; permissions: ProviderCapability[];
   config?: Record<string, { type: 'boolean'; label: string; description?: string; default: boolean }>;
-  contributes: { providers: (ProviderDeclaration | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider)[] };
+  contributes: { providers: ProviderDeclaration[] };
 }
+export type NodeProviderCapability = PresentationCapability | 'service.download.search' | 'service.news';
 export interface ProviderStatus {
-  readonly capability: ProviderCapability;
+  readonly capability: NodeProviderCapability;
   readonly provider: string;
   readonly version: string;
   readonly hostVersion: string | null;
@@ -301,7 +405,7 @@ export interface ProviderStatus {
 
 export interface PluginContext {
   /** Available only to approved isolated providers. No activation or selection API. */
-  readonly composition?: { describe(capability: ProviderCapability): Promise<ProviderStatus> };
+  readonly composition?: { describe(capability: NodeProviderCapability): Promise<ProviderStatus> };
   readonly id: string;
   readonly manifest: any;
   readonly paths: { plugin: string; data: string; cache: string; logs: string };

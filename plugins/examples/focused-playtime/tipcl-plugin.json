@@ -1,0 +1,21 @@
+{
+  "id": "focused-playtime",
+  "name": "专注游玩统计",
+  "version": "1.0.0",
+  "description": "从每个实例最近 500 次记录中，按本地日期汇总近 30 天每天最长的一局，忽略不足 5 分钟的会话。切换回累计统计后可查看原始时长。",
+  "runtime": "declarative",
+  "permissions": ["service.playtime.summary"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.playtime.summary",
+        "schema": 1,
+        "aggregate": "longestPerDay",
+        "rules": [
+          { "minSeconds": 300, "withinDays": 30, "include": true },
+          { "include": false }
+        ]
+      }
+    ]
+  }
+}

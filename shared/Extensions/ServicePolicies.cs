@@ -18,11 +18,21 @@ public sealed partial class DownloadSearchPolicy : IDownloadSearchPolicy
     public DownloadSourceChoice Source { get; }
 
     public DownloadSearchPolicy(DownloadSourceChoice source)
+        : this("source", source, false, 30, 60, "relevance", false) { }
+
+    internal DownloadSearchPolicy(string kind, DownloadSourceChoice source, bool curseFirst,
+        int perSource, int limit, string rank, bool mergeTitles)
     {
         if (source != DownloadSourceChoice.Auto && source != DownloadSourceChoice.Modrinth
             && source != DownloadSourceChoice.CurseForge)
             throw new ArgumentOutOfRangeException(nameof(source));
         Source = source;
+        Kind = kind;
+        _curseFirst = curseFirst;
+        PerSource = perSource;
+        _limit = limit;
+        _rank = rank;
+        _mergeTitles = mergeTitles;
     }
 }
 

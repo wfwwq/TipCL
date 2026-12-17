@@ -33,6 +33,29 @@ public class StartArgsTests
 		Assert.Equal("1.20.1", ver);
 	}
 
+	[Theory]
+	[InlineData("--account", "First", "")]
+	[InlineData("--username", "", "First")]
+	public void CarriesExplicitIdentityWithoutConflatingOfflineAndAccountNames(string arg, string account, string username)
+	{
+		var target = StartArgs.Parse(["-i", "inst", "launch", "1.20", arg, "First"]);
+		Assert.NotNull(target);
+		Assert.Equal("inst", target.Instance);
+		Assert.Equal("1.20", target.Version);
+		Assert.Equal(account, target.Account);
+		Assert.Equal(username, target.Username);
+	}
+
+	[Fact]
+	public void MissingOrAmbiguousIdentityAndPrintOnlyCannotLaunchUnderTheDefaultAccount()
+	{
+		Assert.Null(StartArgs.Parse(["-i", "inst", "launch", "ver", "--username"]));
+		Assert.Null(StartArgs.Parse(["-i", "inst", "launch", "ver", "--account", "  "]));
+		Assert.Null(StartArgs.Parse(["-i", "inst", "launch", "ver", "--account", "A", "--username", "B"]));
+		Assert.Null(StartArgs.Parse(["-i", "inst", "launch", "ver", "--print-command"]));
+		Assert.Null(StartArgs.Parse(["--print", "-i", "inst", "launch", "ver"]));
+	}
+
 	[Fact]
 	public void RejectsIncompleteSequences()
 	{

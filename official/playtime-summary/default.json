@@ -1,0 +1,6 @@
+{
+  "capability": "service.playtime.summary",
+  "schema": 1,
+  "aggregate": "ledger",
+  "rules": [{ "include": true }]
+}

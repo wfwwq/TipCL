@@ -369,15 +369,15 @@ public static class CatalogFiles
 	}
 
 	// Network credentials stay inside the built-in catalogue transport.
-	internal static List<object> SearchCurseForge(DownloadManager dm, string text, long category, string version, object label)
+	internal static List<object> SearchCurseForge(DownloadManager dm, string text, long category, string version, object label, long limit)
 	{
-		return Mods.SearchCurseforge(dm, text.Length > 0 ? text : null, 30L, Config.CurseforgeKey(),
+		return Mods.SearchCurseforge(dm, text.Length > 0 ? text : null, limit, Config.CurseforgeKey(),
 			category, null, version, CfCategoryTokens(label));
 	}
 
 	internal static PyDict HitRow(PyDict h, string default_source)
 	{
-		return PyDict.Of("name", Py.Or(h["title"], h["name"], "?"), "author", Py.Or(h["author"], "?"), "downloads", Py.Int(Py.Or(h["downloads"], 0L)), "id", h["id"], "slug", h["slug"], "source", Py.Or(h["source"], default_source), "description", Py.Or(h["description"], h["summary"], ""), "tags", Py.Or(h["tags"], new List<object>()), "updated", Py.Slice(Py.Str(Py.Or(h["updated"], h["date_modified"], "")), null, 10));
+		return PyDict.Of("name", Py.Or(h["title"], h["name"], "?"), "author", Py.Or(h["author"], "?"), "downloads", Py.Int(Py.Or(h["downloads"], 0L)), "id", h["id"], "slug", h["slug"], "source", Py.Or(h["source"], default_source), "description", Py.Or(h["description"], h["summary"], ""), "tags", Py.Or(h["tags"], new List<object>()), "updated", Py.Slice(Py.Str(Py.Or(h["updated"], h["date_modified"], "")), null, 10), "icon_url", Py.Or(h["icon_url"], ""), "website_url", Py.Or(h["website_url"], ""));
 	}
 
 	public static object PickMrVersion(List<object> versions, object version_id)

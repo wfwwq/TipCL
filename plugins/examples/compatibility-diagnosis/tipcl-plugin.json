@@ -1,0 +1,54 @@
+{
+  "id": "compatibility-diagnosis",
+  "name": "兼容性优先诊断",
+  "version": "1.0.0",
+  "description": "优先检查明确的依赖、重复模组和 Java 兼容性线索。仅在证据相符时报告注入冲突，忽略短输出和低置信度猜测。不会读取日志、修改文件或执行修复。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.crash.diagnosis"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.crash.diagnosis",
+        "schema": 1,
+        "bands": [
+          [
+            {"signal": "MissingMandatoryDependencies", "reason": "mod_missing"},
+            {"signal": "DuplicateIds", "reason": "mod_dup"},
+            {"signal": "DuplicateJar", "reason": "mod_dup"},
+            {"signal": "IncompatibleMods", "reason": "mod_incompat"}
+          ],
+          [
+            {"signal": "ClassVersion55", "reason": "java_mismatch"},
+            {"signal": "Java11Requested", "reason": "need_java11"},
+            {"signal": "UnsupportedMajorMinor", "reason": "java_mismatch"},
+            {"signal": "UnsupportedClassFile", "reason": "java_mismatch"},
+            {"signal": "BaseNotExported", "reason": "java_too_new"},
+            {"signal": "InvalidMaxHeap", "reason": "jvm_args"}
+          ],
+          [
+            {"signal": "GameMixin", "also": ["ProviderError"], "reason": "mixin"},
+            {"signal": "CrashMixin", "also": ["SuspectedMod"], "reason": "mixin"},
+            {"signal": "ModException", "unless": ["GameMixin"], "reason": "mod_suspect"},
+            {"signal": "ReportedModFile", "reason": "mod_suspect"}
+          ],
+          [
+            {"signal": "NativeRamExhausted", "reason": "oom"},
+            {"signal": "NativeMemoryError", "reason": "oom"},
+            {"signal": "OutOfMemory", "reason": "oom"},
+            {"signal": "CrashOutOfMemory", "reason": "oom"},
+            {"signal": "HeapReservation", "unless": ["OneGigHeap"], "reason": "oom"}
+          ],
+          [
+            {"signal": "DriverMissingGl", "reason": "no_opengl"},
+            {"signal": "NvidiaDriver", "also": ["AccessViolation"], "reason": "nvidia_av"},
+            {"signal": "IntelDriver", "also": ["AccessViolation"], "reason": "intel_av"},
+            {"signal": "AmdDriver", "also": ["AccessViolation"], "reason": "amd_av"},
+            {"signal": "NoLogs", "reason": "no_files"}
+          ]
+        ]
+      }
+    ]
+  }
+}

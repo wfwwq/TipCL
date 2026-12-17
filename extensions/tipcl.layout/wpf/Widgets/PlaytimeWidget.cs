@@ -17,6 +17,33 @@ internal static class PlaytimeWidget
 	public static UIElement Build(WidgetDef widget)
 	{
 		string instance = WidgetCommon.Str(widget.Settings, "instance", "").Trim();
+		string title = WidgetUI.TitleOf(widget);
+		var registry = TipCL.Core.Plugins.CompositionHost.Current;
+		var host = new ContentControl
+		{
+			Focusable = false,
+			HorizontalContentAlignment = HorizontalAlignment.Stretch,
+			VerticalContentAlignment = VerticalAlignment.Stretch,
+			Content = Render(title, instance)
+		};
+		void PolicyChanged(string capability)
+		{
+			if (capability is "service.playtime" or "service.playtime.summary")
+				host.Dispatcher.BeginInvoke(new Action(() => { if (host.IsLoaded) host.Content = Render(title, instance); }));
+		}
+		bool shown = false;
+		host.Loaded += (_, _) =>
+		{
+			registry.Changed += PolicyChanged;
+			if (shown) host.Content = Render(title, instance);
+			shown = true;
+		};
+		host.Unloaded += (_, _) => registry.Changed -= PolicyChanged;
+		return host;
+	}
+
+	private static UIElement Render(string title, string instance)
+	{
 		double seconds = -1.0;
 		try
 		{
@@ -35,8 +62,9 @@ internal static class PlaytimeWidget
 			// 读不到时长数据(文件损坏 / 首次运行)不能让整页渲染失败
 			seconds = -1.0;
 		}
-		string title = WidgetUI.TitleOf(widget);
 		string caption = (instance.Length == 0) ? I18n.L("全部实例累计") : instance;
+		if (!Playtime.SummaryAvailable) return WidgetUI.Placeholder(title, Playtime.SummaryLabel);
+		if (Playtime.FilteredSummary) caption = (instance.Length == 0 ? "" : instance + " · ") + Playtime.SummaryLabel;
 		if (seconds < 0.0)
 		{
 			return WidgetUI.Placeholder(title, I18n.L("读不到游戏时长数据。"));

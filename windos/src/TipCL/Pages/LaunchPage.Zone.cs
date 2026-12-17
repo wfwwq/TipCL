@@ -305,10 +305,14 @@ public sealed partial class LaunchPage
 		base.Loaded += delegate
 		{
 			ZoneEnsureLoaded();
+			TipCL.Core.Plugins.CompositionHost.Current.Changed += LaunchPolicyChanged;
 			_zClock.Start();
 		};
 		base.Unloaded += delegate
 		{
+			TipCL.Core.Plugins.CompositionHost.Current.Changed -= LaunchPolicyChanged;
+			++_playtimeGeneration;
+			++_weekGeneration;
 			_zClock.Stop();
 			if (_zMode != 0)
 			{
@@ -808,7 +812,8 @@ public sealed partial class LaunchPage
 		WeekPlay wp = _zWeek;
 		KeyValuePair<string, string> big = LaunchZone.HoursText(wp.ThisWeek);
 		string unit = " " + I18n.L(big.Value);
-		string label = I18n.L("本周游戏时长");
+		if (!TipCL.Core.Launcher.Playtime.SummaryAvailable) return ZLabel(TipCL.Core.Launcher.Playtime.SummaryLabel);
+		string label = TipCL.Core.Launcher.Playtime.FilteredSummary ? I18n.L("本周游戏时长（已筛选）") : I18n.L("本周游戏时长");
 		double d = wp.ThisWeek - wp.LastWeek;
 		KeyValuePair<string, string> dt = LaunchZone.HoursText(Math.Abs(d));
 		string diff = (Math.Abs(d) < 1.0 / 60.0) ? I18n.L("和上周一样") : ((d > 0.0) ? I18n.L("比上周多 {0} {1}", dt.Key, I18n.L(dt.Value)) : I18n.L("比上周少 {0} {1}", dt.Key, I18n.L(dt.Value)));
@@ -1324,22 +1329,41 @@ public sealed partial class LaunchPage
 
 	// ————— 数据:本周游戏时长 / 第一个服务器 + 延迟 / 最近截图 —————
 
+	private int _weekGeneration;
+
+	private void LaunchPolicyChanged(string capability)
+	{
+		if (capability == "service.launch.account")
+		{
+			Dispatcher.BeginInvoke(new Action(() => { if (IsLoaded) _acc.SelectedIndex = -1; }));
+			return;
+		}
+		if (capability is not ("service.playtime" or "service.playtime.summary")) return;
+		Dispatcher.BeginInvoke(new Action(() =>
+		{
+			if (!IsLoaded) return;
+			_ = LoadPlaytimeAsync();
+			if (capability == "service.playtime.summary") _ = LoadWeekAsync();
+		}));
+	}
+
+	// A statistics switch must not trigger screenshot scans or server pings.
+	private async Task LoadWeekAsync()
+	{
+		int generation = ++_weekGeneration;
+		WeekPlay week;
+		try { week = await Task.Run(() => ZReadWeek(DateTime.Now)); }
+		catch { week = new WeekPlay(); }
+		if (generation != _weekGeneration) return;
+		_zWeek = week;
+		ZoneRefreshContent("play");
+	}
+
 	private async Task ZoneLoadDataAsync()
 	{
 		int gen = ++_zDataGen;
-		try
-		{
-			_zWeek = await Task.Run(() => ZReadWeek(DateTime.Now));
-		}
-		catch
-		{
-			_zWeek = new WeekPlay();
-		}
-		if (gen != _zDataGen)
-		{
-			return;
-		}
-		ZoneRefreshContent("play");
+		await LoadWeekAsync();
+		if (gen != _zDataGen) return;
 		string inst = _inst.Str();
 		string root = _instances.FirstOrDefault((InstanceInfo x) => x.Name == inst)?.Path ?? "";
 		string ver = _ver.Str();

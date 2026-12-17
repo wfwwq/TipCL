@@ -4,41 +4,30 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using TipCL.Models;
+using TipCL.Core.Launcher;
 
 namespace TipCL.Services;
 
 internal static class AccountGate
 {
-	public static bool IsSentinel(string? name)
+	public static bool IsSentinel(string? name) => LaunchRoster.IsSentinel(name);
+
+	internal static async Task<LaunchRoster> ReadAsync()
 	{
-		string text = name?.Trim() ?? "";
-		if (text.Length != 0 && !(text == "离线模式"))
-		{
-			return text == I18n.L("离线模式");
-		}
-		return true;
+		var rows = await AppServices.Client.TryCallAsync("get_account_rows", null, new List<AccountRow>()) ?? new List<AccountRow>();
+		return new LaunchRoster(rows.Select(row => (row.Name, row.Active)));
 	}
 
-	public static async Task<List<string>> ListAsync()
-	{
-		return (from r in (await AppServices.Client.TryCallAsync("get_account_rows", null, new List<AccountRow>())) ?? new List<AccountRow>()
-			where !IsSentinel(r.Name)
-			orderby r.Active descending
-			select r.Name).Distinct().ToList();
-	}
+	public static async Task<List<string>> ListAsync() => (await ReadAsync()).Names;
 
-	public static async Task<string?> EnsureAsync(string? preferred = null)
+	public static async Task<string?> EnsureAsync(string? preferred = null, bool remembered = false)
 	{
-		List<string> list = await ListAsync();
-		if (!IsSentinel(preferred) && list.Contains(preferred.Trim()))
+		try { return (await ReadAsync()).BeforeLaunch(preferred, remembered) ?? await CreateOfflineAsync(); }
+		catch (LaunchError ex)
 		{
-			return preferred.Trim();
+			AppServices.Toast(I18n.L("启动失败"), ex.Message, ToastKind.Warning);
+			return null;
 		}
-		if (list.Count > 0)
-		{
-			return list[0];
-		}
-		return await CreateOfflineAsync();
 	}
 
 	public static async Task<string?> CreateOfflineAsync()

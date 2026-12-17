@@ -1,0 +1,10 @@
+{
+  "sources": [
+    "modrinth",
+    "curseforge"
+  ],
+  "perSource": 30,
+  "limit": 60,
+  "rank": "relevance",
+  "merge": "project"
+}

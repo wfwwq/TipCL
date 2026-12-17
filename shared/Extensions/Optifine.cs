@@ -104,18 +104,7 @@ public static class Optifine
 		return pyDict;
 	}
 
-	private static string _java_exe()
-	{
-		foreach (PyDict item in Java.ListInstalledJavas().Concat<object>(Java.FindSystemJavas()))
-		{
-			object o = item.Get("exe");
-			if (Py.Truthy(o) && new PPath(Py.Str(o)).IsFile())
-			{
-				return Py.Str(o);
-			}
-		}
-		return null;
-	}
+	private static string _java_exe() => Java.PickPatchRuntime();
 
 	private static bool _run_patcher(Installer installer, string opti_jar, string mc_version, string vid)
 	{

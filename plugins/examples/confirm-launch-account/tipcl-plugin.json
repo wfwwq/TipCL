@@ -1,0 +1,17 @@
+{
+  "id": "confirm-launch-account",
+  "name": "明确选择启动账号",
+  "version": "1.0.0",
+  "description": "只有一个可用账号时可直接启动。多个账号时不自动沿用上次选择；如果所选账号与版本绑定冲突，先停止并提示核对。不会切换当前账号。",
+  "runtime": "declarative",
+  "permissions": ["service.launch.account"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.launch.account",
+        "schema": 1,
+        "steps": ["checkAgreement", "bound", "requested", "sole"]
+      }
+    ]
+  }
+}

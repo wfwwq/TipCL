@@ -87,6 +87,10 @@ internal static class BundleCommand
         var offers = host.Describe();
         var selected = offers.Where(x => x.Selected)
             .ToDictionary(x => x.Capability, x => x.Provider, StringComparer.Ordinal);
+        var account = LaunchAccountPlan.Current(host);
+        var java = JavaRuntimePlan.Current(host);
+        var diagnosis = CrashPlan.Current(host);
+        var playtime = PlaytimePlan.Current(host);
         var workflow = LaunchWorkflow.Current(host);
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
@@ -96,7 +100,7 @@ internal static class BundleCommand
         var exports = CatalogExportPlan.Current(host);
         var loaders = LoaderChoicePlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
-        var search = host.Resolve<IDownloadSearchPolicy>("service.download.search");
+        var search = DownloadSearchPolicy.Current(host);
         var transfer = host.Resolve<TransferPlan>("service.download.transfer");
         var instances = host.ResolveKeepingPending(BusinessServices.Instances, InstanceIndex.Rescue, InstanceIndex.Rescue);
         var saves = host.ResolveKeepingPending(BusinessServices.Saves, SaveIndex.Rescue, SaveIndex.Rescue);
@@ -110,8 +114,8 @@ internal static class BundleCommand
         var notice = StartupUpdatePlan.Current(host);
         var pending = host.Pending;
 
-        // A registered default can still have fallen back after a missing or rejected file.
-        // A pending choice has its own diagnostic; a selected alternative needs no official file.
+        // The built-in Modrinth search preset also relies on the official search file.
+        // Reviewed alternatives are independent. A pending choice has its own diagnostic.
         bool Unavailable(string capability) => capability switch
         {
             FirstRunPlan.Capability => !firstRun.Available,
@@ -119,8 +123,13 @@ internal static class BundleCommand
             StartupUpdatePlan.Capability => !host.SafeMode && notice.Kind == "off" &&
                 !AutomaticUpdatesDisabled(Path.Combine(new PluginDirs().Home, "config.json")),
             SettingsSearchPlan.Capability => !settings.Available,
+            LaunchAccountPlan.Capability => !account.Available,
+            JavaRuntimePlan.Capability => !java.Available,
+            CrashPlan.Capability => !diagnosis.Available,
+            PlaytimePlan.Capability => !playtime.Available,
             LaunchWorkflow.Capability => !workflow.Available,
             LoaderChoicePlan.Capability => loaders.Kind != "publisher",
+            DownloadSearchPolicy.Capability => !search.Available,
             CatalogFavoritesPlan.Capability => !favorites.Available,
             CatalogFilesPlan.Capability => !files.Available,
             CatalogExportPlan.Capability => !exports.Available,
@@ -133,12 +142,13 @@ internal static class BundleCommand
             WorldImportPlan.Capability => worldImport.Kind == "rescue",
             _ => false
         };
-        var failed = offers.Where(x => x.Selected && x.IsDefault && !pending.Contains(x.Capability) &&
+        var failed = offers.Where(x => x.Selected && !pending.Contains(x.Capability) &&
+            (x.IsDefault || x.Capability == DownloadSearchPolicy.Capability && !x.IsAdapter) &&
             Unavailable(x.Capability)).Select(x => x.Capability);
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x))
             .Concat(failed).ToArray();
         bool healthy = string.IsNullOrEmpty(host.LastError) && pending.Count == 0 && missing.Length == 0 &&
-            launch != null && news != null && search != null && transfer != null;
+            launch != null && news != null && search.Available && transfer != null;
         output.WriteLine(JsonSerializer.Serialize(new
         {
             schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
@@ -148,6 +158,10 @@ internal static class BundleCommand
             selected,
             runtime = new
             {
+                launchAccount = account.Kind,
+                javaRuntime = java.Kind,
+                crashDiagnosis = diagnosis.Kind,
+                playtimeSummary = playtime.Kind,
                 launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
                 firstRun = firstRun.Kind,
@@ -155,7 +169,7 @@ internal static class BundleCommand
                 updateNotice = notice.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,
                 loaderChoice = loaders.Kind,
-                settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
+                settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search.Source.ToString(), searchPlan = search.Kind,
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),
                 instanceLibrary = instances.Kind, saveCatalog = saves.Kind,

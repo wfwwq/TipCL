@@ -1,74 +1,180 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.ExceptionServices;
 using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>
-/// Project discovery, independent from installing a hit. Only default/all searches
-/// can be narrowed. A world's sole supported backend and an explicit user source
-/// keep their original meaning. The trusted host remains the only HTTP adapter.
-/// </summary>
+/// <summary>Only the host contacts the two approved sources. Rules never receive queries or project data.</summary>
 public sealed partial class DownloadSearchPolicy
 {
-    internal static readonly DownloadSearchPolicy Standard = new(DownloadSourceChoice.Auto);
+    public const string Capability = "service.download.search";
+    public string Kind { get; }
+    public bool Available => Kind != "off";
+    internal int PerSource { get; }
+    private readonly bool _curseFirst, _mergeTitles;
+    private readonly int _limit;
+    private readonly string _rank;
+
+    internal static readonly DownloadSearchPolicy Standard = OfficialPlan.Load(
+        Path.Combine(AppContext.BaseDirectory, "official-runtime", "catalog-search.json"),
+        "129ce5470029b04a43e6d126dcfdea0ef510aeab0ce7c0c1efe5f02e2c19b66c",
+        spec => ProviderManifest.SearchRules(spec, "publisher"),
+        new DownloadSearchPolicy("off", DownloadSourceChoice.Auto, false, 0, 0, "", false));
+
+    public static DownloadSearchPolicy Current(CompositionHost host) =>
+        host.Resolve<IDownloadSearchPolicy>(Capability) as DownloadSearchPolicy ?? Standard;
+
+    internal static DownloadSearchPolicy Require()
+    {
+        var policy = Current(CompositionHost.Current);
+        if (!policy.Available)
+            throw new InvalidOperationException(I18nCore.Tr("内容搜索扩展不可用，请在扩展系统中恢复或重新选择。"));
+        return policy;
+    }
+
+    private void CheckCurrent()
+    {
+        if (!ReferenceEquals(this, Current(CompositionHost.Current)))
+            throw new InvalidOperationException(I18nCore.Tr("搜索规则已变更，请重新搜索。"));
+    }
 
     internal string SelectSource(string requested, string kind)
     {
-        if (kind == "world" || (requested != "" && requested != "all" && requested != "全部"))
-            return requested;
+        if (kind == "world") return "curseforge";
+        if (requested.StartsWith("curse", StringComparison.Ordinal)) return "curseforge";
+        if (requested.StartsWith("modrinth", StringComparison.Ordinal)) return "modrinth";
+        if (requested != "" && requested != "all" && requested != "全部")
+            throw new ValueError("Unknown catalog source.");
         return Source switch
         {
             DownloadSourceChoice.Modrinth => "modrinth",
             DownloadSourceChoice.CurseForge => "curseforge",
-            _ => requested
+            _ => "all"
         };
     }
 
-    internal List<object> Find(DownloadManager dm, string kind, object query, object source, PyDict extra)
+    internal List<object> Find(DownloadManager dm, string kind, object query, object source, PyDict extra,
+        bool allowOfflineList = false)
     {
         extra ??= new PyDict();
         dm ??= new DownloadManager(2L);
         kind = Py.Lower((Py.Or(kind, "mod") as string) ?? "mod");
-        string requested = Py.Lower(Py.Str(Py.Or(source, extra["source"], "")));
-        string selected = SelectSource(requested, kind);
-        bool all = selected == "" || selected == "all" || selected == "全部";
-        string version = CatalogFiles._game_version(new PyDict(extra)
-            { ["game_version"] = Py.Or(extra["game_version"], extra["version"]) });
+        if (!CatalogFiles.KIND_CF.TryGetValue(kind, out var cf)) throw new ValueError("Unknown catalog kind.");
+        string selected = SelectSource(Py.Lower(Py.Strip(Py.Str(Py.Or(source, extra["source"], "")))), kind);
+        string version = CatalogFiles._game_version(extra);
         object label = Py.Or(extra["category"], extra["type"], "");
         string text = Py.Strip(Py.S(query));
-        var hits = new List<object>();
+        var categories = CatalogFiles.CategoryFacets(label);
+        var results = Gather(kind, selected, text,
+            () => kind == "mod" ? Mods.SearchMods(dm, text, PerSource, version, categories)
+                : Mods.SearchModrinthProjects(dm, text, CatalogFiles.KIND_MR[kind], PerSource, version, categories),
+            () => CatalogFiles.SearchCurseForge(dm, text, cf, version, label, PerSource),
+            allowOfflineList);
 
-        // A failed source never discards good results from the other source.
-        if ((all || selected == "modrinth") && CatalogFiles.KIND_MR.TryGetValue(kind, out string projectType))
+        var hits = new List<object>(results.Count);
+        foreach (PyDict row in results)
         {
-            try
-            {
-                var categories = CatalogFiles.CategoryFacets(label);
-                var rows = kind == "mod"
-                    ? Mods.SearchMods(dm, text, 30L, version, categories)
-                    : Mods.SearchModrinthProjects(dm, text, projectType, 30L, version, categories);
-                foreach (PyDict row in rows)
-                    hits.Add(CatalogFiles.HitRow(row, "modrinth"));
-            }
-            catch (Exception) { /* Original best-effort catalogue semantics. */ }
+            var hit = CatalogFiles.HitRow(row, Py.S(row["source"]));
+            if (row["source"] is "curseforge")
+                hit["description"] = Py.Or(row["summary"], hit["description"]);
+            hits.Add(hit);
         }
-        if (kind == "world" || all || selected.StartsWith("curse", StringComparison.Ordinal))
+        return hits;
+    }
+
+    // On partial network failure keep the other source's results. A failed query is not an empty result.
+    internal List<object> Gather(string kind, string selected, string text, Func<List<object>> modrinth,
+        Func<List<object>> curseforge, bool allowOfflineList = false)
+    {
+        var sources = selected != "all" ? new[] { selected } : _curseFirst
+            ? new[] { "curseforge", "modrinth" } : new[] { "modrinth", "curseforge" };
+        var hits = new List<object>();
+        Exception? failure = null;
+        bool responded = false;
+        foreach (string source in sources)
         {
-            try
+            CheckCurrent();
+            List<object> rows;
+            try { rows = source == "modrinth" ? modrinth() : curseforge(); }
+            catch (Exception ex) when (ex is ModError or ModpackError or DownloadError or NetError or IOException or System.Net.Http.HttpRequestException)
             {
-                long category = CatalogFiles.KIND_CF.TryGetValue(kind, out long cf) ? cf : 6L;
-                var rows = CatalogFiles.SearchCurseForge(dm, text, category, version, label);
-                foreach (PyDict row in rows)
+                failure ??= ex;
+                continue;
+            }
+            responded = true;
+            foreach (PyDict row in rows)
+            {
+                row["source"] = source;
+                hits.Add(row);
+            }
+        }
+        if (!responded && !allowOfflineList && failure != null)
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        return Rank(hits, text, kind, selected);
+    }
+
+    internal List<object> Rank(IEnumerable<object> hits, string text, string kind, string selected, bool curated = false)
+    {
+        CheckCurrent();
+        var rows = hits.Cast<PyDict>().Where(row => selected == "all" || Py.S(row["source"]) == selected);
+        if (selected == "all" && _rank == "source")
+            rows = rows.OrderByDescending(row => row["source"] as string == (_curseFirst ? "curseforge" : "modrinth"));
+
+        var ranked = _rank switch
+        {
+            "relevance" when !curated => Mods.RankHits(rows, text, kind).Cast<PyDict>(),
+            "downloads" => rows.OrderByDescending(row => Py.Int(Py.Or(row["downloads"], 0L))),
+            _ => rows
+        };
+        var result = new List<object>();
+        var projects = new HashSet<(string, string)>();
+        var titles = new Dictionary<(string, string), string>();
+        int mr = 0, cf = 0;
+        foreach (var row in ranked)
+        {
+            string source = Py.S(row["source"]);
+            if (source is not ("modrinth" or "curseforge")) continue;
+            if ((source == "modrinth" ? mr : cf) >= PerSource) continue;
+            var project = Py.S(Py.Or(row["slug"], row["id"], ""));
+            if (project.Length != 0 && !projects.Add((source, project))) continue;
+            if (_mergeTitles)
+            {
+                var title = Py.S(Py.Or(row["title"], row["name"])).Trim().ToUpperInvariant();
+                var author = Py.S(row["author"]).Trim().ToUpperInvariant();
+                if (title is not ("" or "?") && author is not ("" or "?"))
                 {
-                    PyDict hit = CatalogFiles.HitRow(row, "curseforge");
-                    hit["description"] = Py.Or(row["summary"], hit["description"]);
-                    hits.Add(hit);
+                    if (titles.TryGetValue((title, author), out var other) && other != source) continue;
+                    titles[(title, author)] = source;
                 }
             }
-            catch (Exception) { /* Original best-effort catalogue semantics. */ }
+            result.Add(row);
+            if (result.Count == _limit) break;
+            if (source == "modrinth") mr++; else cf++;
         }
-        return Mods.RankHits(hits, text, kind);
+        return result;
+    }
+}
+
+public static partial class ProviderManifest
+{
+    internal static DownloadSearchPolicy SearchRules(PyDict spec, string kind)
+    {
+        Fields(spec, "capability", "requires", "sources", "perSource", "limit", "rank", "merge");
+        var sources = Items(spec.Get("sources"), 2);
+        if (sources.Count == 0 || sources.Any(s => s is not ("modrinth" or "curseforge")) ||
+            sources.Distinct().Count() != sources.Count ||
+            spec.Get("perSource") is not long count || count is < 1 or > 30 ||
+            spec.Get("limit") is not long limit || limit is < 1 or > 60 ||
+            spec.Get("rank") is not ("source" or "relevance" or "downloads") ||
+            spec.Get("merge") is not ("project" or "title-author"))
+            throw Error("invalid catalog search rules");
+        var choice = sources.Count == 2 ? DownloadSourceChoice.Auto :
+            sources[0] is "modrinth" ? DownloadSourceChoice.Modrinth : DownloadSourceChoice.CurseForge;
+        return new DownloadSearchPolicy(kind, choice, sources[0] is "curseforge", (int)count, (int)limit,
+            (string)spec["rank"], spec["merge"] is "title-author");
     }
 }
 

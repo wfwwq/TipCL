@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -1452,7 +1451,11 @@ public partial class BackendApi
 			{
 				return "";
 			}
-			string text2 = ((kind == "modpack") ? "modpacks" : "mc-mods");
+			string text2 = kind switch
+			{
+				"modpack" => "modpacks", "world" => "worlds", "shader" => "shaders",
+				"resourcepack" => "texture-packs", "datapack" => "data-packs", _ => "mc-mods"
+			};
 			return "https://www.curseforge.com/minecraft/" + text2 + "/" + Py.Str(o);
 		}
 		if (Py.Truthy(o))
@@ -1468,63 +1471,10 @@ public partial class BackendApi
 		return PyDict.Of("name", Py.Or(hit["title"], hit["name"], "?"), "author", Py.Or(hit["author"], "?"), "downloads", Py.Int(Py.Or(hit["downloads"], 0L)), "id", hit["id"], "slug", hit["slug"], "source", Py.Or(a, default_source), "description", Py.Or(hit["description"], ""), "icon_url", Py.Or(hit["icon_url"], ""), "project_url", _project_url(hit, "modpack"));
 	}
 
-	private static string _catalog_source(object source)
+	private PyDict _content_row(PyDict hit, string kind = "mod")
 	{
-		string text = Py.Lower(Py.Strip(Py.S(source)));
-		if ((text != null && text.Length == 0) || text == "全部" || text == "all")
-		{
-			return "all";
-		}
-		if (text.StartsWith("curse", StringComparison.Ordinal))
-		{
-			return "curseforge";
-		}
-		return "modrinth";
-	}
-
-	private static List<object> _gather_hits(List<KeyValuePair<string, Func<List<object>>>> fetchers)
-	{
-		List<object> list = new List<object>();
-		List<Exception> list2 = new List<Exception>();
-		foreach (KeyValuePair<string, Func<List<object>>> fetcher in fetchers)
-		{
-			try
-			{
-				foreach (object item2 in fetcher.Value() ?? new List<object>())
-				{
-					if (item2 is PyDict pyDict)
-					{
-						pyDict.SetDefault("source", fetcher.Key);
-						list.Add(pyDict);
-					}
-				}
-			}
-			catch (Exception item)
-			{
-				list2.Add(item);
-			}
-		}
-		if (list2.Count > 0 && list2.Count == fetchers.Count)
-		{
-			ExceptionDispatchInfo.Capture(list2[0]).Throw();
-		}
-		return list;
-	}
-
-	private PyDict _content_row(PyDict hit, string default_source = "")
-	{
-		object obj = Py.Or(hit["source"], default_source);
-		return PyDict.Of("name", Py.Or(hit["title"], hit["name"], "?"), "author", Py.Or(hit["author"], "?"), "downloads", Py.Int(Py.Or(hit["downloads"], 0L)), "id", hit["id"], "slug", hit["slug"], "source", obj, "description", Py.Or(hit["description"], hit["summary"], ""), "tags", Py.Or(hit["tags"], new List<object>()), "updated", Py.Or(hit["updated"], ""), "icon_url", Py.Or(hit["icon_url"], ""), "project_url", _project_url(hit));
-	}
-
-	private static object GvFilter(PyDict extra)
-	{
-		object obj = Py.Or(extra["game_version"], extra["version"], "");
-		if (obj is string text && text.StartsWith("全部", StringComparison.Ordinal))
-		{
-			obj = "";
-		}
-		return obj;
+		object obj = hit["source"];
+		return PyDict.Of("name", Py.Or(hit["title"], hit["name"], "?"), "author", Py.Or(hit["author"], "?"), "downloads", Py.Int(Py.Or(hit["downloads"], 0L)), "id", hit["id"], "slug", hit["slug"], "source", obj, "description", Py.Or(hit["description"], hit["summary"], ""), "tags", Py.Or(hit["tags"], new List<object>()), "updated", Py.Or(hit["updated"], ""), "icon_url", Py.Or(hit["icon_url"], ""), "project_url", _project_url(hit, kind));
 	}
 
 	private static PyDict ExtraOr(object extra)
@@ -1539,209 +1489,81 @@ public partial class BackendApi
 
 	public object search_modpacks(object query, object source, object extra = null)
 	{
-		using var serviceLease = Modules.Hold(Modules.Search);
-		string requested = _catalog_source(source);
-		string src = Modules.SearchSource.SelectSource(requested, "project");
-		bool restricted = src != requested;
-		PyDict pyDict = ExtraOr(extra);
-		string q = Py.Strip(Py.S(query));
-		if (q.Length == 0)
+		using var lease = Modules.Hold(Modules.Search);
+		var plan = Modules.SearchSource;
+		var options = ExtraOr(extra);
+		string selected = plan.SelectSource(Py.Lower(Py.SS(Py.Or(source, options["source"]))), "modpack");
+		string text = Py.Strip(Py.S(query));
+		if (text.Length == 0)
 		{
-			List<object> list = new List<object>();
-			HashSet<string> hashSet = new HashSet<string>();
-			object[][] pOPULAR_MODPACKS = Catalog.POPULAR_MODPACKS;
-			foreach (object[] obj in pOPULAR_MODPACKS)
+			var popular = new List<object>();
+			foreach (var pack in Catalog.POPULAR_MODPACKS)
 			{
-				string text = (string)obj[0];
-				string text2 = (string)obj[1];
-				object obj2 = obj[2];
-				object obj3 = obj[3];
-				bool flag = Py.Eq(obj2, 1238396L);
-				if (restricted && src != text2) continue;
-				if ((src != "all" && text2 != src && text2 == "modrinth") || (src != "all" && text2 != src && !flag))
-				{
-					continue;
-				}
-				PyDict pyDict2 = PyDict.Of("name", text, "author", (text2 == "curseforge") ? "CurseForge" : "Modrinth", "downloads", 0L, "id", (text2 == "curseforge") ? obj2 : null, "slug", (text2 == "curseforge") ? obj3 : obj2, "source", text2, "description", flag ? I18nCore.Tr("Forge 1.20.1 黄铜协奏曲，不是 Create+/CDC") : "");
-				string item = Py.Str(pyDict2["source"]) + "\0" + Py.Repr(Py.Or(pyDict2["id"], pyDict2["slug"]));
-				if (!hashSet.Contains(item))
-				{
-					hashSet.Add(item);
-					if (flag)
-					{
-						list.Insert(0, pyDict2);
-					}
-					else
-					{
-						list.Add(pyDict2);
-					}
-				}
+				string origin = (string)pack[1];
+				if (selected != "all" && selected != origin) continue;
+				bool curse = origin == "curseforge", featured = Py.Eq(pack[2], 1238396L);
+				var row = PyDict.Of("name", pack[0], "author", curse ? "CurseForge" : "Modrinth", "downloads", 0L,
+					"id", curse ? pack[2] : null, "slug", curse ? pack[3] : pack[2], "source", origin,
+					"description", featured ? I18nCore.Tr("Forge 1.20.1 黄铜协奏曲，不是 Create+/CDC") : "");
+				if (featured) popular.Insert(0, row); else popular.Add(row);
 			}
-			_pack_cache = list;
-			return list;
+			return _pack_cache = plan.Rank(popular, text, "modpack", selected, curated: true);
 		}
-		DownloadManager dm = new DownloadManager(2L);
-		string key2 = src == "modrinth" && restricted ? null : Config.CurseforgeKey();
-		List<object> list2 = CatalogFiles.CategoryFacets(Py.Or(pyDict["category"], pyDict["type"], ""));
-		object obj4 = GvFilter(pyDict);
-		object gvArg = (Py.Truthy(obj4) ? obj4 : null);
-		List<object> catsArg = ((list2.Count > 0) ? list2 : null);
-		List<object> list3;
-		try
-		{
-			list3 = restricted ? new List<object>() : Modpack.SearchModpacksChinese(dm, q, 25L, key2, gvArg, catsArg);
-		}
-		catch (Exception)
-		{
-			list3 = new List<object>();
-		}
-		if (list3.Count > 0 && list3.Any((object h) => Py.Truthy(Gx(h, "matched_alias"))))
-		{
-			return _pack_cache = ((IEnumerable<object>)list3).Select((Func<object, object>)((object h) => _modpack_row((PyDict)h, src))).ToList();
-		}
-		if (list3.Count == 0)
-		{
-			List<KeyValuePair<string, Func<List<object>>>> list4 = new List<KeyValuePair<string, Func<List<object>>>>();
-			if (src == "all" || src == "modrinth")
-			{
-				list4.Add(new KeyValuePair<string, Func<List<object>>>("modrinth", () => Modpack.ModrinthSearch(dm, q, 25L, gvArg, catsArg)));
-			}
-			if (src == "all" || src == "curseforge")
-			{
-				list4.Add(new KeyValuePair<string, Func<List<object>>>("curseforge", () => Modpack.SearchCfModpacks(dm, q, 25L, key2, gvArg, catsArg)));
-			}
-			list3 = Mods.RankHits(_gather_hits(list4), q, "modpack");
-		}
-		else
-		{
-			list3 = Py.Sorted(list3, (object h) => (long)((!Py.Eq(Py.Or(Gx(h, "source"), src), src)) ? 1 : 0));
-		}
-		return _pack_cache = ((IEnumerable<object>)list3).Select((Func<object, object>)((object h) => _modpack_row((PyDict)h, src))).ToList();
-	}
 
-	private List<object> _popular_mods_offline(string src)
-	{
-		List<object> list = new List<object>();
-		object[][] pOPULAR_MODS = Catalog.POPULAR_MODS;
-		foreach (object[] obj in pOPULAR_MODS)
+		var dm = new DownloadManager(2L);
+		string version = CatalogFiles._game_version(options);
+		var facets = CatalogFiles.CategoryFacets(Py.Or(options["category"], options["type"], ""));
+		var categories = facets.Count > 0 ? facets : null;
+		int limit = Math.Min(25, plan.PerSource);
+		// The localized alias resolver contacts both sources. Never run it for a single-source request.
+		if (selected == "all" && Catalog.LookupModpackAlias(text).Any(Py.Truthy))
 		{
-			string text = (string)obj[0];
-			string text2 = (string)obj[1];
-			object obj2 = obj[2];
-			if (!(src != "all") || !(text2 != src))
-			{
-				list.Add(PyDict.Of("name", text, "author", (text2 == "curseforge") ? "CurseForge" : "Modrinth", "downloads", 0L, "id", (text2 == "curseforge") ? obj2 : null, "slug", (text2 == "curseforge") ? null : obj2, "source", text2));
-			}
+			var aliases = Modpack.SearchModpacksChinese(dm, text, limit, Config.CurseforgeKey(), version, categories);
+			if (aliases.Count > 0)
+				return _pack_cache = plan.Rank(aliases, text, "modpack", selected, curated: true)
+					.Cast<PyDict>().Select(row => (object)_modpack_row(row)).ToList();
 		}
-		_mod_cache = list;
-		return list;
+		var hits = plan.Gather("modpack", selected, text,
+			() => Modpack.ModrinthSearch(dm, text, limit, version, categories),
+			() => Modpack.SearchCfModpacks(dm, text, limit, Config.CurseforgeKey(), version, categories));
+		return _pack_cache = hits.Cast<PyDict>().Select(row => (object)_modpack_row(row)).ToList();
 	}
 
 	public object search_mods(object query, object source, object extra = null)
 	{
-		using var serviceLease = Modules.Hold(Modules.Search);
-		string requested = _catalog_source(source);
-		string src = Modules.SearchSource.SelectSource(requested, "project");
-		bool restricted = src != requested;
-		string q = Py.Strip(Py.S(query));
-		DownloadManager dm = new DownloadManager(2L);
-		PyDict pyDict = ExtraOr(extra);
-		object obj = GvFilter(pyDict);
-		object gvArg = (Py.Truthy(obj) ? obj : null);
-		object label = Py.Or(pyDict["category"], pyDict["type"], "");
-		List<object> cats = CatalogFiles.CategoryFacets(label);
-		List<object> cfCats = CatalogFiles.CfCategoryTokens(label);
-		if (!restricted && q.Length > 0)
+		using var lease = Modules.Hold(Modules.Search);
+		var plan = Modules.SearchSource;
+		var options = ExtraOr(extra);
+		string selected = plan.SelectSource(Py.Lower(Py.SS(Py.Or(source, options["source"]))), "mod");
+		string text = Py.Strip(Py.S(query));
+		var dm = new DownloadManager(2L);
+		if (selected == "all" && text.Length > 0 && Catalog.FuzzyMatchMod(text).Count > 0)
 		{
-			List<object> list;
-			try
+			var aliases = Mods.SearchModsChinese(dm, text, plan.PerSource, Config.CurseforgeKey());
+			if (aliases.Any(row => Py.Truthy(Gx(row, "matched_alias"))))
+				return _mod_cache = plan.Rank(aliases, text, "mod", selected, curated: true)
+					.Cast<PyDict>().Select(row => (object)_content_row(row)).ToList();
+		}
+		var hits = plan.Find(dm, "mod", text, selected, options, allowOfflineList: text.Length == 0);
+		if (text.Length == 0 && hits.Count == 0)
+		{
+			var popular = new List<object>();
+			foreach (var mod in Catalog.POPULAR_MODS)
 			{
-				list = Mods.SearchModsChinese(dm, q, 30L, Config.CurseforgeKey());
+				string origin = (string)mod[1];
+				bool curse = origin == "curseforge";
+				popular.Add(PyDict.Of("name", mod[0], "author", curse ? "CurseForge" : "Modrinth", "downloads", 0L,
+					"id", curse ? mod[2] : null, "slug", curse ? null : mod[2], "source", origin, "description", ""));
 			}
-			catch (Exception e)
-			{
-				Utils.log.Warning("中文别名搜索失败，回退英文搜索: %s", Py.ExcStr(e));
-				list = new List<object>();
-			}
-			if (list.Count > 0 && list.Any((object h) => Py.Truthy(Gx(h, "matched_alias"))))
-			{
-				return _mod_cache = ((IEnumerable<object>)list).Select((Func<object, object>)((object h) => _content_row((PyDict)h, src))).ToList();
-			}
+			return _mod_cache = plan.Rank(popular, text, "mod", selected, curated: true);
 		}
-		List<KeyValuePair<string, Func<List<object>>>> list2 = new List<KeyValuePair<string, Func<List<object>>>>();
-		if (src == "all" || src == "modrinth")
-		{
-			list2.Add(new KeyValuePair<string, Func<List<object>>>("modrinth", () => Mods.SearchMods(dm, q, 30L, gvArg, cats)));
-		}
-		if (src == "all" || src == "curseforge")
-		{
-			list2.Add(new KeyValuePair<string, Func<List<object>>>("curseforge", () => Mods.SearchCurseforge(dm, (q.Length > 0) ? q : null, 30L, Config.CurseforgeKey(), 6L, null, gvArg, (cfCats.Count > 0) ? cfCats : null)));
-		}
-		List<object> list3;
-		try
-		{
-			list3 = _gather_hits(list2);
-		}
-		catch (Exception)
-		{
-			if (q.Length > 0)
-			{
-				throw;
-			}
-			list3 = new List<object>();
-		}
-		if (q.Length == 0 && list3.Count == 0)
-		{
-			return _popular_mods_offline(src);
-		}
-		return _mod_cache = ((IEnumerable<object>)Mods.RankHits(list3, q)).Select((Func<object, object>)((object h) => _content_row((PyDict)h, src))).ToList();
+		return _mod_cache = hits.Cast<PyDict>().Select(row => (object)_content_row(row)).ToList();
 	}
 
 	private List<object> _search_content(string kind, object query, object source, object extra)
 	{
-		using var serviceLease = Modules.Hold(Modules.Search);
-		PyDict spec = Mods.CONTENT_KINDS[kind];
-		string text = Modules.SearchSource.SelectSource(Py.Lower(Py.S(source)), kind);
-		PyDict pyDict = ExtraOr(extra);
-		int num = (((text != null && text.Length == 0) || text == "全部" || text == "all" || text == "modrinth") ? 1 : 0);
-		bool flag = (byte)num != 0;
-		int num2 = (((text != null && text.Length == 0) || text == "全部" || text == "all" || text.StartsWith("curse", StringComparison.Ordinal)) ? 1 : 0);
-		bool flag2 = (byte)num2 != 0;
-		if (text.StartsWith("modrinth", StringComparison.Ordinal))
-		{
-			flag2 = false;
-		}
-		if (text.StartsWith("curse", StringComparison.Ordinal))
-		{
-			flag = false;
-		}
-		DownloadManager dm = new DownloadManager(2L);
-		List<object> list = new List<object>();
-		string q = Py.Strip(Py.S(query));
-		object obj = GvFilter(pyDict);
-		object gvArg = (Py.Truthy(obj) ? obj : null);
-		object label = Py.Or(pyDict["category"], pyDict["type"], "");
-		List<object> cats = CatalogFiles.CategoryFacets(label);
-		List<object> cfCats = CatalogFiles.CfCategoryTokens(label);
-		List<KeyValuePair<string, Func<List<object>>>> list2 = new List<KeyValuePair<string, Func<List<object>>>>();
-		if (flag)
-		{
-			list2.Add(new KeyValuePair<string, Func<List<object>>>("modrinth", () => Mods.SearchModrinthProjects(dm, q, (string)spec["mr"], 30L, gvArg, cats)));
-		}
-		if (flag2)
-		{
-			list2.Add(new KeyValuePair<string, Func<List<object>>>("curseforge", () => Mods.SearchCurseforge(dm, (q.Length > 0) ? q : null, 30L, Config.CurseforgeKey(), (long)spec["cf"], null, gvArg, (cfCats.Count > 0) ? cfCats : null)));
-		}
-		foreach (PyDict item in Mods.RankHits(_gather_hits(list2), q, kind))
-		{
-			PyDict pyDict3 = _content_row(item, Py.S(Py.Or(item["source"], "")));
-			if (Py.Eq(item["source"], "curseforge"))
-			{
-				pyDict3["description"] = Py.Or(item["summary"], pyDict3["description"]);
-			}
-			list.Add(pyDict3);
-		}
-		return list;
+		return CatalogFiles.SearchProjects(new DownloadManager(2L), kind, query, source, ExtraOr(extra))
+			.Cast<PyDict>().Select(row => (object)_content_row(row, kind)).ToList();
 	}
 
 	public object search_shaders(object query, object source, object extra = null)
@@ -1768,7 +1590,8 @@ public partial class BackendApi
 	{
 		PyDict pyDict = Py.DictCtor(Py.Or(extra, new PyDict()));
 		pyDict.SetDefault("source", source);
-		return Worlds.SearchWorlds(new DownloadManager(2L), query, pyDict);
+		return Worlds.SearchWorlds(new DownloadManager(2L), query, pyDict)
+			.Cast<PyDict>().Select(row => (object)_content_row(row, "world")).ToList();
 	}
 
 	private static string TitleName(object name)
@@ -3045,34 +2868,6 @@ public partial class BackendApi
 		});
 	}
 
-	private PyDict _require_launch_account(object account, object username = null)
-	{
-		if (!_is_offline_account(account))
-		{
-			PyDict account2 = accounts.GetAccount(account);
-			if (account2 == null)
-			{
-				throw new LaunchError(Py.Fmt(I18nCore.Tr("账号不存在: {0}"), account));
-			}
-			return accounts.EnsureValid(account2);
-		}
-		if (accounts.accounts.Count == 0)
-		{
-			throw new LaunchError(I18nCore.Tr("启动游戏前请先创建一个离线用户（「账号」页 → 添加离线账号）"));
-		}
-		string text = Py.Strip(Py.Str(Py.Or(username, "")));
-		if (text.Length > 0)
-		{
-			PyDict account3 = accounts.GetAccount(text);
-			if (account3 == null)
-			{
-				throw new LaunchError(Py.Fmt(I18nCore.Tr("离线用户「{0}」还没创建，请先到「账号」页添加"), text));
-			}
-			return accounts.EnsureValid(account3);
-		}
-		return accounts.EnsureValid(accounts.GetActive() ?? ((PyDict)accounts.accounts[0]));
-	}
-
 	public object build_launch_command(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null)
 	{
 		return LaunchCommandPreview.Build(_instance_ro(instance), Py.S(version), account, username,
@@ -3167,18 +2962,13 @@ public partial class BackendApi
 		action("实例: " + inst.name + " | 版本: " + text);
 		action("实例 Java 设置: " + inst.JavaPref());
 		var settings = VersionSettings.Load(inst, text);
-		object obj2 = Py.Or(settings.Get("login_account"), "");
-		if (Py.Truthy(obj2))
-		{
-			account = obj2;
-			action("该版本绑定账号: " + Py.Str(obj2));
-		}
-		PyDict account2 = _require_launch_account(account, username);
+		var accountPlan = Plugins.LaunchAccountPlan.Require();
+		PyDict account2 = LaunchRoster.Require(accountPlan, accounts, settings.Get("login_account"), account, username);
 		PyDict pyDict2 = accounts.LaunchProps(account2);
 		string text4 = (Py.Eq(pyDict2.Get("user_type"), "msa") ? I18nCore.Tr("正版") : (Py.Truthy(pyDict2.Get("authlib_api")) ? I18nCore.Tr("皮肤站") : (Py.Truthy(pyDict2.Get("nide8_id")) ? I18nCore.Tr("统一通行证") : I18nCore.Tr("离线"))));
 		action("账号: " + Py.Str(pyDict2.Get("name")) + " (" + text4 + ")");
 		action("内存: " + Py.Str(memory_mb) + " MB | 分辨率: " + Py.Str(width) + "x" + Py.Str(height));
-		var (pyDict3, text6, version_json, pyDict5) = LaunchPreparation.Run(
+		var (pyDict3, text6, version_json, pyDict5, javaPlan) = LaunchPreparation.Run(
 			workflow, inst, text, settings, ArgList(extra_game_args), memory_mb, java, action, CheckCancelled,
 			() => ctx.Progress(1L, 4L, I18nCore.Tr("检查 Java")), () => _dm(ctx));
 		memory_mb = Py.Or(pyDict3["memory_mb"], memory_mb);
@@ -3218,7 +3008,8 @@ public partial class BackendApi
 		PyDict pluginEnv = null;
 		try
 		{
-			(List<string> cmd, PyDict env) hooked = TipCL.Core.Plugins.LaunchHooks.Before(launchCommand.cmd, Py.S(version_json.Get("mainClass")), inst.name, text, PyDict.Of("name", Py.S(pyDict2.Get("name")), "type", Py.S(Py.Or(pyDict2.Get("user_type"), "offline"))), action);
+			var hooked = LaunchPrivacy.Before(launchCommand.cmd, Py.S(version_json.Get("mainClass")),
+				inst.name, text, pyDict2, action);
 			launchCommand.cmd = hooked.cmd;
 			pluginEnv = hooked.env;
 		}
@@ -3239,10 +3030,10 @@ public partial class BackendApi
 		int tmWorlds = 0;
 		try
 		{
-			tmWorlds = PlayerPack.Timeline?.BeginSession(inst, text5, pyDict5, launchCommand.cmd, delegate(string m, long d, long t)
+			tmWorlds = LaunchPrivacy.Timeline(launchCommand.cmd, slot => PlayerPack.Timeline?.BeginSession(inst, text5, pyDict5, slot, delegate(string m, long d, long t)
 			{
 				ctx.Progress(d, t, I18nCore.Tr("时光机快照") + ": " + m);
-			}) ?? 0;
+			}) ?? 0);
 			if (tmWorlds > 0)
 			{
 				action(I18nCore.Tr("时光机: 已为") + " " + tmWorlds + " " + I18nCore.Tr("个世界拍基线快照"));
@@ -3255,7 +3046,9 @@ public partial class BackendApi
 		ctx.Progress(3L, 4L, I18nCore.Tr("游戏启动中"));
 		CheckCancelled();
 		workflow.CheckActive();
-		GameProcess gameProcess = new GameProcess(launchCommand.cmd, text5, gameLine, pluginEnv, Py.Str(pyDict3["priority"]), Py.Str(Py.Or(pyDict3.Get("window_title"), "")), start_readers: false);
+		accountPlan.CheckActive();
+		javaPlan?.CheckActive();
+		GameProcess gameProcess = new GameProcess(launchCommand.cmd, text5, gameLine, pluginEnv, Py.Str(pyDict3["priority"]), Py.Str(Py.Or(pyDict3.Get("window_title"), "")), start_readers: false, launchToken: Py.S(pyDict2.Get("token")));
 		lock (_game_lock)
 		{
 			_game_proc = gameProcess.proc;
@@ -3295,7 +3088,7 @@ public partial class BackendApi
 					long num2 = playtimeTracker.Stop();
 					if (Py.Truthy(num2))
 					{
-						action("本次游玩 " + Py.Str(Playtime.FormatDuration(num2)));
+						action(Playtime.SessionNotice(inst.name, num2));
 					}
 				}
 				catch (Exception)
@@ -4958,20 +4751,7 @@ public partial class BackendApi
 		(string host, long port) tuple = Terracotta.SplitJoinUrl(url);
 		string item = tuple.host;
 		long item2 = tuple.port;
-		PyDict active = accounts.GetActive();
-		object account;
-		object username;
-		if (active != null && active.Count > 0 && Py.Eq(active["type"], "microsoft"))
-		{
-			account = Py.Or(active["name"], I18nCore.Tr("离线模式"));
-			username = Py.Or(active["name"], "Player");
-		}
-		else
-		{
-			account = I18nCore.Tr("离线模式");
-			username = Py.Or((active ?? new PyDict())["name"], terracotta_player());
-		}
-		return launch_game(instance.name, text, account, username, Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L)), Py.Int(Py.Or(Config.CONFIG.Get("width"), 854L)), Py.Int(Py.Or(Config.CONFIG.Get("height"), 480L)), "自动选择", new List<object>
+		return launch_game(instance.name, text, "", "", Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L)), Py.Int(Py.Or(Config.CONFIG.Get("width"), 854L)), Py.Int(Py.Or(Config.CONFIG.Get("height"), 480L)), "自动选择", new List<object>
 		{
 			"--server",
 			item,

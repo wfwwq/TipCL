@@ -59,6 +59,21 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/world-import/default.json"
              Link="official-runtime/world-import.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/catalog-search/default.json"
+             Link="official-runtime/catalog-search.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/launch-account/default.json"
+             Link="official-runtime/launch-account.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/java-runtime/default.json"
+             Link="official-runtime/java-runtime.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/crash-diagnosis/default.json"
+             Link="official-runtime/crash-diagnosis.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/playtime-summary/default.json"
+             Link="official-runtime/playtime-summary.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Data-only composition presets are shipped independently of installable packs. -->
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
                       LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />

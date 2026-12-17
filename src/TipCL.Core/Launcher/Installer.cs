@@ -27,8 +27,6 @@ public partial class Installer
 
 	public Func<bool> cancel;
 
-	private string _java_cache;
-
 	public bool skip_assets;
 
 	private static readonly Regex _PROC_RE = new Regex("\\{([A-Za-z_]+)\\}", RegexOptions.CultureInvariant);
@@ -901,33 +899,7 @@ public partial class Installer
 		return null;
 	}
 
-	private string _ensure_any_java()
-	{
-		if (!string.IsNullOrEmpty(_java_cache))
-		{
-			return _java_cache;
-		}
-		using (List<object>.Enumerator enumerator = Java.ListInstalledJavas().GetEnumerator())
-		{
-			if (enumerator.MoveNext())
-			{
-				PyDict pyDict = (PyDict)enumerator.Current;
-				_java_cache = Py.Str(pyDict["exe"]);
-				return _java_cache;
-			}
-		}
-		using (List<object>.Enumerator enumerator2 = Java.FindSystemJavas().GetEnumerator())
-		{
-			if (enumerator2.MoveNext())
-			{
-				PyDict pyDict2 = (PyDict)enumerator2.Current;
-				_java_cache = Py.Str(pyDict2["exe"]);
-				return _java_cache;
-			}
-		}
-		_java_cache = Java.InstallAdoptium(dm, 8L, on_progress);
-		return _java_cache;
-	}
+	private string _ensure_any_java() => Java.JavaForInstaller("patch", dm, on_progress, 8L);
 
 	public void _install_assets(PyDict resolved, bool force = false)
 	{

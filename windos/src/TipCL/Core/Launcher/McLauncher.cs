@@ -130,18 +130,10 @@ public static class McLauncher
 		{
 			return Py.Str(java_exe);
 		}
-		string text = Java.PickJavaForVersion(resolved);
-		if (Java.JavaUsableFor(resolved, text))
+		if (!Py.Truthy(java_exe))
 		{
-			return text;
-		}
-		foreach (PyDict item in Java.ListInstalledJavas().Concat<object>(Java.FindSystemJavas()))
-		{
-			object obj = item.Get("exe");
-			if (Java.JavaUsableFor(resolved, obj))
-			{
-				return Py.Str(obj);
-			}
+			string automatic = Java.PickJavaForVersion(resolved);
+			if (automatic != null) return automatic;
 		}
 		long? num2 = (Py.Truthy(java_exe) ? Java.GetJavaMajor(java_exe) : ((long?)null));
 		throw new LaunchError("Java " + ((num2.HasValue && num2.Value != 0L) ? num2.Value.ToString() : "?") + " 无法启动此版本（需要 Java " + num + "+）。Forge 1.17+ 会向 JVM 传入 --module-path，Java 8 会报 Unrecognized option: -p。请到「Java」页下载 Java 17，启动页 Java 选「自动选择」。");

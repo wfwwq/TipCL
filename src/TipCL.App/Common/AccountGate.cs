@@ -8,27 +8,11 @@ using UiClass = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Common;
 
-/// <summary>
-/// 启动前的账号闸门(逐条对齐 Windows `Services/AccountGate.cs`)。
-///
-/// 参考版启动页的「用户」是一个**真实账号下拉**(`_acc = Ui.Combo()` + `AccountGate.ListAsync()`),
-/// 点「启动」时先过 `EnsureLaunchAccountAsync` → `EnsureAsync`:选中的账号还在就用它;
-/// 一个账号都没有就弹「创建离线用户」(名字 + 默认皮肤,「创建并继续」)就地建一个再继续;
-/// 只有用户取消才真的不启动。
-///
-/// Linux 侧此前是一个自由文本框、也没有闸门:一个账号都没有时点「启动」只会拿到
-/// `LaunchCore.RequireLaunchAccount` 抛出的「启动游戏前请先创建一个离线用户」,
-/// 而那个提示指向「账号」页 —— 界面上没有一条能直接往下走的路。这一版把闸门补齐
-/// (2026-11-13 收尾轮;这条缺口是「在 Linux 上真跑测试」时才被发现的,见 PROGRESS R21i)。
-/// </summary>
+/// <summary>账号选择交给当前启动规则。宿主独占用户确认、创建与凭据处理。</summary>
 internal static class AccountGate
 {
     /// <summary>哨兵名:空 / 离线模式 = 还没有具体账号(与参考版 IsSentinel、LaunchCore.IsOfflineAccount 同口径)。</summary>
-    public static bool IsSentinel(string? name)
-    {
-        string s = (name ?? "").Trim();
-        return s.Length == 0 || s == I18nCore.Tr("离线模式");
-    }
+    public static bool IsSentinel(string? name) => LaunchRoster.IsSentinel(name);
 
     /// <summary>名字合法:1–16 个字符、不含空白、不是哨兵(照参考版 ValidName)。</summary>
     public static bool ValidName(string? name)
@@ -41,35 +25,18 @@ internal static class AccountGate
     /// 真实账号名列表(排除哨兵;当前账号排最前 —— 对齐参考版 `orderby Active descending`)。
     /// 读的是同一个 `get_account_rows`,所以与「账号」页看到的是同一份数据。
     /// </summary>
-    public static async Task<List<string>> ListAsync()
+    internal static async Task<LaunchRoster> ReadAsync()
     {
         var rows = await InProcessApi.Instance.TryCallAsync<List<object>>("get_account_rows", new List<object>())
                    ?? new List<object>();
-        var list = new List<(string Name, bool Active)>();
-        foreach (var r in rows)
-        {
-            var d = Py.D(r);
-            string n = Py.S(d.Get("name"));
-            if (!IsSentinel(n) && !list.Any(x => x.Name == n))
-                list.Add((n, Py.Truthy(d.Get("active"))));
-        }
-        return list.OrderByDescending(x => x.Active).Select(x => x.Name).ToList();
+        return new LaunchRoster(rows.OfType<PyDict>().Select(row =>
+            (Py.S(row.Get("name")), Py.Truthy(row.Get("active")))));
     }
 
-    /// <summary>
-    /// 确保有一个可用账号:选中的还在就用它 → 否则用列表里第一个 → 都没有就弹对话框建一个。
-    /// 返回 null 表示用户取消了创建(调用方这次不要启动)。
-    /// </summary>
-    public static async Task<string?> EnsureAsync(string? preferred = null)
-    {
-        var list = await ListAsync();
-        string want = (preferred ?? "").Trim();
-        if (!IsSentinel(want) && list.Contains(want))
-            return want;
-        if (list.Count > 0)
-            return list[0];
-        return await CreateOfflineAsync();
-    }
+    public static async Task<List<string>> ListAsync() => (await ReadAsync()).Names;
+
+    public static async Task<string?> EnsureAsync(string? preferred = null) =>
+        (await ReadAsync()).BeforeLaunch(preferred) ?? await CreateOfflineAsync();
 
     /// <summary>
     /// 「创建离线用户」对话框(forge 成可注入的一步:测试不该真弹窗)。

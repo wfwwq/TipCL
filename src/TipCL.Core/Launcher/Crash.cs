@@ -12,9 +12,9 @@ using System.Text.RegularExpressions;
 
 namespace TipCL.Core.Launcher;
 
-public static class Crash
+public static partial class Crash
 {
-	private sealed class Analyzer
+	private sealed partial class Analyzer
 	{
 		public string log_mc = "";
 
@@ -100,7 +100,7 @@ public static class Crash
 				{
 					continue;
 				}
-				string s = ReadText(file, 0L);
+				string s = FilterSecrets(ReadText(file, 0L));
 				if (Py.Strip(s).Length != 0)
 				{
 					List<string> value = Py.SplitLines(s);
@@ -119,7 +119,7 @@ public static class Crash
 			{
 				List<string> list = (from ln in output_lines
 					where ln != null
-					select Py.RStrip(ln, "\r")).ToList();
+					select Py.RStrip(FilterSecrets(ln), "\r")).ToList();
 				raw_output = string.Join("\n", list);
 				if (list.Count > 0)
 				{
@@ -226,424 +226,6 @@ public static class Crash
 			}
 		}
 
-		public void Analyze()
-		{
-			if (log_mc.Length == 0 && log_hs.Length == 0 && log_crash.Length == 0)
-			{
-				Append("no_files");
-				return;
-			}
-			Crit1();
-			if (reasons.Count > 0)
-			{
-				return;
-			}
-			Crit2();
-			if (reasons.Count > 0)
-			{
-				return;
-			}
-			string blob = log_all;
-			if (new string[4] { "orge", "abric", "uilt", "iteloader" }.Any((string t) => blob.Contains(t)))
-			{
-				if (log_crash.Length > 0)
-				{
-					throw new ReError("look-behind requires fixed-width pattern");
-				}
-				if (log_mc.Length > 0)
-				{
-					List<string> list = (from Match m in Rx("/FATAL] .+?(?=[\\n]+\\[)", RegexOptions.Singleline).Matches(log_mc)
-						select m.Value).ToList();
-					if (log_mc.Contains("Unreported exception thrown!"))
-					{
-						list.Add(Between(log_mc, "Unreported exception thrown!", "at oolloo.jlw.Wrapper"));
-					}
-					if (list.Count > 0)
-					{
-						throw new ReError("look-behind requires fixed-width pattern");
-					}
-				}
-				if (log_hs.Length > 0)
-				{
-					throw new ReError("look-behind requires fixed-width pattern");
-				}
-			}
-			Crit3();
-		}
-
-		private void Crit1()
-		{
-			string text = log_mc;
-			string text2 = log_hs;
-			string text3 = log_crash;
-			if (text3.Length > 0)
-			{
-				if (text3.Contains("Unable to make protected final java.lang.Class java.lang.ClassLoader.defineClass"))
-				{
-					Append("java_too_new");
-				}
-				if (text3.Contains("Failed loading config file "))
-				{
-					BadPattern(text3);
-				}
-			}
-			if (text.Length > 0)
-			{
-				if (text.Contains("Unrecognized option:"))
-				{
-					Append("jvm_args");
-				}
-				if (text.Contains("Found multiple arguments for option fml.forgeVersion, but you asked for only one"))
-				{
-					Append("multi_forge_json");
-				}
-				if (text.Contains("The driver does not appear to support OpenGL"))
-				{
-					Append("no_opengl");
-				}
-				if (text.Contains("java.lang.ClassCastException: java.base/jdk") || text.Contains("java.lang.ClassCastException: class jdk."))
-				{
-					Append("jdk");
-				}
-				if (new string[6] { "java.lang.NoSuchMethodError: 'void net.minecraft.client.renderer.texture.SpriteContents.", "java.lang.NoSuchMethodError: 'java.lang.String com.mojang.blaze3d.systems.RenderSystem.getBackendDescription", "java.lang.NoSuchMethodError: 'void net.minecraft.client.renderer.block.model.BakedQuad.", "java.lang.NoSuchMethodError: 'void net.minecraftforge.client.gui.overlay.ForgeGui.renderSelectedItemName", "java.lang.NoSuchMethodError: 'void net.minecraft.server.level.DistanceManager", "java.lang.NoSuchMethodError: 'net.minecraft.network.chat.FormattedText net.minecraft.client.gui.Font.ellipsize" }.Any(text.Contains))
-				{
-					Append("optifine_forge");
-				}
-				if (text.Contains("Open J9 is not supported") || text.Contains("OpenJ9 is incompatible") || text.Contains(".J9VMInternals."))
-				{
-					Append("openj9");
-				}
-				if (text.Contains("java.lang.NoSuchFieldException: ucp"))
-				{
-					Append("java_too_new");
-				}
-				if (text.Contains("because module java.base does not export"))
-				{
-					Append("java_too_new");
-				}
-				if (text.Contains("java.lang.ClassNotFoundException: jdk.nashorn.api.scripting.NashornScriptEngineFactory"))
-				{
-					Append("java_too_new");
-				}
-				if (text.Contains("java.lang.ClassNotFoundException: java.lang.invoke.LambdaMetafactory"))
-				{
-					Append("java_too_new");
-				}
-				if (text.Contains("The directories below appear to be extracted jar files. Fix this before you continue."))
-				{
-					Append("mod_unzipped");
-				}
-				if (text.Contains("Extracted mod jars found, loading will NOT continue"))
-				{
-					Append("mod_unzipped");
-				}
-				if (text.Contains("java.lang.ClassNotFoundException: org.spongepowered.asm.launch.MixinTweaker"))
-				{
-					Append("mixin_bootstrap");
-				}
-				if (text.Contains("Couldn't set pixel format"))
-				{
-					Append("pixel_format");
-				}
-				if (text.Contains("java.lang.OutOfMemoryError") || text.Contains("an out of memory error"))
-				{
-					Append("oom");
-				}
-				if (text.Contains("Shaders Mod detected. Please remove it, OptiFine has built-in support for shaders."))
-				{
-					Append("shaders_optifine");
-				}
-				if (text.Contains("java.lang.NoSuchMethodError: sun.security.util.ManifestEntryVerifier") || text.Contains("java.lang.NoSuchMethodError: 'void sun.security.util.ManifestEntryVerifier"))
-				{
-					Append("old_forge_new_java");
-				}
-				if (text.Contains("1282: Invalid operation"))
-				{
-					Append("opengl_1282");
-				}
-				if (text.Contains("signer information does not match signer information of other classes in the same package"))
-				{
-					Append("verify_fail", Seek(text, "(?<=class \")[^\"]+(?=\"'s signer information)"));
-				}
-				if (text.Contains("Maybe try a lower resolution resourcepack?"))
-				{
-					Append("hd_pack");
-				}
-				if (text.Contains("ChunkManager$ProxyTicketManager.shouldForceTicks(J)Z") && text.Contains("OptiFine"))
-				{
-					Append("optifine_world");
-				}
-				if (text.Contains("com.electronwill.nightconfig.core.io.ParsingException: Not enough data available") && !reasons.ContainsKey("mod_config"))
-				{
-					Append("nightconfig");
-				}
-				if (text.Contains("error remapping game jars"))
-				{
-					Append("fabric_remap", Seek(text, "(?<=the jar file ).+?(?= can't be written)"));
-				}
-				if (text.Contains("Cannot find launch target fmlclient, unable to launch"))
-				{
-					Append("forge_incomplete");
-				}
-				if (text.Contains("Invalid paths argument, contained no existing paths") && text.Contains("libraries\\net\\minecraftforge\\fmlcore"))
-				{
-					Append("forge_incomplete");
-				}
-				if (text.Contains("Invalid module name: '' is not a Java identifier"))
-				{
-					Append("mod_name_chars");
-				}
-				if (text.Contains("has been compiled by a more recent version of the Java Runtime (class file version 55.0)"))
-				{
-					Append("need_java11");
-				}
-				if (text.Contains("sun.misc.Unsafe.defineAnonymousClass(Class,byte[],Object[])Class/invokeVirtual"))
-				{
-					Append("need_java11");
-				}
-				if (text.Contains("The requested compatibility level JAVA_11 could not be set"))
-				{
-					Append("need_java11");
-				}
-				if (text.Contains("Unsupported class file major version") || text.Contains("Unsupported major.minor version"))
-				{
-					Append("java_mismatch");
-				}
-				if (text.Contains("Level is not supported by the active JRE or ASM version"))
-				{
-					Append("java_mismatch");
-				}
-				if (text.Contains("Invalid maximum heap size"))
-				{
-					Append("java32");
-				}
-				if (text.Contains("Could not reserve enough space"))
-				{
-					if (text.Contains("for 1048576KB object heap"))
-					{
-						Append("java32");
-					}
-					else
-					{
-						Append("oom");
-					}
-				}
-				if (text.Contains("Caught exception from "))
-				{
-					string keyword = Py.Strip(Seek(text, "(?<=Caught exception from )[^\\n]+"));
-					Append("mod_certain", TryModName(keyword, text3, log_debug));
-				}
-				if (text.Contains("DuplicateModsFoundException"))
-				{
-					BadPattern(text);
-				}
-				if (text.Contains("Found a duplicate mod"))
-				{
-					Append("mod_dup", SearchAll(Seek(text, "Found a duplicate mod[^\\n]+"), "[^\\\\/]+\\.jar", RegexOptions.IgnoreCase));
-				}
-				if (text.Contains("Found duplicate mods"))
-				{
-					Append("mod_dup", Dedup(SearchAll(text, "(?<=Mod ID: ')\\w+?(?=' from mod files:)")));
-				}
-				if (text.Contains("ModResolutionException: Duplicate"))
-				{
-					Append("mod_dup", SearchAll(Seek(text, "ModResolutionException: Duplicate[^\\n]+"), "[^\\\\/]+\\.jar", RegexOptions.IgnoreCase));
-				}
-				if (text.Contains("Incompatible mods found!"))
-				{
-					BadPattern(text);
-				}
-				if (text.Contains("Missing or unsupported mandatory dependencies:"))
-				{
-					List<string> extra = (from d in SearchAll(text, "(?<=Missing or unsupported mandatory dependencies:)(?:[\\n\\r]+\\t.*)+", RegexOptions.IgnoreCase)
-						select Py.Strip(Rx("^\\s+", RegexOptions.Multiline).Replace(d, ""))).ToList();
-					Append("mod_missing", extra);
-				}
-			}
-			if (text2.Length > 0)
-			{
-				if (text2.Contains("The system is out of physical RAM or swap space") || text2.Contains("Out of Memory Error"))
-				{
-					Append("oom");
-				}
-				if (text2.Contains("EXCEPTION_ACCESS_VIOLATION"))
-				{
-					if (text2.Contains("# C [ig"))
-					{
-						Append("intel_av");
-					}
-					if (text2.Contains("# C [atio"))
-					{
-						Append("amd_av");
-					}
-					if (text2.Contains("# C [nvoglv"))
-					{
-						Append("nvidia_av");
-					}
-				}
-			}
-			if (text3.Length <= 0)
-			{
-				return;
-			}
-			if (text3.Contains("maximum id range exceeded"))
-			{
-				Append("mod_id_limit");
-			}
-			if (text3.Contains("java.lang.OutOfMemoryError"))
-			{
-				Append("oom");
-			}
-			if (text3.Contains("Pixel format not accelerated"))
-			{
-				Append("pixel_format");
-			}
-			if (text3.Contains("Manually triggered debug crash"))
-			{
-				Append("debug_crash");
-			}
-			if (text3.Contains("has mods that were not found") && Rx("The Mod File [^\\n]+optifine\\\\OptiFine[^\\n]+ has mods that were not found", RegexOptions.IgnoreCase).IsMatch(text3))
-			{
-				Append("optifine_forge");
-			}
-			if (text3.Contains("-- MOD "))
-			{
-				string text4 = Between(text3, "-- MOD ", "Failure message:");
-				if (Py.Lower(text4).Contains(".jar"))
-				{
-					Append("mod_certain", Py.Strip(Seek(text4, "(?<=Mod File: ).+")));
-				}
-				else
-				{
-					string extra2 = Py.Strip(Seek(text3, "(?<=Failure message: )[\\w\\W]+?(?=\\tMod)").Replace("\t", " "));
-					Append("loader_error", extra2);
-				}
-			}
-			if (text3.Contains("Multiple entries with same key: "))
-			{
-				Append("mod_certain", TryModName(Py.Strip(Seek(text3, "(?<=Multiple entries with same key: )[^=]+")), text3, log_debug));
-			}
-			if (text3.Contains("LoaderExceptionModCrash: Caught exception from "))
-			{
-				Append("mod_certain", TryModName(Py.Strip(Seek(text3, "(?<=LoaderExceptionModCrash: Caught exception from )[^\\n]+")), text3, log_debug));
-			}
-		}
-
-		private bool MixinAnalyze(string text)
-		{
-			if (string.IsNullOrEmpty(text))
-			{
-				return false;
-			}
-			if (!text.Contains("Mixin prepare failed ") && !text.Contains("Mixin apply failed ") && !text.Contains("MixinApplyError") && !text.Contains("MixinTransformerError") && !text.Contains("mixin.injection.throwables.") && !text.Contains(".json] FAILED during )"))
-			{
-				return false;
-			}
-			string text2 = Seek(text, "(?<=from mod )[^./ ]+(?=] from)");
-			if (text2.Length == 0)
-			{
-				text2 = Seek(text, "(?<=for mod )[^./ ]+(?= failed)");
-			}
-			if (text2.Length > 0)
-			{
-				Append("mixin", TryModName(Py.Strip(text2), log_crash, log_debug));
-				return true;
-			}
-			BadPattern(text);
-			Append("mixin");
-			return true;
-		}
-
-		private void Crit2()
-		{
-			string text = log_mc;
-			string text2 = log_crash;
-			bool flag = false;
-			if (text.Length > 0)
-			{
-				flag = MixinAnalyze(text);
-				if (text.Contains("An exception was thrown, the game will display an error screen and halt."))
-				{
-					BadPattern(text);
-				}
-				(string, string)[] array = new(string, string)[3]
-				{
-					("A potential solution has been determined:\n", "(?<=A potential solution has been determined:\\n)(?:[ \\t]+-[ \\t]+[^\\n]+\\n?)+"),
-					("A potential solution has been determined, this may resolve your problem:\n", "(?<=A potential solution has been determined, this may resolve your problem:\\n)(?:[ \\t]+-[ \\t]+[^\\n]+\\n?)+"),
-					("确定了一种可能的解决方法，这样做可能会解决你的问题：\n", "(?<=确定了一种可能的解决方法，这样做可能会解决你的问题：\\n)(?:[ \\t]+-[ \\t]+[^\\n]+\\n?)+")
-				};
-				for (int i = 0; i < array.Length; i++)
-				{
-					var (s, pat) = array[i];
-					if (text.Contains(Py.Strip(s)))
-					{
-						string s2 = Seek(text, pat);
-						List<string> list = (from ln in Py.SplitLines(s2)
-							where Py.Strip(ln).Length > 0
-							select Py.Strip(ln, " \t-")).ToList();
-						Append("fabric_solution", (list.Count > 0) ? string.Join("\n", list) : Py.Strip(s2));
-					}
-				}
-				if (!flag && text.Contains("due to errors, provided by "))
-				{
-					Append("mod_certain", TryModName(Py.Strip(Seek(text, "(?<=due to errors, provided by ')[^']+")), text2, log_debug));
-				}
-			}
-			if (text2.Length <= 0)
-			{
-				return;
-			}
-			MixinAnalyze(text2);
-			if (text2.Contains("Suspected Mod"))
-			{
-				string text3 = Between(text2, "Suspected Mod", "Stacktrace");
-				if (!text3.StartsWith("s: None"))
-				{
-					BadPattern(text3);
-				}
-			}
-		}
-
-		private void Crit3()
-		{
-			string text = log_mc;
-			string text2 = log_crash;
-			if (text.Length > 0)
-			{
-				if (!text.Contains("at net.") && !text.Contains("INFO]") && log_hs.Length == 0 && log_crash.Length == 0 && text.Length < 100)
-				{
-					Append("tiny_output", text);
-				}
-				if (text.Contains("Mod resolution failed"))
-				{
-					Append("loader_error");
-				}
-				if (text.Contains("Failed to create mod instance."))
-				{
-					string text3 = Seek(text, "(?<=Failed to create mod instance. ModID: )[^,]+");
-					if (text3.Length == 0)
-					{
-						text3 = Seek(text, "(?<=Failed to create mod instance. ModId )[^\\n]+(?= for )");
-					}
-					Append("mod_init", TryModName(Py.Strip(text3), text2, log_debug));
-				}
-			}
-			if (text2.Length > 0)
-			{
-				if (text2.Contains("\tBlock location: World: "))
-				{
-					string text4 = Seek(text2, "(?<=\\tBlock: Block\\{)[^}]+");
-					string text5 = Seek(text2, "(?<=\\tBlock location: World: )\\([^)]+\\)");
-					Append("bad_block", Py.Strip(text4 + " " + text5));
-				}
-				if (text2.Contains("\tEntity's Exact location: "))
-				{
-					string text6 = Seek(text2, "(?<=\\tEntity Type: )[^\\n]+(?= \\()");
-					string text7 = Py.Strip(Seek(text2, "(?<=\\tEntity's Exact location: )[^\\n]+"));
-					Append("bad_entity", (text6.Length > 0) ? (text6 + " (" + text7 + ")") : text7);
-				}
-			}
-		}
 	}
 
 	public const string HELP_FOOTER = "如果要寻求帮助，请把错误报告文件发给对方，而不是发送这个窗口的照片或者截图。";
@@ -653,12 +235,6 @@ public static class Crash
 		"java", "sun", "javax", "jdk", "oolloo", "org.lwjgl", "com.sun", "net.minecraftforge", "paulscode.sound", "com.mojang",
 		"net.minecraft", "cpw.mods", "com.google", "org.apache", "org.spongepowered", "net.fabricmc", "com.mumfrey", "com.electronwill.nightconfig", "it.unimi.dsi", "MojangTricksIntelDriversForPerformance_javaw"
 	};
-
-	private static readonly Regex _TOKEN_RE = new Regex("(?i)((?:access[_-]?token|session[_-]?token|refresh[_-]?token|client[_-]?secret|authorization)\\s*[:=]\\s*)([^\\s\"']+)", RegexOptions.CultureInvariant);
-
-	private static readonly Regex _UUID_AUTH_RE = new Regex("(?i)(--(?:accessToken|uuid|xuid|clientId)\\s+)\\S+", RegexOptions.CultureInvariant);
-
-	private const string LOOKBEHIND = "look-behind requires fixed-width pattern";
 
 	private static readonly Dictionary<long, string> _NT = new Dictionary<long, string>
 	{
@@ -770,14 +346,6 @@ public static class Crash
 	private static readonly PyDict _TITLES = PyDict.Of("oom", "内存不足", "java_mismatch", "Java 版本不兼容", "java_too_new", "Java 版本过高", "need_java11", "需要 Java 11", "mod_certain", "Mod 导致崩溃", "mixin", "Mod 注入失败", "fabric_solution", "Fabric 报错", "fabric_remap", "Fabric 无法生成游戏 jar", "forge_error", "Forge 报错", "mod_dup", "Mod 重复安装", "mod_missing", "缺少前置 Mod", "mod_incompat", "Mod 不兼容", "nvidia_av", "显卡驱动崩溃", "intel_av", "显卡驱动崩溃", "amd_av", "显卡驱动崩溃", "pixel_format", "显卡无法设置像素格式", "debug_crash", "手动调试崩溃");
 
 	public static Action<string> ShellOpenHook;
-
-	private static void BadPattern(string text)
-	{
-		if (!string.IsNullOrEmpty(text))
-		{
-			throw new ReError("look-behind requires fixed-width pattern");
-		}
-	}
 
 	public static long? NormalizeExit(object code)
 	{
@@ -919,16 +487,7 @@ public static class Crash
 		return Encoding.UTF8.GetString(array);
 	}
 
-	public static string FilterSecrets(string text)
-	{
-		if (string.IsNullOrEmpty(text))
-		{
-			return "";
-		}
-		text = _TOKEN_RE.Replace(text, "$1***");
-		text = _UUID_AUTH_RE.Replace(text, "$1***");
-		return text;
-	}
+	public static string FilterSecrets(string text) => LaunchPrivacy.Filter(text);
 
 	private static Regex Rx(string pat, RegexOptions o = RegexOptions.None)
 	{
@@ -1666,7 +1225,7 @@ public static class Crash
 		List<object> list = ((IEnumerable<KeyValuePair<string, object>>)analyzer.reasons).Select((Func<KeyValuePair<string, object>, object>)((KeyValuePair<string, object> kv) => PyDict.Of("code", kv.Key, "title", _title_of(new string[1] { kv.Key }), "extra", kv.Value))).ToList();
 		long? num = NormalizeExit(exit_code);
 		PyDict pyDict = PyDict.Of("is_crash", flag, "title", flag ? "Minecraft 出现错误" : "游戏已退出", "headline", _title_of(analyzer.reasons.Keys), "summary", text, "detail", key, "help", "如果要寻求帮助，请把错误报告文件发给对方，而不是发送这个窗口的照片或者截图。", "reasons", list, "exit_code", num.HasValue ? ((object)num.Value) : null, "exit_hint", ExitHint(exit_code), "direct_file", analyzer.direct_file, "files", Dedup(analyzer.files).Cast<object>().ToList(), "instance", instName, "version", version ?? "", "output_tail", Tail(analyzer.raw_output ?? "", 8000), "log_mc", Tail(analyzer.log_mc ?? "", 4000), "log_crash", Tail(analyzer.log_crash ?? "", 4000), "log_hs", Tail(analyzer.log_hs ?? "", 2000), "has_latest", analyzer.log_mc.Length > 0, "has_crash", analyzer.log_crash.Length > 0, "has_hs_err", analyzer.log_hs.Length > 0);
-		pyDict["actions"] = BuildActions(pyDict, path);
+		analyzer.Finish(pyDict, path);
 		return pyDict;
 	}
 

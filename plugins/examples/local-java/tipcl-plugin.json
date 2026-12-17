@@ -1,0 +1,29 @@
+{
+  "id": "local-java",
+  "name": "优先匹配本机 Java",
+  "version": "1.0.0",
+  "description": "优先选用版本完全匹配的本机运行时。需要 Java 17 及以上且无同版本时，可选启动器内较新的版本。安装加载器和启动游戏均不自动下载。手动指定 Java 或主动下载不受影响。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.java.runtime"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.java.runtime",
+        "schema": 1,
+        "launch": [
+          {"pool": "managed", "pick": "exact"},
+          {"pool": "system", "pick": "exact"},
+          {"pool": "managed", "pick": "newest", "minRequired": 17}
+        ],
+        "installer": [
+          {"pool": "managed", "pick": "exact"},
+          {"pool": "system", "pick": "exact"},
+          {"pool": "managed", "pick": "nearest"}
+        ],
+        "provision": false
+      }
+    ]
+  }
+}

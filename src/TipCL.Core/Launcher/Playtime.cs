@@ -6,7 +6,7 @@ using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
 
-public static class Playtime
+public static partial class Playtime
 {
 	public const string PLAYTIME_FILE = "playtime.json";
 
@@ -87,33 +87,6 @@ public static class Playtime
 			pyDict["sessions"] = list;
 			_write_safe(data);
 		}
-	}
-
-	public static PyDict GetPlaytime(object instance_name)
-	{
-		object obj = Get(Get(_load(), "instances", new PyDict()), Py.Str(instance_name), null);
-		if (!Py.Truthy(obj))
-		{
-			return PyDict.Of("total", 0L, "versions", new PyDict(), "sessions", new List<object>());
-		}
-		return PyDict.Of("total", Get(obj, "total", 0L), "versions", Py.DictCtor(Get(obj, "versions", new PyDict())), "sessions", Py.ListCtor(Get(obj, "sessions", new List<object>())));
-	}
-
-	public static object GetAllPlaytime()
-	{
-		return Get(_load(), "instances", new PyDict());
-	}
-
-	public static object GetTotalPlaytime()
-	{
-		PyDict d = _load();
-		object obj = 0L;
-		object obj2 = Get(d, "instances", new PyDict());
-		foreach (KeyValuePair<string, object> item in (obj2 as PyDict) ?? throw new AttributeError("'" + Py.TypeName(obj2) + "' object has no attribute 'values'"))
-		{
-			obj = Add(obj, Get(item.Value, "total", 0L));
-		}
-		return obj;
 	}
 
 	public static string FormatDuration(object seconds) => Modules.Duration.Format(seconds);

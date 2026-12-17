@@ -18,30 +18,20 @@ public sealed class WpfLaunchWorkflowTests
     private const string Owner = "community." + Id;
     private const string Version = "1.20.1";
 
-    private static IDisposable Scope(CompositionHost host) =>
+    internal static IDisposable Scope(CompositionHost host) =>
         (IDisposable)typeof(CompositionHost).GetMethod("UseForTests",
             BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { host })!;
 
-    private static string Package()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            string path = Path.Combine(dir.FullName, "plugins", "examples", Id);
-            if (File.Exists(Path.Combine(path, PluginManifest.FileName))) return path;
-        }
-        throw new FileNotFoundException("Missing local-first-launch package");
-    }
-
-    private static void Install(PluginManager manager, CompositionHost registry)
+    internal static void Install(PluginManager manager, CompositionHost registry, string id = Id, string key = Key)
     {
         using var events = manager.Bus.Subscribe();
         try
         {
-            manager.Market.InstallPackage(null, Package(),
+            manager.Market.InstallPackage(null, Package(id),
                 new PluginMarket.InstallOptions { Source = "local", Verified = false, SkipConfirm = true });
-            Assert.False(manager.State.Get(Id).Enabled);
-            Assert.Empty(manager.Granted(Id));
-            Assert.True(Py.Truthy(manager.SetEnabled(Id, true).Get("pending")));
+            Assert.False(manager.State.Get(id).Enabled);
+            Assert.Empty(manager.Granted(id));
+            Assert.True(Py.Truthy(manager.SetEnabled(id, true).Get("pending")));
             PyDict consent = null;
             Assert.True(SpinWait.SpinUntil(() =>
             {
@@ -56,14 +46,24 @@ public sealed class WpfLaunchWorkflowTests
             Assert.Equal("declarative", consent.Get("runtime"));
             Assert.False(Py.Truthy(consent.Get("system")));
             Assert.True(manager.Reply(Py.S(consent.Get("request_id")), true));
-            Assert.True(SpinWait.SpinUntil(() => manager.Get(Id).State == "running", TimeSpan.FromSeconds(5)),
-                manager.Get(Id).Error);
-            Assert.Equal(new[] { Key }, manager.Granted(Id));
+            Assert.True(SpinWait.SpinUntil(() => manager.Get(id).State == "running", TimeSpan.FromSeconds(5)),
+                manager.Get(id).Error);
+            Assert.Equal(new[] { key }, manager.Granted(id));
             Assert.False(manager.HostRunning);
-            Assert.Equal("tipcl.launch.workflow", registry.Provider(Key));
-            registry.Select(Key, Owner + "@1.0.0");
+            Assert.Equal(key.Replace("service.", "tipcl."), registry.Provider(key));
+            registry.Select(key, "community." + id + "@1.0.0");
         }
         finally { manager.Bus.Unsubscribe(events); }
+    }
+
+    private static string Package(string id)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            string path = Path.Combine(dir.FullName, "plugins", "examples", id);
+            if (File.Exists(Path.Combine(path, PluginManifest.FileName))) return path;
+        }
+        throw new FileNotFoundException("Missing local package: " + id);
     }
 
     [Fact]

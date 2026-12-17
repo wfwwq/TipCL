@@ -182,18 +182,11 @@ internal static class CommandLine
             // Windows 侧快捷方式可以带 --account <名>(「离线模式」= 用当前账号)。
             // 启动链要求账号已存在,这里先按「当前账号」语义解析成真实账号名再传。
             bool current = cmd.Account == I18nCore.Tr("离线模式") || cmd.Account == "offline";
-            PyDict selected;
-            if (cmd.PrintOnly)
-                selected = LaunchCommandPreview.Identity(current ? "" : cmd.Account);
-            else
-            {
-                var manager = new AccountManager();
-                selected = current ? manager.GetActive() : manager.GetAccount(cmd.Account);
-            }
+            var selected = LaunchCommandPreview.Identity(current ? "" : cmd.Account);
             if (selected == null)
                 throw new LaunchError(current ? I18nCore.Tr("还没有账号,请先在启动器里添加一个账号")
                     : Py.Fmt(I18nCore.Tr("账号不存在: {0}"), cmd.Account));
-            args["account"] = selected["name"];
+            if (!current || cmd.PrintOnly) args["account"] = selected["name"];
         }
 
         if (cmd.PrintOnly)
@@ -220,7 +213,14 @@ internal static class CommandLine
         api.BridgeEvent += OnEvent;
         try
         {
-            if (services != null) RestoreWorkflow(providers);
+            if (services != null)
+            {
+                RestoreSelected(providers, LaunchWorkflow.Capability);
+                RestoreSelected(providers, PlaytimePlan.Capability);
+                RestoreSelected(providers, CrashPlan.Capability);
+                RestoreSelected(providers, JavaRuntimePlan.Capability);
+                RestoreSelected(providers, LaunchAccountPlan.Capability);
+            }
             var progress = new TaskProgress("cli-launch", api);
             await LaunchCore.RunAsync(progress, System.Threading.CancellationToken.None, api, args)
                 .ConfigureAwait(false);
@@ -250,27 +250,28 @@ internal static class CommandLine
 
     // Headless launches must never call LoadEnabled/Start: those can execute Node,
     // provision runtimes or change the enabled state. Reuse the installer's receipt check.
-    private static void RestoreWorkflow(PluginProviderBindings providers)
+    private static void RestoreSelected(PluginProviderBindings providers, string capability)
     {
-        string? id = LaunchWorkflow.PendingPackage(providers.Host);
+        string? id = providers.Host.PendingPackage(capability);
         if (id == null || !PluginManifest.IsValidId(id)) return;
-        var dirs = new PluginDirs();
-        var record = new PluginStateStore(dirs.StateFile).Get(id);
-        if (record?.Enabled != true || !record.Managed || record.RequiresConsent ||
-            record.Source is "dev" or "wpf-view" || !record.GrantedPermissions.Contains(LaunchWorkflow.Capability)) return;
         try
         {
+            var dirs = new PluginDirs();
+            var record = new PluginStateStore(dirs.StateFile).Get(id);
+            if (record?.Enabled != true || !record.Managed || record.RequiresConsent ||
+                record.Source is "dev" or "wpf-view" || !record.GrantedPermissions.Contains(capability)) return;
             string folder = dirs.PluginDir(id);
             ProviderManifest.CheckPackage(folder);
             var manifest = PluginManifest.LoadDir(folder);
-            if (manifest.Id != id || !manifest.IsDeclarative || !manifest.Permissions.Contains(LaunchWorkflow.Capability)
+            if (manifest.Id != id || !manifest.IsDeclarative || !manifest.Permissions.Contains(capability)
                 || !manifest.EngineOk(AppInfo.APP_VERSION, out _)) return;
             PluginLifecycle.VerifyReviewedFiles(dirs, record, manifest);
             providers.Bind(manifest, record);
         }
         catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // Keep the selection pending. Require() rejects the launch without a fallback script.
+            // Keep this choice pending. An unavailable summary must not block the game;
+            // an unavailable launch recipe must not fall back to unrequested scripts.
         }
     }
 
@@ -282,5 +283,10 @@ internal static class CommandLine
         }
         string summary = Py.S(Py.Or(report.Get("summary"), report.Get("headline")));
         if (summary.Length > 0) output.WriteLine("崩溃摘要: " + summary);
+        // For a non-zero exit the first summary line is the exit hint. Also print
+        // the host's fixed diagnosis title, never raw excerpts or mod names.
+        string headline = Py.S(report.Get("headline"));
+        if (Py.ListOr(report.Get("reasons")).Count > 0 && headline.Length > 0 && headline != summary)
+            output.WriteLine("诊断: " + headline);
     }
 }

@@ -1,0 +1,16 @@
+{
+  "capability": "service.java.runtime",
+  "schema": 1,
+  "launch": [
+    {"pool": "managed", "pick": "exact"},
+    {"pool": "managed", "pick": "nearest", "minRequired": 17},
+    {"pool": "system", "pick": "exact"},
+    {"pool": "managed", "pick": "nearest"},
+    {"pool": "system", "pick": "nearest"}
+  ],
+  "installer": [
+    {"pool": "managed", "pick": "first"},
+    {"pool": "system", "pick": "first"}
+  ],
+  "provision": true
+}

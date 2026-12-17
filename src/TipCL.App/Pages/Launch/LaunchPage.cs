@@ -651,6 +651,7 @@ public sealed partial class LaunchPage : PageBase
         {
             Api.BridgeEvent += HandleApiEvent;
             TaskStore.Changed += QueueTaskCard;
+            TipCL.Core.Plugins.CompositionHost.Current.Changed += LaunchPolicyChanged;
             _eventWired = true;
         }
         _ = FillCardDataAsync();
@@ -667,6 +668,8 @@ public sealed partial class LaunchPage : PageBase
     {
         Api.BridgeEvent -= HandleApiEvent;
         TaskStore.Changed -= QueueTaskCard;
+        TipCL.Core.Plugins.CompositionHost.Current.Changed -= LaunchPolicyChanged;
+        ++_playtimeGeneration;
         _eventWired = false;
         ++_dataGen;
         ++_verGen;
@@ -689,7 +692,7 @@ public sealed partial class LaunchPage : PageBase
         int gen = ++_dataGen;
         var instances = await LoadInstancesAsync();
         if (gen != _dataGen) return;
-        var accounts = await AccountGate.ListAsync();
+        var roster = await AccountGate.ReadAsync();
         if (gen != _dataGen) return;
         _syncing = true;
         try
@@ -710,10 +713,9 @@ public sealed partial class LaunchPage : PageBase
                 }
             }
             FillCombo(_inst, names, preferred);
-            // 用户下拉 = 真实账号(排除哨兵,当前账号排最前)。保持上次选中的那个账号;
-            // 它已经不在了就退回列表第一个(没有账号时下拉为空,启动时才走闸门去建)。
-            string lastUser = Py.S(Config.CONFIG.Get("last_user", ""));
-            FillCombo(_user, accounts, accounts.Contains(lastUser) ? lastUser : accounts.FirstOrDefault() ?? "");
+            string? initial = roster.Initial(Py.S(Config.CONFIG.Get("last_user", "")));
+            FillCombo(_user, roster.Names, initial ?? "");
+            if (initial == null) _user.SelectedIndex = -1;
             double mem = 4096;
             try { mem = Convert.ToDouble(Config.CONFIG.Get("default_memory_mb", 4096), CultureInfo.InvariantCulture); }
             catch { }
@@ -1104,10 +1106,13 @@ public sealed partial class LaunchPage : PageBase
         }
         string instance = CurInst();
 
-        // 启动前先过账号闸门(对齐参考版 `EnsureLaunchAccountAsync` → `AccountGate.EnsureAsync`):
-        // 选中的账号还在就用它;一个都没有(或选中的已经不在)就弹「创建离线用户」就地建一个,
-        // 建好后把下拉补齐再继续。**用户取消 = 这一次不启动**(参考版同样是 `if (account == null) return;`)。
-        string? account = await AccountGate.EnsureAsync(_user.SelectedItem as string);
+        string? account;
+        try { account = await AccountGate.EnsureAsync(_user.SelectedItem as string); }
+        catch (LaunchError ex)
+        {
+            Toast(I18nCore.Tr("启动失败"), ex.Message, ToastKind.Warning);
+            return;
+        }
         if (account == null)
             return;
         if ((_user.SelectedItem as string) != account)
@@ -1287,13 +1292,31 @@ public sealed partial class LaunchPage : PageBase
         }
     }
 
+    private int _playtimeGeneration;
+
+    private void LaunchPolicyChanged(string capability)
+    {
+        if (capability == "service.launch.account")
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_eventWired) return;
+                bool syncing = _syncing;
+                _syncing = true;
+                try { _user.SelectedIndex = -1; }
+                finally { _syncing = syncing; }
+            });
+        if (capability is "service.playtime" or "service.playtime.summary")
+            Dispatcher.UIThread.Post(() => { if (_eventWired) _ = LoadPlaytimeAsync(); });
+    }
+
     private async Task LoadPlaytimeAsync()
     {
+        int generation = ++_playtimeGeneration;
         object? total = await Api.TryCallAsync<object?>("get_total_playtime");
         long seconds = 0;
         try { seconds = Py.Int(total ?? 0L); }
         catch (Exception) { }
-        _playTotal.Text = Playtime.FormatDuration(seconds);
+        if (generation == _playtimeGeneration) _playTotal.Text = Playtime.FormatSummary(seconds);
     }
 
     /// <summary>「下载任务」区块:最近 5 条任务的标题 + 进度/结果。</summary>

@@ -19,7 +19,6 @@ public sealed class CatalogKind
 		LocalFilter = I18n.L("模组 (*.jar)|*.jar|全部文件|*.*"),
 		Types = new string[7] { "全部", "优化", "科技", "魔法", "冒险", "建筑", "工具" },
 		FileKind = "mod",
-		DefaultSource = "Modrinth"
 	};
 
 	public static readonly CatalogKind Modpack = new CatalogKind
@@ -37,7 +36,6 @@ public sealed class CatalogKind
 		IsModpack = true,
 		Types = new string[6] { "全部", "生存", "空岛", "科技", "魔法", "冒险" },
 		FileKind = "modpack",
-		DefaultSource = "Modrinth"
 	};
 
 	public static readonly CatalogKind Datapack = new CatalogKind

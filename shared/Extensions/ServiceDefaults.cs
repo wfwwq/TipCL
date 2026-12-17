@@ -25,7 +25,8 @@ public sealed class DefaultServiceBundle : IDisposable
         {
             Bind<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search", DownloadSearchPolicy.Standard);
             Offer<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search.modrinth",
-                new DownloadSearchPolicy(DownloadSourceChoice.Modrinth));
+                DownloadSearchPolicy.Standard.Available ? new DownloadSearchPolicy(DownloadSourceChoice.Modrinth)
+                    : DownloadSearchPolicy.Standard);
             Bind(FirstRunPlan.Capability, "tipcl.first.run", FirstRunPlan.Default);
             Bind(LanguagePlan.Capability, "tipcl.language", LanguagePlan.Default);
             Bind(StartupUpdatePlan.Capability, "tipcl.update.notice", StartupUpdatePlan.Default);
@@ -49,6 +50,10 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(InstanceCopyPlan.Capability, "tipcl.instances.copy", InstanceCopyPlan.Default);
             Bind(InstanceRepairPlan.Capability, "tipcl.instances.repair", InstanceRepairPlan.Default);
             Bind(WorldImportPlan.Capability, "tipcl.saves.import", WorldImportPlan.Default);
+            Bind(LaunchAccountPlan.Capability, "tipcl.launch.account", LaunchAccountPlan.Default);
+            Bind(JavaRuntimePlan.Capability, "tipcl.java.runtime", JavaRuntimePlan.Default);
+            Bind(CrashPlan.Capability, "tipcl.crash.diagnosis", CrashPlan.Default);
+            Bind(PlaytimePlan.Capability, "tipcl.playtime.summary", PlaytimePlan.Default);
             Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
             Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);
@@ -77,7 +82,7 @@ public sealed class DefaultServiceBundle : IDisposable
 /// </summary>
 internal static class BusinessServices
 {
-    internal const string Search = "service.download.search";
+    internal const string Search = DownloadSearchPolicy.Capability;
     internal const string Transfer = "service.download.transfer";
     internal const string Catalog = "service.catalog";
     internal const string News = "service.news";
@@ -105,9 +110,7 @@ internal static class BusinessServices
     internal static AiPresentation Models => Get(Ai, AiPresentation.Standard);
 
     // Reject foreign CLR implementations without ever evaluating their getters.
-    internal static DownloadSearchPolicy SearchSource =>
-        Host.Resolve<IDownloadSearchPolicy>(Search) as DownloadSearchPolicy
-        ?? DownloadSearchPolicy.Standard;
+    internal static DownloadSearchPolicy SearchSource => DownloadSearchPolicy.Require();
     internal static NewsPolicy NewsSource =>
         Host.Resolve<INewsPolicy>(News) as NewsPolicy ?? NewsPolicy.Standard;
 }

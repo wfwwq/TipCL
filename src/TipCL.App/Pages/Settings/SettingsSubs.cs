@@ -214,6 +214,7 @@ internal sealed class JavaView : SettingsSubView
     private readonly ComboBox _java = UiClass.Combo();
     private readonly ComboBox _vendor = UiClass.Combo(null, null, 170);
     private readonly TextBlock _instJava = UiClass.Small("");
+    private readonly TextBlock _runtimeHint = UiClass.Small("");
     private readonly TextBox _manual = UiClass.Input("手动填 java 路径(可空)");
 
     private List<string> _instances = new();
@@ -272,7 +273,7 @@ internal sealed class JavaView : SettingsSubView
         var defaultsCard = UiClass.Card(UiClass.V(4,
             UiClass.Small(versionMap).Wrap(),
             UiClass.Field(I18nCore.Tr("实例"), _inst),
-            UiClass.Field(I18nCore.Tr("默认 Java"), _java, I18nCore.Tr("「自动选择」由启动器按游戏版本匹配")),
+            UiClass.Field(I18nCore.Tr("默认 Java"), _java), _runtimeHint.Wrap(),
             UiClass.Field(I18nCore.Tr("自定义路径"), manualRow, "填绝对路径后点右边按钮,会先做一次规范化"),
             UiClass.Field("", _instJava)), 13);
         _stack.Children.Add(defaultsCard);
@@ -293,6 +294,7 @@ internal sealed class JavaView : SettingsSubView
 
     protected override async Task LoadCoreAsync()
     {
+        _runtimeHint.Text = Java.AutomaticSelectionHint();
         var rows = await Api.TryCallAsync<List<object>>("get_instances", new List<object>()) ?? new();
         _instances = rows.Select(r => Py.S(Py.D(r).Get("name"))).Where(n => n.Length > 0).ToList();
         _sync = true;
@@ -655,6 +657,8 @@ internal sealed class PlaytimeView : SettingsSubView
     private readonly StackPanel _list = UiClass.V(10);
     private readonly TextBlock _total = new() { FontSize = 34, FontWeight = Avalonia.Media.FontWeight.Bold };
     private readonly TextBlock _sub = UiClass.Muted("");
+    private readonly TextBlock _caption = UiClass.Muted("");
+    private int _loadGeneration;
     private readonly ComboBox _inst = UiClass.Combo(null, null, 190);
     private bool _sync;
 
@@ -673,7 +677,7 @@ internal sealed class PlaytimeView : SettingsSubView
         }, "清空失败"));
         _total.Foreground = UiClass.Brush("B.AccentDeep") ?? Avalonia.Media.Brushes.Black;
         var totalCard = UiClass.Card(UiClass.G(null, "*,Auto")
-            .Add(UiClass.V(4, UiClass.Muted(I18nCore.Tr("累计游玩")), _total, _sub), 0)
+            .Add(UiClass.V(4, _caption, _total, _sub), 0)
             .Add(UiClass.Txt("⏱", 44, fg: "B.AccentSoft2").VCenter(), 0, 1), 20);
         TipCL.Presentation.SimpleLayoutHost.Bind(totalCard, "play.total", _total);
         _stack.Children.Add(totalCard);
@@ -683,6 +687,8 @@ internal sealed class PlaytimeView : SettingsSubView
         _stack.Children.Add(rangeCard);
         _inst.SelectionChanged += (_, _) => { if (!_sync) Run(ReloadAsync); };
         _stack.Children.Add(_list);
+        AttachedToVisualTree += (_, _) => TipCL.Core.Plugins.CompositionHost.Current.Changed += PolicyChanged;
+        DetachedFromVisualTree += (_, _) => TipCL.Core.Plugins.CompositionHost.Current.Changed -= PolicyChanged;
         // [R32-LINMORE] 区块宿主(§2.1-6):header(概览 = 标题行)/ total(累计时长)/ range(时间范围)/ list(明细),
         // 顺序与 id 逐字对齐 Windows PlaytimePage 的 BlockHost("playtime", ...)。
         // [R35 lin-l5] §5.5:改名(id 不变);文档里还没有这一页时默认 = 12 列网格:累计时长 + 时间范围各半 / 明细整行;
@@ -708,64 +714,62 @@ internal sealed class PlaytimeView : SettingsSubView
         await ReloadAsync();
     }
 
+    private void PolicyChanged(string capability)
+    {
+        if (capability is not ("service.playtime" or "service.playtime.summary")) return;
+        var dispatcher = Avalonia.Threading.Dispatcher.UIThread;
+        // Clear the previous projection before returning from a UI-thread revocation.
+        // An attached page can already contain rows before its first Loaded event.
+        if (dispatcher.CheckAccess()) Run(ReloadAsync);
+        else dispatcher.Post(() => { if (IsLoaded) Run(ReloadAsync); });
+    }
+
     private async Task ReloadAsync()
     {
+        int generation = ++_loadGeneration;
         string? inst = _inst.SelectedItem as string;
-        long total = await Api.TryCallAsync("get_total_playtime", 0L);
-        _total.Text = Format(total);
-        if (inst is null or AllInstances)
+        bool all = inst is null or AllInstances;
+        _caption.Text = Playtime.SummaryLabel;
+        _list.Children.Clear();
+        _total.Text = "—";
+        _sub.Text = "";
+        if (!Playtime.SummaryAvailable) return;
+        var data = all ? await Api.TryCallAsync<PyDict>("get_all_playtime")
+            : await Api.TryCallAsync<PyDict>("get_playtime", null, new { instance = inst });
+        if (generation != _loadGeneration || !Playtime.SummaryAvailable) return;
+        if (data == null)
         {
-            var all = await Api.TryCallAsync<Dictionary<string, object>>("get_all_playtime");
-            _sub.Text = all == null ? I18nCore.Tr("读不到时长统计(playtime.json 可能损坏)，暂无数据") : $"{all.Count} 个实例有记录";
-            _list.Children.Clear();
-            if (all == null || all.Count == 0)
-            {
-                _list.Children.Add(UiClass.Empty("⏱", I18nCore.Tr("还没有游玩记录"), I18nCore.Tr("启动一次游戏后这里就有数据了")));
-                return;
-            }
-            foreach (var kv in all.OrderByDescending(kv => Secs(kv.Value)))
-            {
-                long secs = Secs(kv.Value);
-                var row = UiClass.G(null, "*,Auto");
-                var duration = UiClass.Small(Format(secs)).Wrap();
-                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 14, bold: true), duration), 0);
-                TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
-                row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
-                _list.Children.Add(UiClass.Card(row, 14));
-            }
+            _sub.Text = I18nCore.Tr("读不到时长统计(playtime.json 可能损坏)，暂无数据");
+            return;
         }
-        else
+        var rows = all ? data : data.Get("versions") as PyDict ?? new PyDict();
+        var sessions = all ? new List<PyDict>() : Py.ListOr(data.Get("sessions")).OfType<PyDict>().ToList();
+        long total = all ? await Api.TryCallAsync("get_total_playtime", 0L) : Py.IntOr(data.Get("total"), 0L);
+        if (generation != _loadGeneration || !Playtime.SummaryAvailable) return;
+        _total.Text = Playtime.FormatDuration(total);
+        _sub.Text = all ? $"{rows.Count} 个实例有记录" : $"实例「{inst}」 · {rows.Count} 个版本 · {sessions.Count} 次会话";
+        if (rows.Count == 0 && sessions.Count == 0)
         {
-            var data = await Api.TryCallAsync<Dictionary<string, object>>("get_playtime", new Dictionary<string, object>(), new { instance = inst });
-            _sub.Text = $"实例「{inst}」";
-            _list.Children.Clear();
-            if (data == null || data.Count == 0)
-            {
-                _list.Children.Add(UiClass.Empty("⏱", I18nCore.Tr("这个实例还没有记录"), I18nCore.Tr("启动一次游戏后这里就有数据了")));
-                return;
-            }
-            foreach (var kv in data.Where(kv => kv.Key != "total" && kv.Key != "sessions").OrderByDescending(kv => Py.IntOr(kv.Value, 0)))
-            {
-                long secs = Py.IntOr(kv.Value, 0);
-                var row = UiClass.G(null, "*,Auto");
-                var duration = UiClass.Small(Format(secs));
-                row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 13.5, bold: true), duration), 0);
-                TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
-                row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
-                _list.Children.Add(UiClass.Card(row, 13));
-            }
+            _list.Children.Add(UiClass.Empty("⏱", I18nCore.Tr("还没有游玩记录"), I18nCore.Tr("启动一次游戏后这里就有数据了")));
+            return;
         }
-    }
-
-    private static long Secs(object o)
-    {
-        if (Py.D(o).Get("total") is object t) return Py.IntOr(t, 0);
-        return Py.IntOr(o, 0);
-    }
-
-    private static string Format(long secs)
-    {
-        if (secs <= 0) return I18nCore.Tr("0 分钟");
-        return secs >= 3600 ? $"{secs / 3600.0:0.0} 小时" : $"{secs / 60.0:0} 分钟";
+        long Duration(object value) => Py.IntOr(value is PyDict row ? row.Get("total") : value, 0L);
+        foreach (var pair in rows.OrderByDescending(kv => Duration(kv.Value)))
+        {
+            var row = UiClass.G(null, "*,Auto");
+            var duration = UiClass.Txt(Playtime.FormatDuration(Duration(pair.Value)), 13, true, "B.AccentDeep").VCenter();
+            row.Add(UiClass.Txt(pair.Key, 14, bold: true), 0);
+            row.Add(duration, 0, 1);
+            TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
+            _list.Children.Add(UiClass.Card(row, 14));
+        }
+        if (sessions.Count > 0)
+        {
+            var recent = UiClass.V(4, UiClass.Txt(I18nCore.Tr("最近会话"), 13, bold: true));
+            foreach (var item in sessions.AsEnumerable().Reverse().Take(10))
+                recent.Children.Add(UiClass.Small(Playtime.SessionText(Py.S(item.Get("version")),
+                    Py.IntOr(item.Get("start"), 0L), Py.IntOr(item.Get("duration"), 0L))).Wrap());
+            _list.Children.Add(UiClass.Card(recent, 13));
+        }
     }
 }

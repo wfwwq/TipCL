@@ -106,10 +106,25 @@ public sealed class InProcessApi : IApi
     {
         // 下载/安装跑在线程池:事件订阅者(页面)要更新 UI,必须回到 UI 线程派发,
         // 否则 Avalonia 跨线程访问会抛异常并把任务打断。
-        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-            BridgeEvent?.Invoke(ev);
-        else
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => BridgeEvent?.Invoke(ev));
+        void Dispatch()
+        {
+            var observers = BridgeEvent;
+            if (observers == null) return;
+            if (ev.Event is not ("game_started" or "game_exited"))
+            {
+                observers(ev);
+                return;
+            }
+            // A broken page must not strand a live child or prevent other pages from
+            // seeing the matching exit. Guard inside the posted UI callback too.
+            foreach (Action<ApiEvent> observer in observers.GetInvocationList())
+            {
+                try { observer(ev); }
+                catch (Exception) { Utils.log.Warning("Game lifecycle observer failed: %s", ev.Event); }
+            }
+        }
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Dispatch();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Dispatch);
     }
 
     private readonly Dictionary<string, CancellationTokenSource> _tasks = new();
@@ -2049,16 +2064,10 @@ public sealed class InProcessApi : IApi
         }
 
         var (host, port) = Terracotta.SplitJoinUrl(url);
-        var account = new AccountManager().GetActive();
-        object accountName = Py.Eq(Py.Or(account != null ? account.Get("type") : "", ""), "microsoft")
-            ? Py.Or(account!["name"], I18nCore.Tr("离线模式"))
-            : I18nCore.Tr("离线模式");
         var args = new PyDict
         {
             ["instance"] = inst.name,
             ["version"] = latest,
-            ["account"] = accountName,
-            ["username"] = Py.Or(account != null ? account.Get("name") : "", TerracottaPlayer()),
             ["extra_game_args"] = Py.L("--server", host, "--port", port.ToString()),
         };
         return StartDetached(I18nCore.Tr("启动游戏") + " " + latest, (p, tok) => LaunchCore.RunAsync(p, tok, this, args)).Id;

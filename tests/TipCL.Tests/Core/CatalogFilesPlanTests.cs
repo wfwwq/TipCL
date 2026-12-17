@@ -15,22 +15,16 @@ using Xunit;
 
 namespace TipCL.Tests.Core;
 
-#if !WPF_CLIENT_TESTS
-[Collection(GlobalStateCollection.Name)]
-#endif
-public sealed class CatalogFilesPlanTests : IDisposable
+internal sealed class CatalogHttpScope : IDisposable
 {
-    private const string Id = "stable-files", Cap = CatalogFilesPlan.Capability;
-    private readonly string _home = Directory.CreateTempSubdirectory("tipcl-files-").FullName;
-    private readonly Feed _feed = new();
     private readonly HttpClient _client;
     private readonly Dictionary<FieldInfo, object?> _original;
 
-    public CatalogFilesPlanTests()
+    public CatalogHttpScope(HttpMessageHandler feed)
     {
         // WPF and Avalonia have the same four cached transports but only one offers a hook.
         // Substitute HTTP only, preserving the real sources, download manager, parsing and RPC.
-        _client = new HttpClient(_feed);
+        _client = new HttpClient(feed);
         _original = typeof(Net).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
             .Where(field => field.FieldType == typeof(HttpClient)).ToDictionary(field => field, field => field.GetValue(null));
         Assert.Equal(4, _original.Count);
@@ -41,6 +35,24 @@ public sealed class CatalogFilesPlanTests : IDisposable
     {
         foreach (var pair in _original) pair.Key.SetValue(null, pair.Value);
         _client.Dispose();
+    }
+}
+
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
+public sealed class CatalogFilesPlanTests : IDisposable
+{
+    private const string Id = "stable-files", Cap = CatalogFilesPlan.Capability;
+    private readonly string _home = Directory.CreateTempSubdirectory("tipcl-files-").FullName;
+    private readonly Feed _feed = new();
+    private readonly CatalogHttpScope _transport;
+
+    public CatalogFilesPlanTests() => _transport = new CatalogHttpScope(_feed);
+
+    public void Dispose()
+    {
+        _transport.Dispose();
         Directory.Delete(_home, true);
     }
 

@@ -370,9 +370,9 @@ public static class CatalogFiles
 	}
 
 	// Network credentials stay inside the built-in catalogue transport.
-	internal static List<object> SearchCurseForge(DownloadManager dm, string text, long category, string version, object label)
+	internal static List<object> SearchCurseForge(DownloadManager dm, string text, long category, string version, object label, long limit)
 	{
-		return Mods.SearchCurseforge(dm, text.Length > 0 ? text : null, 30L, Config.CurseforgeKey(),
+		return Mods.SearchCurseforge(dm, text.Length > 0 ? text : null, limit, Config.CurseforgeKey(),
 			category, null, version, CfCategoryTokens(label));
 	}
 

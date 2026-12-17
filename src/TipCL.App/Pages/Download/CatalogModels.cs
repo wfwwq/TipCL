@@ -26,7 +26,6 @@ public sealed class CatalogKind
         LocalFilter = "*.jar",
         Types = new[] { I18nCore.Tr("全部"), I18nCore.Tr("优化"), I18nCore.Tr("科技"), I18nCore.Tr("魔法"), I18nCore.Tr("冒险"), I18nCore.Tr("建筑"), I18nCore.Tr("工具") },
         FileKind = "mod",
-        DefaultSource = "Modrinth",
     };
 
     public static readonly CatalogKind Modpack = new()
@@ -44,7 +43,6 @@ public sealed class CatalogKind
         IsModpack = true,
         Types = new[] { I18nCore.Tr("全部"), I18nCore.Tr("生存"), I18nCore.Tr("空岛"), I18nCore.Tr("科技"), I18nCore.Tr("魔法"), I18nCore.Tr("冒险") },
         FileKind = "modpack",
-        DefaultSource = "Modrinth",
     };
 
     public static readonly CatalogKind Datapack = new()

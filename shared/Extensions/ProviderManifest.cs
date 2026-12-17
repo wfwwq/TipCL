@@ -20,12 +20,14 @@ public static partial class ProviderManifest
             BusinessServices.Saves, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
-            InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability }).ToArray());
+            InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
+            LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimePlan.Capability
+            }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
     {
-        "service.download.search" => I18nCore.Tr("提供内置搜索来源选项，不接收你的搜索词。"),
+        "service.download.search" => I18nCore.Tr("提供六类内容的搜索来源、条数、排序和去重规则，不接收搜索词或接口密钥。"),
         StartupUpdatePlan.Capability => I18nCore.Tr("提供启动检查时间和版本提醒规则，不能下载、安装或绕过确认。"),
         SettingsSearchPlan.Capability => I18nCore.Tr("提供设置搜索别名、排序和定位规则，不读取你的输入或设置值。"),
         "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
@@ -43,6 +45,10 @@ public static partial class ProviderManifest
         InstanceCopyPlan.Capability => I18nCore.Tr("选择复制版本及升级实例时附带的可选内容，不能读取文件或排除存档和配置。"),
         InstanceRepairPlan.Capability => I18nCore.Tr("选择如何查找已校验的客户端缓存，不能提供文件、下载地址或关闭安装校验。"),
         WorldImportPlan.Capability => I18nCore.Tr("提供 Java 存档识别与同名处理规则，不能读取存档、指定路径或授权替换已有世界。"),
+        LaunchAccountPlan.Capability => I18nCore.Tr("按版本绑定、明确选择和历史选择等来源确定启动账号。只使用来源是否可用、是否一致，不读取名称、凭据或修改登录状态。"),
+        JavaRuntimePlan.Capability => I18nCore.Tr("按来源和版本选择本机 Java，可关闭自动下载。不能指定可执行文件、命令或下载地址。"),
+        CrashPlan.Capability => I18nCore.Tr("按固定的错误信号判读崩溃原因。不接收日志、模组名或路径，不能执行修复。"),
+        PlaytimePlan.Capability => I18nCore.Tr("按会话时长与日期筛选统计结果。不读取账号、版本名或路径，不改动原始时长记录。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -288,6 +294,31 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("saves.import requires a data-only package");
                 def.Value = WorldImportRules(spec, "rules");
+            }
+            else if (key == DownloadSearchPolicy.Capability && !spec.ContainsKey("policy"))
+            {
+                if (!inert) throw Error("search rules require a data-only package");
+                def.Value = SearchRules(spec, "rules");
+            }
+            else if (key == LaunchAccountPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch account plan");
+                def.Value = LaunchAccountRules(spec, "rules");
+            }
+            else if (key == JavaRuntimePlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only Java selection plan");
+                def.Value = JavaRuntimeRules(spec, "rules");
+            }
+            else if (key == CrashPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only crash diagnosis");
+                def.Value = CrashRules(spec, "rules");
+            }
+            else if (key == PlaytimePlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only playtime summary");
+                def.Value = PlaytimeRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

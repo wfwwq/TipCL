@@ -12,8 +12,6 @@ public static class Tools
 {
 	private static List<object> _schemas;
 
-	private static DownloadManager _CJK_DM;
-
 	private const string _OFFLINE_KEY = "离线模式";
 
 	private static readonly Dictionary<string, string> _TOOL_LABELS = new Dictionary<string, string>
@@ -362,15 +360,6 @@ public static class Tools
 		return text;
 	}
 
-	private static bool _cjk(string s)
-	{
-		if (!string.IsNullOrEmpty(s))
-		{
-			return s.Any((char ch) => ch >= '一' && ch <= '鿿');
-		}
-		return false;
-	}
-
 	internal static string _inst_name(BackendApi backend, PyDict args)
 	{
 		string text = Py.Strip(Py.AsStr(Py.Or(args.Get("instance"), ""), "strip"));
@@ -673,27 +662,6 @@ public static class Tools
 		catch (Exception) { return new List<string>(); }
 	}
 
-	private static (object, object) Mark(object r)
-	{
-		PyDict pyDict = (PyDict)r;
-		return (pyDict.Get("source"), Py.Or(pyDict.Get("id"), pyDict.Get("slug"), pyDict.Get("name")));
-	}
-
-	private static List<object> _merge_cache(List<object> old, List<object> rows)
-	{
-		List<object> list = new List<object>(old ?? new List<object>());
-		HashSet<string> hashSet = new HashSet<string>(list.Select((object r) => Py.Repr(Py.L(Mark(r).Item1, Mark(r).Item2))));
-		foreach (object item2 in rows ?? new List<object>())
-		{
-			string item = Py.Repr(Py.L(Mark(item2).Item1, Mark(item2).Item2));
-			if (hashSet.Add(item))
-			{
-				list.Add(item2);
-			}
-		}
-		return list.Skip(Math.Max(0, list.Count - 80)).ToList();
-	}
-
 	private static List<object> _trim_hits(List<object> rows, int n = 12)
 	{
 		List<object> list = new List<object>();
@@ -765,144 +733,6 @@ public static class Tools
 		{
 			return "状态读取失败: " + Py.ExcStr(e);
 		}
-	}
-
-	private static DownloadManager _cjk_downloader()
-	{
-		return _CJK_DM ?? (_CJK_DM = new DownloadManager(2L));
-	}
-
-	private static List<object> _search_mods(BackendApi backend, string query, string source)
-	{
-		string text = (Py.Truthy(source) ? source : "全部");
-		List<object> list = new List<object>();
-		if (_cjk(query))
-		{
-			try
-			{
-				foreach (PyDict item in Mods.SearchModsChinese(_cjk_downloader(), query, 20L, Config.CurseforgeKey()))
-				{
-					list.Add(PyDict.Of("name", Py.Or(item.Get("title"), item.Get("name")), "source", item.Get("source"), "slug", item.Get("slug"), "id", item.Get("id"), "author", item.Get("author"), "downloads", item.Get("downloads"), "description", Py.Or(item.Get("description"), item.Get("summary"), "")));
-				}
-			}
-			catch (Exception)
-			{
-				list = new List<object>();
-			}
-		}
-		if (list.Count > 0)
-		{
-			backend._mod_cache = _merge_cache(backend._mod_cache, list);
-			return _trim_hits(list);
-		}
-		switch (text)
-		{
-		default:
-			if (text.Length != 0)
-			{
-				break;
-			}
-			goto case "全部";
-		case "全部":
-		case "all":
-		{
-			HashSet<string> hashSet = new HashSet<string>();
-			List<object> list2 = new List<object>();
-			string[] array = new string[2] { "Modrinth", "CurseForge" };
-			foreach (string source2 in array)
-			{
-				foreach (object item2 in Agent.Iter(backend.search_mods(query, source2)))
-				{
-					if (hashSet.Add(Py.Repr(Py.L(Mark(item2).Item1, Mark(item2).Item2))))
-					{
-						list2.Add(item2);
-					}
-				}
-			}
-			backend._mod_cache = _merge_cache(backend._mod_cache, list2);
-			return _trim_hits(list2);
-		}
-		case null:
-			break;
-		}
-		List<object> rows = Agent.Iter(backend.search_mods(query, text)).ToList();
-		backend._mod_cache = _merge_cache(backend._mod_cache, rows);
-		return _trim_hits(rows);
-	}
-
-	private static List<object> _search_modpacks(BackendApi backend, string query, string source)
-	{
-		string text = (Py.Truthy(source) ? source : "全部");
-		switch (text)
-		{
-		default:
-			if (text.Length != 0)
-			{
-				break;
-			}
-			goto case "全部";
-		case "全部":
-		case "all":
-		{
-			HashSet<string> hashSet = new HashSet<string>();
-			List<object> list = new List<object>();
-			string[] array = new string[2] { "Modrinth", "CurseForge" };
-			foreach (string source2 in array)
-			{
-				foreach (object item in Agent.Iter(backend.search_modpacks(query, source2)))
-				{
-					if (hashSet.Add(Py.Repr(Py.L(Mark(item).Item1, Mark(item).Item2))))
-					{
-						list.Add(item);
-					}
-				}
-			}
-			return _trim_hits(list);
-		}
-		case null:
-			break;
-		}
-		return _trim_hits(Agent.Iter(backend.search_modpacks(query, text)).ToList());
-	}
-
-	private static bool _is_offline_name(object name)
-	{
-		string text = Py.S(name);
-		if (text.Length != 0 && !(text == "离线模式"))
-		{
-			return text == I18nCore.Tr("离线模式");
-		}
-		return true;
-	}
-
-	private static string _default_account(BackendApi backend, object accounts)
-	{
-		AccountManager accounts2 = backend.accounts;
-		if (accounts2 != null)
-		{
-			PyDict pyDict;
-			try
-			{
-				pyDict = accounts2.GetActive();
-			}
-			catch (Exception)
-			{
-				pyDict = null;
-			}
-			object obj = ((pyDict != null) ? pyDict.Get("name") : "");
-			if (Py.Truthy(obj) && !_is_offline_name(obj))
-			{
-				return Py.Str(obj);
-			}
-		}
-		List<object> list = (from a in Agent.Iter(Py.Or(accounts, new List<object>()))
-			where !_is_offline_name(a)
-			select a).ToList();
-		if (list.Count <= 0)
-		{
-			return I18nCore.Tr("离线模式");
-		}
-		return Py.Str(list[0]);
 	}
 
 	public static string ConfirmLabel(string name, PyDict args)
@@ -1034,12 +864,14 @@ public static class Tools
 			return list;
 		}
 		case "search_mods":
-			return _search_mods(backend, Py.Str(Py.Or(args.Get("query"), "")), Py.Str(Py.Or(args.Get("source"), "全部")));
 		case "search_modpacks":
 		{
-			List<object> list2 = _search_modpacks(backend, Py.Str(Py.Or(args.Get("query"), "")), Py.Str(Py.Or(args.Get("source"), "全部")));
-			backend._pack_cache = _merge_cache(backend._pack_cache, list2);
-			return list2;
+			// Ask once. Expanding “all” into two explicit searches would bypass the selected search policy.
+			var query = Py.Str(Py.Or(args.Get("query"), ""));
+			var source = Py.Str(Py.Or(args.Get("source"), "全部"));
+			bool packs = name == "search_modpacks";
+			var hits = packs ? backend.search_modpacks(query, source) : backend.search_mods(query, source);
+			return _trim_hits(Agent.Iter(hits).ToList());
 		}
 		case "list_mods":
 			return Mods.ListInstanceModEntries(backend._instance(text));
@@ -1153,13 +985,9 @@ public static class Tools
 			PyDict pyDict2 = backend._ui_launch ?? new PyDict();
 			List<object> list3 = Agent.Iter(backend.get_installed_versions(text, false)).ToList();
 			object obj = Py.Or(args.Get("version"), pyDict2.Get("version"), (list3.Count > 0) ? list3[list3.Count - 1] : "");
-			object accounts = backend.get_accounts();
-			object obj2 = Py.Or(args.Get("account"), pyDict2.Get("account"), "");
-			if (!Py.Truthy(obj2))
-			{
-				obj2 = _default_account(backend, accounts);
-			}
-			object username = Py.Or(args.Get("username"), pyDict2.Get("username"), "");
+			bool remember = TipCL.Core.Plugins.LaunchAccountPlan.Require().UsesRemembered;
+			object obj2 = Py.Or(args.Get("account"), remember ? pyDict2.Get("account") : null, "");
+			object username = Py.Or(args.Get("username"), remember ? pyDict2.Get("username") : null, "");
 			long num = Py.Int(Py.Or(args.Get("memory_mb"), pyDict2.Get("memory_mb"), Py.Or(Config.CONFIG.Get("memory_mb"), 4096L)));
 			long num2 = Py.Int(Py.Or(pyDict2.Get("width"), Config.CONFIG.Get("width"), 854L));
 			long num3 = Py.Int(Py.Or(pyDict2.Get("height"), Config.CONFIG.Get("height"), 480L));

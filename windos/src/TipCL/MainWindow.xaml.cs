@@ -586,10 +586,8 @@ public partial class MainWindow : Window
 	// 之前 Windows 侧没人消费这组参数,双击 .lnk 只会把启动器打开(Linux 侧由 CommandLine.cs 消费,是通的)。
 	private async Task StartFromShortcutAsync()
 	{
-		if (!App.TakeStartArgs(out string? instance, out string? version))
-		{
-			return;
-		}
+		var target = App.TakeStartArgs();
+		if (target == null) return;
 		if (Smoke.Active)
 		{
 			return;
@@ -605,7 +603,7 @@ public partial class MainWindow : Window
 		if (_currentId == "launch" && _current is not LaunchPage) OpenOriginal("launch");
 		if (_current is LaunchPage launchPage)
 		{
-			await launchPage.LaunchNowAsync(instance!, version);
+			await launchPage.LaunchNowAsync(target.Instance, target.Version, target);
 		}
 	}
 

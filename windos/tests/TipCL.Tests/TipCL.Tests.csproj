@@ -36,6 +36,11 @@
     <Compile Include="../../../tests/TipCL.Tests/Core/LanguagePlanTests.cs" Link="LanguagePlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/FirstRunPlanTests.cs" Link="FirstRunPlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderProviderTests.cs" Link="LoaderProviderTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/CatalogSearchPlanTests.cs" Link="CatalogSearchPlanTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\PlaytimeSummaryTests.cs" Link="PlaytimeSummaryTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\CrashDiagnosisTests.cs" Link="CrashDiagnosisTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\JavaRuntimePlanTests.cs" Link="JavaRuntimePlanTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\LaunchAccountPlanTests.cs" Link="LaunchAccountPlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>

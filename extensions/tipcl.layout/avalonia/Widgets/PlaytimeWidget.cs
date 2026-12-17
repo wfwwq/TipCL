@@ -47,6 +47,12 @@ internal static class PlaytimeWidget
         {
             host.Content = Render(title, instance);
         };
+        var registry = TipCL.Core.Plugins.CompositionHost.Current;
+        void PolicyChanged(string capability)
+        {
+            if (capability is "service.playtime" or "service.playtime.summary")
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (host.IsLoaded) refresh(); });
+        }
         refresh();
         bool shown = false;
         host.AttachedToVisualTree += delegate
@@ -59,11 +65,13 @@ internal static class PlaytimeWidget
             shown = true;
             Changed -= refresh;
             Changed += refresh;
+            registry.Changed += PolicyChanged;
         };
         // 离开界面就退订:静态事件不能拖住已经丢弃的卡片
         host.DetachedFromVisualTree += delegate
         {
             Changed -= refresh;
+            registry.Changed -= PolicyChanged;
         };
         return host;
     }
@@ -89,6 +97,8 @@ internal static class PlaytimeWidget
             seconds = -1.0;
         }
         string caption = (instance.Length == 0) ? I18nCore.Tr("全部实例累计") : instance;
+        if (!Playtime.SummaryAvailable) return WidgetUI.Placeholder(title, Playtime.SummaryLabel);
+        if (Playtime.FilteredSummary) caption = (instance.Length == 0 ? "" : instance + " · ") + Playtime.SummaryLabel;
         if (seconds < 0.0)
         {
             return WidgetUI.Placeholder(title, I18nCore.Tr("读不到游戏时长数据。"));
