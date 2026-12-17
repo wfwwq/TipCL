@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using TipCL.Core;
 using TipCL.Core.Launcher;
@@ -85,6 +86,31 @@ public sealed class JavaRuntimeServiceAcceptanceTests : IDisposable
             new JavaRuntimePlan.Step(true, JavaRuntimePlan.Pick.Nearest, 1)
         },
         provision: false);
+
+    [Fact]
+    public void RuntimeProvisioningHoldsTheLeaseUntilTheDownloadFinishes()
+    {
+        Fixture();
+        var host = new CompositionHost(Profile);
+        using var scope = CompositionHost.UseForTests(host);
+        using var services = new DefaultServiceBundle(host);
+        using var adapter = host.RegisterAdapter<JavaRuntimePlan>(Cap, Owner, ExplicitPlan(),
+            "1.0.0", Array.Empty<string>(), new[] { Cap });
+        bool busy = false, rejected = false;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            busy = host.IsBusy(Cap);
+            try { host.Select(Cap, Owner); }
+            catch (InvalidOperationException) { rejected = true; }
+            throw new HttpRequestException("offline fixture");
+        });
+        Assert.ThrowsAny<Exception>(() => Java.EnsureJavaForVersion(Need(99L), new DownloadManager(1)));
+        Assert.True(busy);
+        Assert.True(rejected);
+        Assert.False(host.IsBusy(Cap));
+        host.Select(Cap, Owner);
+        Assert.Equal(Owner, host.Provider(Cap));
+    }
 
     [Fact]
     public void JavaRuntimeAlternativeIsSelectableReversibleSafeAndPending()

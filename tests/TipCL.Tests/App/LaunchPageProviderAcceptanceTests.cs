@@ -21,6 +21,16 @@ public sealed class LaunchPageProviderAcceptanceTests
     private const string Owner = "community.acceptance.page";
     private const string Broken = "test.acceptance.broken";
 
+    private static void RetryDelete(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(path, true); return; }
+            catch (IOException) when (attempt < 20) { Thread.Sleep(50); }
+            catch (UnauthorizedAccessException) when (attempt < 20) { Thread.Sleep(50); }
+        }
+    }
+
     private static void Tick()
     {
         Dispatcher.UIThread.RunJobs();
@@ -142,7 +152,7 @@ public sealed class LaunchPageProviderAcceptanceTests
             Utils.SetRoot(original);
             Config.Reset();
             SynchronizationContext.SetSynchronizationContext(previous);
-            Directory.Delete(home, true);
+            RetryDelete(home);
         }
     });
 }

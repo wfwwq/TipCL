@@ -97,6 +97,7 @@ public static partial class Java
         Action<string, long, long> on_progress = null, Action<string> on_note = null)
     {
         if (Py.Truthy(prefer)) return ExplicitRuntime(version_json, prefer, preview: false);
+        using var lease = CompositionHost.Current.Acquire(JavaRuntimePlan.Capability);
         var plan = JavaRuntimePlan.Require();
         long required = RequiredJavaMajor(version_json);
         string path = SelectRuntime(plan, required, installer: false, x86: _IsLegacy32bit(version_json));
@@ -109,6 +110,7 @@ public static partial class Java
     public static string EnsureJavaForVersion(PyDict version_json, DownloadManager dm,
         Action<string, long, long> on_progress = null, bool force = false)
     {
+        using var lease = CompositionHost.Current.Acquire(JavaRuntimePlan.Capability);
         var plan = JavaRuntimePlan.Require();
         var selected = force ? null : SelectRuntime(plan, RequiredJavaMajor(version_json),
             installer: false, x86: _IsLegacy32bit(version_json));
@@ -118,6 +120,7 @@ public static partial class Java
     internal static string ProvisionGame(JavaRuntimePlan plan, PyDict version, DownloadManager dm,
         Action<string, long, long> progress, bool force)
     {
+        using var lease = CompositionHost.Current.Acquire(JavaRuntimePlan.Capability);
         long required = RequiredJavaMajor(version);
         plan.CheckProvision(required);
         var component = Py.DictOr(version.Get("javaVersion")).Get("component");
@@ -145,6 +148,7 @@ public static partial class Java
     public static string JavaForInstaller(string loader, DownloadManager dm,
         Action<string, long, long> on_progress = null, long minMajor = 17L)
     {
+        using var lease = CompositionHost.Current.Acquire(JavaRuntimePlan.Capability);
         var plan = JavaRuntimePlan.Require();
         bool legacy = loader == "forge-legacy";
         long required = legacy || loader == "patch" ? 8L : Math.Max(17L, minMajor);
