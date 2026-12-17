@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using TipCL.Models;
+using SaveManager = TipCL.Core.Launcher.SaveManager;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -96,11 +97,14 @@ public static class SavesDialog
 				{
 					PageBase.Run(async delegate
 					{
-						if (await Dlg.Confirm(I18n.L("删除存档"), I18n.L("「{0}」会被永久删除，其中的建筑与进度都无法恢复。", name), I18n.L("永久删除"), I18n.L("取消"), danger: true))
-						{
-							await api.CallAsync("delete_save", new { instance, name, version });
-							await Reload();
-						}
+                        var request = new SaveManager.RemovalSelection(item.Path);
+                        string action = request.AllowPermanent ? I18n.L("永久删除") : I18n.L("移到回收站");
+                        string prompt = request.AllowPermanent
+                            ? I18n.L("「{0}」会被永久删除，其中的建筑与进度都无法恢复。", name)
+                            : I18n.L("「{0}」会移到回收站，需要时可以从回收站找回。", name);
+                        if (!await Dlg.Confirm(I18n.L("删除存档"), prompt + request.Notice, action, I18n.L("取消"), danger: true)) return;
+                        await Task.Run(() => request.Apply(permanent: request.AllowPermanent));
+                        await Reload();
 					}, I18n.L("删除失败"));
 				}));
 				if (TimelineUi.Open() is { } timeline)

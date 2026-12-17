@@ -1625,10 +1625,10 @@ public partial class BackendApi
 		return StartTask("安装数据包 " + TitleName(name), (TaskContext ctx) => _install_content_impl(ctx, "datapack", name, instance, ex));
 	}
 
-	public object install_world(object name, [Def("default")] object instance = null, object extra = null)
+	public object install_world(object name, [Def("")] object instance = null, object extra = null)
 	{
 		var options = Py.DictCtor(Py.Or(extra, new PyDict()));
-		var selected = new Worlds.Selection(new Instance(Py.Or(instance, options["instance"], Instances.EffectiveDefault())), options);
+		var selected = new Worlds.Selection(Saves.SelectedInstance(Py.Or(instance, options["instance"], Instances.EffectiveDefault())), options);
 		return StartTask("安装世界 " + TitleName(name), ctx => _install_world_impl(ctx, name, selected));
 	}
 
@@ -3811,12 +3811,13 @@ public partial class BackendApi
 
 	public object backup_save(object instance, object name, [Def("")] object version = null)
 	{
+        var selected = new Saves.BackupSelection(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), name, version);
 		return StartTask("备份存档 " + Py.Str(name), delegate(TaskContext ctx)
 		{
-			PyDict pyDict = Saves.BackupSave(_instance(instance), name, version, delegate(string text, long cur, long total)
+			PyDict pyDict = selected.Run(delegate(string text, long cur, long total)
 			{
 				ctx.Progress(cur, total, text);
-			});
+			}, ctx.Token);
 			ctx.Log("备份完成: " + Py.Str(pyDict["path"]));
 			Emit("ui_changed", new PyDict());
 			return Py.Fmt(I18nCore.Tr("已备份到 {0}"), pyDict["name"]);
@@ -3830,21 +3831,21 @@ public partial class BackendApi
 
 	public object restore_save_backup(object instance, object backup_name, [Def("")] object version = null, [Def(false)] object overwrite = null)
 	{
-		PyDict result = Saves.RestoreBackup(_instance(instance), backup_name, version, "", Py.Truthy(overwrite));
+		PyDict result = Saves.RestoreBackup(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), backup_name, version, "", Py.Truthy(overwrite));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
 
 	public object delete_save_backup(object instance, object backup_name, [Def("")] object version = null)
 	{
-		Saves.DeleteBackup(_instance(instance), backup_name, version);
+		Saves.DeleteBackup(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), backup_name, version);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
 
 	public object export_save(object instance, object name, object dest, [Def("")] object version = null)
 	{
-		return Saves.ExportSave(_instance_ro(instance), name, dest, version);
+		return Saves.ExportSave(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), name, dest, version);
 	}
 
 	public object list_saves(object instance, [Def("")] object version = null)
@@ -3854,13 +3855,13 @@ public partial class BackendApi
 
 	public object delete_save(object instance, object name, [Def("")] object version = null)
 	{
-		Saves.DeleteSave(_instance(instance), name, version);
+		Saves.DeleteSave(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), name, version);
 		return null;
 	}
 
 	public object open_save(object instance, object name, [Def("")] object version = null)
 	{
-		return Saves.OpenSave(_instance_ro(instance), name, version);
+		return Saves.OpenSave(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), name, version);
 	}
 
 	public object install_datapack_into_save(object instance, object filename, object save_name, [Def("")] object version = null)

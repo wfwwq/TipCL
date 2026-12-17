@@ -109,6 +109,8 @@ internal static class BundleCommand
         var instanceCopy = InstanceCopyPlan.Current(host);
         var instanceRepair = InstanceRepairPlan.Current(host);
         var worldImport = WorldImportPlan.Current(host);
+        var worldCopy = WorldCopyPlan.Current(host);
+        var worldRemoval = WorldRemovalPlan.Current(host);
         var firstRun = FirstRunPlan.Current(host);
         var location = GameLocationPlan.Current(host);
         var appearance = AppearancePlan.Current(host);
@@ -144,6 +146,8 @@ internal static class BundleCommand
             InstanceCopyPlan.Capability => instanceCopy.Kind == "rescue",
             InstanceRepairPlan.Capability => instanceRepair.Kind == "rescue",
             WorldImportPlan.Capability => worldImport.Kind == "rescue",
+            WorldCopyPlan.Capability => worldCopy.Kind == "rescue",
+            WorldRemovalPlan.Capability => worldRemoval.Kind == "rescue",
             _ => false
         };
         var failed = offers.Where(x => x.Selected && !pending.Contains(x.Capability) &&
@@ -182,6 +186,8 @@ internal static class BundleCommand
                 saveBackup = saveBackup.Kind, saveRestore = saveRestore.Kind,
                 instanceCopy = instanceCopy.Kind, instanceRepair = instanceRepair.Kind,
                 worldImport = worldImport.Kind,
+                worldCopy = worldCopy.Kind,
+                worldRemoval = worldRemoval.Kind,
                 probeOrder = instances.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
             },
             providers = offers.Select(x => new

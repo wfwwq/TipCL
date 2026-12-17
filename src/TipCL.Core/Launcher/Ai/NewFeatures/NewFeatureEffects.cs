@@ -186,6 +186,7 @@ public static class NewFeatureEffects
                 string toLoader = InstanceUpgrade.NormalizeLoader(loaderArg.Length > 0 ? loaderArg : curLoader);
                 if (inPlace)
                 {
+                    InstanceUpgrade.CopySelection(new Instance(instName), args, review: true);
                     lines.Add("⚠ " + Tr("原地升级实例「{instance}」：mods 目录会被改写（已做检查点，可撤回）", ("instance", instName)));
                 }
                 else

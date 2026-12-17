@@ -21,6 +21,7 @@ public static partial class ProviderManifest
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
+            WorldCopyPlan.Capability, WorldRemovalPlan.Capability,
             LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimePlan.Capability,
             GameLocationPlan.Capability, AppearancePlan.Capability }).ToArray());
 
@@ -51,6 +52,8 @@ public static partial class ProviderManifest
         PlaytimePlan.Capability => I18nCore.Tr("按会话时长与日期筛选统计结果。不读取账号、版本名或路径，不改动原始时长记录。"),
         GameLocationPlan.Capability => I18nCore.Tr("限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。"),
         AppearancePlan.Capability => I18nCore.Tr("定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。"),
+        WorldCopyPlan.Capability => I18nCore.Tr("提供存档复制条件和自动重名规则，不能读取存档、修改用户指定的名称或替换已有存档。"),
+        WorldRemovalPlan.Capability => I18nCore.Tr("提供移到回收站前的备份保护，可阻止永久删除。不能读取存档、指定目标或发起删除。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -331,6 +334,16 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("appearance rules require a data-only package");
                 def.Value = AppearanceRules(spec, "rules");
+            }
+            else if (key == WorldCopyPlan.Capability)
+            {
+                if (!inert) throw Error("saves.copy requires a data-only package");
+                def.Value = WorldCopyRules(spec, "rules");
+            }
+            else if (key == WorldRemovalPlan.Capability)
+            {
+                if (!inert) throw Error("saves.remove requires a data-only package");
+                def.Value = WorldRemovalRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

@@ -18,15 +18,36 @@ public static class Worlds
 
     public static string SavesRoot(Instance instance, object version_id = null)
     {
-        string root = Path.Combine(Saves._game_dir(instance, version_id), "saves");
+        return SavesRoot(instance, version_id, out _);
+    }
+
+    internal static string SavesRoot(Instance instance, object version_id, out string game)
+    {
+        if (Py.Truthy(version_id)
+#if !NETFRAMEWORK
+            && !instance.IsExternal
+#endif
+        )
+        {
+            string versions = instance.VersionsDir();
+            SaveSafety.RejectLink(versions);
+            string version = Utils.SafeChildPath(versions, Utils.SafeVersionId(version_id));
+            SaveSafety.RejectLink(version);
+            // A missing isolated version must never fall back to the shared world with the same name.
+            if (!Directory.Exists(version)) throw new SaveError(I18nCore.Tr("存档目录已变更，请刷新后重试。"));
+        }
+        game = Saves._game_dir(instance, version_id);
+        SaveSafety.RejectLink(game);
+        string root = Path.Combine(game, "saves");
         // Only the launcher's known mods-only isolation link may redirect writes.
         if (Py.Truthy(version_id) && SingleRoot.IsSymlink(root))
         {
             string shared = Path.Combine(instance.path, "saves");
             if (Py.Eq(VersionSettings.Load(instance, version_id)["isolation"], "mods") &&
                 string.Equals(WorldLocks.Key(root), WorldLocks.Key(shared), SaveSafety.PathComparison))
-                return shared;
+                root = shared;
         }
+        SaveSafety.RejectLink(root);
         return root;
     }
 

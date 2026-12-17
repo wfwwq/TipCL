@@ -21,7 +21,7 @@ SERVICES = {"download.search", "settings.search", "update.notice", "news", "down
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export",
             "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
-            "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance"}
+            "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy", "saves.remove"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -113,7 +113,7 @@ def exercise(host, target):
             runtime = status["runtime"]
             for policy in ("firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchWorkflow",
                            "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
-                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport",
+                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval",
                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeSummary"):
                 check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),

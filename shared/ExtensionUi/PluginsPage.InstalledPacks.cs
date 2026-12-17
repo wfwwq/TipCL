@@ -230,6 +230,8 @@ public sealed partial class PluginsPage
         "service.instances.copy" => Tr("实例复制"),
         "service.instances.repair" => Tr("版本修复"),
         "service.saves.import" => Tr("存档导入"),
+        "service.saves.copy" => Tr("存档复制"),
+        "service.saves.remove" => Tr("存档删除保护"),
         "page.launch" => Tr("启动页"),
         "page.library" => Tr("实例库"),
         "page.download" => Tr("下载"),

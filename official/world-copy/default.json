@@ -1,0 +1,5 @@
+{
+  "capability": "service.saves.copy",
+  "source": "directory",
+  "conflict": "number"
+}

@@ -20,7 +20,7 @@ public static partial class Saves
 	public static List<object> ListSaves(Instance instance, object version_id = null)
 	{
 		using var serviceLease = Modules.Hold(Modules.Saves);
-		string text = PPath.Join(_game_dir(instance, version_id), "saves");
+		string text = Worlds.SavesRoot(instance, version_id);
 		if (!LocalFs.IsDir(text))
 		{
 			return new List<object>();
@@ -30,34 +30,13 @@ public static partial class Saves
 		foreach (string item in LocalFs.Children(text))
 		{
 			string name = new PPath(item).Name;
-			if (LocalFs.IsDir(item) && !name.StartsWith("."))
+			if (LocalFs.IsDir(item) && !name.StartsWith(".") && !SingleRoot.IsSymlink(item))
 			{
 				string text2 = PPath.Join(item, "icon.png");
 				list.Add(PyDict.Of("name", name, "path", item, "icon", LocalFs.IsFile(text2) ? text2 : "", "bytes", _dir_size(item), "mtime", LocalFs.MTimeInt(item)));
 			}
 		}
 		return Modules.SaveCatalog.Worlds(list);
-	}
-
-	public static void DeleteSave(Instance instance, object name, object version_id = null)
-	{
-		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), name);
-		if (!LocalFs.Exists(text))
-		{
-			throw new SaveError(Py.Fmt("存档不存在: {0}", name));
-		}
-		Utils.RemoveTree(text);
-	}
-
-	public static string OpenSave(Instance instance, object name, object version_id = null)
-	{
-		string text = PPath.Join(_game_dir(instance, version_id), "saves", Py.Str(name));
-		if (!LocalFs.IsDir(text))
-		{
-			throw new SaveError(Py.Fmt("存档不存在: {0}", name));
-		}
-		Crash.OpenPath(text);
-		return text;
 	}
 
 	public static string InstallDatapackIntoSave(Instance instance, object filename, object save_name, object version_id = null)

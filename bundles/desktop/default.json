@@ -38,6 +38,8 @@
         "service.instances.copy": "tipcl.instances.copy@1.0.0",
         "service.instances.repair": "tipcl.instances.repair@1.0.0",
         "service.saves.import": "tipcl.saves.import@1.0.0",
+        "service.saves.copy": "tipcl.saves.copy@1.0.0",
+        "service.saves.remove": "tipcl.saves.remove@1.0.0",
         "service.playtime": "tipcl.playtime@1.0.0",
         "service.launch.account": "tipcl.launch.account@1.0.0",
         "service.java.runtime": "tipcl.java.runtime@1.0.0",

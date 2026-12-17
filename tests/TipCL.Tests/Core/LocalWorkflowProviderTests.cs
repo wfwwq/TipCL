@@ -14,6 +14,7 @@ using TipCL.Core.Launcher.Rollback;
 using Xunit;
 #if !WPF_CLIENT_TESTS
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using TipCL.Core.Launcher.Ai;
 using TipCL.App.Common;
 using TipCL.App.Pages.Library;
@@ -306,6 +307,48 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         Search("fabric blue");
         Assert.Empty(groups.Children);
     });
+
+    [Fact]
+    public Task LibrarySaveSearchDropsHiddenWorldActionsAndBatchChecksWhenTheProviderChanges() => TestApp.RunAsync(async () =>
+    {
+        using var session = new Session(_home);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        Write(Path.Combine(instance.path, "saves", "Blue-Sky", "level.dat"), "world");
+        var type = typeof(TipCL.App.Pages.Version.SaveManagerDialog);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var dialog = Activator.CreateInstance(type, flags, null, new object[] { instance.name, "", "Blue-Sky" }, null)!;
+        T Field<T>(string name) => (T)type.GetField(name, flags)!.GetValue(dialog)!;
+        type.GetMethod("Build", flags)!.Invoke(dialog, null);
+        var query = Field<TextBox>("_search");
+        var tree = Field<StackPanel>("_tree");
+        var buttons = Field<List<Button>>("_batchButtons");
+        var selected = Field<HashSet<string>>("_checked");
+        void Search(string text)
+        {
+            query.Text = text;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+        await (Task)type.GetMethod("ReloadAsync", flags)!.Invoke(dialog, new object[] { true })!;
+        Search("Sky Blue");
+        Assert.DoesNotContain(tree.Children, row => row.Name == "SaveWorldRow");
+        session.Install(Library, InstancesKey, SavesKey);
+        Search("Blue Sky");
+        var row = Assert.Single(tree.Children, child => child.Name == "SaveWorldRow");
+        var check = Assert.Single(row.GetLogicalDescendants().OfType<CheckBox>());
+        check.IsChecked = true;
+        check.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Single(selected);
+        Assert.Contains(buttons, b => b.IsEnabled);
+        session.Disable(Library);
+        Search("Sky Blue");
+        Assert.DoesNotContain(tree.Children, child => child.Name == "SaveWorldRow");
+        Assert.Empty(selected);
+        Assert.All(buttons, b => Assert.False(b.IsEnabled));
+        Assert.Equal("", Field<string>("_world"));
+        Search("");
+        Assert.Single(tree.Children, child => child.Name == "SaveWorldRow");
+        Assert.Empty(selected);
+    });
 #endif
 
     private const string Archive = "rule-safekeeping", BackupKey = "service.saves.backup", RestoreKey = "service.saves.restore";
@@ -462,6 +505,25 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst), "*.part"));
         Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(world)!, ".restore-*"));
         Assert.False(WorldLocks.IsBusy(world));
+    }
+
+    [Fact]
+    public void ArchiveCancellationDuringTheLastProgressEventNeverPublishesTheZip()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string world = Path.Combine(inst.path, "saves", "Sky");
+        Write(Path.Combine(world, "level.dat"), "save");
+        using var cts = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => Saves.BackupSave(inst, "Sky", null, (_, done, total) =>
+        {
+            if (done == total) cts.Cancel();
+        }, cts.Token));
+        Assert.True(cts.IsCancellationRequested);
+        Assert.Empty(Saves.ListBackups(inst));
+        Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst), "*.part"));
+        Assert.False(WorldLocks.IsBusy(world));
+        Assert.Equal("save", File.ReadAllText(Path.Combine(world, "level.dat")));
     }
 
     [Fact]
@@ -803,6 +865,31 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         changed["_new_name"] = "Redirected";
         Assert.Throws<InstanceError>(() => Apply(changed));
         Assert.False(Directory.Exists(Instances.GetInstancePath("Redirected")));
+        foreach (bool inPlace in new[] { false, true })
+        {
+            var mode = Args("Mode");
+            mode["in_place"] = inPlace;
+            NewFeatureEffects.Preview(tool, mode, inst.name);
+            mode["in_place"] = !inPlace;
+            Assert.Throws<InstanceError>(() => Apply(mode));
+            Assert.False(Directory.Exists(Instances.GetInstancePath("Mode")));
+
+            var pinned = Args("Pinned");
+            pinned["in_place"] = inPlace;
+            pinned["loader"] = "Fabric";
+            pinned["loader_version"] = "0.16.8";
+            NewFeatureEffects.Preview(tool, pinned, inst.name);
+            pinned["loader_version"] = "0.16.9";
+            Assert.Throws<InstanceError>(() => Apply(pinned));
+            Assert.False(Directory.Exists(Instances.GetInstancePath("Pinned")));
+
+            var skip = Args("Skipped");
+            skip["in_place"] = inPlace;
+            NewFeatureEffects.Preview(tool, skip, inst.name);
+            skip["skip"] = Py.L("unreviewed.jar");
+            Assert.Throws<InstanceError>(() => Apply(skip));
+            Assert.False(Directory.Exists(Instances.GetInstancePath("Skipped")));
+        }
         var conflict = Args("Conflict");
         NewFeatureEffects.Preview(tool, conflict, inst.name);
         string occupied = Assert.Single(NewFeatureEffects.AffectedPaths(tool, conflict, inst.name));
@@ -997,5 +1084,412 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         string manifest = File.ReadAllText(Sample(ImportPackage));
         Assert.Contains(original, manifest);
         Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(original, replacement)));
+    }
+
+    private const string TransferPackage = "rule-world-copy", TransferKey = "service.saves.copy";
+
+    [Fact]
+    public void ReviewedTransferRulesChangeDuplicateNamesAndAdmissionWithoutChangingExplicitNames()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_TRANSFER_PAYLOAD") ?? "publisher";
+        Payload("world-copy", asset);
+        string world = Path.Combine(_home, "game", "saves", "Sky");
+        string target = Path.Combine(_home, "game", "versions", "Private", "saves");
+        string original = Path.Combine(target, "Sky", "level.dat");
+        Write(original, "other version");
+        Write(Path.Combine(world, "level.dat"), "world");
+        Write(Path.Combine(world, "region", "r.0.0.mca"), "region");
+        Write(Path.Combine(world, "session.lock"), "temporary");
+        Write(Path.Combine(world, "tipcl", "tm.busy"), "temporary");
+        Directory.CreateDirectory(Path.Combine(world, "empty"));
+        string oldId = SaveManager.ResetWorldId(world);
+        using (var initial = new Session(_home))
+        {
+            if (asset == "publisher") Assert.Equal("Sky (2)", Path.GetFileName(SaveManager.Copy(world, target)));
+            else Assert.Throws<SaveError>(() => SaveManager.Copy(world, target));
+            initial.Install(TransferPackage, TransferKey);
+        }
+        using var session = new Session(_home);
+        Assert.Equal("community." + TransferPackage, session.Host.Provider(TransferKey));
+        string marked = Path.Combine(target, "Sky-副本");
+        string copied = SaveManager.Copy(world, target, progress: (_, _, _) =>
+        {
+            Assert.True(WorldLocks.IsBusy(world));
+            Assert.True(WorldLocks.IsBusy(marked));
+            Assert.False(Directory.Exists(marked));
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(TransferKey, null));
+        });
+        Assert.Equal(marked, copied);
+        Assert.Equal("other version", File.ReadAllText(original));
+        Assert.Equal("region", File.ReadAllText(Path.Combine(copied, "region", "r.0.0.mca")));
+        Assert.True(Directory.Exists(Path.Combine(copied, "empty")));
+        Assert.False(File.Exists(Path.Combine(copied, "session.lock")));
+        Assert.False(File.Exists(Path.Combine(copied, "tipcl", "tm.busy")));
+        string? id = TipCL.Core.Launcher.Rollback.Companion.WorldId.TryRead(copied);
+        Assert.NotNull(id);
+        Assert.NotEqual(oldId, id);
+        Assert.Equal(oldId, TipCL.Core.Launcher.Rollback.Companion.WorldId.TryRead(world));
+        Assert.Equal("Explicit", Path.GetFileName(SaveManager.Copy(world, target, "Explicit")));
+        Assert.Throws<IOException>(() => SaveManager.Copy(world, target, "Explicit"));
+        string damaged = Directory.CreateDirectory(Path.Combine(_home, "damaged")).FullName;
+        Assert.Throws<SaveError>(() => SaveManager.Copy(damaged, target));
+        session.Disable(TransferPackage);
+        Assert.Throws<SaveError>(() => SaveManager.Copy(world, target));
+        session.Host.Select(TransferKey, null);
+        if (asset == "publisher") Assert.Equal("Sky (3)", Path.GetFileName(SaveManager.Copy(world, target)));
+        else Assert.Throws<SaveError>(() => SaveManager.Copy(world, target));
+    }
+
+#if !WPF_CLIENT_TESTS
+    [Fact]
+    public Task SaveManagerBatchCopyUsesTheApprovedRulesAtTheTargetPicker() => TestApp.RunAsync(async () =>
+    {
+        using var session = new Session(_home);
+        session.Install(TransferPackage, TransferKey);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(instance.path, "saves");
+        Write(Path.Combine(saves, "Sky", "level.dat"), "source");
+        string map = Path.Combine("region", "r.0.0.mca");
+        Write(Path.Combine(saves, "Sky", map), "original map");
+        var owner = new Window { Width = 600, Height = 500 };
+        owner.Show();
+        var panelTask = TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(instance.name, "", "Sky", owner);
+        try
+        {
+            var manager = Assert.Single(owner.OwnedWindows);
+            static async Task Until(Func<bool> ready)
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(8);
+                while (!ready() && DateTime.UtcNow < deadline)
+                {
+                    Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+                Assert.True(ready(), "Timed out waiting for the save manager.");
+            }
+            var copy = Assert.Single(manager.GetLogicalDescendants().OfType<Button>(),
+                b => Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("复制所选到…"));
+            static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var rows = () => manager.GetLogicalDescendants().OfType<Control>().Where(c => c.Name == "SaveWorldRow");
+            await Until(() => rows().Any());
+            var check = Assert.Single(Assert.Single(rows()).GetLogicalDescendants().OfType<CheckBox>());
+            check.IsChecked = true;
+            Click(check);
+            Assert.True(copy.IsEnabled);
+            Click(copy);
+            await Until(() => manager.OwnedWindows.Any());
+            var picker = Assert.Single(manager.OwnedWindows);
+            var choice = Assert.Single(picker.GetLogicalDescendants().OfType<ComboBox>());
+            Assert.Contains(instance.name, Assert.IsType<string>(choice.SelectedItem));
+            Click(Assert.Single(picker.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Content, I18nCore.Tr("继续"))));
+            await Until(() => rows().Count() == 2 && copy.IsEnabled);
+            Assert.Equal("original map", File.ReadAllText(Path.Combine(saves, "Sky-副本", map)));
+            Assert.Equal("source", File.ReadAllText(Path.Combine(saves, "Sky", "level.dat")));
+        }
+        finally
+        {
+            foreach (var manager in owner.OwnedWindows.ToArray())
+            {
+                foreach (var picker in manager.OwnedWindows.ToArray()) picker.Close();
+                manager.Close();
+            }
+            owner.Close();
+            await panelTask;
+        }
+    });
+#endif
+
+    [Fact]
+    public void TransferVersionCloneRequiresIdleWorldAndIssuesIndependentIdentityBeforePublication()
+    {
+        using var session = new Session(_home);
+        session.Install(Lifecycle, CopyKey, RepairKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string original = VersionFixture(inst);
+        string world = Path.Combine(original, "saves", "World");
+        string identity = SaveManager.ResetWorldId(world);
+        string sessionLock = Path.Combine(world, "session.lock");
+        using (var occupied = File.Open(sessionLock, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            Assert.Throws<IOException>(() => VersionOps.CopyVersion(inst, "Original", "Blocked"));
+        Assert.False(Directory.Exists(Path.Combine(inst.VersionsDir(), "Blocked")));
+        Assert.Empty(Directory.GetDirectories(inst.VersionsDir(), ".copy-*"));
+        string id = VersionOps.CopyVersion(inst, "Original", "Independent");
+        string copy = Path.Combine(inst.VersionsDir(), id, "saves", "World");
+        string? fresh = TipCL.Core.Launcher.Rollback.Companion.WorldId.TryRead(copy);
+        Assert.NotNull(fresh);
+        Assert.NotEqual(identity, fresh);
+        Assert.Equal(identity, TipCL.Core.Launcher.Rollback.Companion.WorldId.TryRead(world));
+        Assert.False(File.Exists(Path.Combine(copy, "session.lock")));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(copy, "level.dat")));
+    }
+
+    [Fact]
+    public void TransferRejectsChangesToWorldFilesEvenIfTheTopDirectoryTimestampIsUnchanged()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(inst.path, "saves");
+        string source = Path.Combine(saves, "Live");
+        string level = Path.Combine(source, "level.dat");
+        string region = Path.Combine(source, "region", "r.0.0.mca");
+        Write(level, "world");
+        Write(region, "old");
+        var stamp = Directory.GetLastWriteTimeUtc(source);
+        void ChangeRegion(string value)
+        {
+            Write(region, value);
+            Directory.SetLastWriteTimeUtc(source, stamp);
+        }
+        Assert.Throws<IOException>(() => SaveManager.Copy(source, saves, "Duplicate",
+            progress: (_, done, total) => { if (done == total) ChangeRegion("external write"); }));
+        Assert.False(Directory.Exists(Path.Combine(saves, "Duplicate")));
+        Assert.Empty(Directory.GetDirectories(saves, ".tipcl-copy-*"));
+        Assert.Equal("external write", File.ReadAllText(region));
+        var request = PyDict.Of("path", WorldZip("Live/"));
+        Assert.Throws<IOException>(() => Worlds.InstallWorld(new DownloadManager(1L), request, inst,
+            (_, _, _) => ChangeRegion("newer external write")));
+        Assert.Equal("world", File.ReadAllText(level));
+        Assert.Equal("newer external write", File.ReadAllText(region));
+        Assert.Empty(Directory.GetDirectories(saves, "Live.bak-*"));
+        Assert.Empty(Directory.GetDirectories(saves, ".tipcl-import-*"));
+        Assert.False(WorldLocks.IsBusy(source));
+    }
+
+    [Fact]
+    public void TransferAbortLateConflictOrUnknownLinkNeverPublishesAPartialWorld()
+    {
+        using var session = new Session(_home);
+        string saves = Path.Combine(_home, "game", "saves");
+        string source = Path.Combine(saves, "Original");
+        Write(Path.Combine(source, "level.dat"), "current");
+        Assert.Throws<OperationCanceledException>(() => SaveManager.Copy(source, saves, "Cancelled",
+            progress: (_, _, _) => throw new OperationCanceledException()));
+        Assert.False(Directory.Exists(Path.Combine(saves, "Cancelled")));
+        string late = Path.Combine(saves, "Late", "owner");
+        Assert.Throws<IOException>(() => SaveManager.Copy(source, saves, "Late", progress: (_, _, _) => Write(late, "keep")));
+        Assert.Equal("keep", File.ReadAllText(late));
+        Assert.Throws<IOException>(() => SaveManager.Copy(source, Path.Combine(source, "child")));
+        if (!OperatingSystem.IsWindows())
+        {
+            string outside = Path.Combine(_home, "other");
+            Write(Path.Combine(outside, "data"), "private");
+            Directory.CreateSymbolicLink(Path.Combine(source, "escape"), outside);
+            Assert.ThrowsAny<IOException>(() => SaveManager.Copy(source, saves, "Linked"));
+            Assert.False(Directory.Exists(Path.Combine(saves, "Linked")));
+            Assert.Equal("private", File.ReadAllText(Path.Combine(outside, "data")));
+        }
+        Assert.False(WorldLocks.IsBusy(source));
+        Assert.Empty(Directory.GetDirectories(saves, ".tipcl-copy-*"));
+    }
+
+    [Theory]
+    [InlineData("\"副本\"", "\"../other\"")]
+    [InlineData("\"conflict\": \"suffix\"", "\"conflict\": \"overwrite\"")]
+    [InlineData("\"source\": \"level\"", "\"exclude\": \"region\"")]
+    public void TransferManifestCannotExcludeFilesAuthorizeOverwriteOrSupplyPaths(string original, string replacement)
+    {
+        string manifest = File.ReadAllText(Sample(TransferPackage));
+        Assert.Contains(original, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(original, replacement)));
+    }
+
+    private static async Task DeleteWorldApi(string instance, string name, string version = "")
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        await Task.Run(() => api.delete_save(instance, name, version));
+#else
+        await InProcessApi.Instance.CallAsync<object>("delete_save", new { instance, name, version });
+#endif
+    }
+
+    [Fact]
+    public async Task RemovalRequiresTheExactSelectedInstanceAndVersionAndAnIdleWorld()
+    {
+        using var session = new Session(_home);
+        var root = new Instance(Instances.RootName());
+        root.Create();
+        string shared = Path.Combine(root.path, "saves", "World", "level.dat");
+        Write(shared, "shared");
+        await Assert.ThrowsAsync<InstanceError>(() => DeleteWorldApi("Detached", "World"));
+        Assert.False(Directory.Exists(Path.Combine(root.path, "Detached")));
+        await Assert.ThrowsAsync<SaveError>(() => DeleteWorldApi(root.name, "World", "Gone"));
+        Assert.Throws<SaveError>(() => Saves.OpenSave(root, "../elsewhere"));
+        Assert.Equal("shared", File.ReadAllText(shared));
+
+        string version = VersionFixture(root);
+        string world = Path.Combine(version, "saves", "World");
+        using (File.Open(Path.Combine(world, "session.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            await Assert.ThrowsAsync<IOException>(() => DeleteWorldApi(root.name, "World", "Original"));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(world, "level.dat")));
+        Assert.False(WorldLocks.IsBusy(world));
+        await DeleteWorldApi(root.name, "World", "Original");
+        Assert.False(Directory.Exists(world));
+        Assert.Equal("shared", File.ReadAllText(shared));
+    }
+
+    [Fact]
+    public void QueuedBackupsStayAtTheOriginalVersionAcrossIsolationChanges()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string shared = Path.Combine(inst.path, "saves", "World", "level.dat");
+        Write(shared, "shared");
+        var queued = new Saves.BackupSelection(inst, "World", "Original");
+        Write(Path.Combine(version, "tipcl.json"), """{"isolation":"none"}""");
+        var result = queued.Run(null, CancellationToken.None);
+        string path = Py.S(result["path"]);
+        Assert.Equal(Path.Combine(version, "backups"), Path.GetDirectoryName(path));
+        using var zip = ZipFile.OpenRead(path);
+        using var input = new StreamReader(zip.GetEntry("World/level.dat")!.Open());
+        Assert.Equal("private world", input.ReadToEnd());
+        Assert.Empty(Saves.ListBackups(inst));
+        Assert.Equal("shared", File.ReadAllText(shared));
+    }
+
+    [Fact]
+    public void RemovalCannotRedirectThroughASavesOrBackupLinkOrEraseNonArchiveMetadata()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string backups = Saves.BackupsDir(inst);
+        string sentinel = Path.Combine(backups, "metadata.json");
+        Write(sentinel, "metadata");
+        Assert.Throws<SaveError>(() => Saves.DeleteBackup(inst, "metadata.json"));
+        Assert.Equal("metadata", File.ReadAllText(sentinel));
+        if (OperatingSystem.IsWindows()) return;
+        string outside = Path.Combine(_home, "outside");
+        string keep = Path.Combine(outside, "World", "level.dat");
+        string zip = Path.Combine(outside, "World.zip");
+        Write(keep, "outside");
+        Write(zip, "outside archive");
+        string saves = Path.Combine(inst.path, "saves");
+        if (Directory.Exists(saves)) Directory.Move(saves, saves + ".held");
+        Directory.Move(backups, backups + ".held");
+        Directory.CreateSymbolicLink(saves, outside);
+        Directory.CreateSymbolicLink(backups, outside);
+        Assert.Throws<IOException>(() => Saves.DeleteSave(inst, "World"));
+        Assert.Throws<IOException>(() => Saves.BackupSave(inst, "World"));
+        Assert.Throws<IOException>(() => Saves.DeleteBackup(inst, "World.zip"));
+        Assert.Throws<IOException>(() => SaveManager.Delete(Path.Combine(saves, "World"), permanent: true));
+        Assert.Equal("outside", File.ReadAllText(keep));
+        Assert.Equal("outside archive", File.ReadAllText(zip));
+    }
+
+    private const string RemovalPackage = "rule-safe-remove", RemovalKey = "service.saves.remove";
+
+    [Fact]
+    public async Task ReviewedRemovalRulesRequireARecoveryZipAndNeverAllowPermanentDeletion()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_REMOVAL_PAYLOAD") ?? "publisher";
+        Payload("world-removal", asset);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(inst.path, "saves");
+        string world = Path.Combine(saves, "Protected");
+        string data = Path.Combine(world, "level.dat");
+        Write(data, "world");
+        Write(Path.Combine(world, "region", "r.0.0.mca"), "map");
+        using (var initial = new Session(_home))
+        {
+            if (asset == "publisher")
+            {
+                Write(Path.Combine(saves, "Temporary", "level.dat"), "fixture");
+                await DeleteWorldApi(inst.name, "Temporary");
+                Assert.False(Directory.Exists(Path.Combine(saves, "Temporary")));
+            }
+            else await Assert.ThrowsAsync<SaveError>(() => DeleteWorldApi(inst.name, "Protected"));
+            Assert.Empty(Saves.ListBackups(inst));
+            initial.Install(RemovalPackage, RemovalKey);
+        }
+
+        using var session = new Session(_home);
+        Assert.Equal("community." + RemovalPackage, session.Host.Provider(RemovalKey));
+        var request = new SaveManager.RemovalSelection(world);
+        Assert.False(request.AllowPermanent);
+        Assert.Contains("ZIP", request.Notice);
+        await Assert.ThrowsAsync<SaveError>(() => DeleteWorldApi(inst.name, "Protected"));
+        string before = session.Host.ExportJson();
+        Assert.Throws<OperationCanceledException>(() => request.Apply(progress: (_, _, _) =>
+        {
+            Assert.True(WorldLocks.IsBusy(world));
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(RemovalKey, null));
+            throw new OperationCanceledException();
+        }));
+        Assert.Equal(before, session.Host.ExportJson());
+        Assert.Equal("world", File.ReadAllText(data));
+        Assert.Empty(Saves.ListBackups(inst));
+        Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst), "*.part"));
+        Assert.False(WorldLocks.IsBusy(world));
+
+        if (OperatingSystem.IsLinux())
+        {
+            // Force an isolated freedesktop trash. Do not send fixtures to a user's recycle bin.
+            string? previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            string local = Path.Combine(_home, "desktop");
+            try
+            {
+                Environment.SetEnvironmentVariable("XDG_DATA_HOME", local);
+                Assert.True(request.Apply());
+                Assert.False(Directory.Exists(world));
+                string trash = Path.Combine(local, "Trash");
+                Assert.Equal("world", File.ReadAllText(Path.Combine(trash, "files", "Protected", "level.dat")));
+                Assert.True(File.Exists(Path.Combine(trash, "info", "Protected.trashinfo")));
+                string archive = Py.S(Assert.IsType<PyDict>(Assert.Single(Saves.ListBackups(inst)))["name"]);
+                var restored = Saves.RestoreBackup(inst, archive);
+                Assert.Equal("map", File.ReadAllText(Path.Combine(Py.S(restored["path"]), "region", "r.0.0.mca")));
+                Assert.Equal("world", File.ReadAllText(data));
+            }
+            finally { Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous); }
+        }
+        var reviewed = new SaveManager.RemovalSelection(world);
+        session.Disable(RemovalPackage);
+        Assert.Throws<SaveError>(() => reviewed.Apply());
+        Assert.Throws<SaveError>(() => SaveManager.Delete(world, permanent: true));
+        Assert.Equal("world", File.ReadAllText(data));
+        session.Host.Select(RemovalKey, null);
+        if (asset == "publisher") Assert.True(new SaveManager.RemovalSelection(world).AllowPermanent);
+        else Assert.Throws<SaveError>(() => new SaveManager.RemovalSelection(world));
+    }
+
+    [Fact]
+    public void RemovalRechecksTheWorldAfterConfirmationAndKeepsItWhenRecyclingFails()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string world = Path.Combine(inst.path, "saves", "Live");
+        string data = Path.Combine(world, "level.dat");
+        Write(data, "original");
+        var stale = new SaveManager.RemovalSelection(world);
+        Write(data, "changed by a player");
+        Assert.Throws<SaveError>(() => stale.Apply(permanent: true));
+        Assert.Equal("changed by a player", File.ReadAllText(data));
+        if (!OperatingSystem.IsLinux()) return;
+        session.Install(RemovalPackage, RemovalKey);
+        string? previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        string blocked = Path.Combine(_home, "blocked-desktop");
+        Write(blocked, "not a directory");
+        try
+        {
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", blocked);
+            Assert.Throws<SaveError>(() => SaveManager.Delete(world));
+            Assert.Equal("changed by a player", File.ReadAllText(data));
+            Assert.Single(Saves.ListBackups(inst));
+            Assert.False(WorldLocks.IsBusy(world));
+        }
+        finally { Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous); }
+    }
+
+    [Theory]
+    [InlineData("\"keep\"", "\"confirm\"")]
+    [InlineData("\"keep\"", "\"delete\"")]
+    [InlineData("\"backupBeforeRecycle\": true", "\"backupBeforeRecycle\": false")]
+    [InlineData("\"backupBeforeRecycle\": true", "\"path\": \"../world\"")]
+    public void RemovalRulesCannotChooseTargetsGrantPermanentDeletionOrDropTheBackup(string original, string replacement)
+    {
+        string text = File.ReadAllText(Sample(RemovalPackage));
+        Assert.Contains(original, text);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(text.Replace(original, replacement)));
     }
 }

@@ -1,0 +1,16 @@
+{
+  "id": "rule-world-copy",
+  "name": "清晰标记存档副本",
+  "version": "1.0.0",
+  "description": "只复制含有 level.dat 的世界。同名时将新文件夹标为“副本”，已有文件夹保持不变。",
+  "runtime": "declarative",
+  "permissions": ["service.saves.copy"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.saves.copy",
+      "source": "level",
+      "conflict": "suffix",
+      "suffix": "副本"
+    }]
+  }
+}

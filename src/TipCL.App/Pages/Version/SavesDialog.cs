@@ -107,11 +107,16 @@ public static class SavesDialog
                 var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Danger, null);
                 del.Click += (_, _) => _ = Execute(async () =>
                 {
-                    if (await Dlg.Confirm(I18nCore.Tr("删除存档"), I18nCore.Tr("「{name}」会被永久删除,其中的建筑与进度都无法恢复。").Replace("{name}", name), I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true))
-                    {
-                        await api.CallAsync<object>("delete_save", new { instance, name, version });
-                        await ReloadAsync();
-                    }
+                    var request = new SaveManager.RemovalSelection(worldDir);
+                    string action = request.AllowPermanent ? I18nCore.Tr("永久删除") : I18nCore.Tr("移到回收站");
+                    string prompt = request.AllowPermanent
+                        ? I18nCore.Tr("「{name}」会被永久删除,其中的建筑与进度都无法恢复。")
+                        : I18nCore.Tr("「{name}」会移到回收站，需要时可以从回收站找回。");
+                    if (!await Dlg.Confirm(I18nCore.Tr("删除存档"), prompt.Replace("{name}", name) + request.Notice,
+                        action, I18nCore.Tr("取消"), danger: true)) return;
+                    await Task.Run(() => request.Apply(permanent: request.AllowPermanent));
+                    api.RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                    await ReloadAsync();
                 }, I18nCore.Tr("删除失败"));
                 acts.Children.Add(del);
 

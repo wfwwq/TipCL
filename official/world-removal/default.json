@@ -1,0 +1,5 @@
+{
+  "capability": "service.saves.remove",
+  "backupBeforeRecycle": false,
+  "fallback": "confirm"
+}

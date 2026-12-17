@@ -1087,7 +1087,7 @@ public sealed class InProcessApi : IApi
                 var extra = CatalogExtra(args);
                 if (args.Get("extra") is PyDict details && details.TryGetValue("version", out var chosen))
                     extra["version"] = chosen;
-                var selected = new Worlds.Selection(new Instance(Py.S(extra.Get("instance"))), extra);
+                var selected = new Worlds.Selection(Saves.SelectedInstance(extra.Get("instance")), extra);
                 return StartDetached(CatalogTitle(I18nCore.Tr("安装世界"), args.Get("name")), (prog, ct) =>
                 {
                     InstallWorldSync(prog, selected, ct);
@@ -1417,37 +1417,39 @@ public sealed class InProcessApi : IApi
 
             // —— 存档 / 媒体 ——
             case "delete_save":
-                Saves.DeleteSave(Inst(), args.Get("name"), args.Get("version"));
+                Saves.DeleteSave(Saves.SelectedInstance(args.Get("instance")), args.Get("name"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
             case "open_save":
-                return Saves.OpenSave(Inst(), args.Get("name"), args.Get("version"));
+                return Saves.OpenSave(Saves.SelectedInstance(args.Get("instance")), args.Get("name"), args.Get("version"));
             case "export_save":
-                return Saves.ExportSave(Inst(), args.Get("name"), args.Get("dest"), args.Get("version"));
+                return Saves.ExportSave(Saves.SelectedInstance(args.Get("instance")), args.Get("name"), args.Get("dest"), args.Get("version"));
             case "install_datapack_into_save":
                 return Saves.InstallDatapackIntoSave(Inst(), args.Get("filename"), args.Get("save_name"), args.Get("version"));
             case "list_media":
                 return Saves.ListMedia(Inst(), args.Get("kind"), args.Get("version"));
             case "backup_save":
+            {
+                var selected = new Saves.BackupSelection(Saves.SelectedInstance(args.Get("instance")), args.Get("name"), args.Get("version"));
                 return StartDetached("备份存档 " + Py.S(args.Get("name")), (prog, ct) =>
                 {
-                    Saves.BackupSave(Inst(), args.Get("name"), args.Get("version"),
-                        (m, c, t) => prog.Report(m, c, t));
+                    selected.Run((m, c, t) => prog.Report(m, c, t), ct);
                     prog.Log("存档备份完成");
                     RaiseEvent(new ApiEvent { Event = "ui_changed" });
                     return Task.CompletedTask;
                 }).Id;
+            }
             case "list_save_backups":
                 return Saves.ListBackups(Inst(), Py.Or(args.Get("name"), args.Get("save_name")), args.Get("version"));
             case "restore_save_backup":
             {
-                PyDict r = Saves.RestoreBackup(Inst(), args.Get("backup_name"), args.Get("version"),
+                PyDict r = Saves.RestoreBackup(Saves.SelectedInstance(args.Get("instance")), args.Get("backup_name"), args.Get("version"),
                     args.Get("target_name"), Py.Truthy(args.Get("overwrite")));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return r;
             }
             case "delete_save_backup":
-                Saves.DeleteBackup(Inst(), args.Get("backup_name"), args.Get("version"));
+                Saves.DeleteBackup(Saves.SelectedInstance(args.Get("instance")), args.Get("backup_name"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
 

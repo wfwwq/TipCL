@@ -233,8 +233,6 @@ public sealed class SaveManagerDialog
 			_lockKey = _group.Key;
 		}
 		RenderLockBar();
-		HashSet<string> alive = new HashSet<string>(_groups.SelectMany((SaveGroup g) => g.Worlds.Select((string w) => CheckKey(g, w))), StringComparer.Ordinal);
-		_checked.RemoveWhere((string k) => !alive.Contains(k));
 		RenderTree();
 		await ShowDetailAsync();
 	}
@@ -243,9 +241,11 @@ public sealed class SaveManagerDialog
 	{
 		_tree.Children.Clear();
 		string q = (_search.Text ?? "").Trim();
+		var visible = new HashSet<string>(StringComparer.Ordinal);
 		if (_groups.Count == 0)
 		{
 			_tree.Children.Add(Ui.Empty("\ue74e", I18n.L("还没有实例"), I18n.L("先在实例库里添加或新建一个实例")));
+			_checked.Clear();
 			UpdateBatch();
 			return;
 		}
@@ -279,9 +279,19 @@ public sealed class SaveManagerDialog
 				}
 				foreach (string w in worlds)
 				{
+					visible.Add(CheckKey(g, w));
 					_tree.Children.Add(WorldRow(g, w));
 				}
 			}
+		}
+		// A changed filter or extension must not leave hidden worlds in the destructive selection.
+		_checked.IntersectWith(visible);
+		if (_group != null && _world.Length > 0 && !visible.Contains(CheckKey(_group, _world)))
+		{
+			_world = "";
+			_detailToken++;
+			_detail.Children.Clear();
+			_detail.Children.Add(Ui.Muted(I18n.L("请从左侧选择存档")));
 		}
 		UpdateBatch();
 	}
@@ -361,6 +371,11 @@ public sealed class SaveManagerDialog
 		_detail.Children.Clear();
 		SaveGroup? g = _group;
 		string folder = _world;
+		if (g != null && folder.Length == 0 && g.Worlds.Count > 0)
+		{
+			_detail.Children.Add(Ui.Muted(I18n.L("请从左侧选择存档")));
+			return;
+		}
 		if (g == null || folder.Length == 0)
 		{
 			_detail.Children.Add(Ui.Empty("\ue74e", I18n.L("这个版本还没有存档"), I18n.L("进游戏创建世界后会出现在这里，也可以用「导入存档」放进来")));
@@ -380,6 +395,7 @@ public sealed class SaveManagerDialog
 		{
 			RenderTree();
 		}
+		if (token != _detailToken) return;
 		TextBlock size = Ui.Small(I18n.L("计算中…"));
 		RenderDetail(g, s, size);
 		long bytes = await Task.Run(() => SaveManager.DirSize(s.Path));
@@ -635,7 +651,7 @@ public sealed class SaveManagerDialog
 			return;
 		}
 		// 允许复制到同一个目录（= 克隆一份，自动加序号）
-		SaveGroup? target = await PickTargetAsync(I18n.L("复制存档到…"), I18n.L("复制到哪个版本的存档目录？重名时自动加序号；复制品的时光机时间线从零开始。"), null);
+		SaveGroup? target = await PickTargetAsync(I18n.L("复制存档到…"), I18n.L("复制到哪个版本的存档目录？不会覆盖已有存档，复制品的时光机时间线从零开始。"), null);
 		if (target == null)
 		{
 			return;
@@ -669,50 +685,52 @@ public sealed class SaveManagerDialog
 		{
 			return;
 		}
+		var selected = await Task.Run(() => items.Select(item =>
+            new SaveManager.RemovalSelection(Path.Combine(item.Group.SavesDir, item.Folder))).ToArray());
 		string body = (items.Count == 1)
 			? I18n.L("「{0}」会移到回收站，需要时可以从回收站找回。", items[0].Folder)
 			: I18n.L("选中的 {0} 个存档会移到回收站，需要时可以从回收站找回。", items.Count);
-		if (!(await Dlg.Confirm(I18n.L("删除存档"), body, I18n.L("移到回收站"), I18n.L("取消"), danger: true)))
+		if (!(await Dlg.Confirm(I18n.L("删除存档"), body + selected[0].Notice, I18n.L("移到回收站"), I18n.L("取消"), danger: true)))
 		{
 			return;
 		}
-		List<(SaveGroup, string)> notRecycled = new List<(SaveGroup, string)>();
+		List<SaveManager.RemovalSelection> notRecycled = new List<SaveManager.RemovalSelection>();
 		List<string> failed = new List<string>();
 		int ok = 0;
 		using (Dlg.Busy(I18n.L("正在删除…")))
 		{
-			foreach ((SaveGroup g, string folder) in items)
+			foreach (var request in selected)
 			{
 				try
 				{
-					if (await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder))))
+					if (await Task.Run(() => request.Apply()))
 					{
 						ok++;
 					}
 					else
 					{
-						notRecycled.Add((g, folder));
+						notRecycled.Add(request);
 					}
 				}
 				catch (Exception ex)
 				{
-					failed.Add(folder + "：" + ex.Message);
+					failed.Add(request.Folder + "：" + ex.Message);
 				}
 			}
 		}
 		if (notRecycled.Count > 0 && await Dlg.Confirm(I18n.L("回收站不可用"),
 			I18n.L("有 {0} 个存档没能移到回收站。要永久删除吗？永久删除后无法恢复。", notRecycled.Count), I18n.L("永久删除"), I18n.L("取消"), danger: true))
 		{
-			foreach ((SaveGroup g, string folder) in notRecycled)
+			foreach (var request in notRecycled)
 			{
 				try
 				{
-					await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder), permanent: true));
+					await Task.Run(() => request.Apply(permanent: true));
 					ok++;
 				}
 				catch (Exception ex)
 				{
-					failed.Add(folder + "：" + ex.Message);
+					failed.Add(request.Folder + "：" + ex.Message);
 				}
 			}
 		}

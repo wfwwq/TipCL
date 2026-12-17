@@ -195,7 +195,7 @@ public sealed class BusinessServiceTests
             using var scope = CompositionHost.UseForTests(host);
             string fallback = Playtime.FormatDuration(3661L);
             using var bundle = new DefaultServiceBundle(host);
-            Assert.Equal(30, host.Describe().Count(x => x.IsDefault));
+            Assert.Equal(32, host.Describe().Count(x => x.IsDefault));
             Assert.Equal(fallback, Playtime.FormatDuration(3661L));
             Assert.False(File.Exists(path));
             host.Select("service.playtime", "tipcl.playtime.clock");

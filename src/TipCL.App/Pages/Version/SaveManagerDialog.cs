@@ -175,8 +175,6 @@ public sealed class SaveManagerDialog
             _group = _groups.FirstOrDefault(g => g.Worlds.Count > 0) ?? _groups.FirstOrDefault();
             _world = _group?.Worlds.FirstOrDefault() ?? "";
         }
-        var alive = new HashSet<string>(_groups.SelectMany(g => g.Worlds.Select(w => CheckKey(g, w))), StringComparer.Ordinal);
-        _checked.RemoveWhere(k => !alive.Contains(k));
         RenderTree();
         await ShowDetailAsync();
     }
@@ -185,9 +183,11 @@ public sealed class SaveManagerDialog
     {
         _tree.Children.Clear();
         string q = (_search.Text ?? "").Trim();
+        var visible = new HashSet<string>(StringComparer.Ordinal);
         if (_groups.Count == 0)
         {
             _tree.Children.Add(UiClass.Empty("World", I18nCore.Tr("还没有实例"), I18nCore.Tr("先在实例库里添加或新建一个实例")));
+            _checked.Clear();
             UpdateBatch();
             return;
         }
@@ -204,8 +204,21 @@ public sealed class SaveManagerDialog
                 if (q.Length > 0 && worlds.Count == 0) continue;
                 _tree.Children.Add(UiClass.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).Mk(10, 4, 4, 2));
                 if (worlds.Count == 0) _tree.Children.Add(UiClass.Muted(I18nCore.Tr("还没有存档")).Mk(14, 0, 0, 4));
-                foreach (string w in worlds) _tree.Children.Add(WorldRow(g, w));
+                foreach (string w in worlds)
+                {
+                    visible.Add(CheckKey(g, w));
+                    _tree.Children.Add(WorldRow(g, w));
+                }
             }
+        }
+        // A changed filter or extension must not leave hidden worlds in the destructive selection.
+        _checked.IntersectWith(visible);
+        if (_group != null && _world.Length > 0 && !visible.Contains(CheckKey(_group, _world)))
+        {
+            _world = "";
+            _detailToken++;
+            _detail.Children.Clear();
+            _detail.Children.Add(UiClass.Muted(I18nCore.Tr("请从左侧选择存档")));
         }
         UpdateBatch();
     }
@@ -267,6 +280,11 @@ public sealed class SaveManagerDialog
         _detail.Children.Clear();
         SaveGroup? g = _group;
         string folder = _world;
+        if (g != null && folder.Length == 0 && g.Worlds.Count > 0)
+        {
+            _detail.Children.Add(UiClass.Muted(I18nCore.Tr("请从左侧选择存档")));
+            return;
+        }
         if (g == null || folder.Length == 0)
         {
             _detail.Children.Add(UiClass.Empty("World", I18nCore.Tr("这个版本还没有存档"), I18nCore.Tr("进游戏创建世界后会出现在这里，也可以用「导入存档」放进来")));
@@ -278,6 +296,7 @@ public sealed class SaveManagerDialog
         bool renamed = !_cache.TryGetValue(CheckKey(g, folder), out WorldSummary? old) || old.DisplayName != s.DisplayName;
         _cache[CheckKey(g, folder)] = s;
         if (renamed) RenderTree();
+        if (token != _detailToken) return;
         var size = UiClass.Small(I18nCore.Tr("计算中…"));
         RenderDetail(g, s, size);
         long bytes = await Task.Run(() => SaveManager.DirSize(s.Path));
@@ -495,7 +514,7 @@ public sealed class SaveManagerDialog
     {
         if (items.Count == 0) return;
         // 允许复制到同一个目录（= 克隆一份，自动加序号）
-        SaveGroup? target = await PickTargetAsync(I18nCore.Tr("复制存档到…"), I18nCore.Tr("复制到哪个版本的存档目录？重名时自动加序号；复制品的时光机时间线从零开始。"));
+        SaveGroup? target = await PickTargetAsync(I18nCore.Tr("复制存档到…"), I18nCore.Tr("复制到哪个版本的存档目录？不会覆盖已有存档，复制品的时光机时间线从零开始。"));
         if (target == null) return;
         var done = new List<string>();
         var failed = new List<string>();
@@ -520,39 +539,41 @@ public sealed class SaveManagerDialog
     private async Task DeleteAsync(List<(SaveGroup Group, string Folder)> items)
     {
         if (items.Count == 0) return;
+        var selected = await Task.Run(() => items.Select(item =>
+            new SaveManager.RemovalSelection(Path.Combine(item.Group.SavesDir, item.Folder))).ToArray());
         string body = items.Count == 1
             ? I18nCore.Tr("「{name}」会移到回收站，需要时可以从回收站找回。").Replace("{name}", items[0].Folder)
             : I18nCore.Tr("选中的 {n} 个存档会移到回收站，需要时可以从回收站找回。").Replace("{n}", items.Count.ToString(CultureInfo.InvariantCulture));
-        if (!await Dlg.Confirm(I18nCore.Tr("删除存档"), body, I18nCore.Tr("移到回收站"), I18nCore.Tr("取消"), danger: true, owner: _owner)) return;
-        var notRecycled = new List<(SaveGroup, string)>();
+        if (!await Dlg.Confirm(I18nCore.Tr("删除存档"), body + selected[0].Notice, I18nCore.Tr("移到回收站"), I18nCore.Tr("取消"), danger: true, owner: _owner)) return;
+        var notRecycled = new List<SaveManager.RemovalSelection>();
         var failed = new List<string>();
         int ok = 0;
-        foreach ((SaveGroup g, string folder) in items)
+        foreach (var request in selected)
         {
             try
             {
-                if (await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder)))) ok++;
-                else notRecycled.Add((g, folder));
+                if (await Task.Run(() => request.Apply())) ok++;
+                else notRecycled.Add(request);
             }
             catch (Exception ex)
             {
-                failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
+                failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", request.Folder).Replace("{error}", ex.Message));
             }
         }
         if (notRecycled.Count > 0 && await Dlg.Confirm(I18nCore.Tr("回收站不可用"),
                 I18nCore.Tr("有 {n} 个存档没能移到回收站。要永久删除吗？永久删除后无法恢复。").Replace("{n}", notRecycled.Count.ToString(CultureInfo.InvariantCulture)),
                 I18nCore.Tr("永久删除"), I18nCore.Tr("取消"), danger: true, owner: _owner))
         {
-            foreach ((SaveGroup g, string folder) in notRecycled)
+            foreach (var request in notRecycled)
             {
                 try
                 {
-                    await Task.Run(() => SaveManager.Delete(Path.Combine(g.SavesDir, folder), permanent: true));
+                    await Task.Run(() => request.Apply(permanent: true));
                     ok++;
                 }
                 catch (Exception ex)
                 {
-                    failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", folder).Replace("{error}", ex.Message));
+                    failed.Add(I18nCore.Tr("{name}：{error}").Replace("{name}", request.Folder).Replace("{error}", ex.Message));
                 }
             }
         }

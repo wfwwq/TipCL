@@ -168,6 +168,7 @@ public static partial class SaveManager
     {
         List<string> list = new List<string>();
         if (string.IsNullOrEmpty(savesDir) || !Directory.Exists(savesDir)) return list;
+        SaveSafety.RejectLink(savesDir);
         foreach (string dir in Directory.EnumerateDirectories(savesDir))
         {
             string name = System.IO.Path.GetFileName(dir);
@@ -442,6 +443,7 @@ public static partial class SaveManager
     /// </summary>
     public static void EnsureNotLocked(string worldDir)
     {
+        SaveSafety.RejectLink(Path.Combine(worldDir, "session.lock"));
         bool locked;
         string reason = "";
         try { locked = WorldInUse.Check(worldDir, null, out reason); }
@@ -600,90 +602,6 @@ public static partial class SaveManager
             SaveSafety.Publish(tmp, path);
         }
         finally { TryDeleteFile(tmp); }
-    }
-
-    /// <summary>
-    /// 复制世界到某个 saves 目录（可以是另一个实例 / 版本）。session.lock 不复制，
-    /// 复制品换新 world-id（时间线从零开始，不和原世界分叉）。newFolder 为空时自动取「名字 (2)」。
-    /// 返回新世界路径。
-    /// </summary>
-    public static string Copy(string srcWorldDir, string dstSavesDir, string? newFolder = null, string? newLevelName = null,
-        Action<string, long, long>? progress = null)
-    {
-        if (!Directory.Exists(srcWorldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + srcWorldDir);
-        if (SaveSafety.Inside(srcWorldDir, dstSavesDir)) throw new IOException("不能把存档复制到自身目录内");
-        Directory.CreateDirectory(dstSavesDir);
-        string folder;
-        if (string.IsNullOrWhiteSpace(newFolder))
-        {
-            folder = UniqueFolder(dstSavesDir, System.IO.Path.GetFileName(srcWorldDir.TrimEnd('\\', '/')));
-        }
-        else
-        {
-            string invalid = ValidateFolderName(newFolder);
-            if (invalid.Length > 0) throw new ArgumentException(invalid);
-            folder = newFolder!;
-            if (Exists(System.IO.Path.Combine(dstSavesDir, folder))) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + folder);
-        }
-        string dst = SaveSafety.Child(dstSavesDir, folder);
-        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("复制存档"), srcWorldDir, dst);
-        EnsureNotLocked(srcWorldDir);
-        string staging = System.IO.Path.Combine(dstSavesDir, ".tipcl-copy-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-        try
-        {
-            CopyTree(srcWorldDir, staging, progress);
-            ResetWorldId(staging);
-            if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(staging, newLevelName!.Trim());
-            Directory.Move(staging, dst);
-        }
-        catch
-        {
-            TryDeleteDir(staging);
-            throw;
-        }
-        return dst;
-    }
-
-    private static void CopyTree(string src, string dst, Action<string, long, long>? progress)
-    {
-        List<string> files = SaveSafety.Files(src).ToList();
-        long total = files.Count;
-        long done = 0;
-        Directory.CreateDirectory(dst);
-        foreach (string dir in Directory.EnumerateDirectories(src, "*", SearchOption.AllDirectories))
-        {
-            Directory.CreateDirectory(System.IO.Path.Combine(dst, Rel(src, dir)));
-        }
-        foreach (string file in files)
-        {
-            string rel = Rel(src, file);
-            done++;
-            if (SaveSafety.Transient(rel)) continue;
-            // 时光机的跨进程忙碌标记不跟着复制（复制品不该显示「另一个启动器正在用」）
-            if (string.Equals(rel.Replace('\\', '/'), "tipcl/tm.lock", StringComparison.OrdinalIgnoreCase)) continue;
-            string target = System.IO.Path.Combine(dst, rel);
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-            File.Copy(file, target, overwrite: true);
-            progress?.Invoke(rel, done, total);
-        }
-    }
-
-    private static string Rel(string root, string path)
-        => path.Substring(root.TrimEnd('\\', '/').Length).TrimStart('\\', '/');
-
-    /// <summary>删除：默认进回收站（Windows 回收站 / freedesktop Trash / macOS ~/.Trash）；进不去返回 false，由界面询问是否永久删除。</summary>
-    public static bool Delete(string worldDir, bool permanent = false)
-    {
-        if (!Directory.Exists(worldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + worldDir);
-        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("删除存档"), worldDir);
-        EnsureNotLocked(worldDir);
-        SaveSafety.Files(worldDir);
-        if (permanent)
-        {
-            Utils.RemoveTree(worldDir);
-            return true;
-        }
-        return MoveToTrash(worldDir);
     }
 
     public static bool MoveToTrash(string path)

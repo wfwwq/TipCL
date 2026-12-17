@@ -346,6 +346,13 @@ type ProviderSpec =
       /** Integer, 0 to 64. Existing worlds cannot be overwritten by a manifest. */
       maxDepth: number; manualConflict: 'number' | 'refuse'; catalogConflict: 'number' | 'refuse';
     }
+  | ({ capability: 'service.saves.copy'; source: 'directory' | 'level' } & (
+      | { conflict: 'number' | 'refuse'; suffix?: never }
+      /** One to sixteen letters or digits, appended only on an automatic name conflict. */
+      | { conflict: 'suffix'; suffix: string }
+    ))
+  /** Community rules can require recovery, never permit permanent deletion. */
+  | { capability: 'service.saves.remove'; backupBeforeRecycle: true; fallback: 'keep' }
   | DownloadSearchProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
 export type ProviderCapability = ProviderSpec['capability'];
 export type ProviderDeclaration = ProviderSpec & { requires?: ProviderRequirement[] };

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using TipCL.Core.Plugins;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
@@ -34,6 +35,39 @@ public static partial class Saves
 		return PPath.Join(_game_dir(instance, version_id), "backups");
 	}
 
+    // A stale explicit name can resolve to the root in SingleRootMode. Do not create
+    // an instance or silently operate on the root if the selection has disappeared.
+    public static Instance SelectedInstance(object name)
+    {
+        string requested = Py.S(name);
+        string path = Instances.GetInstancePath(requested);
+        var instance = new Instance(requested);
+        if ((requested.Length != 0 && requested != instance.name) || !Directory.Exists(path)
+            || !string.Equals(instance.path, path, SaveSafety.PathComparison))
+            throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+#if !NETFRAMEWORK
+        if (instance.IsExternal) return instance;
+#endif
+        if (!instance.is_root && !File.Exists(Path.Combine(path, Instances.INSTANCE_META)))
+            throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+        return instance;
+    }
+
+    public static void DeleteSave(Instance instance, object name, object version_id = null)
+    {
+        string world = _safe_child(Worlds.SavesRoot(instance, version_id), name);
+        if (!Directory.Exists(world)) throw new SaveError(Py.Fmt("存档不存在: {0}", name));
+        SaveManager.Delete(world, permanent: true);
+    }
+
+    public static string OpenSave(Instance instance, object name, object version_id = null)
+    {
+        string world = _safe_child(Worlds.SavesRoot(instance, version_id), name);
+        if (!Directory.Exists(world)) throw new SaveError(Py.Fmt("存档不存在: {0}", name));
+        Crash.OpenPath(world);
+        return world;
+    }
+
     private static string ArchiveClass(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
         ".mca" or ".mcr" => "region",
@@ -42,20 +76,13 @@ public static partial class Saves
         _ => "other"
     };
 
-    private static (string Path, long Length, DateTime Changed)[] ArchiveFiles(string root) =>
-        SaveSafety.Files(root).Where(path => !SaveSafety.Transient(new PPath(path).RelativeTo(root).ToString()))
-            .OrderBy(path => path, StringComparer.Ordinal)
-            .Select(path =>
-            {
-                var file = new FileInfo(path);
-                return (path, file.Length, file.LastWriteTimeUtc);
-            }).ToArray();
-
-    internal static void ZipFolder(string src, string outPath, Action<int, int> onFile)
+    internal static void ZipFolder(string src, string outPath, Action<int, int> onFile, CancellationToken token = default)
     {
         using var lease = Modules.Hold(BackupPlan.Capability);
         var plan = BackupPlan.Current(CompositionHost.Current);
-        var files = ArchiveFiles(src);
+        token.ThrowIfCancellationRequested();
+        Func<bool>? cancelled = token.CanBeCanceled ? () => token.IsCancellationRequested : null;
+        var files = SaveSafety.WorldFiles(src);
         string name = new PPath(src).Name;
         using var stream = new FileStream(PPath.Abs(outPath), FileMode.CreateNew, FileAccess.ReadWrite);
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -72,21 +99,26 @@ public static partial class Saves
                     : stamp.Year < 1980 ? new DateTime(1980, 1, 1) : stamp;
                 using (var input = File.OpenRead(file.Path))
                 using (Stream output = entry.Open())
-                    SaveSafety.CopyExactly(input, output, file.Length, buffer);
+                    SaveSafety.CopyExactly(input, output, file.Length, buffer, cancelled);
                 onFile?.Invoke(++done, files.Length);
+                token.ThrowIfCancellationRequested();
             }
         }
         // Minecraft and external sync tools do not participate in the launcher's mutex.
         // Never authorize replacement with a safety ZIP missing a newly written region.
-        if (!files.SequenceEqual(ArchiveFiles(src))) throw new IOException(I18nCore.Tr("备份期间存档已变更，请重试。"));
+        if (!files.SequenceEqual(SaveSafety.WorldFiles(src))) throw new IOException(I18nCore.Tr("备份期间存档已变更，请重试。"));
         SaveManager.EnsureNotLocked(src);
         stream.Flush(flushToDisk: true);
     }
 
 	public static PyDict BackupSave(Instance instance, object name, object version_id = null, Action<string, long, long> on_progress = null)
 	{
-		return BackupCore(instance, name, version_id, on_progress, "");
+		return new BackupSelection(instance, name, version_id).Run(on_progress, default);
 	}
+
+    public static PyDict BackupSave(Instance instance, object name, object version_id,
+        Action<string, long, long> on_progress, CancellationToken token) =>
+        new BackupSelection(instance, name, version_id).Run(on_progress, token);
 
 	/// <summary>
 	/// 时光机回滚前的整档备份：文件名带 <see cref="ROLLBACK_BACKUP_MARK"/>，每个世界只保留最近
@@ -94,7 +126,7 @@ public static partial class Saves
 	/// </summary>
 	public static PyDict BackupBeforeRollback(Instance instance, object name, object version_id = null, Action<string, long, long> on_progress = null)
 	{
-		PyDict result = BackupCore(instance, name, version_id, on_progress, ROLLBACK_BACKUP_MARK);
+		PyDict result = new BackupSelection(instance, name, version_id).BeforeRollback(on_progress);
 		try
 		{
 			int keep = (int)Py.Int(Config.CONFIG.Get("timemachine.keep_rollback_backups", 5));
@@ -205,16 +237,30 @@ public static partial class Saves
 		}
 	}
 
-	private static PyDict BackupCore(Instance instance, object name, object version_id, Action<string, long, long> on_progress, string mark)
-	{
-        string game = _game_dir(instance, version_id);
-        return BackupAt(SaveSafety.Child(PPath.Join(game, "saves"), Py.Str(name)),
-            PPath.Join(game, BACKUP_DIR_NAME), on_progress, mark);
+    // Capture the selected source and output before a desktop queues the worker.
+    public sealed class BackupSelection
+    {
+        private readonly string _world, _backups;
+
+        public BackupSelection(Instance instance, object name, object version = null)
+        {
+            string saves = Worlds.SavesRoot(instance, version, out var game);
+            _world = SaveSafety.Child(saves, Py.Str(name));
+            _backups = Path.Combine(game, BACKUP_DIR_NAME);
+        }
+
+        public PyDict Run(Action<string, long, long>? progress, CancellationToken token) =>
+            BackupAt(_world, _backups, progress, "", token);
+
+        internal PyDict BeforeRollback(Action<string, long, long>? progress) =>
+            BackupAt(_world, _backups, progress, ROLLBACK_BACKUP_MARK);
     }
 
-    private static PyDict BackupAt(string text, string text2, Action<string, long, long>? on_progress, string mark)
+    private static PyDict BackupAt(string text, string text2, Action<string, long, long>? on_progress, string mark, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         using var serviceLease = Modules.Hold(Modules.Saves);
+        SaveSafety.RejectLink(Path.GetDirectoryName(text)!);
         SaveSafety.RejectLink(text);
         SaveSafety.RejectLink(text2);
         string srcName = new PPath(text).Name;
@@ -245,7 +291,8 @@ public static partial class Saves
 			ZipFolder(text, text5, delegate(int i, int total)
 			{
 				on_progress?.Invoke("备份 " + srcName, i, total);
-			});
+			}, token);
+			token.ThrowIfCancellationRequested();
 			File.Move(PPath.Abs(text5), PPath.Abs(text4));
 		}
 		catch (Exception)
@@ -265,6 +312,18 @@ public static partial class Saves
 		}
 		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "save", srcName, "bytes", LocalFs.Size(text4), "mtime", LocalFs.MTimeInt(text4), "kind", mark.Length > 0 ? "rollback" : "manual");
 	}
+
+    internal static PyDict SafetyBackup(string world, string backups, Action<string, long, long>? progress)
+    {
+        var safety = BackupAt(world, backups, progress, "");
+        using var check = Utils.OpenZip(Py.Str(safety.Get("path")));
+        SaveSafety.ValidateArchive(check);
+        if (check.Entries.Count == 0)
+            throw new SaveError(I18nCore.Tr("安全备份为空，已取消操作。"));
+        SaveSafety.RejectLink(world);
+        SaveManager.EnsureNotLocked(world);
+        return safety;
+    }
 
 	public static List<object> ListBackups(Instance instance, object save_name = null, object version_id = null)
 	{
@@ -316,12 +375,11 @@ public static partial class Saves
     {
         using var serviceLease = Modules.Hold(Modules.Saves);
         policy.CheckChoice(overwrite);
-        string game = _game_dir(instance, version_id);
+        string saves = Worlds.SavesRoot(instance, version_id, out var game);
         string backups = PPath.Join(game, BACKUP_DIR_NAME);
         SaveSafety.RejectLink(backups);
         string archivePath = _safe_child(backups, backup_name, "备份");
         if (!File.Exists(archivePath)) throw new SaveError("备份不存在: " + backup_name);
-        string saves = PPath.Join(game, "saves");
         string folder = Py.Truthy(target_name) ? Py.Str(target_name) : StripStamp(new PPath(archivePath).Stem);
         string target = planned != null ? SaveSafety.Child(saves, folder)
             : SaveBackups.Destination(saves, folder, overwrite, policy);
@@ -357,14 +415,9 @@ public static partial class Saves
             if (existed || (planned != null && Directory.Exists(current)))
             {
                 string source = existed ? target : current;
-                PyDict safety = BackupAt(source, backups, on_progress, "");
+                PyDict safety = SafetyBackup(source, backups, on_progress);
                 safetyName = Py.Str(safety.Get("name"));
                 safetyPath = Py.Str(safety.Get("path"));
-                using var check = Utils.OpenZip(safetyPath);
-                SaveSafety.ValidateArchive(check);
-                if (check.Entries.Count == 0) throw new SaveError("回滚前备份当前存档失败，已取消回滚");
-                SaveSafety.RejectLink(source);
-                SaveManager.EnsureNotLocked(source);
             }
             if (existed) CarryWorldIdentity(target, world);
             else SaveManager.ResetWorldId(world);
@@ -581,8 +634,11 @@ public static partial class Saves
 
 	public static void DeleteBackup(Instance instance, object backup_name, object version_id = null)
 	{
-		string text = _safe_child(BackupsDir(instance, version_id), backup_name, "备份");
-		if (!LocalFs.IsFile(text))
+        Worlds.SavesRoot(instance, version_id, out var game);
+        string backups = Path.Combine(game, BACKUP_DIR_NAME);
+        SaveSafety.RejectLink(backups);
+        string text = _safe_child(backups, backup_name, "备份");
+        if (!text.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || !File.Exists(text))
 		{
 			throw new SaveError(Py.Fmt("备份不存在: {0}", backup_name));
 		}
@@ -591,7 +647,7 @@ public static partial class Saves
 
 	public static string ExportSave(Instance instance, object name, object dest, object version_id = null, Action<string, long, long> on_progress = null)
 	{
-		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), name);
+        string text = _safe_child(Worlds.SavesRoot(instance, version_id), name);
 		if (!LocalFs.IsDir(text))
 		{
 			throw new SaveError(Py.Fmt("存档不存在: {0}", name));

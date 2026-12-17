@@ -1,0 +1,15 @@
+{
+  "id": "rule-safe-remove",
+  "name": "回收前自动备份",
+  "version": "1.0.0",
+  "description": "把存档移到回收站前，在备份列表保存一份可还原的 ZIP。备份或回收失败时保留原存档，不允许永久删除。",
+  "runtime": "declarative",
+  "permissions": ["service.saves.remove"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.saves.remove",
+      "backupBeforeRecycle": true,
+      "fallback": "keep"
+    }]
+  }
+}

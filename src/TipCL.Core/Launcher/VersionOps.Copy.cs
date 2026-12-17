@@ -48,8 +48,9 @@ public static partial class VersionOps
     }
 
     /// <summary>Copy only regular children. The launcher recreates managed isolation links at launch.</summary>
-    internal static void CopyContents(string source, string target, Instance? instance = null, InstanceCopyPlan? plan = null)
+    internal static void CopyContents(string source, string target, Instance? instance = null, InstanceCopyPlan? plan = null, bool savesRoot = false)
     {
+        string? saves = instance != null ? Path.Combine(source, "saves") : savesRoot ? source : null;
         var pending = new Stack<(string Input, string Output)>();
         pending.Push((source, target));
         while (pending.Count > 0)
@@ -72,7 +73,9 @@ public static partial class VersionOps
                 }
                 SaveSafety.RejectLink(child);
                 string dest = Path.Combine(output, name);
-                if (directory) pending.Push((child, dest));
+                if (directory && string.Equals(input, saves, SaveSafety.PathComparison) && SaveManager.LooksLikeWorld(child))
+                    SaveManager.StageClonedWorld(child, dest);
+                else if (directory) pending.Push((child, dest));
                 else File.Copy(child, dest);
             }
         }

@@ -440,10 +440,11 @@ public static class InstanceUpgrade
     // approval to both physical roots as well as the choices without exposing paths to AI.
     internal static string[] CopySelection(Instance inst, PyDict args, bool review = false)
     {
-        string[] items = InstanceCopyPlan.Current(CompositionHost.Current).UpgradeContents();
-        string destination = Instances.GetInstancePath(NewInstanceName(args, inst.name), null);
-        string key = string.Join("\0", inst.path, destination, Py.S(args.Get("target_version")),
-            Py.S(args.Get("loader")), string.Join("|", items));
+        bool inPlace = Py.Truthy(args.Get("in_place"));
+        string[] items = inPlace ? Array.Empty<string>() : InstanceCopyPlan.Current(CompositionHost.Current).UpgradeContents();
+        string destination = inPlace ? inst.path : Instances.GetInstancePath(NewInstanceName(args, inst.name), null);
+        string key = PyJson.Dumps(Py.L(inPlace, inst.path, destination, Py.S(args.Get("target_version")),
+            Py.S(args.Get("loader")), Py.S(args.Get("loader_version")), Py.ListOr(args.Get("skip")), items));
         string selection = VerifiedPack.Hash(Encoding.UTF8.GetBytes(key));
         if (review) args["_copy_selection"] = selection;
         else if (args.Get("_copy_selection") is string accepted && accepted != selection)
@@ -474,6 +475,7 @@ public static class InstanceUpgrade
         var carried = new List<object>();
         if (inPlace)
         {
+            CopySelection(inst, args);
             target = inst;
         }
         else
@@ -490,7 +492,7 @@ public static class InstanceUpgrade
                     SaveSafety.RejectLink(src);
                     if (Directory.Exists(src))
                     {
-                        VersionOps.CopyContents(src, dst);
+                        VersionOps.CopyContents(src, dst, savesRoot: item == "saves");
                         carried.Add(item + "/");
                     }
                     else if (File.Exists(src))

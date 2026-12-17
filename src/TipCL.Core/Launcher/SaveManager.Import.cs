@@ -26,6 +26,161 @@ public static partial class SaveManager
         return id;
     }
 
+    public static bool Delete(string worldDir, bool permanent = false) =>
+        new RemovalSelection(worldDir).Apply(permanent);
+
+    /// <summary>Keep the displayed world and protection rules through both confirmation prompts.</summary>
+    public sealed class RemovalSelection
+    {
+        private readonly WorldRemovalPlan _plan;
+        private readonly string _world, _saves;
+        private readonly (DateTime Created, long Size, DateTime Modified) _reviewed;
+        public string Folder => Path.GetFileName(_world);
+        public bool AllowPermanent => _plan.AllowPermanent;
+        public string Notice => _plan.Notice;
+
+        public RemovalSelection(string worldDir)
+        {
+            _plan = WorldRemovalPlan.Current(CompositionHost.Current);
+            _plan.Check(false);
+            _world = Path.GetFullPath(worldDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            _saves = Path.GetDirectoryName(_world) ?? "";
+            if (!string.Equals(Path.GetFileName(_saves), "saves", StringComparison.OrdinalIgnoreCase))
+                throw Changed();
+            _reviewed = Identity();
+        }
+
+        private static SaveError Changed() => new(I18nCore.Tr("存档或删除规则已变更，请重新确认。"));
+
+        private (DateTime, long, DateTime) Identity()
+        {
+            SaveSafety.RejectLink(Path.GetDirectoryName(_saves)!);
+            SaveSafety.RejectLink(_saves);
+            SaveSafety.Child(_saves, Folder);
+            if (!Directory.Exists(_world)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + _world);
+            var level = new FileInfo(Path.Combine(_world, "level.dat"));
+            SaveSafety.RejectLink(level.FullName);
+            return (Directory.GetCreationTimeUtc(_world), level.Exists ? level.Length : -1, level.LastWriteTimeUtc);
+        }
+
+        public bool Apply(bool permanent = false, Action<string, long, long>? progress = null)
+        {
+            using var lease = BusinessServices.Hold(WorldRemovalPlan.Capability);
+            if (!ReferenceEquals(_plan, WorldRemovalPlan.Current(CompositionHost.Current))) throw Changed();
+            _plan.Check(permanent);
+            if (_reviewed != Identity()) throw Changed();
+            using var held = SaveSafety.Lock(I18nCore.Tr("删除存档"), _world);
+            EnsureNotLocked(_world);
+            if (_plan.BackupBeforeRecycle)
+                Saves.SafetyBackup(_world, Path.Combine(Path.GetDirectoryName(_saves)!, Saves.BACKUP_DIR_NAME), progress);
+            else SaveSafety.Files(_world);
+            if (_reviewed != Identity()) throw Changed();
+            EnsureNotLocked(_world);
+            if (permanent)
+            {
+                // Utils.RemoveTree is for best-effort cleanup and intentionally swallows errors.
+                Directory.Delete(_world, recursive: true);
+                return true;
+            }
+            if (MoveToTrash(_world)) return true;
+            if (!_plan.AllowPermanent) throw new SaveError(I18nCore.Tr("回收站不可用，未永久删除存档。"));
+            return false;
+        }
+    }
+
+    /// <summary>Copy to a new world; no rule can change a user's explicit name or authorize replacement.</summary>
+    public static string Copy(string srcWorldDir, string dstSavesDir, string? newFolder = null, string? newLevelName = null,
+        Action<string, long, long>? progress = null)
+    {
+        using var lease = BusinessServices.Hold(WorldCopyPlan.Capability);
+        var plan = WorldCopyPlan.Current(CompositionHost.Current);
+        if (!Directory.Exists(srcWorldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + srcWorldDir);
+        string source = Path.GetFullPath(srcWorldDir).TrimEnd(Path.DirectorySeparatorChar);
+        string root = Path.GetFullPath(dstSavesDir);
+        SaveSafety.RejectLink(source);
+        SaveSafety.RejectLink(root);
+        SaveSafety.RejectLink(Path.GetDirectoryName(root)!);
+        if (SaveSafety.Inside(source, root)) throw new IOException(I18nCore.Tr("不能把存档复制到自身目录内"));
+        plan.CheckSource(File.Exists(Path.Combine(source, "level.dat")));
+        string folder;
+        if (string.IsNullOrWhiteSpace(newFolder))
+        {
+            string name = SanitizeFolder(Path.GetFileName(source));
+            if (Exists(Path.Combine(root, name)))
+            {
+                string suffix = plan.CollisionSuffix();
+                name = name.Substring(0, Math.Min(name.Length, 120 - suffix.Length)).TrimEnd() + suffix;
+            }
+            folder = UniqueFolder(root, name);
+        }
+        else
+        {
+            string invalid = ValidateFolderName(newFolder);
+            if (invalid.Length > 0) throw new ArgumentException(invalid);
+            folder = newFolder!;
+        }
+
+        Directory.CreateDirectory(root);
+        string target = SaveSafety.Child(root, folder);
+        using var held = SaveSafety.Lock(I18nCore.Tr("复制存档"), source, target);
+        if (Exists(target)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + folder);
+        EnsureNotLocked(source);
+        string stage = Path.Combine(root, ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(stage);
+            CopyWorldFiles(source, stage, progress);
+            ResetWorldId(stage);
+            if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(stage, newLevelName!.Trim());
+            EnsureNotLocked(source);
+            SaveSafety.RejectLink(root);
+            SaveSafety.RejectLink(target);
+            Directory.Move(stage, target);
+            return target;
+        }
+        finally { TryDeleteDir(stage); }
+    }
+
+    // Version and AI instance clones own an unpublished staging directory. World
+    // identity and transient locks still obey the same invariants as a manual copy.
+    internal static void StageClonedWorld(string source, string stage)
+    {
+        using var held = SaveSafety.Lock(I18nCore.Tr("复制存档"), source);
+        EnsureNotLocked(source);
+        Directory.CreateDirectory(stage);
+        CopyWorldFiles(source, stage, null);
+        ResetWorldId(stage);
+        EnsureNotLocked(source);
+    }
+
+    private static void CopyWorldFiles(string source, string stage, Action<string, long, long>? progress, Func<bool>? cancel = null)
+    {
+        string Relative(string path) => path.Substring(source.Length).TrimStart(Path.DirectorySeparatorChar);
+        var files = SaveSafety.WorldFiles(source, dir => Directory.CreateDirectory(Path.Combine(stage, Relative(dir))));
+        int done = 0;
+        byte[] buffer = new byte[81920];
+        foreach (var file in files)
+        {
+            if (cancel?.Invoke() == true) throw new TaskCancelled();
+            string rel = Relative(file.Path);
+            SaveSafety.RejectLink(file.Path);
+            using (var input = File.OpenRead(file.Path))
+                WriteWorldFile(Path.Combine(stage, rel), input, file.Length, file.Changed, buffer, cancel);
+            progress?.Invoke(rel, ++done, files.Length);
+        }
+        if (cancel?.Invoke() == true) throw new TaskCancelled();
+        if (!files.SequenceEqual(SaveSafety.WorldFiles(source)))
+            throw new IOException(I18nCore.Tr("复制期间存档已变更，请重试。"));
+    }
+
+    private static void WriteWorldFile(string path, Stream input, long length, DateTime stamp, byte[] buffer, Func<bool>? cancel)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+            SaveSafety.CopyExactly(input, output, length, buffer, cancel);
+        try { File.SetLastWriteTimeUtc(path, stamp); } catch (IOException) { }
+    }
+
     /// <summary>Manual imports never replace an existing world. Returns the actual published path.</summary>
     public static string Import(string source, string dstSavesDir, Action<string, long, long>? progress = null)
     {
@@ -93,24 +248,17 @@ public static partial class SaveManager
         bool replace = Exists(target);
         if (replace && (conflict != "protect" || !Directory.Exists(target) || !LooksLikeWorld(target)))
             throw new IOException(I18nCore.Tr("已有同名文件或存档，未导入。"));
-        DateTime? previous = replace ? CheckImportTarget(target) : null;
+        var previous = replace ? SaveSafety.WorldFiles(target) : null;
+        var timestamp = replace ? Directory.GetLastWriteTimeUtc(target) : default;
+        if (replace) EnsureNotLocked(target);
         string stage = Path.Combine(root, ".tipcl-import-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(stage);
-            byte[] buffer = new byte[81920];
-            int done = 0;
-            void Write(string rel, Stream input, long length, DateTime stamp, int total)
-            {
-                string path = Path.Combine(stage, rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-                    SaveSafety.CopyExactly(input, output, length, buffer, cancel);
-                try { File.SetLastWriteTimeUtc(path, stamp); } catch (IOException) { }
-                progress?.Invoke(rel, ++done, total);
-            }
             if (zip != null)
             {
+                byte[] buffer = new byte[81920];
+                int done = 0;
                 foreach (var entry in zip.Entries)
                 {
                     CheckCancel();
@@ -124,31 +272,24 @@ public static partial class SaveManager
                         continue;
                     }
                     using Stream input = entry.Open();
-                    Write(rel, input, entry.Length, entry.LastWriteTime.UtcDateTime, zip.Entries.Count);
+                    WriteWorldFile(Path.Combine(stage, rel), input, entry.Length, entry.LastWriteTime.UtcDateTime, buffer, cancel);
+                    progress?.Invoke(rel, ++done, zip.Entries.Count);
                 }
             }
             else
             {
-                var files = SaveSafety.Files(source);
-                foreach (string path in files)
-                {
-                    CheckCancel();
-                    string rel = Rel(source, path);
-                    if (SaveSafety.Transient(rel)) continue;
-                    SaveSafety.RejectLink(path);
-                    using var input = File.OpenRead(path);
-                    Write(rel, input, input.Length, File.GetLastWriteTimeUtc(path), files.Count);
-                }
+                CopyWorldFiles(source, stage, progress, cancel);
                 EnsureImportSourceIdle(source);
             }
             ResetWorldId(stage);
             CheckCancel();
             SaveSafety.RejectLink(root);
             SaveSafety.RejectLink(target);
-            if (!replace) Directory.Move(stage, target);
+            if (previous == null) Directory.Move(stage, target);
             else
             {
-                if (CheckImportTarget(target) != previous)
+                EnsureNotLocked(target);
+                if (Directory.GetLastWriteTimeUtc(target) != timestamp || !previous.SequenceEqual(SaveSafety.WorldFiles(target)))
                     throw new IOException(I18nCore.Tr("目标存档已变更，请重新确认。"));
                 string backupName = name + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 string backup = SaveSafety.Child(root, backupName);
@@ -174,12 +315,5 @@ public static partial class SaveManager
     {
         if (WorldLocks.IsBusy(source)) throw new IOException(I18nCore.Tr("存档正被占用，请先退出游戏"));
         EnsureNotLocked(source);
-    }
-
-    private static DateTime CheckImportTarget(string target)
-    {
-        SaveSafety.Files(target);
-        EnsureNotLocked(target);
-        return Directory.GetLastWriteTimeUtc(target);
     }
 }

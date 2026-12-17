@@ -56,6 +56,8 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(JavaRuntimePlan.Capability, "tipcl.java.runtime", JavaRuntimePlan.Default);
             Bind(CrashPlan.Capability, "tipcl.crash.diagnosis", CrashPlan.Default);
             Bind(PlaytimePlan.Capability, "tipcl.playtime.summary", PlaytimePlan.Default);
+            Bind(WorldCopyPlan.Capability, "tipcl.saves.copy", WorldCopyPlan.Default);
+            Bind(WorldRemovalPlan.Capability, "tipcl.saves.remove", WorldRemovalPlan.Default);
             Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
             Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);

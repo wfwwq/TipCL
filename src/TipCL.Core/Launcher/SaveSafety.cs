@@ -41,7 +41,7 @@ internal static class SaveSafety
         catch (DirectoryNotFoundException) { }
     }
 
-    internal static List<string> Files(string root)
+    internal static List<string> Files(string root, Action<string>? visitDirectory = null)
     {
         RejectLink(root);
         var files = new List<string>();
@@ -52,12 +52,27 @@ internal static class SaveSafety
             foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
             {
                 RejectLink(entry);
-                if (Directory.Exists(entry)) pending.Push(entry);
+                if (Directory.Exists(entry))
+                {
+                    visitDirectory?.Invoke(entry);
+                    pending.Push(entry);
+                }
                 else files.Add(entry);
             }
         }
         return files;
     }
+
+    // Lightweight change detection, not a content hash. Exclude live process markers.
+    internal static (string Path, long Length, DateTime Changed)[] WorldFiles(string root, Action<string>? visitDirectory = null) =>
+        Files(root, visitDirectory)
+            .Where(path => !Transient(path.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path =>
+            {
+                var file = new FileInfo(path);
+                return (path, file.Length, file.LastWriteTimeUtc);
+            }).ToArray();
 
     internal static bool Inside(string root, string path)
     {

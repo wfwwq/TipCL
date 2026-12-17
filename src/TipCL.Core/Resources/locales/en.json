@@ -5372,5 +5372,21 @@
  "请使用绝对路径": "Use an absolute path",
  "请选择其他位置": "Choose a different location",
  "还没有保存的主题包": "No saved theme packs yet",
- "限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。": "Limits which folders you can choose and what the confirmation preview shows. It can't select a path, read folders, or confirm a choice for you."
+ "限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。": "Limits which folders you can choose and what the confirmation preview shows. It can't select a path, read folders, or confirm a choice for you.",
+ "不能把存档复制到自身目录内": "A world cannot be copied into itself.",
+ "回收站不可用，未永久删除存档。": "The trash is unavailable. The world was not permanently deleted.",
+ "复制到哪个版本的存档目录？不会覆盖已有存档，复制品的时光机时间线从零开始。": "Which version should receive the copy? Existing worlds won’t be overwritten. The copy starts with a fresh Time Machine history.",
+ "复制期间存档已变更，请重试。": "The world changed during copying. Please try again.",
+ "存档删除保护": "World deletion protection",
+ "存档复制": "Copy worlds",
+ "存档或删除规则已变更，请重新确认。": "The world or its deletion rules changed. Please confirm again.",
+ "安全备份为空，已取消操作。": "The safety backup is empty. The operation was cancelled.",
+ "当前复制规则只接受含 level.dat 的存档。": "The selected copy rules require a world with level.dat.",
+ "当前存档删除规则不可用，请在扩展管理中恢复或重新选择。": "World deletion rules are unavailable. Restore them or choose another provider in Extensions.",
+ "当前存档复制规则不可用，请在扩展管理中恢复或重新选择。": "World copy rules are unavailable. Restore them or choose another provider in Extensions.",
+ "当前规则不允许永久删除，请在存档管理中移到回收站。": "The selected rules block permanent deletion. Move the world to the trash in Manage Worlds instead.",
+ "提供存档复制条件和自动重名规则，不能读取存档、修改用户指定的名称或替换已有存档。": "Set world copy and name conflict rules without reading worlds, changing your chosen name, or replacing an existing world.",
+ "提供移到回收站前的备份保护，可阻止永久删除。不能读取存档、指定目标或发起删除。": "Require a backup before sending a world to the trash, and block permanent deletion. Cannot read worlds, select a target or start deletion.",
+ "移到回收站前会先保留一份可还原的 ZIP。备份失败时不删除。": "A restorable ZIP will be saved before moving the world to the trash. If backup fails, the world will stay in place.",
+ "请从左侧选择存档": "Select a world on the left."
 }

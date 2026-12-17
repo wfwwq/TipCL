@@ -60,6 +60,8 @@ internal sealed class PluginProviderBindings
                 case InstanceCopyPlan instanceCopy: Offer(instanceCopy); break;
                 case InstanceRepairPlan instanceRepair: Offer(instanceRepair); break;
                 case WorldImportPlan worldImport: Offer(worldImport); break;
+                case WorldCopyPlan worldCopy: Offer(worldCopy); break;
+                case WorldRemovalPlan worldRemoval: Offer(worldRemoval); break;
                 default: throw new ValueError("Unsupported adapter.");
             }
         }

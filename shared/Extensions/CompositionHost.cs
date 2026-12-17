@@ -229,6 +229,8 @@ public sealed class CompositionHost
             InstanceCopyPlan.Capability => typeof(T) == typeof(InstanceCopyPlan) && implementation is InstanceCopyPlan { Kind: "rules" },
             InstanceRepairPlan.Capability => typeof(T) == typeof(InstanceRepairPlan) && implementation is InstanceRepairPlan { Kind: "rules" },
             WorldImportPlan.Capability => typeof(T) == typeof(WorldImportPlan) && implementation is WorldImportPlan { Kind: "rules" },
+            WorldCopyPlan.Capability => typeof(T) == typeof(WorldCopyPlan) && implementation is WorldCopyPlan { Kind: "rules" },
+            WorldRemovalPlan.Capability => typeof(T) == typeof(WorldRemovalPlan) && implementation is WorldRemovalPlan { Kind: "rules" },
             _ => false
         };
         if (!dataOnly || grants == null || !grants.Contains(capability, StringComparer.Ordinal))

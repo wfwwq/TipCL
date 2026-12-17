@@ -41,11 +41,10 @@ public static class SaveBackups
 
     private static PyDict PlanRestore(Instance instance, string backupName, object? version, bool overwrite, RestorePlan policy)
     {
-        string game = Saves._game_dir(instance, version);
+        string saves = Worlds.SavesRoot(instance, version, out var game);
         string backups = PPath.Join(game, Saves.BACKUP_DIR_NAME);
         SaveSafety.RejectLink(backups);
         string backupPath = SaveSafety.Child(backups, backupName ?? "");
-        string saves = PPath.Join(game, "saves");
         string world = Saves.StripStamp(new PPath(backupPath).Stem);
         string current = SaveSafety.Child(saves, world);
         bool currentExists = LocalFs.Exists(current);
