@@ -23,12 +23,14 @@ TipCL.App --composition revoke page.launch
 TipCL.App --composition revoke service.news
 TipCL.App --composition select page.launch tipcl.launch.quick@1.0.0
 TipCL.App --composition export
+TipCL.App --composition inventory
 TipCL.App --composition import ./my-profile.json
 TipCL.App --composition use default
 ```
 
 - `list` 显示可用方案、实际生效项、版本和暂时不可用的选择。`doctor` 同时检查方案是否完整；`runtime` 中的并发数及排序只来自固定测试数据，不读取个人实例。退出码：0 成功，1 校验失败或操作被拒绝，2 命令格式不正确。
 - `use` 切换整套方案；`select` 仅覆盖一项；`revoke` 把该项恢复到内置默认实现，并非卸载或撤销扩展权限。`show` 是某个内置方案，`export` 是当前保存的图层，均以 UTF-8 JSON 输出。先导出再替换个人组合。
+- `inventory` 逐行输出本宿主实际注册的全部提供方（能力、提供方、版本、是否默认、是否社区适配、是否为当前选择、依赖），只读，不创建或改写 `composition.json`。用于核对每项能力是否已有默认实现与可替换项。
 - `migrate` 在缺少 `composition.json` 时显式产生默认绑定；再次运行不覆盖现有方案。不会把旧版镜像、首页、简洁布局、第三方扩展状态解释为授权或服务选择。
 - `import` 只接受明确指定的本地 UTF-8 JSON，最多 128 KiB。CLI 仅注册内置提供方，不扫描社区目录；尚未安装、未授权或不存在的提供方不会因导入自动激活。无效配置不能覆盖已生效方案。
 - `safe` 仅预览本次进程的内置安全状态，不改磁盘。要临时以安全模式打开界面，请将当前进程环境变量 `TIPCL_SAFE_MODE` 设为 `1` 再正常启动。解除变量后重新打开即可。此模式只针对组合，不等同于禁用所有旧插件进程。

@@ -65,6 +65,18 @@ internal static class BundleCommand
             case 2 when operation == "export":
                 output.WriteLine(host.ExportJson());
                 return 0;
+            case 2 when operation == "inventory":
+                foreach (var offer in host.Describe()
+                    .OrderBy(entry => entry.Capability, StringComparer.Ordinal)
+                    .ThenBy(entry => entry.Provider, StringComparer.Ordinal))
+                {
+                    output.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        offer.Capability, offer.Provider, offer.Version,
+                        offer.IsDefault, offer.IsAdapter, offer.Selected, offer.Requires
+                    }));
+                }
+                return 0;
             case 3 when operation == "show":
                 output.WriteLine(BundleProfiles.Get(args[2]).Json);
                 return 0;
@@ -81,7 +93,7 @@ internal static class BundleCommand
                 host.Select(args[2], null);
                 break;
             default:
-                errors.WriteLine("--composition list | doctor | safe | migrate | export | show ID | use ID | import FILE.json | select CAPABILITY PROVIDER[@VERSION] | revoke CAPABILITY");
+                errors.WriteLine("--composition list | doctor | safe | migrate | export | inventory | show ID | use ID | import FILE.json | select CAPABILITY PROVIDER[@VERSION] | revoke CAPABILITY");
                 return 2;
         }
 
