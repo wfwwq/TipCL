@@ -581,7 +581,9 @@ public sealed class SaveManagerDialog
 		}
 		ComboBox pick = Ui.Combo(rows.Select((BackupRow r) => r.Name + " · " + r.Size + " · " + r.Date));
 		pick.SelectedIndex = 0;
-		CheckBox overwrite = Ui.Check(I18n.L("覆盖现有存档（覆盖前会自动再备份一次）"), value: true);
+		bool canOverwrite = SaveBackups.AllowsOverwrite;
+		CheckBox overwrite = Ui.Check(I18n.L("覆盖现有存档（覆盖前会自动再备份一次）"), canOverwrite);
+		overwrite.IsEnabled = canOverwrite;
 		if (!(await Dlg.Ask(I18n.L("从备份恢复 · {0}", s.DisplayName), Ui.V(10.0, Ui.Muted(I18n.L("选择要恢复的备份")), pick, overwrite,
 			Ui.Small(I18n.L("不覆盖时会恢复成一个新的存档文件夹")).Wrap()), I18n.L("恢复"))))
 		{
@@ -592,24 +594,15 @@ public sealed class SaveManagerDialog
 		string safety = "";
 		using (Dlg.Busy(I18n.L("正在恢复…")))
 		{
-			if (replace && Directory.Exists(s.Path))
-			{
-				// 和 Avalonia 的 SaveBackups.RestoreWithSafetyBackup 同口径：先给当前存档打一份 zip，备份失败就不覆盖
-				safety = await Task.Run(delegate
-				{
-					SaveManager.EnsureNotLocked(s.Path);
-					Instance inst = new Instance((g.Instance.Length == 0) ? null : g.Instance);
-					PyDict made = Saves.BackupSave(inst, s.Folder, (g.VersionId.Length == 0) ? null : g.VersionId);
-					return Py.Str(made["name"]);
-				});
-			}
-			await _api.CallAsync("restore_save_backup", new
+			// The backend validates, takes the world lock and creates exactly one safety ZIP.
+			var result = await _api.CallAsync("restore_save_backup", new
 			{
 				instance = g.Instance,
 				backup_name = row.Name,
 				version = g.VersionId,
 				overwrite = replace
 			});
+			if (result.TryGetProperty("safety_backup", out var backup)) safety = backup.GetString() ?? "";
 		}
 		_cache.Remove(CheckKey(g, s.Folder));
 		AppServices.Toast(I18n.L("已还原"), (safety.Length > 0) ? I18n.L("已从 {0} 还原；还原前的存档已备份为 {1}", row.Name, safety) : row.Name, ToastKind.Success);

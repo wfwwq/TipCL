@@ -45,7 +45,7 @@ public class Instance
 			EnsureStandardDirs();
 			if (!LocalFs.IsFile(Meta_Path))
 			{
-				Utils.WriteJson(Meta_Path, NewMeta(meta));
+				Utils.WriteJson(Meta_Path, NewMeta(name, meta));
 			}
 			return;
 		}
@@ -53,13 +53,44 @@ public class Instance
 		{
 			throw new InstanceError(Py.Fmt("实例 {0} 已存在。", name));
 		}
+		Initialize(path, name, meta);
+	}
+
+	private static void Initialize(string path, string name, PyDict meta)
+	{
 		Utils.EnsureDir(path);
 		string[] sTANDARD_DIRS = Instances._STANDARD_DIRS;
 		foreach (string text in sTANDARD_DIRS)
 		{
 			Utils.EnsureDir(PPath.Join(path, text));
 		}
-		Utils.WriteJson(Meta_Path, NewMeta(meta));
+		Utils.WriteJson(PPath.Join(path, ".instance.json"), NewMeta(name, meta));
+	}
+
+	// The approved name also identifies the AI undo checkpoint. Never silently pick a new
+	// name, resolve a missing child to a single-root game, or expose a partial instance.
+	internal static Instance CreateCopy(string name, PyDict meta, Action<string> copy)
+	{
+		if (Instances.UniqueInstanceName(name) != name)
+			throw new InstanceError(I18nCore.Tr("目标实例已变更，请重新确认。"));
+		string dest = Instances.GetInstancePath(name, null);
+		SaveSafety.RejectLink(dest);
+		string staging = Path.Combine(Path.GetDirectoryName(dest)!, ".clone-" + Guid.NewGuid().ToString("N"));
+		string content = Path.Combine(staging, "content");
+		Directory.CreateDirectory(content);
+		try
+		{
+			copy(content);
+			Initialize(content, name, meta);
+			if (Instances.UniqueInstanceName(name) != name)
+				throw new InstanceError(I18nCore.Tr("目标实例已变更，请重新确认。"));
+			Directory.Move(content, dest);
+			return new Instance(name);
+		}
+		finally
+		{
+			Utils.RemoveTree(staging);
+		}
 	}
 
 	public void Delete()
@@ -129,7 +160,7 @@ public class Instance
 		SetMeta("name", new_name);
 	}
 
-	private PyDict NewMeta(PyDict meta)
+	private static PyDict NewMeta(string name, PyDict meta)
 	{
 		PyDict pyDict = PyDict.Of("name", name, "mc_version", null, "modpack", null, "java", "自动选择");
 		if (meta != null)

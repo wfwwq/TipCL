@@ -19,7 +19,8 @@ ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "sett
           "tasks", "download", "plugins"}
 SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog",
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export",
-            "catalog.files", "catalog.favorites", "language", "first.run", "install.loader"}
+            "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
+            "saves.restore", "instances.copy", "instances.repair", "saves.import"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -109,10 +110,10 @@ def exercise(host, target):
             active = {p["capability"]: p["version"] for p in status["providers"] if p["selected"]}
             check(set(active) == KEYS and set(active.values()) == {"1.0.0"}, "Provider version drift")
             runtime = status["runtime"]
-            check(runtime["catalogFavorites"] == "publisher", "Missing or rejected catalog favorites provider")
-            check(runtime["catalogFiles"] == "publisher", "Missing or rejected catalog files provider")
-            check(runtime["catalogExport"] == "publisher", "Missing or rejected catalog export provider")
-            check(runtime["launchWorkflow"] == "publisher", "Missing verified launch workflow")
+            for policy in ("firstRun", "language", "updateNotice", "settingsSearch", "launchWorkflow",
+                           "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
+                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport"):
+                check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),
                   "Actual page presentation did not switch")
             check(runtime["news"] == ("Official" if name == "default" else "CacheOnly"), "Wrong news policy")
@@ -136,7 +137,10 @@ def exercise(host, target):
         saved = state.read_bytes()
 
         # Reopening in safe mode and malformed requests must never grant or rewrite anything.
-        check(run("safe")["selected"] == before and run("list", safe=True)["safeMode"], "Invalid safe fallback")
+        safe = run("safe")
+        check(safe["selected"] == before and run("list", safe=True)["safeMode"], "Invalid safe fallback")
+        check(safe["runtime"]["updateNotice"] == "off" and safe["healthy"] and not safe["missing"],
+              "Intentional safe-mode suppression was reported as a missing provider")
         run("use", "default", code=1, safe=True)
         run("select", "page.launch", "tipcl.launch.quick@0.0.1", code=1)
         run("select", "page.launch", "community.unapproved", code=1)

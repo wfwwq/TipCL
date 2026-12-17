@@ -1802,8 +1802,9 @@ public partial class BackendApi
 
 	public object install_world(object name, [Def("default")] object instance = null, object extra = null)
 	{
-		object ex = Py.Or(extra, new PyDict());
-		return StartTask("安装世界 " + TitleName(name), (TaskContext ctx) => _install_world_impl(ctx, name, instance, ex));
+		var options = Py.DictCtor(Py.Or(extra, new PyDict()));
+		var selected = new Worlds.Selection(new Instance(Py.Or(instance, options["instance"], Instances.EffectiveDefault())), options);
+		return StartTask("安装世界 " + TitleName(name), ctx => _install_world_impl(ctx, name, selected));
 	}
 
 	private string _install_mod_impl(TaskContext ctx, object name, object instance, object extra0)
@@ -1877,15 +1878,11 @@ public partial class BackendApi
 		return null;
 	}
 
-	private string _install_world_impl(TaskContext ctx, object name, object instance, object extra0)
+	private string _install_world_impl(TaskContext ctx, object name, Worlds.Selection selected)
 	{
-		PyDict pyDict = Py.DictCtor(Py.Or(extra0, new PyDict()));
-		pyDict.SetDefault("name", name);
-		Instance instance2 = _instance(Py.Or(instance, pyDict["instance"]));
-		DownloadManager downloadManager = _dm(ctx);
-		string version_id = Py.S(pyDict["version"]);
-		ctx.Log("安装世界到 " + Worlds.SavesRoot(instance2, version_id));
-		List<object> source = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Worlds.InstallWorld(downloadManager, pyDict, instance2, downloadManager.on_progress, version_id), new PyDict()))["files"], new List<object>()));
+		DownloadManager dm = _dm(ctx);
+		ctx.Log("安装世界到 " + selected.Root);
+		List<object> source = Py.ListOr(Worlds.InstallWorld(dm, selected, dm.on_progress)["files"]);
 		string text = string.Join(", ", source.Select(Py.Str));
 		ctx.Log("完成: " + ((text.Length > 0) ? text : Py.Str(name)));
 		return Py.Fmt(I18nCore.Tr("已安装世界 {0}"), (text.Length > 0) ? text : Py.Str(name));

@@ -662,54 +662,15 @@ public static class Tools
 		}
 	}
 
-	/// <summary>
-	/// 回滚存档会写到的那**一个**目录(照 Saves.RestoreBackup 的目标推导,只读、不落盘):
-	///   · overwrite=true → 同名的存档目录本身(检查点能整体还原);
-	///   · overwrite=false → 执行时真正会新建的那个名字(同名时按 Saves.RestoreBackup 的规则
-	///     依次试 world-还原 / world-还原2 …,这里算的就是那一个,不存在的目录在检查点里记为「回退时删掉」);
-	///   · 回滚前自动打的那份安全备份 zip **不进**清单:它就是留给用户的后路,对话回退不该把它删掉
-	///     (与 Linux 的 SaveBackups.PlanRestore 同口径)。
-	/// 解析不出来(没有存档名 / 版本 ID 非法)返回空清单:那种调用执行时也会报错。
-	/// </summary>
-	/// <summary>
-	/// 存档所在目录(与 Saves._game_dir 同一口径):写了 version 就是版本隔离目录,否则实例根。
-	/// 注意别拿空版本号直接调 VersionSettings.GameDir —— 它会先校验版本 ID,空串直接抛。
-	/// </summary>
-	private static string _game_dir(Instance instance, string version)
-	{
-		return (version.Length > 0) ? VersionSettings.GameDir(instance, version) : instance.path;
-	}
-
+	// The checkpoint and restore use the same checked destination; never include the permanent safety ZIP.
 	private static List<string> _restore_targets(Instance instance, PyDict args)
-	{		try
+	{
+		try
 		{
-			string backup = Py.S(args.Get("backup_name"));
-			if (backup.Length == 0)
-			{
-				return new List<string>();
-			}
-			string savesDir = PPath.Join(_game_dir(instance, VerArg(args)), "saves");
-			string world = Saves.StripStamp(new PPath(backup).Stem);
-			if (world.Length == 0 || world == "." || world == ".." || world.Contains("..") || world.Contains("/") || world.Contains("\\"))
-			{
-				return new List<string>();
-			}
-			string target = PPath.Join(savesDir, world);
-			if (Py.Truthy(args.Get("overwrite")))
-			{
-				return new List<string> { target };
-			}
-			// 与 Saves.RestoreBackup 的 name / name-还原 / name-还原2 … 逐级避让同一段逻辑
-			for (int n = 1; LocalFs.Exists(target); n++)
-			{
-				target = PPath.Join(savesDir, world + "-还原" + ((n > 1) ? n.ToString() : ""));
-			}
-			return new List<string> { target };
+			var plan = SaveBackups.PlanRestore(instance, Py.S(args.Get("backup_name")), VerArg(args), Py.Truthy(args.Get("overwrite")));
+			return new List<string> { Py.S(plan.Get("target_path")) };
 		}
-		catch (Exception)
-		{
-			return new List<string>();
-		}
+		catch (Exception) { return new List<string>(); }
 	}
 
 	private static (object, object) Mark(object r)

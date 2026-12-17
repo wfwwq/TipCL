@@ -31,6 +31,25 @@ internal static class BundleCommand
         }
     }
 
+    // Only inspect an explicit opt-out after a failed default load. Initializing LauncherConfig
+    // here would migrate user files. Reuse the bounded, link-rejecting UTF-8 reader instead.
+    internal static bool AutomaticUpdatesDisabled(string path)
+    {
+        try
+        {
+            var text = CompositionProfile.Read(path);
+            if (text == null) return false;
+            using var data = JsonDocument.Parse(text);
+            return data.RootElement.ValueKind == JsonValueKind.Object &&
+                data.RootElement.TryGetProperty("auto_check_update", out var value) && value.ValueKind == JsonValueKind.False;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or
+            JsonException or System.Text.DecoderFallbackException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
     internal static int Execute(CompositionHost host, string[] args, TextWriter output, TextWriter errors)
     {
         string operation = args.Length > 1 ? args[1] : "";
@@ -81,31 +100,68 @@ internal static class BundleCommand
         var transfer = host.Resolve<TransferPlan>("service.download.transfer");
         var instances = host.ResolveKeepingPending(BusinessServices.Instances, InstanceIndex.Rescue, InstanceIndex.Rescue);
         var saves = host.ResolveKeepingPending(BusinessServices.Saves, SaveIndex.Rescue, SaveIndex.Rescue);
-        var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x)).ToArray();
-        bool healthy = string.IsNullOrEmpty(host.LastError) && host.Pending.Count == 0 &&
-            missing.Length == 0 && workflow.Available && settings.Available && favorites.Available && files.Available && exports.Available &&
-            loaders.Kind is ("publisher" or "rules") && launch != null && news != null && search != null && transfer != null &&
-            instances.Kind != "rescue" && saves.Kind != "rescue";
+        var saveBackup = BackupPlan.Current(host);
+        var saveRestore = RestorePlan.Current(host);
+        var instanceCopy = InstanceCopyPlan.Current(host);
+        var instanceRepair = InstanceRepairPlan.Current(host);
+        var worldImport = WorldImportPlan.Current(host);
+        var firstRun = FirstRunPlan.Current(host);
+        var language = LanguagePlan.Current(host);
+        var notice = StartupUpdatePlan.Current(host);
+        var pending = host.Pending;
+
+        // A registered default can still have fallen back after a missing or rejected file.
+        // A pending choice has its own diagnostic; a selected alternative needs no official file.
+        bool Unavailable(string capability) => capability switch
+        {
+            FirstRunPlan.Capability => !firstRun.Available,
+            LanguagePlan.Capability => !language.Available,
+            StartupUpdatePlan.Capability => !host.SafeMode && notice.Kind == "off" &&
+                !AutomaticUpdatesDisabled(Path.Combine(new PluginDirs().Home, "config.json")),
+            SettingsSearchPlan.Capability => !settings.Available,
+            LaunchWorkflow.Capability => !workflow.Available,
+            LoaderChoicePlan.Capability => loaders.Kind != "publisher",
+            CatalogFavoritesPlan.Capability => !favorites.Available,
+            CatalogFilesPlan.Capability => !files.Available,
+            CatalogExportPlan.Capability => !exports.Available,
+            BusinessServices.Instances => instances.Kind == "rescue",
+            BusinessServices.Saves => saves.Kind == "rescue",
+            BackupPlan.Capability => saveBackup.Kind == "rescue",
+            RestorePlan.Capability => saveRestore.Kind == "rescue",
+            InstanceCopyPlan.Capability => instanceCopy.Kind == "rescue",
+            InstanceRepairPlan.Capability => instanceRepair.Kind == "rescue",
+            WorldImportPlan.Capability => worldImport.Kind == "rescue",
+            _ => false
+        };
+        var failed = offers.Where(x => x.Selected && x.IsDefault && !pending.Contains(x.Capability) &&
+            Unavailable(x.Capability)).Select(x => x.Capability);
+        var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x))
+            .Concat(failed).ToArray();
+        bool healthy = string.IsNullOrEmpty(host.LastError) && pending.Count == 0 && missing.Length == 0 &&
+            launch != null && news != null && search != null && transfer != null;
         output.WriteLine(JsonSerializer.Serialize(new
         {
             schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
             active = BundleProfiles.Active(host), safeMode = host.SafeMode, hasProfile = host.HasProfile,
-            migrated, healthy, missing, pending = host.Pending, generation = host.Generation,
+            migrated, healthy, missing, pending, generation = host.Generation,
             profiles = BundleProfiles.All.Select(x => new { id = x.Id, sha256 = x.Sha256 }),
             selected,
             runtime = new
             {
                 launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
-                firstRun = FirstRunPlan.Current(host).Kind,
-                language = LanguagePlan.Current(host).Kind,
-                updateNotice = StartupUpdatePlan.Current(host).Kind,
+                firstRun = firstRun.Kind,
+                language = language.Kind,
+                updateNotice = notice.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,
                 loaderChoice = loaders.Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),
                 instanceLibrary = instances.Kind, saveCatalog = saves.Kind,
+                saveBackup = saveBackup.Kind, saveRestore = saveRestore.Kind,
+                instanceCopy = instanceCopy.Kind, instanceRepair = instanceRepair.Kind,
+                worldImport = worldImport.Kind,
                 probeOrder = instances.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
             },
             providers = offers.Select(x => new

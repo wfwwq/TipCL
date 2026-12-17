@@ -197,6 +197,11 @@ public sealed class CompositionHost
                 implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
             BusinessServices.Instances => typeof(T) == typeof(InstanceIndex) && implementation is InstanceIndex { Kind: "rules" },
             BusinessServices.Saves => typeof(T) == typeof(SaveIndex) && implementation is SaveIndex { Kind: "rules" },
+            BackupPlan.Capability => typeof(T) == typeof(BackupPlan) && implementation is BackupPlan { Kind: "rules" },
+            RestorePlan.Capability => typeof(T) == typeof(RestorePlan) && implementation is RestorePlan { Kind: "rules" },
+            InstanceCopyPlan.Capability => typeof(T) == typeof(InstanceCopyPlan) && implementation is InstanceCopyPlan { Kind: "rules" },
+            InstanceRepairPlan.Capability => typeof(T) == typeof(InstanceRepairPlan) && implementation is InstanceRepairPlan { Kind: "rules" },
+            WorldImportPlan.Capability => typeof(T) == typeof(WorldImportPlan) && implementation is WorldImportPlan { Kind: "rules" },
             _ => false
         };
         if (!dataOnly || grants == null || !grants.Contains(capability, StringComparer.Ordinal))

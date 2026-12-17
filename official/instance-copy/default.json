@@ -1,0 +1,5 @@
+{
+  "capability": "service.instances.copy",
+  "excludeFolders": [],
+  "upgradeExtras": ["resourcepacks", "shaderpacks", "options", "servers"]
+}

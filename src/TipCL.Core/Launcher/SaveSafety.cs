@@ -92,6 +92,7 @@ internal static class SaveSafety
     internal static string EntryName(ZipArchiveEntry entry)
     {
         string name = entry.FullName.Replace('\\', '/');
+        if (name.Length > 4096) throw new InvalidDataException("压缩包内路径过长");
         string[] parts = name.TrimEnd('/').Split('/');
         int mode = (entry.ExternalAttributes >> 16) & 0xF000;
         if (name.Length == 0 || name.StartsWith("/", StringComparison.Ordinal) || (mode != 0 && mode != 0x8000 && mode != 0x4000)
@@ -132,6 +133,20 @@ internal static class SaveSafety
                 dirs.Add(parent);
                 if (i == 0) break;
             }
+        }
+    }
+
+    // Do not trust a ZIP entry's declared size alone (especially on .NET Framework).
+    internal static void CopyExactly(Stream input, Stream output, long remaining, byte[] buffer, Func<bool>? cancel = null)
+    {
+        while (true)
+        {
+            if (cancel?.Invoke() == true) throw new TaskCancelled();
+            int read = input.Read(buffer, 0, buffer.Length);
+            if (read > remaining || (read == 0 && remaining != 0)) throw new InvalidDataException("存档文件大小与声明不符");
+            if (read == 0) return;
+            output.Write(buffer, 0, read);
+            remaining -= read;
         }
     }
 

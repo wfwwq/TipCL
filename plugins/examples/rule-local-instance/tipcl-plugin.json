@@ -1,0 +1,22 @@
+{
+  "id": "rule-local-instance",
+  "name": "轻量复制与本地客户端修复",
+  "version": "1.0.0",
+  "description": "复制版本时不带历史记录、截图、备份与服务器资源缓存；升级时仅带配置、存档与选项。修复时客户端 JAR 必须能在本实例内通过校验，依赖与资源仍由安装器正常补全。",
+  "runtime": "declarative",
+  "permissions": ["service.instances.copy", "service.instances.repair"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.instances.copy",
+        "excludeFolders": ["logs", "crash-reports", "screenshots", "backups", "server-resource-packs"],
+        "upgradeExtras": ["options"]
+      },
+      {
+        "capability": "service.instances.repair",
+        "client": "requireLocal",
+        "maxCandidates": 16
+      }
+    ]
+  }
+}

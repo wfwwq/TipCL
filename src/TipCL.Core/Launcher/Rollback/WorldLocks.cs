@@ -412,7 +412,7 @@ public static class WorldLocks
                     + "\npurpose=" + purpose.Replace('\n', ' ') + "\nworld=" + key + "\ntime=" + DateTime.UtcNow.ToString("o") + "\n";
                 string pending = infoPath + "." + Guid.NewGuid().ToString("N");
                 SaveSafety.WriteDurable(pending, new UTF8Encoding(false).GetBytes(text));
-                try { File.Move(pending, infoPath, overwrite: true); }
+                try { SaveSafety.Publish(pending, infoPath); }
                 finally { try { File.Delete(pending); } catch (IOException) { } }
             }
             catch (Exception)

@@ -454,7 +454,9 @@ public sealed class SaveManagerDialog
         }
         var labels = rows.Select(d => Py.S(d.Get("name")) + " · " + GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))) + " · " + FormatTime(Py.Int(d.Get("mtime")) * 1000)).ToList();
         var pick = UiClass.Combo(labels, labels[0], 420);
-        var overwrite = UiClass.Check(I18nCore.Tr("覆盖现有存档（覆盖前会自动再备份一次）"), true);
+        bool canOverwrite = SaveBackups.AllowsOverwrite;
+        var overwrite = UiClass.Check(I18nCore.Tr("覆盖现有存档（覆盖前会自动再备份一次）"), canOverwrite);
+        overwrite.IsEnabled = canOverwrite;
         if (!await Dlg.Ask(I18nCore.Tr("从备份恢复 · {name}").Replace("{name}", s.DisplayName),
                 UiClass.V(10, UiClass.Muted(I18nCore.Tr("选择要恢复的备份")), pick, overwrite, UiClass.Small(I18nCore.Tr("不覆盖时会恢复成一个新的存档文件夹")).Wrap()),
                 I18nCore.Tr("恢复"), owner: _owner))

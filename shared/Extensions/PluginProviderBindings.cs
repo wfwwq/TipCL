@@ -49,6 +49,11 @@ internal sealed class PluginProviderBindings
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
                 case InstanceIndex instances: Offer(instances); break;
                 case SaveIndex saves: Offer(saves); break;
+                case BackupPlan saveBackup: Offer(saveBackup); break;
+                case RestorePlan saveRestore: Offer(saveRestore); break;
+                case InstanceCopyPlan instanceCopy: Offer(instanceCopy); break;
+                case InstanceRepairPlan instanceRepair: Offer(instanceRepair); break;
+                case WorldImportPlan worldImport: Offer(worldImport); break;
                 default: throw new ValueError("Unsupported adapter.");
             }
         }

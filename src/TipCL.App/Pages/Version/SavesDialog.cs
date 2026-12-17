@@ -153,9 +153,12 @@ public static class SavesDialog
                         await ReloadAsync();
                         return;
                     }
-                    if (await Dlg.Confirm(I18nCore.Tr("还原备份"), I18nCore.Tr("用「{name}」覆盖现有存档?还原前会先自动备份当前存档。").Replace("{name}", bn), I18nCore.Tr("还原")))
+                    bool replace = SaveBackups.AllowsOverwrite;
+                    string prompt = replace ? I18nCore.Tr("用「{name}」覆盖现有存档?还原前会先自动备份当前存档。")
+                        : I18nCore.Tr("将「{name}」还原为副本？不会覆盖现有存档。");
+                    if (await Dlg.Confirm(I18nCore.Tr("还原备份"), prompt.Replace("{name}", bn), I18nCore.Tr("还原")))
                     {
-                        PyDict restored = await SavesRestore.RestoreAsync(instance, version, bn);
+                        PyDict restored = await SavesRestore.RestoreAsync(instance, version, bn, overwrite: replace);
                         ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, bn), ToastKind.Success);
                         await ReloadAsync();
                     }

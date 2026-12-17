@@ -114,7 +114,7 @@ public static class PerfSavesPreview
             case "restore_save_backup":
             {
                 Instance inst = PerfSavesTools.ResolveInstance(args, instance);
-                PyDict plan = SaveBackups.PlanRestore(inst, Py.S(args.Get("backup_name")), PerfSavesTools.Ver(args), Py.Truthy(args.Get("overwrite")));
+                PyDict plan = SaveBackups.ReviewRestore(inst, args, PerfSavesTools.Ver(args));
                 lines.Add(Tr("备份文件：{name}").Replace("{name}", Py.S(plan.Get("backup"))));
                 if (!Py.Truthy(plan.Get("backup_exists")))
                 {

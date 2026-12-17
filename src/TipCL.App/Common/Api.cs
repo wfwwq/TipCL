@@ -1063,14 +1063,17 @@ public sealed class InProcessApi : IApi
                 }).Id;
             }
             case "install_world":
+            {
+                var extra = CatalogExtra(args);
+                if (args.Get("extra") is PyDict details && details.TryGetValue("version", out var chosen))
+                    extra["version"] = chosen;
+                var selected = new Worlds.Selection(new Instance(Py.S(extra.Get("instance"))), extra);
                 return StartDetached(CatalogTitle(I18nCore.Tr("安装世界"), args.Get("name")), (prog, ct) =>
                 {
-                    var extra = CatalogExtra(args);
-                    extra.SetDefault("name", args.Get("name"));
-                    extra.SetDefault("instance", args.Get("instance"));
-                    InstallWorldSync(prog, extra, ct);
+                    InstallWorldSync(prog, selected, ct);
                     return Task.CompletedTask;
                 }).Id;
+            }
             case "install_modpack":
                 return StartDetached(CatalogTitle(I18nCore.Tr("安装整合包"), args.Get("name")), (prog, ct) =>
                 {
@@ -1698,15 +1701,12 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_world 的实现。</summary>
-    private static void InstallWorldSync(TaskProgress prog, PyDict extra, CancellationToken ct)
+    private static void InstallWorldSync(TaskProgress prog, Worlds.Selection selected, CancellationToken ct)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
         var dm = CatalogDm(prog, ct);
-        string version = Py.S(extra.Get("version"));
-        prog.Log("安装世界到 " + Worlds.SavesRoot(inst, version));
-        PyDict res = Worlds.InstallWorld(dm, extra, inst, dm.on_progress, version);
-        var files = Py.ListOr(Py.Or(res.Get("files"), new List<object>()));
-        string shown = files.Count > 0 ? string.Join(", ", files.Select(Py.Str)) : Py.Str(extra.Get("name"));
+        prog.Log("安装世界到 " + selected.Root);
+        PyDict res = Worlds.InstallWorld(dm, selected, dm.on_progress);
+        string shown = string.Join(", ", Py.ListOr(res.Get("files")).Select(Py.Str));
         prog.Log("完成: " + shown);
         prog.Report(Py.Fmt("已安装世界 {0}", shown), 1, 1);
     }

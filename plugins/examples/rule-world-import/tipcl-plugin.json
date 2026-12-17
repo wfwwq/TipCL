@@ -1,0 +1,17 @@
+{
+  "id": "rule-world-import",
+  "name": "谨慎导入 Java 存档",
+  "version": "1.0.0",
+  "description": "只接收带有 level.dat 的世界文件夹，以及世界位于根目录或首层的压缩包。手动导入遇到重名就停止，从资源库安装则保留原世界并为新副本编号。",
+  "runtime": "declarative",
+  "permissions": ["service.saves.import"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.saves.import",
+      "directory": "level",
+      "maxDepth": 1,
+      "manualConflict": "refuse",
+      "catalogConflict": "number"
+    }]
+  }
+}

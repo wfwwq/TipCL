@@ -7,21 +7,26 @@
 // 同名存档打一份 zip,这里把两步收成一个入口,并把「会落到哪个目录」提前算好(确认卡预览与检查点
 // 要在执行前就知道目标路径,算法必须与执行时一致,所以执行时把算好的名字显式传给 RestoreBackup)。
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
 /// <summary>存档回滚计划与带安全备份的回滚。</summary>
 public static class SaveBackups
 {
-    private static string GameDir(Instance instance, object? version)
-        => Py.Truthy(version) ? VersionSettings.GameDir(instance, version) : instance.GameDataPath;
+    // Advisory UI state only; execution rechecks policy under a lease.
+    public static bool AllowsOverwrite => RestorePlan.Current(CompositionHost.Current).AllowsOverwrite;
 
-    /// <summary>名字只能是目录下的一级子项(不许穿路径),与 Saves._safe_child 同规则。</summary>
-    private static string SafeChild(string folder, string name, string what)
+    internal static string Destination(string saves, string world, bool overwrite, RestorePlan policy)
     {
-        return SaveSafety.Child(folder, name);
+        policy.CheckChoice(overwrite);
+        string candidate = SaveSafety.Child(saves, world);
+        if (!overwrite)
+            for (int n = 1; LocalFs.Exists(candidate); n++)
+                candidate = SaveSafety.Child(saves, world + policy.CopySuffix(n));
+        return candidate;
     }
 
     /// <summary>
@@ -31,26 +36,21 @@ public static class SaveBackups
     /// world = 备份文件名去掉时间戳(与 Saves.ListBackups 的 save 字段同算法);
     /// overwrite=false 且同名存档已存在时目标改成「world-还原」「world-还原2」…(与 RestoreBackup 同算法)。
     /// </summary>
-    public static PyDict PlanRestore(Instance instance, string backupName, object? version, bool overwrite)
+    public static PyDict PlanRestore(Instance instance, string backupName, object? version, bool overwrite) =>
+        PlanRestore(instance, backupName, version, overwrite, RestorePlan.Current(CompositionHost.Current));
+
+    private static PyDict PlanRestore(Instance instance, string backupName, object? version, bool overwrite, RestorePlan policy)
     {
-        string backups = Saves.BackupsDir(instance, version);
-        string backupPath = SafeChild(backups, backupName ?? "", "备份");
-        string saves = PPath.Join(GameDir(instance, version), "saves");
+        string game = Saves._game_dir(instance, version);
+        string backups = PPath.Join(game, Saves.BACKUP_DIR_NAME);
+        SaveSafety.RejectLink(backups);
+        string backupPath = SaveSafety.Child(backups, backupName ?? "");
+        string saves = PPath.Join(game, "saves");
         string world = Saves.StripStamp(new PPath(backupPath).Stem);
-        string current = SafeChild(saves, world, "存档");
+        string current = SaveSafety.Child(saves, world);
         bool currentExists = LocalFs.Exists(current);
-        string target = world;
-        string targetPath = current;
-        if (!overwrite)
-        {
-            int n = 1;
-            while (LocalFs.Exists(targetPath))
-            {
-                target = world + "-还原" + (n > 1 ? n.ToString() : "");
-                targetPath = SafeChild(saves, target, "存档");
-                n++;
-            }
-        }
+        string targetPath = Destination(saves, world, overwrite, policy);
+        string target = Path.GetFileName(targetPath);
         return PyDict.Of(
             "backup", new PPath(backupPath).Name,
             "backup_path", backupPath,
@@ -64,6 +64,22 @@ public static class SaveBackups
             "will_backup_current", currentExists && LocalFs.IsDir(current));
     }
 
+    // Bind confirmation to the actual paths without adding a private absolute path to the
+    // tool arguments. A supplied fingerprint can only veto a change, never choose a target.
+    private static string Selection(PyDict plan)
+    {
+        string key = Py.S(plan.Get("backup_path")) + "\0" + Py.S(plan.Get("target_path")) + "\0"
+            + Py.Truthy(plan.Get("overwrite")) + "\0" + Py.Truthy(plan.Get("current_exists"));
+        return VerifiedPack.Hash(Encoding.UTF8.GetBytes(key));
+    }
+
+    internal static PyDict ReviewRestore(Instance instance, PyDict args, object? version)
+    {
+        var plan = PlanRestore(instance, Py.S(args.Get("backup_name")), version, Py.Truthy(args.Get("overwrite")));
+        args["_restore_selection"] = Selection(plan);
+        return plan;
+    }
+
     /// <summary>
     /// 先备份、再回滚:同名存档存在时**一律**先用 <see cref="Saves.BackupSave"/> 打一份 zip(覆盖与否都打 ——
     /// 回滚前留一份当前状态是硬规矩,不赌「这次不覆盖所以不用备」),备份失败就不回滚;
@@ -71,36 +87,21 @@ public static class SaveBackups
     /// 返回 <c>{name, path, from, overwrite, safety_backup, safety_backup_path}</c>(safety_backup 为空 = 当时没有同名存档)。
     /// </summary>
     public static PyDict RestoreWithSafetyBackup(Instance instance, string backupName, object? version, bool overwrite,
-        Action<string, long, long>? onProgress = null)
+        Action<string, long, long>? onProgress = null) =>
+        RestoreReviewed(instance, backupName, version, overwrite, null, onProgress);
+
+    internal static PyDict RestoreReviewed(Instance instance, string backupName, object? version, bool overwrite,
+        PyDict? args, Action<string, long, long>? onProgress = null)
     {
-        PyDict plan = PlanRestore(instance, backupName, version, overwrite);
+        using var lease = BusinessServices.Hold(RestorePlan.Capability);
+        var policy = RestorePlan.Current(CompositionHost.Current);
+        PyDict plan = PlanRestore(instance, backupName, version, overwrite, policy);
+        if (args?.Get("_restore_selection") is string reviewed && reviewed != Selection(plan))
+            throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
         if (!Py.Truthy(plan.Get("backup_exists")))
         {
             throw new SaveError(Py.Fmt("备份不存在: {0}", backupName));
         }
-        if (overwrite) return Saves.RestoreBackup(instance, backupName, version, plan.Get("target"), true, onProgress);
-        // For restore-as-copy retain the historical pre-backup policy, under one source lock.
-        string current = Py.S(plan.Get("current_path"));
-        using IDisposable held = SaveSafety.Lock(I18nCore.Tr("还原备份"), current);
-        string safetyName = "";
-        string safetyPath = "";
-        if (Directory.Exists(current))
-        {
-            PyDict safety = Saves.BackupSave(instance, plan.Get("world"), version, onProgress);
-            safetyName = Py.S(safety.Get("name"));
-            safetyPath = Py.S(safety.Get("path"));
-            if (safetyName.Length == 0 || !LocalFs.IsFile(safetyPath))
-            {
-                throw new SaveError("回滚前备份当前存档失败，已取消回滚");
-            }
-        }
-        PyDict restored = Saves.RestoreBackup(instance, plan.Get("backup"), version, plan.Get("target"), overwrite);
-        return PyDict.Of(
-            "name", restored.Get("name"),
-            "path", restored.Get("path"),
-            "from", restored.Get("from"),
-            "overwrite", overwrite,
-            "safety_backup", safetyName,
-            "safety_backup_path", safetyPath);
+        return Saves.RestoreCore(instance, backupName, version, plan.Get("target"), overwrite, onProgress, policy, plan);
     }
 }

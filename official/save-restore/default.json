@@ -1,0 +1,6 @@
+{
+  "capability": "service.saves.restore",
+  "copySuffix": "还原",
+  "require": "any",
+  "copyOnly": false
+}

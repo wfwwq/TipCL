@@ -44,6 +44,21 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/loader-choice/default.json"
              Link="official-runtime/loader-choice.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/save-backup/default.json"
+             Link="official-runtime/save-backup.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/save-restore/default.json"
+             Link="official-runtime/save-restore.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/instance-copy/default.json"
+             Link="official-runtime/instance-copy.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/instance-repair/default.json"
+             Link="official-runtime/instance-repair.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/world-import/default.json"
+             Link="official-runtime/world-import.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Data-only composition presets are shipped independently of installable packs. -->
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
                       LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />

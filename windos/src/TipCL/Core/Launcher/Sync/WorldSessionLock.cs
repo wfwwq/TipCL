@@ -29,7 +29,7 @@ public static class WorldSessionLock
 		}
 		catch (UnauthorizedAccessException)
 		{
-			return false;
+			return true;
 		}
 	}
 }

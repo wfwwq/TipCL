@@ -12,7 +12,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using TipCL.Core.Launcher.Rollback;
@@ -89,8 +88,10 @@ public sealed class WorldSummary
     public string DisplayName => LevelName.Length > 0 ? LevelName : Folder;
 }
 
-public static class SaveManager
+public static partial class SaveManager
 {
+    public static readonly TimeSpan BusyTimeout = TimeSpan.FromSeconds(3);
+
     public const string TimeMachineConfigName = "timemachine.json";
 
     public static string GroupKey(string instance, string versionId) => (instance ?? "") + "|" + (versionId ?? "");
@@ -165,6 +166,7 @@ public static class SaveManager
         {
             string name = System.IO.Path.GetFileName(dir);
             if (name.Length == 0 || name.StartsWith(".", StringComparison.Ordinal)) continue;
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
             list.Add(name);
         }
         return Plugins.BusinessServices.SaveCatalog.Folders(list, name => LocalFs.MTimeInt(Path.Combine(savesDir, name)));
@@ -401,7 +403,7 @@ public static class SaveManager
     public static void EnsureNotLocked(string worldDir)
     {
         bool locked;
-        try { locked = WorldSessionLock.IsLocked(worldDir); } catch (Exception) { locked = false; }
+        try { locked = WorldSessionLock.IsLocked(worldDir); } catch (Exception ex) { throw new IOException(I18nCore.Tr("无法确认存档是否被占用，操作已取消"), ex); }
         if (locked) throw new IOException(I18nCore.Tr("存档正被游戏占用（session.lock 锁不住），请先退出游戏"));
     }
 
@@ -547,18 +549,6 @@ public static class SaveManager
         return dst;
     }
 
-    /// <summary>复制品：去掉旧 world-id / 冲突说明，写一个新 id（不登记全局表，下次启动 BeginSession 会登记）。</summary>
-    public static string ResetWorldId(string worldDir)
-    {
-        string tipcl = System.IO.Path.Combine(worldDir, "tipcl");
-        TryDeleteFile(Rollback.Companion.WorldId.FilePath(worldDir));
-        TryDeleteFile(Rollback.Companion.WorldId.ConflictPath(worldDir));
-        if (!Directory.Exists(tipcl)) return "";
-        string id = Guid.NewGuid().ToString("D");
-        Rollback.Companion.WorldId.Write(worldDir, id);
-        return id;
-    }
-
     private static void CopyTree(string src, string dst, Action<string, long, long>? progress)
     {
         List<string> files = Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories).ToList();
@@ -583,74 +573,6 @@ public static class SaveManager
 
     private static string Rel(string root, string path)
         => path.Substring(root.TrimEnd('\\', '/').Length).TrimStart('\\', '/');
-
-    /// <summary>
-    /// 导入：zip（世界在根目录或任意一层子目录里，按 level.dat 定位）或世界文件夹。
-    /// 防 zip 路径穿越；落到 saves/不重名文件夹。返回新世界路径。
-    /// </summary>
-    public static string Import(string source, string dstSavesDir, Action<string, long, long>? progress = null)
-    {
-        if (Directory.Exists(source))
-        {
-            if (!LooksLikeWorld(source)) throw new InvalidDataException(I18nCore.Tr("这个文件夹不是 Minecraft 世界（没有 level.dat）"));
-            return Copy(source, dstSavesDir, null, null, progress);
-        }
-        if (!File.Exists(source)) throw new FileNotFoundException(I18nCore.Tr("文件不存在"), source);
-        Directory.CreateDirectory(dstSavesDir);
-        using FileStream zipStream = File.OpenRead(source);
-        using ZipArchive zip = new ZipArchive(zipStream, ZipArchiveMode.Read);
-        ZipArchiveEntry? level = zip.Entries
-            .Where(e => string.Equals(System.IO.Path.GetFileName(e.FullName.Replace('\\', '/')), "level.dat", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(e => e.FullName.Replace('\\', '/').Count(c => c == '/'))
-            .FirstOrDefault();
-        if (level == null) throw new InvalidDataException(I18nCore.Tr("压缩包里没有 level.dat，不是 Minecraft 世界"));
-        string levelPath = level.FullName.Replace('\\', '/');
-        string prefix = levelPath.Substring(0, levelPath.Length - "level.dat".Length);
-        string baseName = prefix.TrimEnd('/');
-        baseName = baseName.Length > 0 ? baseName.Substring(baseName.LastIndexOf('/') + 1) : System.IO.Path.GetFileNameWithoutExtension(source);
-        string folder = UniqueFolder(dstSavesDir, baseName);
-        string dst = System.IO.Path.Combine(dstSavesDir, folder);
-        string staging = System.IO.Path.Combine(dstSavesDir, ".tipcl-import-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-        string stagingFull = System.IO.Path.GetFullPath(staging) + System.IO.Path.DirectorySeparatorChar;
-        List<ZipArchiveEntry> entries = zip.Entries.Where(e => e.FullName.Replace('\\', '/').StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        long total = entries.Count;
-        long done = 0;
-        try
-        {
-            Directory.CreateDirectory(staging);
-            foreach (ZipArchiveEntry e in entries)
-            {
-                done++;
-                string rel = e.FullName.Replace('\\', '/').Substring(prefix.Length);
-                if (rel.Length == 0) continue;
-                string target = System.IO.Path.GetFullPath(System.IO.Path.Combine(staging, rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
-                if (!target.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException(I18nCore.Tr("压缩包里有越界路径，已拒绝导入") + ": " + e.FullName);
-                if (rel.EndsWith("/", StringComparison.Ordinal))
-                {
-                    Directory.CreateDirectory(target);
-                    continue;
-                }
-                if (string.Equals(rel, WorldSessionLock.LockFile, StringComparison.OrdinalIgnoreCase)) continue;
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-                using (Stream input = e.Open())
-                using (FileStream output = new FileStream(target, FileMode.Create, FileAccess.Write))
-                {
-                    input.CopyTo(output);
-                }
-                try { File.SetLastWriteTime(target, e.LastWriteTime.DateTime); } catch (Exception) { }
-                progress?.Invoke(rel, done, total);
-            }
-            Directory.Move(staging, dst);
-        }
-        catch
-        {
-            TryDeleteDir(staging);
-            throw;
-        }
-        ResetWorldId(dst);
-        return dst;
-    }
 
     /// <summary>删除：默认进回收站（Windows 回收站 / freedesktop Trash / macOS ~/.Trash）；进不去返回 false，由界面询问是否永久删除。</summary>
     public static bool Delete(string worldDir, bool permanent = false)

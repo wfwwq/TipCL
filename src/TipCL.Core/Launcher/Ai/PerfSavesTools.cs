@@ -263,7 +263,7 @@ public static class PerfSavesTools
             throw new ValueError("缺少备份文件名(backup_name 字段,用 list_save_backups 查)");
         }
         bool overwrite = Py.Truthy(args.Get("overwrite"));
-        PyDict r = SaveBackups.RestoreWithSafetyBackup(inst, backup, Ver(args), overwrite, onProgress);
+        PyDict r = SaveBackups.RestoreReviewed(inst, backup, Ver(args), overwrite, args, onProgress);
         string safety = Py.S(r.Get("safety_backup"));
         string message = "已从 " + backup + " 恢复到存档「" + Py.S(r.Get("name")) + "」。"
                          + (safety.Length > 0 ? "回滚前已把当前存档备份为 " + safety + "。" : "当时没有同名存档，不需要先备份。");

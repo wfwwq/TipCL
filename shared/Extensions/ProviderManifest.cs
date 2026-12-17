@@ -19,7 +19,8 @@ public static partial class ProviderManifest
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
             BusinessServices.Saves, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
-            FirstRunPlan.Capability, LoaderChoicePlan.Capability }).ToArray());
+            FirstRunPlan.Capability, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
+            InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
@@ -37,6 +38,11 @@ public static partial class ProviderManifest
         LanguagePlan.Capability => I18nCore.Tr("提供语言排序、区域别名和预览规则，不能修改界面翻译或读取输入。"),
         FirstRunPlan.Capability => I18nCore.Tr("安排向导页面与可选内存方案；不能自动应用设置、读取目录或密钥。"),
         LoaderChoicePlan.Capability => I18nCore.Tr("筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。"),
+        BackupPlan.Capability => I18nCore.Tr("提供存档的无损压缩规则，不能读取文件或排除备份内容。"),
+        RestorePlan.Capability => I18nCore.Tr("提供还原副本命名和额外检查规则，不能指定路径、授权覆盖或关闭安全备份。"),
+        InstanceCopyPlan.Capability => I18nCore.Tr("选择复制版本及升级实例时附带的可选内容，不能读取文件或排除存档和配置。"),
+        InstanceRepairPlan.Capability => I18nCore.Tr("选择如何查找已校验的客户端缓存，不能提供文件、下载地址或关闭安装校验。"),
+        WorldImportPlan.Capability => I18nCore.Tr("提供 Java 存档识别与同名处理规则，不能读取存档、指定路径或授权替换已有世界。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -257,6 +263,31 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("loader rules require a data-only package");
                 def.Value = LoaderRules(spec, "rules");
+            }
+            else if (key == BackupPlan.Capability)
+            {
+                if (!inert) throw Error("saves.backup requires a data-only package");
+                def.Value = BackupRules(spec, "rules");
+            }
+            else if (key == RestorePlan.Capability)
+            {
+                if (!inert) throw Error("saves.restore requires a data-only package");
+                def.Value = RestoreRules(spec, "rules");
+            }
+            else if (key == InstanceCopyPlan.Capability)
+            {
+                if (!inert) throw Error("instances.copy requires a data-only package");
+                def.Value = InstanceCopyRules(spec, "rules");
+            }
+            else if (key == InstanceRepairPlan.Capability)
+            {
+                if (!inert) throw Error("instances.repair requires a data-only package");
+                def.Value = InstanceRepairRules(spec, "rules");
+            }
+            else if (key == WorldImportPlan.Capability)
+            {
+                if (!inert) throw Error("saves.import requires a data-only package");
+                def.Value = WorldImportRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

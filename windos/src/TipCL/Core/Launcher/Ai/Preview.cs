@@ -575,41 +575,18 @@ public static class Preview
 			return null;
 		}
 		string backup = Py.S(args.Get("backup_name"));
-		List<string> targets = Tools.AffectedPaths(instance, "restore_save_backup", args);
-		if (backup.Length == 0 || targets.Count == 0)
-		{
-			return null;
-		}
-		string version = Tools.VerArg(args);
-		string world = new PPath(targets[0]).Name;
+		PyDict plan;
+		try { plan = SaveBackups.ReviewRestore(instance, args, Tools.VerArg(args)); }
+		catch (Exception) { return null; }
+		string world = Py.S(plan.Get("target"));
 		List<string> lines = new List<string>();
 		lines.Add(I18nCore.Tr("备份文件:{name}").Replace("{name}", backup));
-		try
-		{
-			if (!LocalFs.IsFile(PPath.Join(Saves.BackupsDir(instance, version), backup)))
-			{
-				lines.Add(I18nCore.Tr("(没找到这个备份,执行时会报「备份不存在」)"));
-			}
-		}
-		catch (Exception)
-		{
-		}
+		if (!Py.Truthy(plan.Get("backup_exists")))
+			lines.Add(I18nCore.Tr("(没找到这个备份,执行时会报「备份不存在」)"));
 		lines.Add(I18nCore.Tr("目标存档:{name}").Replace("{name}", world));
-		bool overwrite = Py.Truthy(args.Get("overwrite"));
-		lines.Add(overwrite ? I18nCore.Tr("覆盖现有存档") : I18nCore.Tr("恢复成新的存档文件夹,不动现有存档"));
-		if (overwrite)
-		{
-			try
-			{
-				if (Saves.ListSaves(instance, version).OfType<PyDict>().Any((PyDict s) => Py.S(s.Get("name")) == world))
-				{
-					lines.Add(I18nCore.Tr("回滚前先把当前存档「{name}」备份成 zip").Replace("{name}", world));
-				}
-			}
-			catch (Exception)
-			{
-			}
-		}
+		lines.Add(Py.Truthy(plan.Get("overwrite")) ? I18nCore.Tr("覆盖现有存档") : I18nCore.Tr("恢复成新的存档文件夹,不动现有存档"));
+		if (Py.Truthy(plan.Get("will_backup_current")))
+			lines.Add(I18nCore.Tr("回滚前先把当前存档「{name}」备份成 zip").Replace("{name}", Py.S(plan.Get("world"))));
 		return R("summary", I18nCore.Tr("将要从备份回滚存档:"), lines, tooLarge: false);
 	}
 

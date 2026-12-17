@@ -10,6 +10,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -423,7 +425,23 @@ public static class InstanceUpgrade
     }
 
     /// <summary>复制模式要带到新实例的东西(不含 mods / versions / libraries / logs)。</summary>
-    public static readonly string[] CARRY_OVER = { "config", "saves", "resourcepacks", "shaderpacks", "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "servers.json" };
+    public static readonly string[] CARRY_OVER = InstanceCopyPlan.Default.Kind == "rescue"
+        ? Array.Empty<string>() : InstanceCopyPlan.Default.UpgradeContents();
+
+    // The legacy field is informational. Resolve the active rule for each operation. Bind
+    // approval to both physical roots as well as the choices without exposing paths to AI.
+    internal static string[] CopySelection(Instance inst, PyDict args, bool review = false)
+    {
+        string[] items = InstanceCopyPlan.Current(CompositionHost.Current).UpgradeContents();
+        string destination = Instances.GetInstancePath(NewInstanceName(args, inst.name), null);
+        string key = string.Join("\0", inst.path, destination, Py.S(args.Get("target_version")),
+            Py.S(args.Get("loader")), string.Join("|", items));
+        string selection = VerifiedPack.Hash(Encoding.UTF8.GetBytes(key));
+        if (review) args["_copy_selection"] = selection;
+        else if (args.Get("_copy_selection") is string accepted && accepted != selection)
+            throw new InstanceError(I18nCore.Tr("复制规则已变更，请重新确认。"));
+        return items;
+    }
 
     /// <summary>
     /// 执行升级(已过确认)。<paramref name="installGame"/> 由执行器提供(走 IApi 的 install_game);
@@ -452,30 +470,28 @@ public static class InstanceUpgrade
         }
         else
         {
+            using var lease = BusinessServices.Hold(InstanceCopyPlan.Capability);
+            string[] selection = CopySelection(inst, args);
             string newName = NewInstanceName(args, inst.name);
-            target = Instances.CreateUniqueInstance(newName, "游戏", PyDict.Of("mc_version", targetMc, "upgraded_from", inst.name));
-            foreach (string item in CARRY_OVER)
+            target = Instance.CreateCopy(newName, PyDict.Of("mc_version", targetMc, "upgraded_from", inst.name), staging =>
             {
-                string src = PPath.Join(inst.path, item);
-                string dst = PPath.Join(target.path, item);
-                try
+                foreach (string item in selection)
                 {
-                    if (LocalFs.IsDir(src))
+                    string src = Path.Combine(inst.path, item);
+                    string dst = Path.Combine(staging, item);
+                    SaveSafety.RejectLink(src);
+                    if (Directory.Exists(src))
                     {
-                        LocalFs.CopyTree(src, dst, dirsExistOk: true);
+                        VersionOps.CopyContents(src, dst);
                         carried.Add(item + "/");
                     }
-                    else if (LocalFs.IsFile(src))
+                    else if (File.Exists(src))
                     {
-                        LocalFs.Copy2(src, dst);
+                        File.Copy(src, dst);
                         carried.Add(item);
                     }
                 }
-                catch (Exception)
-                {
-                    // 单项复制失败不中断(例如存档被占用),最后在结果里能看出少了哪项
-                }
-            }
+            });
         }
         progress?.Invoke(1);
 

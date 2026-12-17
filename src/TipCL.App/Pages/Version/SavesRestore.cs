@@ -45,7 +45,7 @@ internal static class SavesRestore
     /// 还原(覆盖同名存档):先自动备份当前存档,再回滚;游戏运行中直接拒绝(抛 InvalidOperationException,消息已走词表)。
     /// 返回 SaveBackups.RestoreWithSafetyBackup 的结果 <c>{name, path, from, overwrite, safety_backup, safety_backup_path}</c>。
     /// </summary>
-    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName, string? targetName = null)
+    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName, string? targetName = null, bool overwrite = true)
     {
         if (GameRunning())
         {
@@ -56,7 +56,7 @@ internal static class SavesRestore
         PyDict result = await Task.Run(() =>
         {
             // 别的启动器 / 手动开的游戏 LaunchCore 看不到：按要覆盖的世界查占用（WorldInUse：Linux 扫 /proc）与时光机忙碌
-            PyDict plan = SaveBackups.PlanRestore(inst, backupName, ver, true);
+            PyDict plan = SaveBackups.PlanRestore(inst, backupName, ver, overwrite);
             string current = targetName == null ? Py.S(plan.Get("current_path"))
                 : System.IO.Path.Combine(Saves.BackupsDir(inst, ver), "..", "saves", targetName);
             if (Py.Truthy(plan.Get("current_exists")))
@@ -64,8 +64,8 @@ internal static class SavesRestore
                 string why = BlockedReason(current);
                 if (why.Length > 0) throw new InvalidOperationException(why);
             }
-            return targetName == null ? SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite: true)
-                : Saves.RestoreBackup(inst, backupName, ver, targetName, overwrite: true);
+            return targetName == null ? SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite)
+                : Saves.RestoreBackup(inst, backupName, ver, targetName, overwrite);
         });
         try
         {

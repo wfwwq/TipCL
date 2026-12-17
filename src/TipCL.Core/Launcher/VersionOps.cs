@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace TipCL.Core.Launcher;
 
-public static class VersionOps
+public static partial class VersionOps
 {
 	private static readonly Regex _ILLEGAL = new Regex("[\\\\/:*?\"<>|\\x00-\\x1f]");
 
@@ -103,21 +103,6 @@ public static class VersionOps
 			Utils.RemoveTree(text4);
 			throw;
 		}
-	}
-
-	public static string CopyVersion(Instance instance, object old_id, object new_id0)
-	{
-		ExternalInstances.RequireManaged(instance);
-		string text = SanitizeId(new_id0);
-		string src = _vdir(instance, old_id);
-		string text2 = PPath.Join(instance.VersionsDir(), text);
-		if (LocalFs.Exists(text2))
-		{
-			throw new VersionOpError(Py.Fmt("已存在版本 {0}", text));
-		}
-		LocalFs.CopyTree(src, text2);
-		_rewrite_ids(text2, Py.Str(old_id), text);
-		return text;
 	}
 
 	private static void _rewrite_ids(string dest, string old_id, string new_id)

@@ -1,0 +1,5 @@
+{
+  "capability": "service.saves.backup",
+  "compression": "optimal",
+  "rules": []
+}

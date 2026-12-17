@@ -1,0 +1,5 @@
+{
+  "capability": "service.instances.repair",
+  "client": "installer",
+  "maxCandidates": 0
+}

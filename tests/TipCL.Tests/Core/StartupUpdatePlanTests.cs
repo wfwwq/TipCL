@@ -5,6 +5,12 @@ using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 using Xunit;
+#if !WPF_CLIENT_TESTS
+using System.Linq;
+using System.Text.Json;
+using TipCL.ExtensionUi;
+using TipCL.Presentation;
+#endif
 
 namespace TipCL.Tests.Core;
 
@@ -38,6 +44,16 @@ public sealed class StartupUpdatePlanTests
         var hook = PluginHooks.OnError;
         var plugins = new PluginManager(null, null, new PluginDirs(root));
 #else
+        using var pages = new DesktopPageBundle(host);
+        void CheckNoticeReport(bool missing)
+        {
+            using var output = new StringWriter();
+            int code = BundleCommand.Execute(host, [BundleCommand.Flag, "doctor"], output, TextWriter.Null);
+            using var report = JsonDocument.Parse(output.ToString());
+            Assert.Equal(missing, report.RootElement.GetProperty("missing").EnumerateArray().Any(x => x.GetString() == Cap));
+            if (missing) Assert.Equal(1, code);
+        }
+        CheckNoticeReport(stock.Kind == "off");
         var home = Directory.CreateTempSubdirectory("tipcl-update-plan-");
         using var scope = CompositionHost.UseForTests(host);
         string root = home.FullName;
@@ -48,6 +64,9 @@ public sealed class StartupUpdatePlanTests
             ReviewedPlan.Install(plugins, host, Id, Cap, ReviewedPlan.Package(root, Id));
             var selected = StartupUpdatePlan.Current(host);
             Assert.Equal("rules", selected.Kind);
+#if !WPF_CLIENT_TESTS
+            CheckNoticeReport(false);
+#endif
             Assert.Null(selected.DelaySeconds(7));
             Assert.Equal(10, selected.DelaySeconds(8));
             Assert.Equal(5, selected.DelaySeconds(12));
@@ -57,6 +76,9 @@ public sealed class StartupUpdatePlanTests
             Assert.Equal("toast", selected.Notice(Minor));
             plugins.SetEnabled(Id, false);
             Assert.Contains(Cap, host.Pending);
+#if !WPF_CLIENT_TESTS
+            CheckNoticeReport(false);
+#endif
             Assert.Null(StartupUpdatePlan.Current(host).DelaySeconds(8));
             host.Select(Cap, null);
             Assert.Same(stock, StartupUpdatePlan.Current(host));
@@ -87,6 +109,24 @@ public sealed class StartupUpdatePlanTests
     }
 
 #if !WPF_CLIENT_TESTS
+    [Theory]
+    [InlineData("{\"auto_check_update\":false}", true)]
+    [InlineData("{\"auto_check_update\":true}", false)]
+    [InlineData("{\"auto_check_update\":\"false\"}", false)]
+    [InlineData("{", false)]
+    public void DoctorOnlyHonorsAnExplicitOptOutWithoutChangingSettings(string json, bool disabled)
+    {
+        var home = Directory.CreateTempSubdirectory("tipcl-notice-opt-out-");
+        try
+        {
+            var path = Path.Combine(home.FullName, "config.json");
+            File.WriteAllText(path, json);
+            Assert.Equal(disabled, BundleCommand.AutomaticUpdatesDisabled(path));
+            Assert.Equal(json, File.ReadAllText(path));
+        }
+        finally { home.Delete(true); }
+    }
+
     [Fact]
     public async Task RealStartupSequenceHonorsConsentAndDiscardsRevokedOrDisabledResults()
     {

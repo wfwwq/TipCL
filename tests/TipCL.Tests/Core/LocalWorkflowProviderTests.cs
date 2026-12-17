@@ -10,9 +10,11 @@ using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
+using TipCL.Core.Launcher.Rollback;
 using Xunit;
 #if !WPF_CLIENT_TESTS
 using Avalonia.Controls;
+using TipCL.Core.Launcher.Ai;
 using TipCL.App.Common;
 using TipCL.App.Pages.Library;
 using TipCL.Tests.App;
@@ -305,4 +307,695 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         Assert.Empty(groups.Children);
     });
 #endif
+
+    private const string Archive = "rule-safekeeping", BackupKey = "service.saves.backup", RestoreKey = "service.saves.restore";
+
+    private static async Task<PyDict> RestoreApi(Instance inst, string backup, bool overwrite)
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        return await Task.Run(() => Assert.IsType<PyDict>(api.restore_save_backup(inst.name, backup, "", overwrite)));
+#else
+        return Assert.IsType<PyDict>(await InProcessApi.Instance.CallAsync<PyDict>("restore_save_backup",
+            new { instance = inst.name, backup_name = backup, overwrite }));
+#endif
+    }
+
+    [Fact]
+    public async Task ReviewedArchiveRulesChangeZipEntriesAndRealRestoreWithoutGainingOverwrite()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_ARCHIVE_PAYLOAD") ?? "publisher";
+        Payload("save-backup", asset);
+        Payload("save-restore", asset);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(inst.path, "saves");
+        string data = Path.Combine(saves, "Sky", "level.dat");
+        Write(data, "first");
+        string region = new string('z', 131072);
+        Write(Path.Combine(saves, "Sky", "region", "r.0.0.mca"), region);
+        Write(Path.Combine(saves, "Sky", "region", "small.mca"), region.Substring(0, 8192));
+        static long Packed(PyDict info, string name)
+        {
+            using var archive = ZipFile.OpenRead(Py.S(info["path"]));
+            Assert.Equal(3, archive.Entries.Count);
+            return archive.GetEntry("Sky/region/" + name)!.CompressedLength;
+        }
+
+        using (var initial = new Session(_home))
+        {
+            var original = Saves.BackupSave(inst, "Sky");
+            Assert.True(Packed(original, "r.0.0.mca") < 4096);
+            initial.Install(Archive, BackupKey, RestoreKey);
+        }
+        using var session = new Session(_home);
+        Assert.Equal("community." + Archive, session.Host.Provider(BackupKey));
+        Assert.False(SaveBackups.AllowsOverwrite);
+        bool observed = false;
+        var backup = Saves.BackupSave(inst, "Sky", on_progress: (_, _, _) =>
+        {
+            observed = true;
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(BackupKey, null));
+        });
+        Assert.True(observed);
+        Assert.True(Packed(backup, "r.0.0.mca") >= region.Length);
+        Assert.True(Packed(backup, "small.mca") < 4096);
+        string name = Py.S(backup["name"]);
+        File.WriteAllText(data, "current");
+        string copy = Path.Combine(saves, "Sky-副本");
+        var args = PyDict.Of("instance", inst.name, "backup_name", name, "overwrite", false);
+#if WPF_CLIENT_TESTS
+        var targets = TipCL.Core.Launcher.Ai.Tools.AffectedPaths("restore_save_backup", args, inst.name);
+#else
+        var targets = TipCL.Core.Launcher.Ai.PerfSavesTools.AffectedPaths("restore_save_backup", args, inst.name);
+#endif
+        Assert.Equal(copy, Assert.Single(targets!));
+        Assert.False(Directory.Exists(copy));
+        Assert.Throws<SaveError>(() => SaveBackups.PlanRestore(inst, name, null, true));
+        await Assert.ThrowsAsync<SaveError>(() => RestoreApi(inst, name, true));
+        Assert.Equal("current", File.ReadAllText(data));
+        Assert.Equal(copy, (await RestoreApi(inst, name, false))["path"]);
+        Assert.Equal("first", File.ReadAllText(Path.Combine(copy, "level.dat")));
+        Assert.Equal(region, File.ReadAllText(Path.Combine(copy, "region", "r.0.0.mca")));
+        Assert.Equal("Sky-副本2", SaveBackups.PlanRestore(inst, name, null, false)["target"]);
+        Assert.Equal(2, Saves.ListBackups(inst, "Sky").Count);
+        session.Disable(Archive);
+        Assert.Contains(RestoreKey, session.Host.Pending);
+        Assert.Throws<SaveError>(() => Saves.RestoreBackup(inst, name, overwrite: true));
+        Assert.Equal("Sky-Recovery", SaveBackups.PlanRestore(inst, name, null, false)["target"]);
+        Assert.True(Packed(Saves.BackupSave(inst, "Sky"), "r.0.0.mca") < 4096);
+        session.Host.Select(RestoreKey, null);
+        Assert.Equal(asset == "publisher" ? "Sky-还原" : "Sky-Recovery", SaveBackups.PlanRestore(inst, name, null, false)["target"]);
+        Assert.Equal("current", File.ReadAllText(data));
+    }
+
+    [Fact]
+    public async Task OverwriteCreatesExactlyOneSafetyZipAfterValidationOrLeavesTheWorldUntouched()
+    {
+        using var session = new Session(_home);
+        session.Install(Archive, BackupKey, RestoreKey);
+        session.Host.Select(BackupKey, null);
+        session.Host.Select(RestoreKey, null);
+        string before = session.Host.ExportJson();
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string world = Path.Combine(inst.path, "saves", "Sky");
+        string data = Path.Combine(world, "level.dat");
+        Write(data, "previous");
+        var source = Saves.BackupSave(inst, "Sky");
+        string name = Py.S(source["name"]);
+        Write(data, "current");
+        Assert.Throws<OperationCanceledException>(() => SaveBackups.RestoreWithSafetyBackup(inst, name, null, true,
+            (_, _, _) =>
+            {
+                Assert.True(WorldLocks.IsBusy(world));
+                Assert.Throws<InvalidOperationException>(() => session.Host.Select(RestoreKey, "community." + Archive));
+                throw new OperationCanceledException();
+            }));
+        Assert.Equal(before, session.Host.ExportJson());
+        session.Host.Select(RestoreKey, "community." + Archive);
+        Assert.Equal("community." + Archive, session.Host.Provider(RestoreKey));
+        session.Host.Select(RestoreKey, null);
+        Assert.Equal("current", File.ReadAllText(data));
+        Assert.Single(Saves.ListBackups(inst));
+        Assert.True(SaveBackups.AllowsOverwrite);
+        Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst), "*.part"));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(world)!, ".restore-*"));
+        using (var bad = ZipFile.Open(Path.Combine(Saves.BackupsDir(inst), "bad.zip"), ZipArchiveMode.Create))
+        {
+            bad.CreateEntry("Sky/level.dat");
+            bad.CreateEntry("../outside");
+        }
+        Assert.Throws<InvalidDataException>(() => Saves.RestoreBackup(inst, "bad.zip", target_name: "Sky", overwrite: true));
+        Assert.Equal("current", File.ReadAllText(data));
+        Assert.Single(Saves.ListBackups(inst, "Sky"));
+        Assert.False(File.Exists(Path.Combine(inst.path, "outside")));
+        var result = await RestoreApi(inst, name, true);
+        Assert.Equal("previous", File.ReadAllText(data));
+        Assert.Equal(2, Saves.ListBackups(inst, "Sky").Count);
+        Assert.NotEqual(name, result["safety_backup"]);
+        using var safety = ZipFile.OpenRead(Py.S(result["safety_backup_path"]));
+        using var read = new StreamReader(safety.GetEntry("Sky/level.dat")!.Open());
+        Assert.Equal("current", read.ReadToEnd());
+        Assert.False(WorldLocks.IsBusy(world));
+    }
+
+    [Theory]
+    [InlineData("level.dat")]
+    [InlineData("region/late.mca")]
+    public void ArchiveChangesWhileWritingAbortTheSafetyZipBeforeReplacement(string changed)
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string world = Path.Combine(inst.path, "saves", "Sky");
+        string level = Path.Combine(world, "level.dat");
+        Write(level, "before");
+        var backup = Saves.BackupSave(inst, "Sky");
+        Write(level, "current");
+        string late = Path.Combine(world, changed);
+        Assert.Throws<IOException>(() => SaveBackups.RestoreWithSafetyBackup(inst, Py.S(backup["name"]), null, true,
+            (_, done, total) =>
+            {
+                if (done == total) Write(late, "still playing");
+            }));
+        Assert.Equal("still playing", File.ReadAllText(late));
+        Assert.Equal(changed == "level.dat" ? "still playing" : "current", File.ReadAllText(level));
+        Assert.Single(Saves.ListBackups(inst));
+        Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst), "*.part"));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(world)!, ".restore-*"));
+        Assert.False(WorldLocks.IsBusy(world));
+    }
+
+    [Fact]
+    public void ArchiveAmbiguityAndRealSessionLocksRejectRestoresWithoutCreatingASafetyZip()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string root = Path.Combine(inst.path, "saves");
+        string world = Path.Combine(root, "Sky");
+        string level = Path.Combine(world, "level.dat");
+        Write(level, "before");
+        var backup = Saves.BackupSave(inst, "Sky");
+        Write(level, "live");
+        using (var held = File.Open(Path.Combine(world, "session.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => Saves.BackupSave(inst, "Sky"));
+            Assert.Throws<IOException>(() => Saves.RestoreBackup(inst, backup["name"], overwrite: true));
+        }
+        using (var zip = ZipFile.Open(Path.Combine(Saves.BackupsDir(inst), "ambiguous.zip"), ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("One/level.dat");
+            zip.CreateEntry("Two/level.dat");
+        }
+        Assert.Throws<SaveError>(() => Saves.RestoreBackup(inst, "ambiguous.zip", target_name: "Sky", overwrite: true));
+        Assert.Single(Saves.ListBackups(inst, "Sky"));
+        Assert.Equal("live", File.ReadAllText(level));
+        Assert.Single(Directory.GetDirectories(root));
+        Assert.False(WorldLocks.IsBusy(world));
+    }
+
+    [Fact]
+    public void ReviewedAiRestoreRejectsRetargetingBeforeItWritesOrBacksUp()
+    {
+        using var session = new Session(_home);
+        session.Install(Archive, BackupKey, RestoreKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string world = Path.Combine(inst.path, "saves", "Sky");
+        Write(Path.Combine(world, "level.dat"), "before");
+        var source = Saves.BackupSave(inst, "Sky");
+        Write(Path.Combine(world, "level.dat"), "after");
+        const string tool = "restore_save_backup";
+        var args = PyDict.Of("instance", inst.name, "backup_name", source.Get("name"), "overwrite", false);
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        var preview = TipCL.Core.Launcher.Ai.Preview.ChangePreview(api, tool, args);
+        object Restore() => TipCL.Core.Launcher.Ai.ExtraTools.Run(api, tool, args);
+#else
+        var preview = TipCL.Core.Launcher.Ai.PerfSavesPreview.ChangePreview(tool, args, inst.name);
+        object Restore() => TipCL.Core.Launcher.Ai.PerfSavesTools.Restore(args, inst.name);
+#endif
+        Assert.NotNull(preview);
+        Assert.Contains(Py.ListOr(preview!.Get("lines")), line => Py.S(line).Contains("Sky-副本"));
+        Assert.DoesNotContain(_home, PyJson.Dumps(args));
+        Write(Path.Combine(world + "-副本", "marker"), "late");
+        Assert.Throws<SaveError>(() => Restore());
+        Assert.Equal("late", File.ReadAllText(Path.Combine(world + "-副本", "marker")));
+        Assert.False(Directory.Exists(world + "-副本2"));
+        Assert.Single(Saves.ListBackups(inst));
+        Assert.Equal("after", File.ReadAllText(Path.Combine(world, "level.dat")));
+        Directory.Move(world + "-副本", world + "-occupied");
+        Restore();
+        Assert.Equal("before", File.ReadAllText(Path.Combine(world + "-副本", "level.dat")));
+        Assert.Equal(2, Saves.ListBackups(inst, "Sky").Count);
+    }
+
+    [Fact]
+    public void LateCollisionAndInterruptedRecoveryNeverEraseAnOccupiedDestination()
+    {
+        using var session = new Session(_home);
+        session.Install(Archive, BackupKey, RestoreKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(inst.path, "saves");
+        string data = Path.Combine(saves, "Sky", "level.dat");
+        Write(data, "before");
+        string zip = Py.S(Saves.BackupSave(inst, "Sky")["name"]);
+        Write(data, "after");
+        string target = Path.Combine(saves, "Sky-副本");
+        Assert.Throws<IOException>(() => SaveBackups.RestoreWithSafetyBackup(inst, zip, null, false, (_, _, _) =>
+        {
+            Assert.True(WorldLocks.IsBusy(target));
+            Assert.True(WorldLocks.IsBusy(Path.GetDirectoryName(data)!));
+            Write(Path.Combine(target, "other.txt"), "late");
+        }));
+        Assert.Equal("late", File.ReadAllText(Path.Combine(target, "other.txt")));
+        Assert.Equal("after", File.ReadAllText(data));
+        Assert.False(Directory.Exists(target + "2"));
+        Assert.False(WorldLocks.IsBusy(target));
+        string journal = Path.Combine(saves, ".restore-interrupted");
+        Write(Path.Combine(journal, "p", "level.dat"), "recoverable");
+        Write(Path.Combine(journal, "u", "candidate"), "retain");
+        Write(Path.Combine(journal, "restore.json"), """{"target":"Sky-副本","started":42}""");
+        Assert.Equal(0, Saves.RecoverInterruptedRestores(saves));
+        Directory.Move(target, target + "-occupied");
+        using (new FileStream(WorldLocks.LockFilePath(target), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(0, Saves.RecoverInterruptedRestores(saves));
+        Assert.Equal(1, Saves.RecoverInterruptedRestores(saves));
+        Assert.Equal("recoverable", File.ReadAllText(Path.Combine(target, "level.dat")));
+        Assert.Equal("retain", File.ReadAllText(Path.Combine(journal, "u", "candidate")));
+    }
+
+    [Theory]
+    [InlineData("\"副本\"", "\"../other\"")]
+    [InlineData("\"copyOnly\": true", "\"overwrite\": true")]
+    [InlineData("\"minBytes\": 32768", "\"minBytes\": -1")]
+    [InlineData("\"store\"", "\"exclude\"")]
+    [InlineData("\"require\": \"world\"", "\"skipValidation\": true")]
+    public void ArchiveManifestCannotChoosePathsSkipContentOrGrantOverwrite(string original, string replacement)
+    {
+        string text = File.ReadAllText(Sample(Archive));
+        Assert.Contains(original, text);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(text.Replace(original, replacement)));
+    }
+
+    private const string Lifecycle = "rule-local-instance";
+    private const string CopyKey = "service.instances.copy", RepairKey = "service.instances.repair";
+    private const string Jar = "verified-local-client";
+
+    private static string VersionFixture(Instance inst)
+    {
+        string folder = Path.Combine(inst.VersionsDir(), "Original");
+        string client = Path.Combine(folder, "Original.jar");
+        Write(client, Jar);
+        Utils.WriteJson(Path.Combine(folder, "Original.json"), PyDict.Of(
+            "id", "Original", "type", "release", "libraries", new List<object>(),
+            "downloads", PyDict.Of("client", PyDict.Of("url", "offline:verified-client",
+                "sha1", Utils.Sha1File(client), "size", new FileInfo(client).Length))));
+        Write(Path.Combine(folder, "tipcl.json"), """{"hidden":true,"isolation":"all"}""");
+        Write(Path.Combine(folder, "logs", "latest.log"), "history");
+        Write(Path.Combine(folder, "screenshots", "play.png"), "image");
+        Write(Path.Combine(folder, "saves", "World", "level.dat"), "private world");
+        Write(Path.Combine(folder, "config", "logs", "settings.txt"), "keep");
+        return folder;
+    }
+
+    private static async Task<string> CopyApi(Instance inst, string id)
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        return await Task.Run(() => Assert.IsType<string>(api.copy_version(inst.name, "Original", id)));
+#else
+        return Assert.IsType<string>(await InProcessApi.Instance.CallAsync<string>("copy_version",
+            new { instance = inst.name, version = "Original", new_id = id }));
+#endif
+    }
+
+#if WPF_CLIENT_TESTS
+    private static Task RepairApi(Instance inst, string version) => AwaitTask(api => api.repair_version(inst.name, version));
+    private static async Task AwaitTask(Func<BackendApi, object> start)
+    {
+        var bus = new EventBus();
+        using var queue = bus.Subscribe();
+        try
+        {
+            string id = Assert.IsType<string>(start(new BackendApi(bus)));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await Task.Run(() =>
+            {
+                foreach (PyDict ev in queue.GetConsumingEnumerable(timeout.Token))
+                {
+                    if (ev.Get("event") is not "finished") continue;
+                    var data = Py.D(ev.Get("data"));
+                    if (Py.S(data.Get("task_id")) != id) continue;
+                    Assert.True(Py.Truthy(data.Get("success")), Py.S(data.Get("message")));
+                    return;
+                }
+                Assert.Fail("Backend task did not emit a completion.");
+            });
+        }
+        finally { bus.Unsubscribe(queue); }
+    }
+#else
+    private static Task RepairApi(Instance inst, string version)
+        => AwaitTask("repair_version", new { instance = inst.name, version });
+    private static async Task AwaitTask(string method, object args)
+    {
+        string id = Assert.IsType<string>(await InProcessApi.Instance.CallAsync<string>(method, args));
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (TaskStore.Get(id)?.Finished != true) await Task.Delay(10, timeout.Token);
+            var row = Assert.IsType<TaskRow>(TaskStore.Get(id));
+            Assert.True(row.Success, row.Status + " " + row.LogText);
+        }
+        finally { TaskStore.Remove(id); }
+    }
+#endif
+
+    [Fact]
+    public async Task ReviewedInstanceRulesChangeWhatIsCopiedAndRepairTheRealClientOffline()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_INSTANCE_PAYLOAD") ?? "publisher";
+        Payload("instance-copy", asset);
+        Payload("instance-repair", asset);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string original = VersionFixture(inst);
+        string clone = Path.Combine(inst.VersionsDir(), "Full");
+        using (var setup = new Session(_home))
+        {
+            if (asset == "publisher")
+            {
+                Assert.Equal("Full", await CopyApi(inst, "Full"));
+                Assert.Equal("history", File.ReadAllText(Path.Combine(clone, "logs", "latest.log")));
+                Assert.Equal("image", File.ReadAllText(Path.Combine(clone, "screenshots", "play.png")));
+                await RepairApi(inst, "Full");
+            }
+            else
+            {
+                await Assert.ThrowsAsync<VersionOpError>(() => CopyApi(inst, "Full"));
+                Assert.Throws<InstallError>(() => Repair.RepairVersion(new Installer(inst), "Original"));
+                Assert.False(Directory.Exists(clone));
+            }
+            setup.Install(Lifecycle, CopyKey, RepairKey);
+        }
+        using var session = new Session(_home);
+        Assert.Equal("community." + Lifecycle, session.Host.Provider(CopyKey));
+        Assert.Equal("community." + Lifecycle, session.Host.Provider(RepairKey));
+        Assert.Equal("Lite", await CopyApi(inst, "Lite"));
+        string lite = Path.Combine(inst.VersionsDir(), "Lite");
+        Assert.False(Directory.Exists(Path.Combine(lite, "logs")));
+        Assert.False(Directory.Exists(Path.Combine(lite, "screenshots")));
+        Assert.True(File.Exists(Path.Combine(original, "screenshots", "play.png")));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(lite, "config", "logs", "settings.txt")));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(lite, "saves", "World", "level.dat")));
+        Assert.Equal("Lite", Py.D(inst.VersionJson("Lite")).Get("id"));
+        Assert.False(VersionOps.IsHidden(inst, "Lite"));
+        Assert.True(VersionOps.IsHidden(inst, "Original"));
+        string client = Path.Combine(lite, "Lite.jar");
+        Assert.Equal(Jar, File.ReadAllText(client));
+        File.Delete(client);
+        await RepairApi(inst, "Lite");
+        Assert.Equal(Jar, File.ReadAllText(client));
+        Assert.Equal("Lite", inst.Meta().Get("mc_version"));
+        Assert.Empty(Directory.GetFiles(lite, "*.part"));
+        Assert.Equal(Jar, File.ReadAllText(Path.Combine(original, "Original.jar")));
+        session.Disable(Lifecycle);
+        Assert.Contains(CopyKey, session.Host.Pending);
+        Assert.Contains(RepairKey, session.Host.Pending);
+        Assert.Throws<VersionOpError>(() => VersionOps.CopyVersion(inst, "Original", "Unavailable"));
+        Assert.Throws<InstallError>(() => Repair.RepairVersion(new Installer(inst), "Lite"));
+        Assert.False(Directory.Exists(Path.Combine(inst.VersionsDir(), "Unavailable")));
+        session.Host.Select(CopyKey, null);
+        if (asset == "publisher") Assert.Equal("Reset", await CopyApi(inst, "Reset"));
+        else await Assert.ThrowsAsync<VersionOpError>(() => CopyApi(inst, "Reset"));
+    }
+
+    [Fact]
+    public void FailedCopiesNeverPublishPartialVersionsAndUncheckedSiblingsDoNotRepair()
+    {
+        using var session = new Session(_home);
+        session.Install(Lifecycle, CopyKey, RepairKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string original = VersionFixture(inst);
+        string target = Path.Combine(inst.VersionsDir(), "Broken");
+        Write(Path.Combine(original, "Broken.json"), "{}");
+        Assert.ThrowsAny<IOException>(() => VersionOps.CopyVersion(inst, "Original", "Broken"));
+        Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetDirectories(inst.VersionsDir(), ".copy-*"));
+        Assert.Throws<VersionOpError>(() => VersionOps.CopyVersion(inst, "../Original", "Broken"));
+        Assert.Throws<VersionOpError>(() => VersionOps.CopyVersion(inst, "Original", "Original"));
+        string jar = Path.Combine(original, "Original.jar");
+        File.Delete(jar);
+        string sibling = Path.Combine(inst.VersionsDir(), "Cache", "Cache.jar");
+        Write(sibling, new string('x', Jar.Length));
+        var repair = new Installer(inst, on_progress: (_, _, _) =>
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(RepairKey, null)));
+        Assert.Throws<InstallError>(() => Repair.RepairVersion(repair, "Original"));
+        Assert.False(File.Exists(jar));
+        Write(sibling, Jar);
+        int checks = 0;
+        Assert.Throws<TaskCancelled>(() => Repair.RepairVersion(new Installer(inst, cancel: () => ++checks == 3), "Original"));
+        Assert.False(File.Exists(jar));
+        Assert.Empty(Directory.GetFiles(original, "*.part"));
+        Write(jar, "old");
+        Assert.Throws<InstallError>(() => Repair.RepairVersion(repair, "Original"));
+        Assert.Equal("old", File.ReadAllText(jar));
+        Assert.True(File.Exists(Path.Combine(original, "Original.json")));
+        if (OperatingSystem.IsWindows()) return; // Creating an unprivileged symlink is optional on Windows.
+        string outside = Path.Combine(_home, "outside");
+        Write(Path.Combine(outside, "private"), "untouched");
+        Directory.CreateSymbolicLink(Path.Combine(original, "config", "unknown"), outside);
+        Assert.ThrowsAny<IOException>(() => VersionOps.CopyVersion(inst, "Original", "Escape"));
+        Assert.False(Directory.Exists(Path.Combine(inst.VersionsDir(), "Escape")));
+        Assert.Equal("untouched", File.ReadAllText(Path.Combine(outside, "private")));
+        Assert.Empty(Directory.GetDirectories(inst.VersionsDir(), ".copy-*"));
+    }
+
+    [Theory]
+    [InlineData("\"logs\"", "\"saves\"")]
+    [InlineData("\"screenshots\"", "\"../elsewhere\"")]
+    [InlineData("\"upgradeExtras\": [\"options\"]", "\"upgradeExtras\": [\"mods\"]")]
+    [InlineData("\"requireLocal\"", "\"skipValidation\"")]
+    [InlineData("\"maxCandidates\": 16", "\"maxCandidates\": 500")]
+    [InlineData("\"maxCandidates\": 16", "\"url\": \"file:///client.jar\"")]
+    public void CloneAndRepairRulesHaveNoPathNetworkOrValidationBypass(string original, string replacement)
+    {
+        string text = File.ReadAllText(Sample(Lifecycle));
+        Assert.Contains(original, text);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(text.Replace(original, replacement)));
+    }
+
+#if !WPF_CLIENT_TESTS
+    private sealed class NoNetwork : IUpgradeSource
+    {
+        public PyDict? Identify(string jarPath) => throw new InvalidOperationException();
+        public PyDict? FindVersion(PyDict ident, string mcVersion, string loader) => throw new InvalidOperationException();
+        public List<object> Alternatives(string name, string mcVersion, string loader, int limit) => throw new InvalidOperationException();
+        public void Download(PyDict version, string destPath) => throw new InvalidOperationException();
+    }
+
+    [Fact]
+    public void UpgradeCopiesTheReviewedSelectionToItsCheckpointOrRejectsAChangedPlan()
+    {
+        using var session = new Session(_home);
+        var inst = new Instance(Instances.RootName());
+        inst.Create();
+        Write(Path.Combine(inst.path, "config", "mod.cfg"), "preserved");
+        Write(Path.Combine(inst.path, "saves", "Sky", "level.dat"), "world");
+        Write(Path.Combine(inst.path, "shaderpacks", "light.zip"), "optional");
+        Write(Path.Combine(inst.path, "options.txt"), "settings");
+        Write(Path.Combine(inst.path, "servers.dat"), "private");
+        const string tool = "apply_instance_upgrade";
+        PyDict Args(string name) => PyDict.Of("instance", inst.name, "target_version", "1.21.4", "new_name", name);
+        int installs = 0;
+        PyDict Apply(PyDict args) => InstanceUpgrade.Apply(inst, args, (mc, _, name) =>
+        {
+            installs++;
+            Assert.Equal(args.Get("new_name"), name);
+            Assert.True(File.Exists(Path.Combine(Instances.GetInstancePath(name), "saves", "Sky", "level.dat")));
+            return PyDict.Of("ok", true, "version", mc);
+        }, source: new NoNetwork());
+        var stale = Args("Stale");
+        var defaults = Preview.Flatten(NewFeatureEffects.Preview(tool, stale, inst.name));
+        Assert.Contains(defaults, line => line.Contains("shaderpacks") && line.Contains("servers.dat"));
+        session.Install(Lifecycle, CopyKey, RepairKey);
+        Assert.Throws<InstanceError>(() => Apply(stale));
+        Assert.False(Directory.Exists(Instances.GetInstancePath("Stale")));
+        var changed = Args("Reviewed");
+        NewFeatureEffects.Preview(tool, changed, inst.name);
+        changed["_new_name"] = "Redirected";
+        Assert.Throws<InstanceError>(() => Apply(changed));
+        Assert.False(Directory.Exists(Instances.GetInstancePath("Redirected")));
+        var conflict = Args("Conflict");
+        NewFeatureEffects.Preview(tool, conflict, inst.name);
+        string occupied = Assert.Single(NewFeatureEffects.AffectedPaths(tool, conflict, inst.name));
+        Write(Path.Combine(occupied, "marker"), "late");
+        Assert.Throws<InstanceError>(() => Apply(conflict));
+        Assert.Equal("late", File.ReadAllText(Path.Combine(occupied, "marker")));
+        Assert.False(Directory.Exists(occupied + "-2"));
+        Assert.Equal(0, installs);
+        var selected = Args("Selected");
+        var preview = Preview.Flatten(NewFeatureEffects.Preview(tool, selected, inst.name));
+        Assert.Contains(preview, line => line.Contains("options.txt"));
+        Assert.DoesNotContain(preview, line => line.Contains("shaderpacks") || line.Contains("servers.dat"));
+        string target = Assert.Single(NewFeatureEffects.AffectedPaths(tool, selected, inst.name));
+        var result = Apply(selected);
+        Assert.True(Py.Truthy(result.Get("ok")), PyJson.Dumps(result));
+        Assert.Equal("Selected", result.Get("target_instance"));
+        Assert.Equal(1, installs);
+        Assert.Equal("preserved", File.ReadAllText(Path.Combine(target, "config", "mod.cfg")));
+        Assert.Equal("settings", File.ReadAllText(Path.Combine(target, "options.txt")));
+        Assert.False(File.Exists(Path.Combine(target, "servers.dat")));
+        Assert.False(File.Exists(Path.Combine(target, "shaderpacks", "light.zip")));
+        Assert.Equal("private", File.ReadAllText(Path.Combine(inst.path, "servers.dat")));
+        Assert.Empty(Directory.GetDirectories(inst.path, ".clone-*"));
+    }
+#endif
+
+    private const string ImportPackage = "rule-world-import", ImportKey = "service.saves.import";
+
+    private string WorldZip(string prefix, string? extra = null, bool link = false)
+    {
+        string path = Path.Combine(_home, Guid.NewGuid().ToString("N") + ".zip");
+        using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Add(string name, string text, bool symlink = false)
+        {
+            var entry = archive.CreateEntry(name);
+            if (symlink) entry.ExternalAttributes = 0xA1FF << 16;
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(text);
+        }
+        Add(prefix + "level.dat", "new");
+        Add(prefix + "region/new.mca", "new region");
+        Add(prefix + "session.lock", "transient");
+        Add(prefix + "tipcl/tm.busy", "busy");
+        Add(prefix + "tipcl/world-id", "cb2c0260-c945-49ec-ba5d-640390e8998a");
+        Add("readme.txt", "not in world");
+        if (extra != null) Add(extra, "outside", link);
+        return path;
+    }
+
+    [Fact]
+    public async Task ReviewedWorldRulesChangeManualAndCatalogDecisionsAtTheSelectedVersion()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_WORLD_PAYLOAD") ?? "publisher";
+        Payload("world-import", asset);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string root = Path.Combine(version, "saves");
+        string original = Path.Combine(root, "Visible");
+        string old = Path.Combine(original, "level.dat");
+        Write(old, "original");
+        Write(Path.Combine(original, "region", "old.mca"), "old region");
+        string shared = Path.Combine(inst.path, "saves");
+        string sharedWorld = Path.Combine(shared, "Visible", "level.dat");
+        Write(sharedWorld, "shared");
+        string chosen = WorldZip("Visible/");
+        string nested = WorldZip("outer/Nested/");
+        string region = Path.Combine(_home, "OnlyRegion");
+        Write(Path.Combine(region, "region", "map.mca"), "region");
+        using (var initial = new Session(_home))
+        {
+            if (asset == "publisher")
+            {
+                Assert.Equal("Nested", Path.GetFileName(SaveManager.Import(nested, root)));
+                Assert.Equal("OnlyRegion", Path.GetFileName(SaveManager.Import(region, root)));
+            }
+            else
+            {
+                Assert.Throws<WorldError>(() => SaveManager.Import(nested, root));
+                Assert.Throws<WorldError>(() => Worlds.InstallWorld(new DownloadManager(1L), PyDict.Of("path", chosen), inst));
+            }
+            initial.Install(ImportPackage, ImportKey);
+        }
+
+        using var session = new Session(_home);
+        Assert.Equal("community." + ImportPackage, session.Host.Provider(ImportKey));
+        Assert.Throws<InvalidDataException>(() => SaveManager.Import(nested, root));
+        Assert.Throws<InvalidDataException>(() => SaveManager.Import(region, root));
+        Assert.Throws<IOException>(() => SaveManager.Import(chosen, root));
+#if WPF_CLIENT_TESTS
+        await AwaitTask(api => api.install_world("Visible", inst.name, PyDict.Of("version", "Original", "path", chosen)));
+#else
+        await AwaitTask("install_world", new { name = "Visible", instance = inst.name, extra = new { version = "Original", path = chosen } });
+#endif
+        string copy = Path.Combine(root, "Visible (2)");
+        Assert.Equal("new", File.ReadAllText(Path.Combine(copy, "level.dat")));
+        Assert.Equal("new region", File.ReadAllText(Path.Combine(copy, "region", "new.mca")));
+        Assert.False(File.Exists(Path.Combine(copy, "session.lock")));
+        Assert.False(File.Exists(Path.Combine(copy, "tipcl", "tm.busy")));
+        Assert.False(File.Exists(Path.Combine(copy, "readme.txt")));
+        string? identity = TipCL.Core.Launcher.Rollback.Companion.WorldId.TryRead(copy);
+        Assert.NotNull(identity);
+        Assert.NotEqual("cb2c0260-c945-49ec-ba5d-640390e8998a", identity);
+        Assert.Equal("original", File.ReadAllText(old));
+        Assert.Equal("shared", File.ReadAllText(sharedWorld));
+        Assert.Empty(Directory.GetDirectories(root, "Visible.bak-*"));
+
+        var options = PyDict.Of("path", chosen, "version", "Original");
+        var selected = new Worlds.Selection(inst, options, "");
+        options["path"] = nested;
+        var installed = Worlds.InstallWorld(new DownloadManager(1L), selected);
+        Assert.Equal("Visible (2)", Assert.Single(Py.ListOr(installed["files"])));
+        Assert.True(File.Exists(Path.Combine(shared, "Visible (2)", "level.dat")));
+        session.Disable(ImportPackage);
+        Assert.Contains(ImportKey, session.Host.Pending);
+        Assert.Throws<WorldError>(() => SaveManager.Import(chosen, root));
+        session.Host.Select(ImportKey, null);
+        Assert.Throws<WorldError>(() => Worlds.InstallWorld(new DownloadManager(1L), selected));
+        if (asset == "publisher")
+        {
+            Worlds.InstallWorld(new DownloadManager(1L), PyDict.Of("path", chosen, "version", "Original"), inst);
+            string backup = Assert.Single(Directory.GetDirectories(root, "Visible.bak-*"));
+            Assert.Equal("original", File.ReadAllText(Path.Combine(backup, "level.dat")));
+            Assert.Equal("new", File.ReadAllText(old));
+            Assert.False(File.Exists(Path.Combine(original, "region", "old.mca")));
+            Assert.Equal("Visible (3)", Path.GetFileName(SaveManager.Import(chosen, root)));
+        }
+        else Assert.Throws<WorldError>(() => SaveManager.Import(chosen, root));
+    }
+
+    [Fact]
+    public void CancelledLockedAndLateConflictsNeverReplaceAnUnreviewedWorld()
+    {
+        using var session = new Session(_home);
+        session.Install(ImportPackage, ImportKey);
+        session.Host.Select(ImportKey, null);
+        string before = session.Host.ExportJson();
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(inst.path, "saves");
+        string live = Path.Combine(saves, "Live");
+        string previous = Path.Combine(live, "level.dat");
+        Write(previous, "safe");
+        var extra = PyDict.Of("path", WorldZip("Live/"));
+        bool cancelled = false;
+        var dm = new DownloadManager(1L, cancel: () => cancelled);
+        Assert.Throws<TaskCancelled>(() => Worlds.InstallWorld(dm, extra, inst, (_, _, _) =>
+        {
+            Assert.True(WorldLocks.IsBusy(live));
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(ImportKey, "community." + ImportPackage));
+            cancelled = true;
+        }));
+        Assert.Equal(before, session.Host.ExportJson());
+        session.Host.Select(ImportKey, "community." + ImportPackage);
+        Assert.Equal("community." + ImportPackage, session.Host.Provider(ImportKey));
+        session.Host.Select(ImportKey, null);
+        using (var occupied = File.Open(Path.Combine(live, "session.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            Assert.Throws<IOException>(() => Worlds.InstallWorld(new DownloadManager(1L), extra, inst));
+        Assert.Equal("safe", File.ReadAllText(previous));
+        Assert.Empty(Directory.GetDirectories(saves, "Live.bak-*"));
+        string late = Path.Combine(saves, "Late", "level.dat");
+        Assert.Throws<IOException>(() => SaveManager.Import(WorldZip("Late/"), saves, (_, _, _) => Write(late, "occupied")));
+        Assert.Equal("occupied", File.ReadAllText(late));
+        Assert.Empty(Directory.GetDirectories(saves, ".tipcl-import-*"));
+    }
+
+    [Theory]
+    [InlineData("../escape", false)]
+    [InlineData("Elsewhere/level.dat", false)]
+    [InlineData("Visible/db/CURRENT", false)]
+    [InlineData("Visible/region/new.MCA", false)]
+    [InlineData("Visible/link", true)]
+    public void WorldImportsValidateEveryMemberBeforeTouchingExistingSaves(string invalid, bool symlink)
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string root = Path.Combine(inst.path, "saves");
+        string before = Path.Combine(root, "Visible", "level.dat");
+        Write(before, "keep");
+        string zip = WorldZip("Visible/", invalid, symlink);
+        Assert.Throws<InvalidDataException>(() => SaveManager.Import(zip, root));
+        Assert.Throws<WorldError>(() => Worlds.InstallWorld(new DownloadManager(1L), PyDict.Of("path", zip), inst));
+        Assert.Equal("keep", File.ReadAllText(before));
+        Assert.Single(Directory.GetDirectories(root));
+        Assert.False(File.Exists(Path.Combine(inst.path, "escape")));
+    }
+
+    [Theory]
+    [InlineData("\"number\"", "\"protect\"")]
+    [InlineData("\"maxDepth\": 1", "\"maxDepth\": 65")]
+    [InlineData("\"directory\": \"level\"", "\"target\": \"../other\"")]
+    public void WorldRulesCannotNameFilesOrAuthorizeReplacement(string original, string replacement)
+    {
+        string manifest = File.ReadAllText(Sample(ImportPackage));
+        Assert.Contains(original, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(original, replacement)));
+    }
 }

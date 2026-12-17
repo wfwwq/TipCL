@@ -186,7 +186,7 @@ public sealed partial class ToolRunner
         string[] titles =
         {
             I18nCore.Tr("核对每个模组在 {mc} 上有没有对应版本").Replace("{mc}", target),
-            inPlace ? I18nCore.Tr("原地升级「{instance}」(已做检查点)").Replace("{instance}", inst.name) : I18nCore.Tr("复制为新实例(config / 存档 / 资源包 / 光影)"),
+            inPlace ? I18nCore.Tr("原地升级「{instance}」(已做检查点)").Replace("{instance}", inst.name) : I18nCore.Tr("复制：") + string.Join(" / ", InstanceUpgrade.CopySelection(inst, args)),
             I18nCore.Tr("安装 Minecraft {mc} 与加载器").Replace("{mc}", target),
             I18nCore.Tr("下载升级后的模组,跳过目标版本没有的"),
         };

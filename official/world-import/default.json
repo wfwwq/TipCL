@@ -1,0 +1,7 @@
+{
+  "capability": "service.saves.import",
+  "directory": "recognized",
+  "maxDepth": 64,
+  "manualConflict": "number",
+  "catalogConflict": "protect"
+}

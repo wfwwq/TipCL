@@ -44,6 +44,11 @@ public sealed class DefaultServiceBundle : IDisposable
             Offer(BusinessServices.Instances, "tipcl.instances.sorted", InstanceIndex.Sorted);
             Bind(BusinessServices.Saves, "tipcl.saves", SaveIndex.Standard);
             Offer(BusinessServices.Saves, "tipcl.saves.latest", SaveIndex.Latest);
+            Bind(BackupPlan.Capability, "tipcl.saves.backup", BackupPlan.Default);
+            Bind(RestorePlan.Capability, "tipcl.saves.restore", RestorePlan.Default);
+            Bind(InstanceCopyPlan.Capability, "tipcl.instances.copy", InstanceCopyPlan.Default);
+            Bind(InstanceRepairPlan.Capability, "tipcl.instances.repair", InstanceRepairPlan.Default);
+            Bind(WorldImportPlan.Capability, "tipcl.saves.import", WorldImportPlan.Default);
             Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
             Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);

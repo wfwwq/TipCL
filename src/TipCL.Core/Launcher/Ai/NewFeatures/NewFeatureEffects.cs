@@ -192,7 +192,7 @@ public static class NewFeatureEffects
                 {
                     lines.Add(Tr("新建实例「{new}」，原实例「{instance}」与存档不动",
                         ("new", InstanceUpgrade.NewInstanceName(args, instName)), ("instance", instName)));
-                    lines.Add(Tr("复制：") + string.Join(" ", InstanceUpgrade.CARRY_OVER));
+                    lines.Add(Tr("复制：") + string.Join(" ", InstanceUpgrade.CopySelection(new Instance(instName), args, review: true)));
                 }
                 lines.Add(Tr("安装 Minecraft {mc} + {loader}", ("mc", mc), ("loader", InstanceUpgrade.LoaderLabel(toLoader))));
                 PyDict? plan = InstanceUpgrade.CachedPlan(instName, mc, toLoader);

@@ -123,14 +123,17 @@ public static class SavesDialog
 				{
 					PageBase.Run(async delegate
 					{
-						if (await Dlg.Confirm(I18n.L("还原备份"), I18n.L("用「{0}」覆盖现有存档？", bn), I18n.L("还原")))
+						bool replace = TipCL.Core.Launcher.SaveBackups.AllowsOverwrite;
+						string prompt = replace ? I18n.L("用「{0}」覆盖现有存档？覆盖前会自动备份。", bn)
+							: I18n.L("将「{0}」还原为副本？不会覆盖现有存档。", bn);
+						if (await Dlg.Confirm(I18n.L("还原备份"), prompt, I18n.L("还原")))
 						{
 							await api.CallAsync("restore_save_backup", new
 							{
 								instance = instance,
 								backup_name = bn,
 								version = version,
-								overwrite = true
+								overwrite = replace
 							});
 							AppServices.Toast(I18n.L("已还原"), bn, ToastKind.Success);
 							await Reload();

@@ -1,0 +1,26 @@
+{
+  "id": "rule-safekeeping",
+  "name": "快速备份与只读回滚",
+  "version": "1.0.0",
+  "description": "大区域块与媒体直接存入 ZIP，其他文件优先快速压缩。仅允许将可识别的世界恢复为副本，不覆盖原存档。",
+  "runtime": "declarative",
+  "permissions": ["service.saves.backup", "service.saves.restore"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves.backup",
+        "compression": "fast",
+        "rules": [
+          { "kind": "region", "minBytes": 32768, "compression": "store" },
+          { "kind": "media", "minBytes": 0, "compression": "store" }
+        ]
+      },
+      {
+        "capability": "service.saves.restore",
+        "copySuffix": "副本",
+        "require": "world",
+        "copyOnly": true
+      }
+    ]
+  }
+}
