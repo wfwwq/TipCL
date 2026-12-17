@@ -41,6 +41,7 @@ windos/src/TipCL/Resources/plugin-host/**/*.d.ts text eol=lf
 #  .gz 不会被反解成文本,那会直接把内嵌资源弄坏。)
 windos/src/TipCL/Resources/**/*.gz  binary
 
-# Verified desktop composition and removable, data-only settings-search payload.
+# Verified desktop composition and removable, data-only service plans.
 bundles/desktop/*.json text eol=lf
 official/settings-search/default.json text eol=lf
+official/update-notice/default.json text eol=lf

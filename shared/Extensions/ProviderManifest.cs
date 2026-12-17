@@ -15,12 +15,13 @@ public static partial class ProviderManifest
     private static readonly string[] Routes =
         { "launch", "library", "instance", "download", "ai", "multiplayer", "tasks" };
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
-        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news", SettingsSearchPlan.Capability }).ToArray());
+        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news", StartupUpdatePlan.Capability, SettingsSearchPlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
     {
         "service.download.search" => I18nCore.Tr("提供内置搜索来源选项，不接收你的搜索词。"),
+        StartupUpdatePlan.Capability => I18nCore.Tr("提供启动检查时间和版本提醒规则，不能下载、安装或绕过确认。"),
         SettingsSearchPlan.Capability => I18nCore.Tr("提供设置搜索别名、排序和定位规则，不读取你的输入或设置值。"),
         "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
@@ -194,7 +195,12 @@ public static partial class ProviderManifest
             if (!IsCapability(key) || !grants.Contains(key) || !seen.Add(key))
                 throw Error("unknown, ungranted or duplicate capability");
             var def = new Definition { Capability = key, Requires = Requirements(spec, key) };
-            if (key == SettingsSearchPlan.Capability)
+            if (key == StartupUpdatePlan.Capability)
+            {
+                if (!inert) throw Error("startup update notices require a data-only package");
+                def.Value = UpdateRules(spec, "rules");
+            }
+            else if (key == SettingsSearchPlan.Capability)
             {
                 if (!inert) throw Error("settings search requires a data-only package");
                 def.Value = SettingsRules(spec, "rules");

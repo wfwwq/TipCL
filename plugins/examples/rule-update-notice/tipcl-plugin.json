@@ -1,0 +1,23 @@
+{
+  "id": "rule-update-notice",
+  "name": "Quiet hours and release summaries",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.update.notice"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.update.notice",
+        "schedule": [
+          { "from": 8, "until": 12, "delaySeconds": 10 },
+          { "from": 12, "until": 22, "delaySeconds": 5 }
+        ],
+        "rules": [
+          { "when": "preview", "show": "skip" },
+          { "when": "major", "show": "confirm" },
+          { "when": "any", "show": "toast" }
+        ]
+      }
+    ]
+  }
+}

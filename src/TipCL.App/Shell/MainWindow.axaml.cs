@@ -10,6 +10,7 @@ using TipCL.App.Pages;
 using TipCL.App.Pages.Launch;
 using TipCL.App.Pages.Download;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Shell;
 
@@ -280,30 +281,33 @@ public partial class MainWindow : Window
 
     // ───────── 启动器自更新(R22,照 Windows MainWindow.AutoCheckUpdateAsync / OfferRestartForUpdateAsync) ─────────
 
+    internal Task InitialProviders { get; set; } = Task.CompletedTask;
     private static bool _autoUpdateChecked;
 
-    /// <summary>启动后按「自动检查更新」设置**静默**检查一次,有新版才问一句(照参考版:等待 3 秒再查)。</summary>
+    /// <summary>启动后由已选规则安排提醒，更新源和下载确认始终由启动器管理。</summary>
     private async Task AutoCheckUpdateAsync()
     {
         if (_autoUpdateChecked) return;
         _autoUpdateChecked = true;
         try
         {
-            if (!TipCL.Core.Py.Truthy(TipCL.Core.Launcher.Config.CONFIG.Get("auto_check_update", true))) return;
-            await Task.Delay(3000);
-            TipCL.Core.PyDict? info = await TipCL.App.Common.InProcessApi.Instance.TryCallAsync<TipCL.Core.PyDict>("check_update");
-            if (info == null || !TipCL.Core.Py.Truthy(info["has_update"]))
-            {
-                // 静默检查不打扰用户,但"被拒绝"要留痕:ok=false 说明清单有问题(比如 sha256 不合法),
-                // 这条最容易在发版流程出错时被忽略,所以记一条 WARN 而不是彻底无声。
-                if (info != null && !TipCL.Core.Py.Truthy(info["ok"]))
-                    TipCL.App.Common.AppLog.Warn("自动检查更新: " + TipCL.Core.Py.S(info["message"]));
-                return;
-            }
-            string body = ("TipCL " + TipCL.Core.Py.S(info["latest"]) + " 已发布。\n" + TipCL.Core.Py.S(info["notes"])).Trim();
-            if (await TipCL.App.Common.Dlg.Confirm(I18nCore.Tr("发现新版本"), body + "\n\n现在下载更新?下载完会提示你重启。", I18nCore.Tr("下载更新"), I18nCore.Tr("以后再说")))
-                await TipCL.App.Common.SelfUpdate.StartAsync(TipCL.App.Common.InProcessApi.Instance,
-                    (t, b, k) => TipCL.App.Common.ToastHost.Show(t, b, k));
+            await StartupUpdatePlan.RunAsync(CompositionHost.Current, InitialProviders,
+                () => !_closed && TipCL.Core.Py.Truthy(Config.CONFIG.Get("auto_check_update", true)),
+                async () =>
+                {
+                    var info = await TipCL.App.Common.InProcessApi.Instance.TryCallAsync<TipCL.Core.PyDict>("check_update");
+                    if (info != null && TipCL.Core.Py.Truthy(info["has_update"]))
+                        return (TipCL.Core.Py.S(info["latest"]), TipCL.Core.Py.S(info["notes"]));
+                    if (info != null && !TipCL.Core.Py.Truthy(info["ok"]))
+                        TipCL.App.Common.AppLog.Warn("自动检查更新: " + TipCL.Core.Py.S(info["message"]));
+                    return ("", "");
+                },
+                version => TipCL.App.Common.ToastHost.Show(I18nCore.Tr("发现新版本"), "TipCL " + version),
+                (version, notes) => TipCL.App.Common.Dlg.Confirm(I18nCore.Tr("发现新版本"),
+                    ("TipCL " + version + " 已发布。\n" + notes).Trim() + "\n\n现在下载更新?下载完会提示你重启。",
+                    I18nCore.Tr("下载更新"), I18nCore.Tr("以后再说")),
+                () => TipCL.App.Common.SelfUpdate.StartAsync(TipCL.App.Common.InProcessApi.Instance,
+                    (t, b, k) => TipCL.App.Common.ToastHost.Show(t, b, k)));
         }
         catch (Exception ex)
         {

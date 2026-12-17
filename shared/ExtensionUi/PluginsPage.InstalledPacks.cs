@@ -207,6 +207,7 @@ public sealed partial class PluginsPage
         "slot.launch.news" => Tr("启动页资讯"),
         "slot.download.sources" => Tr("下载页来源"),
         "service.download.search" => Tr("自动搜索来源"),
+        "service.update.notice" => Tr("启动更新提醒"),
         "service.settings.search" => Tr("搜索设置"),
         "service.news" => Tr("新闻加载方式"),
         "page.launch" => Tr("启动页"),

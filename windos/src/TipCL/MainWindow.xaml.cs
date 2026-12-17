@@ -24,6 +24,7 @@ using TipCL.Pages.Layout;
 using TipCL.Services;
 
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 
 namespace TipCL;
 
@@ -647,7 +648,7 @@ public partial class MainWindow : Window
 
 	private static bool _autoUpdateChecked;
 
-	/// <summary>启动后按「自动检查更新」设置静默检查一次，有新版就问一句。</summary>
+	/// <summary>启动后由已选规则安排提醒，更新源和下载确认始终由启动器管理。</summary>
 	private async Task AutoCheckUpdateAsync()
 	{
 		if (_autoUpdateChecked)
@@ -657,21 +658,20 @@ public partial class MainWindow : Window
 		_autoUpdateChecked = true;
 		try
 		{
-			if (!TipCL.Core.Py.Truthy(TipCL.Core.Launcher.Config.CONFIG.Get("auto_check_update", true)))
-			{
-				return;
-			}
-			await Task.Delay(3000);
-			UpdateInfo info = await AppServices.Client.TryCallAsync<UpdateInfo>("check_update");
-			if (info == null || !info.HasUpdate)
-			{
-				return;
-			}
-			string body = (I18n.L("TipCL {0} 已发布。", info.Version) + "\n" + info.Notes).Trim();
-			if (await Dlg.Confirm(I18n.L("发现新版本"), body + I18n.L("\n\n现在下载更新？下载完会提示你重启。"), I18n.L("下载更新"), I18n.L("以后再说")))
-			{
-				await AppServices.Client.StartTaskAsync("start_self_update");
-			}
+			var client = AppServices.Client;
+			await StartupUpdatePlan.RunAsync(CompositionHost.Current, PluginManager.Instance?.InitialProviders ?? Task.CompletedTask,
+				() => IsLoaded && ReferenceEquals(client, AppServices.Client)
+					&& TipCL.Core.Py.Truthy(TipCL.Core.Launcher.Config.CONFIG.Get("auto_check_update", true)),
+				async () =>
+				{
+					var info = await client.TryCallAsync<UpdateInfo>("check_update");
+					return info?.HasUpdate == true ? (info.Version, info.Notes) : ("", "");
+				},
+				version => Toast(I18n.L("发现新版本"), "TipCL " + version),
+				(version, notes) => Dlg.Confirm(I18n.L("发现新版本"),
+					(I18n.L("TipCL {0} 已发布。", version) + "\n" + notes).Trim() + I18n.L("\n\n现在下载更新？下载完会提示你重启。"),
+					I18n.L("下载更新"), I18n.L("以后再说")),
+				() => client.StartTaskAsync("start_self_update"));
 		}
 		catch (Exception)
 		{

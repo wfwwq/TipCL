@@ -25,6 +25,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../../tests/TipCL.Tests/Core/ReviewedPlan.cs" Link="ReviewedPlan.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/StartupUpdatePlanTests.cs" Link="StartupUpdatePlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderInventoryTests.cs" Link="LoaderInventoryTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />

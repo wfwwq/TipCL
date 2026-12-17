@@ -26,6 +26,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search", DownloadSearchPolicy.Standard);
             Offer<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search.modrinth",
                 new DownloadSearchPolicy(DownloadSourceChoice.Modrinth));
+            Bind(StartupUpdatePlan.Capability, "tipcl.update.notice", StartupUpdatePlan.Default);
             Bind(SettingsSearchPlan.Capability, "tipcl.settings.search", SettingsSearchPlan.Default);
             Bind<INewsPolicy>(BusinessServices.News, "tipcl.news", NewsPolicy.Standard);
             Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));

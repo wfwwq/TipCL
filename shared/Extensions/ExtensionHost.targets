@@ -11,6 +11,9 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.App'">
     <Compile Include="$(MSBuildThisFileDirectory)*.cs;$(MSBuildThisFileDirectory)../PlayerExtensions/*.cs;$(MSBuildThisFileDirectory)../AdvancedExtensions/*.cs"
              Link="Plugins/Extensions/%(Filename)%(Extension)" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/update-notice/default.json"
+             Link="official-runtime/update-notice.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/settings-search/default.json"
              Link="official-runtime/settings-search.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

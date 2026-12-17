@@ -71,6 +71,9 @@ public sealed class UiContribution
 /// </summary>
 public sealed partial class PluginManager
 {
+	private readonly TaskCompletionSource<bool> _initialProviders = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	internal Task InitialProviders => _initialProviders.Task;
+
 	public static PluginManager Instance { get; private set; }
 
 	/// <summary>TipCL 版本（engines.tipcl 比较、TIPCL_VERSION）。</summary>
@@ -185,6 +188,7 @@ public sealed partial class PluginManager
 				{
 					m.LogHost("扩展系统启动失败：" + ex);
 				}
+				finally { m._initialProviders.TrySetResult(true); }
 			})
 			{
 				IsBackground = true,

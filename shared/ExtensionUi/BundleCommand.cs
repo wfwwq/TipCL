@@ -88,6 +88,7 @@ internal static class BundleCommand
             runtime = new
             {
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
+                updateNotice = StartupUpdatePlan.Current(host).Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),

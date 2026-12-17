@@ -7,8 +7,8 @@
     "linux"
   ],
   "profiles": {
-    "default": "38db770b00882ac78a1161c8e075439d5344cc952f5fbc3e34fb359856b381ea",
-    "minimal": "55190d8961e1cd1368672b14e203b14a29a79458e05bf20696a6738b1baa1971",
-    "replacement": "8f780764795fb4c9e5631657ace5e98ded692df566b0b95b4b7e73c4123f0c4d"
+    "default": "e05a2ccaded2b59b35cdf2db38ca1ace234c24ded888b5310367c965ec96277d",
+    "minimal": "66fc326518518d35cd93db912b91fbc1108cfa96dfa7bfa90547294f3cab2630",
+    "replacement": "f6e97c70817b9b9b26bceffca0d7d81478630d2e97b729cea581916fc24d4568"
   }
 }

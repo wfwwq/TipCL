@@ -11,6 +11,8 @@ using Avalonia.VisualTree;
 using TipCL.App.Common;
 using TipCL.App.Pages.Settings;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
+using TipCL.Tests.Core;
 using Xunit;
 using Ui = TipCL.App.Ui.Ui;
 
@@ -213,6 +215,125 @@ public sealed class SettingsSearchTests
             ThemeService.Apply(accent, background);
             SynchronizationContext.SetSynchronizationContext(previous);
             Directory.Delete(home, true);
+        }
+    });
+
+    [Fact]
+    public void SettingsProviderSwitchInvalidatesOldClickAndQueuedFocusAndPreservesDraft() => TestApp.Run(() =>
+    {
+        using var packs = ExtensionScope.Use();
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
+        string original = Utils.ROOT, language = I18nCore.CurrentLang;
+        bool dark = Ui.IsDark;
+        string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+        var home = Directory.CreateTempSubdirectory("tipcl-search-switch-");
+        var window = new Window { Width = 980, Height = 560 };
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            var host = new CompositionHost(Path.Combine(home.FullName, "composition.json"));
+            using var scope = CompositionHost.UseForTests(host);
+            using var services = new DefaultServiceBundle(host);
+            using var plugins = new PluginHost(new PluginDirs(home.FullName));
+            var page = new SettingsPage();
+            T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var search = Field<TextBox>("_settingsSearch");
+            var rows = Field<List<Button>>("_resultButtons");
+            var mem = Field<Slider>("_mem");
+            var cfKey = Field<TextBox>("_cfKey");
+            window.Content = page;
+            window.Show();
+            Until(() => page.IsEnabled && Field<bool>("_loaded"));
+            Tick();
+            string? Snapshot() => File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null;
+            var before = Snapshot();
+            double memoryBefore = mem.Value;
+            cfKey.Text = "leave this draft alone";
+            void Query(string text) { search.Focus(); search.Text = text; Tick(); }
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            bool stock = SettingsSearchPlan.Default.Available;
+            Assert.Equal(stock, search.IsEffectivelyVisible);
+            if (stock)
+            {
+                Query("xmx");
+                Click(Assert.Single(rows));
+                // The queued native focus operation must not run after a switch, even before UI refresh.
+            }
+            SettingsProviderTests.Install(plugins, host);
+            Tick();
+            Assert.False(mem.IsKeyboardFocusWithin);
+            Assert.True(search.IsEffectivelyVisible);
+            Query("Java");
+            Assert.DoesNotContain(rows, b => AutomationProperties.GetName(b)!.Contains("Java  ›"));
+            Assert.Contains(rows, b => AutomationProperties.GetName(b) == "Java");
+            Query("xmx");
+            Assert.Empty(rows);
+            page.Select(3);
+            Query("hydrate");
+            var hit = Assert.Single(rows);
+            Assert.Contains(I18nCore.Tr("默认内存"), AutomationProperties.GetName(hit));
+            KeyDown(search, Key.Enter);
+            Assert.Same(page._views[0], page._view.Content);
+            Assert.True(search.IsKeyboardFocusWithin);
+            Assert.False(mem.IsKeyboardFocusWithin);
+            page.Select(3);
+            Query("hydrate");
+            Click(Assert.Single(rows));
+            Tick();
+            Assert.Same(page._views[0], page._view.Content);
+            Assert.False(mem.IsKeyboardFocusWithin);
+
+            page.Select(3);
+            Query("hydrate");
+            var stale = Assert.Single(rows);
+            plugins.SetEnabled(SettingsProviderTests.Id, false);
+            Click(stale);
+            Tick();
+            Assert.Same(page._views[3], page._view.Content);
+            Assert.Equal("hydrate", search.Text);
+            Assert.False(search.IsEffectivelyVisible);
+            Assert.Empty(rows);
+            host.Select(SettingsProviderTests.Cap, null);
+            Tick();
+            Assert.Equal(stock, search.IsEffectivelyVisible);
+            Assert.Equal("hydrate", search.Text);
+            Assert.Empty(rows);
+            if (stock)
+            {
+                Query("默认内存");
+                KeyDown(search, Key.Enter);
+                Assert.True(mem.IsKeyboardFocusWithin);
+            }
+            page.Select(3);
+            search.Text = "wallpaper";
+            page.OpenWallpaperSettings();
+            Tick();
+            Assert.True(string.IsNullOrEmpty(search.Text));
+            Assert.Same(page._views[0], page._view.Content);
+            Assert.Equal(memoryBefore, mem.Value);
+            Assert.Equal("leave this draft alone", cfKey.Text);
+            Assert.Equal(before, Snapshot());
+            Assert.Equal(0, requests);
+        }
+        finally
+        {
+            window.Close();
+            Tick();
+            Utils.SetRoot(original);
+            Config.Reset();
+            I18nCore.CurrentLang = language;
+            Ui.ApplyTheme(dark);
+            ThemeService.Apply(accent, background);
+            SynchronizationContext.SetSynchronizationContext(previous);
+            home.Delete(true);
         }
     });
 }

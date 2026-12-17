@@ -153,6 +153,8 @@ public sealed class CompositionHost
             "page.launch" or "page.library" or "page.instance" or "page.ai" or "page.multiplayer" or
             "page.tasks" or "page.download" or "slot.launch.news" or "slot.download.sources" =>
                 typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
+            StartupUpdatePlan.Capability => typeof(T) == typeof(StartupUpdatePlan) &&
+                implementation is StartupUpdatePlan { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
                 implementation is SettingsSearchPlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },

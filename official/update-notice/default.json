@@ -1,0 +1,5 @@
+{
+  "capability": "service.update.notice",
+  "schedule": [{ "from": 0, "until": 24, "delaySeconds": 3 }],
+  "rules": [{ "when": "any", "show": "confirm" }]
+}

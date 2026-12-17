@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
@@ -41,24 +40,9 @@ public sealed class SettingsSearchPlan
     public static SettingsSearchPlan Current(CompositionHost host) =>
         host.ResolveKeepingPending(Capability, Default, Off);
 
-    internal static SettingsSearchPlan Load(string path)
-    {
-        try
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return Off;
-            using var stream = File.OpenRead(path);
-            if (stream.Length > 65536) return Off;
-            using var reader = new BinaryReader(stream);
-            byte[] bytes = reader.ReadBytes((int)stream.Length);
-            if (VerifiedPack.Hash(bytes) != "4fc9ad023df72dba0d9d58b2e5a5a7e9478371730a190073e14bdd8ed4bcb96e")
-                return Off;
-            return ProviderManifest.SettingsRules((PyDict)PyJson.Loads(Encoding.UTF8.GetString(bytes)), "publisher");
-        }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-        {
-            return Off;
-        }
-    }
+    internal static SettingsSearchPlan Load(string path) => OfficialPlan.Load(path,
+        "4fc9ad023df72dba0d9d58b2e5a5a7e9478371730a190073e14bdd8ed4bcb96e",
+        spec => ProviderManifest.SettingsRules(spec, "publisher"), Off);
 
     private static string Fold(string text) =>
         new string(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());

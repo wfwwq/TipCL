@@ -53,9 +53,6 @@ public partial class App : Application
             {
                 var win = new Shell.MainWindow();
                 desktop.MainWindow = win;
-                // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
-                if (!Environment.GetCommandLineArgs().Contains("--smoke"))
-                    _ = win.RunStartupPromptsAsync();
                 // 插件启动加载:把「已启用、能跑」的插件拉起来(Node 子进程,几百毫秒/个,放后台线程)。
                 // 之前这里什么也不做 —— 开关拨到「启用」只是写了 plugins.json,得重启也没人拉,
                 // 用户看到「已启用」其实什么都没发生。--smoke / 视觉巡检 / 网页冒烟是确定性截图路径,
@@ -63,7 +60,7 @@ public partial class App : Application
                 bool deterministic = Environment.GetCommandLineArgs().Contains("--smoke")
                     || Environment.GetCommandLineArgs().Contains("--visual-tour");
                 if (!deterministic)
-                    _ = System.Threading.Tasks.Task.Run(() =>
+                    win.InitialProviders = System.Threading.Tasks.Task.Run(() =>
                     {
                         try
                         {
@@ -76,6 +73,9 @@ public partial class App : Application
                             TipCL.App.Common.AppLog.Warn("启动时加载扩展失败: " + ex.Message);
                         }
                     });
+                // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
+                if (!Environment.GetCommandLineArgs().Contains("--smoke"))
+                    _ = win.RunStartupPromptsAsync();
                 // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
                 // 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke 无头截图不做任何联网动作。
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
