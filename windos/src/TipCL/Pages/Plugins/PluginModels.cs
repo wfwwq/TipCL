@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages.Plugins;
 
@@ -216,7 +217,10 @@ public sealed class PluginInfo
 			Granted = J.StrList(e, "granted"),
 			HasSettings = J.Bool(e, "hasSettings"),
 			DevPath = J.Str(e, "devPath"),
-			UpdateAvailable = J.Bool(e, "updateAvailable"),
+			// plugins_list reports the available version, not a JSON boolean.
+			UpdateAvailable = (J.TryGet(e, "updateAvailable", out var update) &&
+				update.ValueKind == JsonValueKind.String && SemVer.IsValid(update.GetString() ?? "")) ||
+				J.Bool(e, "updateAvailable"),
 			Homepage = J.Str(e, "homepage")
 		};
 	}

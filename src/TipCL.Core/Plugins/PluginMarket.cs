@@ -165,7 +165,7 @@ public sealed partial class PluginMarket
 		{
 			errs = _cacheErrors.ToList();
 		}
-		return PyDict.Of("plugins", rows, "errors", errs, "indexes", IndexUrls().Cast<object>().ToList(), "allowUnverified", AllowUnverified());
+		return PyDict.Of("plugins", MarketBrowsePlan.Current(CompositionHost.Current).PresentIndex(rows), "errors", errs, "indexes", IndexUrls().Cast<object>().ToList(), "allowUnverified", AllowUnverified());
 	}
 
 	// ───────────────────────────── 安装 ─────────────────────────────

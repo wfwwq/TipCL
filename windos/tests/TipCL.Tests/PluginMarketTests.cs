@@ -1,11 +1,96 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using TipCL.Core;
 using TipCL.Core.Plugins;
+using TipCL.Core.Launcher;
+using TipCL.Pages.Plugins;
+using TipCL.Tests.Core;
 using Xunit;
 
 public class PluginMarketTests
 {
+    [Fact]
+    public void WpfUpdateBadgeTracksMarketRemovalWithoutChangingInstalledIdentityOrConsent()
+    {
+        const string id = "quiet-market";
+        using var home = new TipCL.Tests.TestHome();
+        var config = Config.CONFIG.data.Copy();
+        var previous = PluginAttachments.Dirs;
+        var hook = PluginHooks.OnError;
+        var dirs = new PluginDirs(home.Dir);
+        var manager = new PluginManager(null, null, dirs);
+        try
+        {
+            string manifest = Path.Combine(Directory.CreateDirectory(dirs.PluginDir(id)).FullName, PluginManifest.FileName);
+            File.Copy(ReviewedPlan.Sample(id), manifest);
+            const string originalMarket = "https://example.invalid/original-index";
+            var record = PyDict.Of("source", "wpf-view", "version", "1.0.0", "enabled", false,
+                "manifestHash", Convert.ToBase64String(SHA256.HashData(File.ReadAllBytes(manifest))), "market", originalMarket);
+            // Discovery requires an install receipt even for disabled declarative
+            // records, but receipt alone must never imply a runtime permission grant.
+            File.WriteAllText(dirs.StateFile, PyJson.Dumps(PyDict.Of("plugins", PyDict.Of(id, record))));
+            manager.Discover();
+            var instance = Assert.IsType<PluginInstance>(manager.Get(id));
+            Assert.NotNull(instance.Manifest);
+            var state = File.ReadAllBytes(dirs.StateFile);
+            string index = Path.Combine(home.Dir, "index.json");
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
+            manager.Market.FetchJson = _ => throw new InvalidOperationException("A local index should not fetch anything.");
+
+            void Check(string? version, string expectedVersion)
+            {
+                var rows = new List<object>();
+                if (version != null)
+                    rows.Add(PyDict.Of("id", id, "version", version,
+                        "download", PyDict.Of("url", "https://example.invalid/unused.zip", "sha256", new string('0', 64))));
+                File.WriteAllText(index, PyJson.Dumps(PyDict.Of("schema", 1, "plugins", rows)));
+                manager.Market.CheckUpdates(refresh: true);
+                Assert.Empty(Py.ListOr(manager.Market.Rows(refresh: false).Get("errors")));
+                var reply = manager.InfoRow(instance);
+                Assert.Equal(expectedVersion, Py.S(reply.Get("updateAvailable")));
+                var installed = DecodeInstalledRow(reply);
+                Assert.Equal(expectedVersion.Length != 0, installed.UpdateAvailable);
+                Assert.Equal(id, installed.Id);
+                Assert.Equal("1.0.0", installed.Version);
+                Assert.Equal("wpf-view", installed.Source);
+                Assert.Equal(originalMarket, reply.Get("market"));
+                Assert.False(installed.Enabled);
+                Assert.Empty(installed.Granted);
+                Assert.False(manager.HostRunning);
+                Assert.Equal(state, File.ReadAllBytes(dirs.StateFile));
+            }
+
+            Check("1.1.0", "1.1.0");
+            Check("1.0.0", "");
+            Check("1.2.0", "1.2.0");
+            Check(null, "");
+        }
+        finally
+        {
+            manager.Shutdown(TimeSpan.FromSeconds(1));
+            PluginAttachments.Dirs = previous;
+            PluginHooks.OnError = hook;
+            Config.CONFIG.data = config;
+        }
+    }
+
+    private static PluginInfo DecodeInstalledRow(PyDict row)
+    {
+        // The headless runner references STJ 8.0.0.0; use the WPF parser's own
+        // JsonElement identity (8.0.0.5) to test the same decode the UI calls.
+        var decode = typeof(PluginInfo).GetMethod(nameof(PluginInfo.From))!;
+        var stj = decode.GetParameters()[0].ParameterType.Assembly;
+        var doc = stj.GetType("System.Text.Json.JsonDocument", throwOnError: true)!;
+        var options = stj.GetType("System.Text.Json.JsonDocumentOptions", throwOnError: true)!;
+        var parse = doc.GetMethod("Parse", new[] { typeof(string), options })!;
+        using var json = Assert.IsAssignableFrom<IDisposable>(
+            parse.Invoke(null, new[] { PyJson.Dumps(row), Activator.CreateInstance(options) }));
+        return Assert.IsType<PluginInfo>(decode.Invoke(null, new[] { doc.GetProperty("RootElement")!.GetValue(json) }));
+    }
+
 	[Fact]
 	public void DefaultIndexUrls_OnlyOfficialGitHubIssuesHashes()
 	{

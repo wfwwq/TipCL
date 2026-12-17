@@ -1,0 +1,25 @@
+{
+  "id": "quiet-market",
+  "name": "声明式扩展优先",
+  "version": "1.0.0",
+  "description": "浏览时先显示标为声明式的扩展。不隐藏条目，不改变安装权限或索引来源。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.market.browse"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.market.browse",
+        "cards": [
+          "declarative",
+          "updates"
+        ],
+        "index": [
+          "declarative",
+          "installed"
+        ]
+      }
+    ]
+  }
+}

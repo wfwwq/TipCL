@@ -20,7 +20,7 @@ ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "sett
           "tasks", "download", "plugins"}
 SERVICES = {"download.search", "download.versions", "settings.search", "update.notice", "news", "download.transfer", "catalog",
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export", "modpack.export",
-            "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
+            "market.browse", "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
             "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy",
             "saves.remove", "catalog.manage", "saves.datapack", "mods.global"}
@@ -117,7 +117,7 @@ def exercise(host, target):
             check(runtime["versionBrowse"] == "publisher" and
                   runtime["probeVersions"] == ["variant", "newer", "older"],
                   "Vanilla browser selected without executing its published ordering")
-            for policy in ("globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
+            for policy in ("marketBrowse", "globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
                            "loaderChoice", "assetOrder", "catalogFavorites", "catalogFiles", "catalogExport",
                            "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval", "worldDatapack",
                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeFormat", "playtimeSummary"):

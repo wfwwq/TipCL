@@ -215,6 +215,7 @@ public sealed partial class PluginsPage
         "service.settings.search" => Tr("搜索设置"),
         "service.catalog.manage" => Tr("已装内容管理"),
         "service.mods.global" => Tr("全局模组"),
+        "service.market.browse" => Tr("扩展市场排序"),
         "service.catalog.favorites" => Tr("目录收藏"),
         "service.catalog.files" => Tr("目录版本选择"),
         ModpackExportPolicy.Capability => Tr("导出整合包"),

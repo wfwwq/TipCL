@@ -100,6 +100,7 @@ internal static class BundleCommand
         var settings = SettingsSearchPlan.Current(host);
         var management = CatalogManagementPlan.Current(host);
         var globalMods = GlobalModPlan.Current(host);
+        var marketBrowse = MarketBrowsePlan.Current(host);
         var favorites = CatalogFavoritesPlan.Current(host);
         var files = CatalogFilesPlan.Current(host);
         var exports = CatalogExportPlan.Current(host);
@@ -153,6 +154,7 @@ internal static class BundleCommand
             DownloadSearchPolicy.Capability => !search.Available,
             CatalogManagementPlan.Capability => !management.Available,
             GlobalModPlan.Capability => !globalMods.Available,
+            MarketBrowsePlan.Capability => marketBrowse.Kind == "rescue",
             CatalogFavoritesPlan.Capability => !favorites.Available,
             CatalogFilesPlan.Capability => !files.Available,
             CatalogExportPlan.Capability => !exports.Available,
@@ -200,6 +202,7 @@ internal static class BundleCommand
                 updateNotice = notice.Kind,
                 catalogManagement = management.Kind,
                 globalMods = globalMods.Kind,
+                marketBrowse = marketBrowse.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind, modpackExport = modpack.Kind,
                 loaderChoice = loaders.Kind, versionBrowse = versionBrowse.Kind, assetOrder = assetOrder.Kind,
                 probeVersions = versionBrowse.Project(PyDict.Of(

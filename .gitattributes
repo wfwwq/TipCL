@@ -51,6 +51,7 @@ official/launch-workflow/default.json text eol=lf
 official/launch-display/default.json text eol=lf
 official/catalog-export/default.json text eol=lf
 official/catalog-files/default.json text eol=lf
+official/market-browse/default.json text eol=lf
 official/catalog-favorites/default.json text eol=lf
 official/language/default.json text eol=lf
 official/first-run/default.json text eol=lf

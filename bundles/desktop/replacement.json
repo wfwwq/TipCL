@@ -31,6 +31,7 @@
         "service.catalog": "tipcl.catalog@1.0.0",
         "service.mods.global": "tipcl.mods.global@1.0.0",
         "service.catalog.manage": "tipcl.catalog.manage@1.0.0",
+        "service.market.browse": "tipcl.market.browse@1.0.0",
         "service.catalog.favorites": "tipcl.catalog.favorites@1.0.0",
         "service.catalog.files": "tipcl.catalog.files@1.0.0",
         "service.catalog.export": "tipcl.catalog.export@1.0.0",

@@ -102,18 +102,41 @@ public sealed partial class PluginsPage
     private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(
         p => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
 
+    private string? _marketSection;
     private readonly ContentControl _marketDetail = new ContentControl { Focusable = false };
     private readonly UniformGrid _marketGrid = new UniformGrid { Columns = 1, Margin = new Thickness(-5, 0, -5, 0) };
+    private readonly CompositionHost _marketComposition = CompositionHost.Current;
     private ComboBox _marketOrder = null!;
     private CheckBox _compatibleOnly = null!;
     private TextBlock _marketCount = null!;
 
     private Panel MarketToolbar(Button sources)
     {
-        _marketOrder = U.Combo(new[] { Tr("更新优先"), Tr("名称排序"), Tr("已安装优先") }, width: English ? 155 : 115);
+        _marketOrder = U.Combo(new[] { Tr("推荐排序"), Tr("名称排序"), Tr("已安装优先") }, width: English ? 155 : 115);
         AutomationProperties.SetName(_marketOrder, Tr("排序"));
         AutomationProperties.SetName(_search, Tr("搜索扩展、作者、标签或 ID"));
         _marketOrder.SelectionChanged += delegate { RenderMarket(); };
+        // Re-read the current plan on the UI thread; changes may come from a worker.
+        bool attached = false;
+        void Redraw() { if (attached && _tab == Tab.Market) RenderMarket(); }
+        void Changed(string key)
+        {
+            if (key != MarketBrowsePlan.Capability) return;
+#if NETFRAMEWORK
+            Dispatcher.BeginInvoke(new Action(Redraw));
+#else
+            Dispatcher.UIThread.Post(Redraw);
+#endif
+        }
+        void Attach() { attached = true; _marketComposition.Changed += Changed; Redraw(); }
+        void Detach() { attached = false; _marketComposition.Changed -= Changed; }
+#if NETFRAMEWORK
+        Loaded += (_, _) => Attach();
+        Unloaded += (_, _) => Detach();
+#else
+        AttachedToVisualTree += (_, _) => Attach();
+        DetachedFromVisualTree += (_, _) => Detach();
+#endif
         _compatibleOnly = U.Check(Tr("仅兼容"), false, delegate { RenderMarket(); });
         _compatibleOnly.Margin = new Thickness(12, 0, 12, 0);
         var controls = new WrapPanel();
@@ -161,7 +184,17 @@ public sealed partial class PluginsPage
         var tags = all.SelectMany(r => r.Tags).GroupBy(t => t, comparer)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
             .Select(g => g.Key).Take(10).ToList();
-        if (!tags.Contains(_tag, comparer)) _tag = "";
+        if (_tag.Length > 0)
+        {
+            var selected = tags.FirstOrDefault(t => comparer.Equals(t, _tag));
+            if (selected == null)
+            {
+                selected = all.SelectMany(r => r.Tags).FirstOrDefault(t => comparer.Equals(t, _tag));
+                // A refresh may push a still-valid category out of the ten popular chips.
+                if (selected != null) tags[tags.Count - 1] = selected;
+            }
+            _tag = selected ?? "";
+        }
         _tagBar.Children.Clear();
         foreach (var key in new[] { "" }.Concat(tags))
         {
@@ -198,12 +231,14 @@ public sealed partial class PluginsPage
         var query = (_search.Text ?? "").Trim();
         var matches = all.Where(r => (_compatibleOnly.IsChecked != true || r.Compatible) && r.Matches(query)).ToList();
         RenderTags(all, matches);
+        var plan = MarketBrowsePlan.Current(_marketComposition);
         var rows = matches.Where(r => _tag.Length == 0 || r.Tags.Contains(_tag, StringComparer.OrdinalIgnoreCase))
             .OrderByDescending(x => _marketOrder.SelectedIndex switch
             {
-                0 => x.Community?.Updatable ?? x.PackStatus.UpgradeAvailable,
-                2 => x.Installed,
-                _ => false
+                0 => plan.CardRank(x.Community?.Updatable ?? x.PackStatus.UpgradeAvailable,
+                    x.Installed, x.Community?.Runtime == "declarative"),
+                2 => x.Installed ? 1 : 0,
+                _ => 0
             })
             .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(x => x.Id, StringComparer.Ordinal).ToList();
@@ -227,7 +262,7 @@ public sealed partial class PluginsPage
         {
             var current = rows.FirstOrDefault(r => r.Id == (_marketDetail.Tag as string));
             if (current == null) ReturnToMarket();
-            else ShowMarketDetail(current, focus: _marketDetail.IsKeyboardFocusWithin);
+            else ShowMarketDetail(current, preserveSection: true);
         }
         else if (focused?.Tag is string id) FocusMarketCard(id, onInstall);
     }
@@ -338,8 +373,10 @@ public sealed partial class PluginsPage
         return slot;
     }
 
-    private void ShowMarketDetail(Listing row, bool focus = true)
+    private void ShowMarketDetail(Listing row, bool preserveSection = false)
     {
+        bool focus = !preserveSection || _marketDetail.IsKeyboardFocusWithin;
+        if (!preserveSection) _marketSection = null;
         var back = U.Btn(Tr("返回"), BtnKind.Chip, delegate { ReturnToMarket(); });
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.VerticalAlignment = VerticalAlignment.Top;
@@ -423,7 +460,7 @@ public sealed partial class PluginsPage
         Field(Tr("版本"), "v" + row.Version);
         Field(Tr("适用 TipCL"), string.IsNullOrWhiteSpace(engine) ? Tr("未注明") : engine);
         Field(Tr("运行环境"), row.Pack != null ? string.Join(" / ", row.Pack.Platforms) :
-            row.Community!.Runtime == "dotnet" ? ".NET" : "Node.js");
+            row.Community!.Runtime switch { "declarative" => Tr("声明式"), "dotnet" => ".NET", "node" => "Node.js", _ => Tr("未注明") });
         Field(Tr("状态"), row.Pack != null && row.Installed && row.PackStatus.RestartRequired && row.Compatible
             ? PackState(row.PackStatus) + "  ·  " + Tr("重启后生效") : row.State);
         facts.SizeChanged += (_, e) =>
@@ -431,34 +468,36 @@ public sealed partial class PluginsPage
         return U.Pane(facts, "B.Paper2", padding: 5);
     }
 
-    private static Panel MarketSections(params (string Title, Panel? Body)[] sections)
+    private Panel MarketSections(params (string Key, Panel? Body)[] sections)
     {
         var strip = new WrapPanel();
         var content = new ContentControl { Focusable = false };
-        var choices = new List<(Button Selector, Panel Body)>();
-        void Select(Panel chosen)
+        var choices = new List<(string Key, Button Selector, Panel Body)>();
+        void Select(string key)
         {
-            foreach (var (selector, body) in choices)
+            _marketSection = key;
+            foreach (var (id, selector, body) in choices)
             {
-                bool isSelected = ReferenceEquals(body, chosen);
+                bool isSelected = id == key;
+                if (isSelected) content.Content = body;
                 selector.BorderThickness = new Thickness(0, 0, 0, isSelected ? 2 : 0);
                 selector.Dyn(Button.BorderBrushProperty, isSelected ? "B.Accent" : "B.Line");
                 selector.Content = U.Txt((string)selector.Tag!, 13, isSelected, isSelected ? "B.AccentText" : "B.InkSoft");
             }
-            content.Content = chosen;
         }
-        foreach (var (title, body) in sections)
+        foreach (var (key, body) in sections)
         {
             if (body == null || body.Children.Count == 0) continue;
-            var button = U.Btn(title, BtnKind.Ghost, delegate { Select(body); });
+            var title = Tr(key);
+            var button = U.Btn(title, BtnKind.Ghost, delegate { Select(key); });
             button.Tag = title;
             button.Padding = new Thickness(10, 7, 10, 7);
             button.Margin = new Thickness(0, 0, 5, 0);
             strip.Children.Add(button);
-            choices.Add((button, body));
+            choices.Add((key, button, body));
         }
         if (choices.Count == 0) return U.V(0);
-        Select(choices[0].Body);
+        Select(choices.FirstOrDefault(choice => choice.Key == _marketSection).Key ?? choices[0].Key);
         return U.V(8, strip, U.Card(content, 16));
     }
 
@@ -516,9 +555,9 @@ public sealed partial class PluginsPage
         permissions.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
 #endif
         body.Children.Add(MarketSections(
-            (Tr("介绍"), overview),
-            (Tr("需要的权限"), permissions),
-            (Tr("更新日志"), string.IsNullOrWhiteSpace(m.Changelog) ? null : U.V(8, U.Txt(m.Changelog).Wrap()))));
+            ("介绍", overview),
+            ("需要的权限", permissions),
+            ("更新日志", string.IsNullOrWhiteSpace(m.Changelog) ? null : U.V(8, U.Txt(m.Changelog).Wrap()))));
     }
 
     // Do not fetch a third-party icon, screenshot or README on view. Only an

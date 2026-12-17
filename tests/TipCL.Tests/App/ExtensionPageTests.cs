@@ -14,6 +14,7 @@ using TipCL.Core;
 using TipCL.App.Pages.Plugins;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
+using TipCL.Tests.Core;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -146,6 +147,161 @@ public class ExtensionPageTests
             if (indexes == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
             else Config.CONFIG.Set(PluginMarket.SettingIndexes, indexes);
             File.Delete(path);
+        }
+    });
+
+    [Fact]
+    public void ReviewedMarketCardsChangeLiveWithoutOverridingAnExplicitSort() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionPacks.UseForTests();
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
+        var home = Directory.CreateTempSubdirectory("tipcl-market-ui-");
+        var previous = Config.CONFIG.data.Copy();
+        var host = new CompositionHost(Path.Combine(home.FullName, "composition.json"));
+        var window = new Window { Width = 940, Height = 680 };
+        try
+        {
+            MarketBrowseTests.SetLocalIndex(home.FullName);
+            ReviewedPlan.WithManager(host, home.FullName, manager =>
+            {
+                var inventory = new ExtensionPackStore(manager.Dirs, ExtensionPacks.Store.Catalog);
+                var page = new PluginsPage(manager.Dirs, manager.StateStore, inventory);
+                window.Content = page;
+                window.Show();
+                var query = page.GetVisualDescendants().OfType<TextBox>().Single();
+                query.Text = "sample.";
+                var selector = page.GetVisualDescendants().OfType<ComboBox>().Single();
+                string[] CardIds()
+                {
+                    window.UpdateLayout();
+                    return page.GetVisualDescendants().OfType<Grid>().Select(slot => slot.Tag)
+                        .OfType<string>().Where(id => id.StartsWith("sample.", StringComparison.Ordinal)).ToArray();
+                }
+                void Expect(params string[] ids) => PumpUntil(() => CardIds().SequenceEqual(ids));
+                Expect("sample.node", "sample.rules");
+                ReviewedPlan.Install(manager, host, MarketBrowseTests.Id, MarketBrowseTests.Cap,
+                    ReviewedPlan.Package(home.FullName, MarketBrowseTests.Id));
+                Expect("sample.rules", "sample.node");
+                foreach (int explicitOrder in new[] { 1, 2 })
+                {
+                    selector.SelectedIndex = explicitOrder;
+                    Expect("sample.node", "sample.rules");
+                }
+                selector.SelectedIndex = 0;
+                Expect("sample.rules", "sample.node");
+                var card = page.GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == "sample.rules");
+                card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18nCore.Tr("声明式")));
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Node.js");
+                var back = page.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("返回"));
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                manager.SetEnabled(MarketBrowseTests.Id, false);
+                Expect("sample.node", "sample.rules");
+                Assert.Equal("sample.", query.Text);
+                Assert.Equal(0, requests);
+                return Task.CompletedTask;
+            }).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            window.Close();
+            Config.CONFIG.data = previous;
+            home.Delete(recursive: true);
+        }
+    });
+
+    private static void RefreshMarket(PluginsPage page)
+    {
+        var refresh = page.GetVisualDescendants().OfType<Button>()
+            .SelectMany(button => button.ContextMenu?.Items.OfType<MenuItem>() ?? Enumerable.Empty<MenuItem>())
+            .Single(item => item.Header is StackPanel menuLabel &&
+                menuLabel.Children.OfType<TextBlock>().Any(t => t.Text == I18nCore.Tr("刷新")));
+        refresh.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    [Fact]
+    public void DetailBackKeepsTheSelectedCategoryWhenMorePopularTagsAppear() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionPacks.UseForTests();
+        using var offline = TestNetworkIsolation.Fake(_ =>
+            new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        var before = Config.CONFIG.data.Copy();
+        var home = Directory.CreateTempSubdirectory("tipcl-market-category-");
+        var index = Path.Combine(home.FullName, "listings.json");
+        var dirs = new PluginDirs(home.FullName);
+        var inventory = new ExtensionPackStore(dirs, ExtensionPacks.Store.Catalog);
+        var window = new Window { Width = 900, Height = 680 };
+        const string category = "Tiny category", anchorId = "tag-fixture.anchor", otherId = "tag-fixture.other";
+        try
+        {
+            object Row(string id, string name, string summary, string[] tags) => new
+            {
+                id, name, summary, tags, version = "1.0.0", runtime = "declarative",
+                download = new { url = "https://example.invalid/" + id, sha256 = new string('0', 64) }
+            };
+            void SetIndex(string summary, string anchorTag, string[] tags) => File.WriteAllText(index,
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    schema = 1,
+                    plugins = new[]
+                    {
+                        Row(anchorId, "Alpha", summary, new[] { anchorTag }),
+                        Row(otherId, "Beta", "", tags),
+                        Row("other-project", "Different project", "", tags)
+                    }
+                }));
+            SetIndex("Initial detail", category, new[] { "Initial category" });
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
+            var page = new PluginsPage(dirs, new PluginStateStore(dirs.StateFile), inventory);
+            window.Content = page;
+            window.Show();
+
+            IEnumerable<T> Controls<T>() where T : Control => page.GetVisualDescendants().OfType<T>();
+            Button? Card(string id) => Controls<Button>().SingleOrDefault(b => b.Tag as string == id);
+            Button? Chip(string key) => Controls<Button>().SingleOrDefault(b => b.Tag as string == key);
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => Card(anchorId) != null && Card(otherId) != null);
+            var query = Controls<TextBox>().Single();
+            var sort = Controls<ComboBox>().Single();
+            var compatible = Controls<CheckBox>().Single();
+            query.Text = "tag-fixture";
+            sort.SelectedIndex = 1;
+            compatible.IsChecked = true;
+            Click(Chip(category)!);
+            PumpUntil(() => Card(anchorId) != null && Card(otherId) == null);
+            Click(Card(anchorId)!);
+            PumpUntil(() => Controls<TextBlock>().Any(text => text.Text == "Initial detail"));
+
+            var popular = Enumerable.Range(1, 11).Select(n => "Popular " + n).ToArray();
+            SetIndex("Fresh detail", category.ToUpperInvariant(), popular);
+            RefreshMarket(page);
+            PumpUntil(() => Controls<TextBlock>().Any(text => text.Text == "Fresh detail"));
+            Click(Controls<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("返回")));
+            PumpUntil(() => Card(anchorId)?.IsFocused == true);
+            var pinned = Assert.IsType<Button>(Chip(category.ToUpperInvariant()));
+            Assert.Null(Card(otherId));
+            Assert.Equal(11, Assert.IsType<WrapPanel>(pinned.Parent).Children.Count); // All + ten categories.
+            Assert.Equal("tag-fixture", query.Text);
+            Assert.Equal(1, sort.SelectedIndex);
+            Assert.True(compatible.IsChecked == true);
+
+            SetIndex("Fresh detail", "New category", popular);
+            RefreshMarket(page);
+            PumpUntil(() => Card(anchorId) != null && Card(otherId) != null);
+            Assert.Null(Chip(category.ToUpperInvariant()));
+        }
+        finally
+        {
+            window.Close();
+            Config.CONFIG.data = before;
+            home.Delete(recursive: true);
         }
     });
 
@@ -318,6 +474,22 @@ public class ExtensionPageTests
             Assert.Contains("system", Labels());
             Click("更新日志");
             Assert.Contains("Local change notes", Labels());
+
+            // A real market refresh keeps this listing and the selected section, but
+            // reads fresh text and falls back to Overview if the section disappears.
+            void Refresh(string oldText, string newText, string expected)
+            {
+                var index = File.ReadAllText(path);
+                Assert.Contains(oldText, index);
+                File.WriteAllText(path, index.Replace(oldText, newText, StringComparison.Ordinal));
+                RefreshMarket(page);
+                PumpUntil(() => Labels().Contains(expected));
+            }
+
+            Refresh("Local change notes", "Refreshed change notes", "Refreshed change notes");
+            Assert.DoesNotContain("Sample description", Labels());
+            Refresh("Refreshed change notes", "", "Sample description");
+            Assert.DoesNotContain("更新日志", Labels());
             Click("介绍");
             Assert.Contains("Sample description", Labels());
             Click("返回");

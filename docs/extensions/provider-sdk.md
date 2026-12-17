@@ -38,6 +38,7 @@ ZIP 根目录只放一个 UTF-8 编码的 `tipcl-plugin.json`，最大 64 KiB；
 | `slot.launch.news`、`slot.download.sources` | 只更换指定区域的卡片。 |
 | `service.catalog.manage` | 仅声明式。可改变已装内容的展示顺序，并通过 `actions` 缩小可用操作，不能授予删除权限或指定路径。空列表为只读；实际文件操作和确认仍在宿主。见 `plugins/examples/guard-installed`。 |
 | `service.mods.global` | 仅单权限声明式扩展。全局模组列表可将已停用项提前；仅可排除已启用的 JAR，或关闭注入；只能收窄启用、停用、打开目录操作，不读取路径或文件。示例：`plugins/examples/curated-global-mods`。 |
+| `service.market.browse` | [声明式优先示例](../../plugins/examples/quiet-market/tipcl-plugin.json)：仅此一项权限。用 `cards` 排列市场「推荐排序」，同分按名称、ID；用 `index` 排列社区市场列表结果，同分保留原索引顺序。两者均按优先级列出 `declarative`（索引标注的运行类型，不代表信任）、`updates`、`installed`，不重复。名称和已安装优先选项、离线官方包清单、来源优先级与安装确认不变。 |
 | `service.catalog.favorites` | 仅声明式扩展。提供现有收藏展示排序和新增收藏插入位置规则，不接收收藏内容，不能切换所属分类或删除文件。 |
 | `service.catalog.files` | 仅声明式扩展。为各目录版本文件提供筛选、排序和展示条数规则，不允许指定下载地址、文件 ID 或安装位置。 |
 | `service.catalog.export` | 仅声明式扩展。可调整内容导出格式、命名、批量去重和目标目录记忆，不可读取源文件或指定路径。 |

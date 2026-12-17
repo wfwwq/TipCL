@@ -43,6 +43,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
             Bind(CatalogManagementPlan.Capability, "tipcl.catalog.manage", CatalogManagementPlan.Default);
             Bind(GlobalModPlan.Capability, "tipcl.mods.global", GlobalModPlan.Default);
+            Bind(MarketBrowsePlan.Capability, "tipcl.market.browse", MarketBrowsePlan.Default);
             Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
             Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
             Bind(ModpackExportPolicy.Capability, "tipcl.modpack.export", ModpackExportPolicy.Default);

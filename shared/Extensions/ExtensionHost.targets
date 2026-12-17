@@ -41,6 +41,9 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/catalog-files/default.json"
              Link="official-runtime/catalog-files.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/market-browse/default.json"
+             Link="official-runtime/market-browse.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/catalog-favorites/default.json"
              Link="official-runtime/catalog-favorites.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

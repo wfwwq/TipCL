@@ -52,6 +52,7 @@ internal sealed class PluginProviderBindings
                 case SettingsSearchPlan settings: Offer(settings); break;
                 case CatalogManagementPlan management: Offer(management); break;
                 case GlobalModPlan global: Offer(global); break;
+                case MarketBrowsePlan market: Offer(market); break;
                 case CatalogFavoritesPlan favorites: Offer(favorites); break;
                 case CatalogFilesPlan files: Offer(files); break;
                 case ModpackExportPolicy modpack: Offer(modpack); break;

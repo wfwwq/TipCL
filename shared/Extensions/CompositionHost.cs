@@ -259,6 +259,8 @@ public sealed class CompositionHost
                 implementation is CatalogManagementPlan { Kind: "rules" },
             GlobalModPlan.Capability => typeof(T) == typeof(GlobalModPlan) &&
                 implementation is GlobalModPlan { Kind: "rules" },
+            MarketBrowsePlan.Capability => typeof(T) == typeof(MarketBrowsePlan) &&
+                implementation is MarketBrowsePlan { Kind: "rules" },
             CatalogFavoritesPlan.Capability => typeof(T) == typeof(CatalogFavoritesPlan) &&
                 implementation is CatalogFavoritesPlan { Kind: "rules" },
             CatalogFilesPlan.Capability => typeof(T) == typeof(CatalogFilesPlan) &&

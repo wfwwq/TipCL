@@ -272,7 +272,7 @@ public sealed partial class PluginsPage
         if (pack.Capabilities.Count > 0) package.Children.Add(U.Muted(string.Join(" · ", pack.Capabilities)).Wrap());
         if (pack.Sha256.Length == 64) package.Children.Add(U.Small("SHA-256: " + pack.Sha256).Wrap());
         if (download != null) package.Children.Add(U.Small(download.AbsoluteUri).Wrap());
-        body.Children.Add(MarketSections((Tr("介绍"), overview), (Tr("包信息"), package)));
+        body.Children.Add(MarketSections(("介绍", overview), ("包信息", package)));
     }
 
     private async Task ConnectCatalogAsync()
@@ -293,7 +293,7 @@ public sealed partial class PluginsPage
             if (ReferenceEquals(_body.Content, _marketDetail) && _marketDetail.Tag is string id && IsOfficialId(id))
             {
                 var status = InstalledStore.Status(id);
-                if (status.Installed) ShowMarketDetail(new Listing(status), focus: _marketDetail.IsKeyboardFocusWithin);
+                if (status.Installed) ShowMarketDetail(new Listing(status), preserveSection: true);
                 else ReturnToInstalled(id);
             }
             else RenderInstalled();

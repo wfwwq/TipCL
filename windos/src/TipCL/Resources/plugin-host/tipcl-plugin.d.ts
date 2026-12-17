@@ -343,7 +343,7 @@ type ProviderSpec =
   /** Community rules can require recovery, never permit permanent deletion. */
   | { capability: 'service.saves.remove'; backupBeforeRecycle: true; fallback: 'keep' }
   | { capability: 'service.saves.datapack'; sharedFallback: boolean; existing: 'refuse' }
-  | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
+  | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | MarketBrowseProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
 export type ProviderCapability = ProviderSpec['capability'];
 export type ProviderDeclaration = ProviderSpec & { requires?: ProviderRequirement[] };
 export interface DownloadSearchProvider {
@@ -373,6 +373,12 @@ export interface GlobalModsProvider {
   actions: ('enable' | 'disable' | 'open')[];
 }
 
+/** First flag has the highest priority. Empty keeps the original tie order. No duplicates. */
+export interface MarketBrowseProvider {
+  capability: 'service.market.browse';
+  cards: ('updates' | 'installed' | 'declarative')[];
+  index: ('updates' | 'installed' | 'declarative')[];
+}
 export interface CatalogFavoritesProvider {
   capability: 'service.catalog.favorites';
   requires?: ProviderRequirement[];

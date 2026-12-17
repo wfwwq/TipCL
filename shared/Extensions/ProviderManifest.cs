@@ -18,6 +18,7 @@ public static partial class ProviderManifest
         .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
             BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability, ModpackExportPolicy.Capability,
+            MarketBrowsePlan.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, VersionBrowsePlan.Capability, AssetOrderPlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
@@ -39,6 +40,7 @@ public static partial class ProviderManifest
         LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
         ModpackExportPolicy.Capability => I18nCore.Tr("提供整合包压缩和可选内容的规则，不读取文件、路径或分发许可。"),
         CatalogExportPlan.Capability => I18nCore.Tr("提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。"),
+        MarketBrowsePlan.Capability => I18nCore.Tr("只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。"),
         CatalogFilesPlan.Capability => I18nCore.Tr("提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。"),
         CatalogFavoritesPlan.Capability => I18nCore.Tr("提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。"),
         LanguagePlan.Capability => I18nCore.Tr("提供语言排序、区域别名和预览规则，不能修改界面翻译或读取输入。"),
@@ -279,6 +281,11 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("catalog files require a data-only package");
                 def.Value = FileRules(spec, "rules");
+            }
+            else if (key == MarketBrowsePlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only market ranking");
+                def.Value = MarketBrowseRules(spec, "rules");
             }
             else if (key == CatalogFavoritesPlan.Capability)
             {

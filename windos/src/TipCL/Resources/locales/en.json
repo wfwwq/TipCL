@@ -4283,5 +4283,9 @@
  "只允许缩减全局模组注入范围和管理操作，不读取文件、设置目录或启用模组。": "Can only narrow which global mods are loaded and which actions are allowed. It can't read files, choose folders, or enable mods.",
  "启动时按全局模组规则加载已启用的 JAR": "Load enabled JARs according to global mod rules at launch",
  "当前全局模组规则不允许此操作。": "The current global mod rules don't allow this action.",
- "独立数据包": "Isolated data packs"
+ "独立数据包": "Isolated data packs",
+ "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "Changes only the display order in the extension marketplace. It cannot read searches, access the network, change sources or install extensions.",
+ "推荐排序": "Recommended order",
+ "扩展市场排序": "Extension market ordering",
+ "声明式": "Declarative"
 }
