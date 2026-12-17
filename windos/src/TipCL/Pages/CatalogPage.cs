@@ -101,6 +101,16 @@ public sealed class CatalogPage : PageBase
 	private bool _searchInFlight;
 
 	private bool _searchInterrupted;
+	// Keep queued events and loads tied to the visible page that subscribed.
+	private CatalogView? _catalogView;
+	private Func<bool>? _installedRowsCurrent;
+
+	private sealed class CatalogView(CatalogPage page, CompositionHost host)
+	{
+		internal CompositionHost Host { get; } = host;
+		internal long Revision;
+		internal void Changed(string capability) => page.OnCatalogPolicyChanged(this, capability);
+	}
 
 	private List<string> _installedVerValues = new List<string>();
 
@@ -421,6 +431,7 @@ public sealed class CatalogPage : PageBase
 	private void ShowPlaceholder(params UIElement[] kids)
 	{
 		_exports = null;
+		_installedRowsCurrent = null;
 		_exportAll.Visibility = Visibility.Collapsed;
 		_results.ItemsSource = null;
 		_placeholder.Children.Clear();
@@ -449,8 +460,8 @@ public sealed class CatalogPage : PageBase
 	private UIElement BuildRow(object item) => item switch
 	{
 		CatalogItem entry => ResultCard(entry),
-		(ModEntry mod, string inst, string ver) => ModRow(mod, inst, ver),
-		(string file, string inst, string ver) => InstalledRow(file, inst, ver),
+		(ModEntry mod, string inst, string ver, Func<bool> current) => ModRow(mod, inst, ver, current),
+		(string file, string inst, string ver, Func<bool> current) => InstalledRow(file, inst, ver, current),
 		_ => Ui.Txt(item?.ToString() ?? "")
 	};
 
@@ -505,7 +516,7 @@ public sealed class CatalogPage : PageBase
 	{
 		return _mode switch
 		{
-			Mode.Installed => LoadInstalledAsync(), 
+			Mode.Installed => _catalogView == null ? Task.CompletedTask : LoadInstalledAsync(),
 			Mode.Favorites => LoadFavoritesAsync(), 
 			_ => SearchAsync(), 
 		};
@@ -1004,7 +1015,16 @@ public sealed class CatalogPage : PageBase
 	private async Task LoadInstalledAsync()
 	{
 		int token = ++_searchToken;
+		var view = _catalogView;
+		var host = view?.Host ?? CompositionHost.Current;
+		long revision = view == null ? 0 : Volatile.Read(ref view.Revision);
+		var policy = CatalogManagementPlan.Current(host);
+		bool Current() => token == _searchToken && ReferenceEquals(view, _catalogView) &&
+			ReferenceEquals(policy, CatalogManagementPlan.Current(host)) &&
+			(view == null || revision == Volatile.Read(ref view.Revision));
+		Func<bool> current = Current;
 		CancelSearch();
+		_installedVer.IsEnabled = false;
 		ShowPlaceholder(Ui.Skeleton(46.0));
 		string inst = CurrentInstance();
 		if (string.IsNullOrEmpty(inst))
@@ -1012,15 +1032,20 @@ public sealed class CatalogPage : PageBase
 			ShowPlaceholder(Ui.Empty(Glyph(), I18n.L("还没有实例"), I18n.L("先到「实例」页新建一个")));
 			return;
 		}
-		if (!await FillInstalledVersionsAsync(inst, token)) return;
-		string version = InstalledVersion();
+		if (!policy.Available)
+		{
+			if (Current()) ShowFailure(I18n.L("读取失败"), I18n.L("已装内容管理扩展不可用，请在扩展系统中恢复或重新选择。"));
+			return;
+		}
 		try
 		{
+			if (!await FillInstalledVersionsAsync(inst, current) || !Current()) return;
+			string version = InstalledVersion();
 			if (_kind.Key == "mod")
 			{
 				var list = await PageBase.Api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
 					new { instance = inst, version }) ?? new List<ModEntry>();
-				if (token == _searchToken)
+				if (Current())
 				{
 					if (list.Count == 0)
 					{
@@ -1029,14 +1054,15 @@ public sealed class CatalogPage : PageBase
 					else
 					{
 						_exports = (inst, version, list.Select(m => m.Filename).ToList());
-						ShowRows(list.Select(m => (m, inst, version)).ToList());
+						_installedRowsCurrent = current;
+						ShowRows(list.Select(m => (m, inst, version, current)).ToList());
 					}
 				}
 				return;
 			}
 			object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
 			List<string> list2 = await PageBase.Api.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new List<string>();
-			if (token == _searchToken)
+			if (Current())
 			{
 				if (list2.Count == 0)
 				{
@@ -1044,33 +1070,27 @@ public sealed class CatalogPage : PageBase
 				}
 				else
 				{
+					_installedRowsCurrent = current;
 					if (ExportKind().Length > 0) _exports = (inst, version, list2);
-					ShowRows(list2.Select(file => (file, inst, version)).ToList());
+					ShowRows(list2.Select(file => (file, inst, version, current)).ToList());
 				}
 			}
 		}
 		catch (Exception ex)
 		{
-			if (token == _searchToken)
-			{
-				ShowPlaceholder(Ui.Empty("\ue7ba", I18n.L("读取失败"), ex.Message));
-			}
+			if (Current()) ShowFailure(I18n.L("读取失败"), ex.Message);
 		}
 	}
 
-	private async Task<bool> FillInstalledVersionsAsync(string instance, int token)
+	private async Task<bool> FillInstalledVersionsAsync(string instance, Func<bool> current)
 	{
-		List<ModsTarget> list = (await PageBase.Api.TryCallAsync("get_mods_targets",
-			new { instance, datapacks = _kind.Key == "datapack" }, new List<ModsTarget>())) ?? new List<ModsTarget>();
-		if (token != _searchToken) return false;
-		if (list.Count == 0)
-		{
-			list.Add(new ModsTarget
-			{
-				Label = I18n.L("实例共享目录"),
-				Value = ""
-			});
-		}
+		var list = await PageBase.Api.CallAsync<List<ModsTarget>>("get_mods_targets",
+			new { instance, datapacks = _kind.Key == "datapack" });
+		if (!current()) return false;
+		// A failed request is not a signal to switch to the shared directory.
+		// Successful get_mods_targets always includes at least that target.
+		if (list is not { Count: > 0 })
+			throw new InvalidOperationException(I18n.L("版本列表格式错误"));
 		string previous = InstalledVersion();
 		_sync = true;
 		_installedVer.Items.Clear();
@@ -1081,10 +1101,11 @@ public sealed class CatalogPage : PageBase
 		_installedVerValues = list.Select((ModsTarget t) => t.Value).ToList();
 		_installedVer.SelectedIndex = Math.Max(0, _installedVerValues.IndexOf(previous));
 		_sync = false;
+		_installedVer.IsEnabled = true;
 		return true;
 	}
 
-	private UIElement ModRow(ModEntry m, string inst, string ver)
+	private UIElement ModRow(ModEntry m, string inst, string ver, Func<bool> current)
 	{
 		string file = m.Filename;
 		CheckBox checkBox = Ui.Switch(m.Enabled);
@@ -1092,6 +1113,7 @@ public sealed class CatalogPage : PageBase
 		checkBox.Unchecked += Toggle;
 		void Toggle(object sender, RoutedEventArgs args)
 		{
+			if (!current()) return;
 			bool enable = checkBox.IsChecked == true;
 			checkBox.IsEnabled = false;
 			PageBase.Run(async () =>
@@ -1099,32 +1121,32 @@ public sealed class CatalogPage : PageBase
 				await PageBase.Api.MutateAsync(enable ? "enable_mod" : "disable_mod",
 					new { instance = inst, filename = file, version = ver },
 					I18n.L(enable ? "启用模组失败" : "停用模组失败"));
-				// 开关会改名，必须重新枚举后才能继续导出或删除这一行。
-				if (_mode == Mode.Installed) await LoadInstalledAsync();
+				// The toggle renamed this row; do not reload over a later selection.
+				if (current()) await LoadInstalledAsync();
 			});
 		}
 		Button el = Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver, current), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "Auto,*,Auto,Auto,Auto");
 		grid.Add(checkBox.M(0.0, 0.0, 10.0).VCenter(), 0);
 		grid.Add(Ui.V(1.0, Ui.Txt(string.IsNullOrWhiteSpace(m.Name) ? file : m.Name).Trim(), Ui.Small(string.Join(" · ", new string[3] { file, m.Version, m.Size }.Where((string x) => !string.IsNullOrEmpty(x))))).VCenter(), 0, 1);
 		grid.Add(Ui.Small(m.Enabled ? "" : I18n.L("已禁用")).VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 2);
-		grid.Add(ExportButton(file, inst, ver), 0, 3);
+		grid.Add(ExportButton(file, inst, ver, current), 0, 3);
 		grid.Add(el.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
 		return Ui.RowCard(grid, null, 10.0);
 	}
 
-	private UIElement InstalledRow(string file, string inst, string ver)
+	private UIElement InstalledRow(string file, string inst, string ver, Func<bool> current)
 	{
 		Button el = Ui.Btn(_kind.IsModpack ? I18n.L("移除标记") : I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver, current), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "*,Auto,Auto");
 		grid.Add(Ui.Txt(file, 12.5).Trim().VCenter(), 0);
-		if (ExportKind().Length > 0) grid.Add(ExportButton(file, inst, ver), 0, 1);
+		if (ExportKind().Length > 0) grid.Add(ExportButton(file, inst, ver, current), 0, 1);
 		grid.Add(el.VCenter(), 0, 2);
 		return Ui.RowCard(grid, null, 10.0);
 	}
@@ -1142,23 +1164,25 @@ public sealed class CatalogPage : PageBase
 		};
 	}
 
-	private Button ExportButton(string file, string instance, string version) =>
+	private Button ExportButton(string file, string instance, string version, Func<bool> current) =>
 		Ui.Btn(I18n.L("导出"), BtnKind.Chip, delegate
 		{
-			PageBase.Run(() => ExportInstalledAsync(file, instance, version), I18n.L("导出失败"));
+			PageBase.Run(() => ExportInstalledAsync(file, instance, version, current), I18n.L("导出失败"));
 		}, "\uede1").VCenter().M(0.0, 0.0, 6.0);
 
-	private async Task ExportInstalledAsync(string name, string instance, string version)
+	private async Task ExportInstalledAsync(string name, string instance, string version, Func<bool> current)
 	{
 		string kind = ExportKind();
-		if (kind.Length != 0)
+		if (current() && kind.Length != 0)
 		{
 			using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
 			string text = await PageBase.Api.CallAsync<string>("default_export_dir") ?? "";
+			if (!current()) return;
 			string folder = Dlg.PickFolder(string.IsNullOrEmpty(text) ? I18n.L("选择导出位置") : I18n.L("选择导出位置（上次：{0}）", text));
-			if (folder != null)
+			if (folder != null && current())
 			{
 				await PageBase.Api.CallAsync("remember_export_dir", new { path = folder });
+				if (!current()) return;
 				string text2 = await PageBase.Api.CallAsync<string>("export_content", new
 				{
 					kind = kind,
@@ -1174,16 +1198,19 @@ public sealed class CatalogPage : PageBase
 
 	private async Task ExportAllInstalledAsync()
 	{
-		if (_exports is not { } snapshot) return;
+		var current = _installedRowsCurrent;
+		if (current == null || !current() || _exports is not { } snapshot) return;
 		string kind = ExportKind();
 		using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
 		string text = await PageBase.Api.CallAsync<string>("default_export_dir") ?? "";
+		if (!current()) return;
 		string folder = Dlg.PickFolder(string.IsNullOrEmpty(text) ? I18n.L("选择导出位置") : I18n.L("选择导出位置（上次：{0}）", text));
-		if (folder == null)
+		if (folder == null || !current())
 		{
 			return;
 		}
 		await PageBase.Api.CallAsync("remember_export_dir", new { path = folder });
+		if (!current()) return;
 		ExportResult exportResult;
 		using (Dlg.Busy(I18n.L("正在导出 {0} 个…", snapshot.Names.Count)))
 		{
@@ -1235,9 +1262,9 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private async Task DeleteInstalledAsync(string filename, string inst, string ver)
+	private async Task DeleteInstalledAsync(string filename, string inst, string ver, Func<bool> current)
 	{
-		if (string.IsNullOrEmpty(_kind.DeleteMethod))
+		if (!current() || string.IsNullOrEmpty(_kind.DeleteMethod))
 		{
 			return;
 		}
@@ -1247,6 +1274,7 @@ public sealed class CatalogPage : PageBase
 			{
 				return;
 			}
+			if (!current()) return;
 			await PageBase.Api.CallAsync("delete_modpack", new
 			{
 				instance = inst,
@@ -1260,15 +1288,16 @@ public sealed class CatalogPage : PageBase
 			{
 				return;
 			}
+			if (!current()) return;
 			await PageBase.Api.CallAsync(_kind.DeleteMethod, new { instance = inst, filename, version = ver });
 		}
 		PageBase.Toast(I18n.L("已处理"), filename, ToastKind.Success);
-		if (_mode == Mode.Installed) await LoadInstalledAsync();
+		if (_mode == Mode.Installed && _catalogView != null && current()) await LoadInstalledAsync();
 	}
 
 	public override void OnEvent(BridgeEvent ev)
 	{
-		if (ev.Event == "finished" && ev.Success && _mode == Mode.Installed)
+		if (ev.Event == "finished" && ev.Success && _mode == Mode.Installed && _catalogView != null)
 		{
 			PageBase.Run(LoadInstalledAsync);
 		}
@@ -1276,15 +1305,37 @@ public sealed class CatalogPage : PageBase
 
 	public override void OnShown()
 	{
+		if (_catalogView == null)
+		{
+			var view = new CatalogView(this, CompositionHost.Current);
+			_catalogView = view;
+			view.Host.Changed += view.Changed;
+		}
 		SniffClipboard();
-		if (_searchInterrupted)
+		if (_mode == Mode.Installed || _searchInterrupted)
 		{
 			PageBase.Run(ReloadCurrentAsync, I18n.L("搜索失败"));
 		}
 	}
 
+	private void OnCatalogPolicyChanged(CatalogView view, string capability)
+	{
+		if (capability != CatalogManagementPlan.Capability) return;
+		// The old provider may be selected again before the dispatcher drains.
+		// Invalidate on publication, not only when the later refresh starts.
+		long revision = Interlocked.Increment(ref view.Revision);
+		Dispatcher.BeginInvoke(new Action(() =>
+		{
+			if (ReferenceEquals(_catalogView, view) && revision == Volatile.Read(ref view.Revision) && _mode == Mode.Installed)
+				PageBase.Run(LoadInstalledAsync, I18n.L("读取失败"));
+		}));
+	}
+
 	public override void OnHidden()
 	{
+		if (_catalogView is { } view) view.Host.Changed -= view.Changed;
+		_catalogView = null;
+		if (_mode == Mode.Installed) ++_searchToken;
 		_debounce.Stop();
 		if (_searchInFlight)
 		{

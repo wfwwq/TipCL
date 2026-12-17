@@ -8,6 +8,18 @@ using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Plugins;
 using Xunit;
+#if !WPF_CLIENT_TESTS
+using System.Threading;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using TipCL.App.Common;
+using TipCL.App.Pages.Download;
+using TipCL.Tests.App;
+#endif
 
 namespace TipCL.Tests.Core;
 
@@ -282,6 +294,93 @@ public sealed class CatalogManagementTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReopenedCatalogProfileRejectsRetainedRowsUntilItsSelectionResolves(bool enabledOnDisk)
+    {
+        const string provider = "community." + Id;
+        const string pin = provider + "@1.0.0";
+        var first = new CompositionHost(Profile);
+        string disabled = Path.Combine(_mods, "b.jar.disabled");
+        string enabled = Path.Combine(_mods, "b.jar");
+        string isolated = Path.Combine(_version, "resourcepacks", "a.zip");
+        string shared = Path.Combine(_instance.path, "resourcepacks", "a.zip");
+        string retainedId = "";
+        await ReviewedPlan.WithManager(first, _home, async manager =>
+        {
+            ReviewedPlan.Install(manager, first, Id, Cap, ReviewedPlan.Package(_home, Id));
+            first.Select(Cap, pin);
+            retainedId = (await Entries("get_installed_mod_entries"))[0];
+            Assert.Equal("b.jar.disabled", retainedId);
+            if (!enabledOnDisk) manager.SetEnabled(Id, false);
+        });
+
+        byte[] selectedProfile = File.ReadAllBytes(Profile);
+        var reopened = new CompositionHost(Profile);
+        Assert.Contains(Cap, reopened.Pending);
+        async Task AssertPending()
+        {
+            Assert.Contains(Cap, reopened.Pending);
+            Assert.False(CatalogManagementPlan.Current(reopened).Available);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("get_installed_mod_entries", Target));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("enable_mod", Request(retainedId)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_resourcepack", Request("a.zip")));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_modpack", Pack("Pack 3")));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("open_mods_folder", Target));
+            Assert.True(File.Exists(disabled));
+            Assert.False(File.Exists(enabled));
+            Assert.Equal(_version, File.ReadAllText(isolated));
+            Assert.Equal(_instance.path, File.ReadAllText(shared));
+            Assert.Equal(selectedProfile, File.ReadAllBytes(Profile));
+        }
+
+        await ReviewedPlan.WithManager(reopened, _home, async manager =>
+        {
+            // Stock has registered, but discovery has not registered the selected receipt.
+            await AssertPending();
+#if WPF_CLIENT_TESTS
+            manager.Discover();
+#endif
+            manager.LoadEnabled();
+            if (enabledOnDisk)
+            {
+                Assert.DoesNotContain(Cap, reopened.Pending);
+                Assert.Equal(provider, reopened.Provider(Cap));
+                Assert.Equal(retainedId, (await Entries("get_installed_mod_entries"))[0]);
+                await Call("enable_mod", Request(retainedId));
+                Assert.True(File.Exists(enabled));
+                await Call("disable_mod", Request("b.jar"));
+                manager.SetEnabled(Id, false);
+            }
+            await AssertPending();
+            reopened.Select(Cap, null);
+            Assert.DoesNotContain(Cap, reopened.Pending);
+            Assert.DoesNotContain(provider, reopened.ExportJson());
+        });
+
+        byte[] defaultProfile = File.ReadAllBytes(Profile);
+        var defaults = new CompositionHost(Profile);
+        await ReviewedPlan.WithManager(defaults, _home, async _ =>
+        {
+            Assert.DoesNotContain(Cap, defaults.Pending);
+            Assert.Equal("tipcl.catalog.manage", defaults.Provider(Cap));
+            if (CatalogManagementPlan.Default.Available)
+            {
+                Assert.Equal(new[] { "a.jar", "b.jar.disabled", "z.jar" }, await Entries("get_installed_mod_entries"));
+                await Call("delete_resourcepack", Request("a.zip"));
+                Assert.False(File.Exists(isolated));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_resourcepack", Request("a.zip")));
+                Assert.True(File.Exists(isolated));
+            }
+            Assert.Equal(_instance.path, File.ReadAllText(shared));
+            Assert.Equal(defaultProfile, File.ReadAllBytes(Profile));
+        });
+    }
+
 #if !WPF_CLIENT_TESTS
     [Fact]
     public async Task StaleMediaFileNeverBecomesARecursiveDelete()
@@ -307,35 +406,72 @@ public sealed class CatalogManagementTests : IDisposable
     }
 
     [Fact]
-    public Task NativeInstalledListUsesTheProviderAndClearsStaleRowsWhenRevoked() =>
+    public Task MountedInstalledListRedrawsOnRevocationWithoutManualReload() =>
         TipCL.Tests.App.TestApp.RunAsync(async () =>
-    {
-        var host = new CompositionHost(Profile);
-        await ReviewedPlan.WithManager(host, _home, async manager =>
         {
-            ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
-            var page = new TipCL.App.Pages.Download.CatalogPage(TipCL.App.Pages.Download.CatalogKind.Mod);
-            const System.Reflection.BindingFlags flags =
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
-            var load = page.GetType().GetMethod("LoadInstalledAsync", flags)!;
-            var instance = Field<Avalonia.Controls.ComboBox>("_inst");
-            page.GetType().GetField("_sync", flags)!.SetValue(page, true);
-            instance.Items.Add(_instance.name);
-            instance.SelectedIndex = 0;
-            await (Task)load.Invoke(page, null)!;
-            Field<Avalonia.Controls.ComboBox>("_installedVer").SelectedIndex = 1;
-            await (Task)load.Invoke(page, null)!;
-            var snapshot = Field<(string Instance, string Version, List<string> Names)>("_exports");
-            Assert.Equal("V", snapshot.Version);
-            Assert.Equal(new[] { "b.jar.disabled", "z.jar", "a.jar" }, snapshot.Names);
-            Assert.Equal(3, Field<Avalonia.Controls.StackPanel>("_results").Children.Count);
-            manager.SetEnabled(Id, false);
-            await (Task)load.Invoke(page, null)!;
-            Assert.Null(Field<object?>("_exports"));
-            Assert.False(Field<Avalonia.Controls.ScrollViewer>("_resultsScroll").IsVisible);
+            var host = new CompositionHost(Profile);
+            await ReviewedPlan.WithManager(host, _home, async manager =>
+            {
+                ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
+                var page = new TipCL.App.Pages.Download.CatalogPage(TipCL.App.Pages.Download.CatalogKind.Mod);
+                const System.Reflection.BindingFlags flags =
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
+                var installed = Field<Avalonia.Controls.Primitives.ToggleButton>("_modeInstalled");
+                var picker = Field<Avalonia.Controls.ComboBox>("_installedVer");
+                var results = Field<Avalonia.Controls.StackPanel>("_results");
+                var placeholder = Field<Avalonia.Controls.StackPanel>("_placeholder");
+                var window = new Avalonia.Controls.Window { Width = 760, Height = 600, Content = page };
+
+                async Task Until(Func<bool> ready)
+                {
+                    var limit = DateTime.UtcNow.AddSeconds(5);
+                    while (!ready() && DateTime.UtcNow < limit)
+                    {
+                        Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                        await Task.Delay(15);
+                    }
+                    Assert.True(ready(), "Installed catalog did not update");
+                }
+                bool HasVersion() => Field<object?>("_exports") is ValueTuple<string, string, List<string>> rows
+                    && rows.Item2 == "V";
+
+                // Enter Installed through the actual tab before attaching so startup never searches online.
+                installed.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+                window.Show();
+                page.ShellAttach(null);
+                try
+                {
+                    await Until(() => picker.Items.Count > 1);
+                    picker.SelectedIndex = 1;
+                    await Until(HasVersion);
+                    var rows = Field<(string Instance, string Version, List<string> Names)>("_exports");
+                    Assert.Equal(new[] { "b.jar.disabled", "z.jar", "a.jar" }, rows.Names);
+                    Assert.Equal(3, results.Children.Count);
+
+                    manager.SetEnabled(Id, false);
+                    string off = I18nCore.Tr("已装内容管理扩展不可用，请在扩展系统中恢复或重新选择。");
+                    await Until(() => placeholder.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().Any(t => t.Text == off));
+                    Assert.Null(Field<object?>("_exports"));
+                    Assert.Empty(results.Children);
+                    Assert.False(Field<Avalonia.Controls.ScrollViewer>("_resultsScroll").IsVisible);
+                    Assert.False(picker.IsEnabled);
+                    Assert.Equal(1, picker.SelectedIndex);
+
+                    host.Select(Cap, null);
+                    await Until(HasVersion);
+                    Assert.True(picker.IsEnabled);
+                    Assert.Equal(new[] { "a.jar", "b.jar.disabled", "z.jar" },
+                        Field<(string Instance, string Version, List<string> Names)>("_exports").Names);
+                }
+                finally
+                {
+                    page.ShellDetach();
+                    window.Close();
+                }
+            });
         });
-    });
 
     [Fact]
     public Task InstalledDatapackPickerReadsTheSavesOnlyVersionNotTheSharedFolder() =>
@@ -367,6 +503,231 @@ public sealed class CatalogManagementTests : IDisposable
                 Assert.Equal("local.zip", Assert.Single(shown.Names));
             });
         });
+
+    [Theory]
+    [InlineData("get_mods_targets")]
+    [InlineData("get_installed_mod_entries")]
+    public Task LateInstalledReadCannotRepaintOrUseARevokedRow(string method) =>
+        TestApp.RunAsync(async () =>
+        {
+            var host = new CompositionHost(Profile);
+            await ReviewedPlan.WithManager(host, _home, async manager =>
+            {
+                ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
+                host.Select(Cap, null);
+                var api = new DelayedInstalledReader();
+                var page = new CatalogPage(CatalogKind.Mod, api);
+                const System.Reflection.BindingFlags flags =
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
+                var installed = Field<ToggleButton>("_modeInstalled");
+                var picker = Field<ComboBox>("_installedVer");
+                var results = Field<StackPanel>("_results");
+                var window = new Window { Width = 760, Height = 600, Content = page };
+                void OpenInstalled() => installed.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                static async Task Until(Func<bool> ready)
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    while (!ready()) await Task.Delay(15, timeout.Token);
+                }
+
+                (string Instance, string Version, List<string> Names)? Snapshot() =>
+                    Field<(string, string, List<string>)?>("_exports");
+
+                OpenInstalled();
+                window.Show();
+                page.ShellAttach(null);
+                try
+                {
+                    await Until(() => picker.Items.Count > 1 && Snapshot()?.Version == "");
+                    picker.SelectedIndex = 1;
+                    await Until(() => Snapshot()?.Version == "V" && results.Children.Count == 3);
+                    Assert.Equal(new[] { "a.jar", "b.jar.disabled", "z.jar" }, Snapshot()!.Value.Names);
+                    var oldRow = results.Children[1];
+                    var oldSwitch = Assert.Single(oldRow.GetLogicalDescendants().OfType<CheckBox>());
+                    // Return to the very same default provider before the dispatcher refreshes.
+                    // This is the still-rendered row, not a detached row rejected by a newer load.
+                    host.Select(Cap, "community." + Id);
+                    host.Select(Cap, null);
+                    oldSwitch.IsChecked = true;
+                    Assert.True(oldSwitch.IsEnabled);
+                    Assert.True(File.Exists(Path.Combine(_mods, "b.jar.disabled")));
+                    await Until(() => results.Children.Count == 3 && !ReferenceEquals(results.Children[1], oldRow));
+
+                    // Keep an actual old-version RPC reply suspended after the backend has read it.
+                    api.DelayNext(method);
+                    OpenInstalled();
+                    await api.Captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+                    string extraDir = Directory.CreateDirectory(Path.Combine(_instance.path, "versions", "Z")).FullName;
+                    File.WriteAllText(Path.Combine(extraDir, "Z.json"), "{}");
+                    File.WriteAllText(Path.Combine(extraDir, "tipcl.json"), "{\"isolation\":\"all\"}");
+                    File.Delete(Path.Combine(_mods, "z.jar"));
+                    host.Select(Cap, "community." + Id);
+                    host.Select(Cap, null);
+
+                    await Until(() => picker.Items.Count == 3 && Snapshot()?.Version == "V" && results.Children.Count == 2);
+                    var freshPicker = picker.Items.OfType<string>().ToArray();
+                    int reads = api.ModReads;
+                    api.Resume.TrySetResult();
+                    await api.Returned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Assert.Equal(reads, api.ModReads);
+                    Assert.Equal(freshPicker, picker.Items.OfType<string>().ToArray());
+                    Assert.Equal(new[] { "a.jar", "b.jar.disabled" }, Snapshot()!.Value.Names);
+
+                    var freshSwitch = Assert.Single(results.Children[1].GetLogicalDescendants().OfType<CheckBox>());
+                    freshSwitch.IsChecked = true;
+                    await Until(() => Snapshot()?.Names.Contains("b.jar") == true);
+                    Assert.True(File.Exists(Path.Combine(_mods, "b.jar")));
+                    Assert.False(File.Exists(Path.Combine(_mods, "b.jar.disabled")));
+                    Assert.False(File.Exists(Path.Combine(_instance.path, "mods", "b.jar")));
+                }
+                finally
+                {
+                    api.Resume.TrySetResult();
+                    page.ShellDetach();
+                    window.Close();
+                }
+            });
+        });
+
+    [Fact]
+    public Task FailedInstalledTargetReadKeepsVersionAndRetryDoesNotUseSharedScope() =>
+        TestApp.RunAsync(async () =>
+        {
+            var host = new CompositionHost();
+            File.WriteAllText(Path.Combine(_mods, "isolated-only.jar"), "isolated");
+            File.WriteAllText(Path.Combine(_instance.path, "mods", "shared-only.jar"), "shared");
+            await ReviewedPlan.WithManager(host, _home, async _ =>
+            {
+                var api = new DelayedInstalledReader();
+                var page = new CatalogPage(CatalogKind.Mod, api);
+                const System.Reflection.BindingFlags flags =
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
+                var installed = Field<ToggleButton>("_modeInstalled");
+                var picker = Field<ComboBox>("_installedVer");
+                var results = Field<StackPanel>("_results");
+                var placeholder = Field<StackPanel>("_placeholder");
+                var exporter = Field<Button>("_exportAll");
+                var window = new Window { Width = 760, Height = 600, Content = page };
+                void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                (string Instance, string Version, List<string> Names)? Snapshot() =>
+                    Field<(string, string, List<string>)?>("_exports");
+
+                static async Task Until(Func<bool> ready)
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    while (!ready()) await Task.Delay(15, timeout.Token);
+                }
+
+                Click(installed);
+                window.Show();
+                page.ShellAttach(null);
+                try
+                {
+                    await Until(() => picker.Items.Count > 1 && Snapshot()?.Version == "");
+                    picker.SelectedIndex = 1;
+                    await Until(() => Snapshot()?.Version == "V");
+                    Assert.Contains("isolated-only.jar", Snapshot()!.Value.Names);
+                    var selection = picker.SelectedItem;
+                    int modReads = api.ModReads;
+                    const string error = "synthetic installed-target lookup failure";
+                    api.DelayNext("get_mods_targets", new IOException(error));
+                    Click(installed);
+                    await api.Captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.False(picker.IsEnabled);
+                    Assert.Equal(selection, picker.SelectedItem);
+
+                    api.Resume.TrySetResult();
+                    await api.Returned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    await Until(() => placeholder.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == error));
+                    Assert.Equal(selection, picker.SelectedItem);
+                    Assert.False(picker.IsEnabled);
+                    Assert.Empty(results.Children);
+                    Assert.Null(Snapshot());
+                    Assert.False(exporter.IsVisible);
+                    Assert.Equal(modReads, api.ModReads);
+
+                    var retry = Assert.Single(placeholder.GetLogicalDescendants().OfType<Button>().Where(b =>
+                        Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("重试")));
+                    Click(retry);
+                    await Until(() => picker.IsEnabled && Snapshot()?.Version == "V");
+                    Assert.Equal(selection, picker.SelectedItem);
+                    Assert.Contains("isolated-only.jar", Snapshot()!.Value.Names);
+                    Assert.DoesNotContain("shared-only.jar", Snapshot()!.Value.Names);
+                    Assert.Equal("shared", File.ReadAllText(Path.Combine(_instance.path, "mods", "shared-only.jar")));
+                }
+                finally
+                {
+                    api.Resume.TrySetResult();
+                    page.ShellDetach();
+                    window.Close();
+                }
+            });
+        });
+
+    private sealed class DelayedInstalledReader : IApi
+    {
+        private static readonly IApi Live = InProcessApi.Instance;
+        private string? _nextMethod;
+        private IOException? _nextFailure;
+        public readonly TaskCompletionSource Captured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int ModReads { get; private set; }
+
+        public void DelayNext(string method, IOException? failure = null)
+        {
+            _nextFailure = failure;
+            _nextMethod = method;
+        }
+
+        private async Task<T?> Read<T>(string method, Task<T?> reply)
+        {
+            if (method == "get_installed_mod_entries") ++ModReads;
+            bool delay = _nextMethod == method;
+            var failure = delay ? _nextFailure : null;
+            if (delay)
+            {
+                _nextMethod = null;
+                _nextFailure = null;
+            }
+            T? value = await reply;
+            if (delay)
+            {
+                Captured.TrySetResult();
+                await Resume.Task;
+                Returned.TrySetResult();
+                if (failure != null) throw failure;
+            }
+            return value;
+        }
+
+        public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default) =>
+            Read(method, Live.CallAsync<T>(method, args, ct));
+
+        public async Task<T?> TryCallAsync<T>(string method, T? fallback = default, object? args = null, CancellationToken ct = default)
+        {
+            // Match the production API's best-effort contract when exercising the old path.
+            try { return await Read(method, Live.TryCallAsync(method, fallback, args, ct)); }
+            catch (IOException) { return fallback; }
+        }
+
+        public event Action<ApiEvent>? BridgeEvent
+        {
+            add => Live.BridgeEvent += value;
+            remove => Live.BridgeEvent -= value;
+        }
+
+        public Task<TaskRow> StartTaskAsync(string title, Func<TaskProgress, CancellationToken, Task> work, CancellationToken ct = default) =>
+            Live.StartTaskAsync(title, work, ct);
+
+        public void RaiseEvent(ApiEvent ev) => Live.RaiseEvent(ev);
+        public bool CancelTask(string taskId) => Live.CancelTask(taskId);
+    }
 
     private sealed class ApiBackend : ToolRunner.IBackend
     {

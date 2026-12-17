@@ -77,10 +77,25 @@ public sealed class CatalogPage : PageBase
     private CancellationTokenSource? _searchCts;
     private bool _searchInFlight;
     private bool _searchInterrupted;
+    // Keep queued events and loads tied to the visible page that subscribed.
+    private CatalogView? _catalogView;
+    private Func<bool>? _installedRowsCurrent;
 
-    public CatalogPage(CatalogKind kind) : base("catalog-" + kind.Key, kind.Title)
+    private sealed class CatalogView(CatalogPage page, CompositionHost host)
+    {
+        internal CompositionHost Host { get; } = host;
+        internal long Revision;
+        internal void Changed(string capability) => page.OnCatalogPolicyChanged(this, capability);
+    }
+
+    private readonly IApi _installedReader;
+
+    public CatalogPage(CatalogKind kind) : this(kind, Api) { }
+
+    internal CatalogPage(CatalogKind kind, IApi installedReader) : base("catalog-" + kind.Key, kind.Title)
     {
         _kind = kind;
+        _installedReader = installedReader;
         _search = UiClass.Input(I18nCore.Tr("搜索") + kind.Title + ",留空看热门");
         _source = UiClass.Combo(Sources, Sources.Contains(kind.DefaultSource) ? kind.DefaultSource : I18nCore.Tr("全部"), 116);
         _type = UiClass.Combo(kind.Types, I18nCore.Tr("全部"), 116);
@@ -234,10 +249,16 @@ public sealed class CatalogPage : PageBase
 
     protected override void OnActivate()
     {
+        if (_catalogView == null)
+        {
+            var view = new CatalogView(this, CompositionHost.Current);
+            _catalogView = view;
+            view.Host.Changed += view.Changed;
+        }
         FileDrop.Attach(this, () => new FileDrop.DropContext { Instance = CurrentInstance() });
         // 照 Windows OnShown:识别剪贴板链接 + 被中断的搜索重来一次
         SniffClipboard();
-        if (_searchInterrupted)
+        if (_mode == Mode.Installed || _searchInterrupted)
         {
             _searchInterrupted = false;
             Run(ReloadCurrentAsync, I18nCore.Tr("搜索失败"));
@@ -246,6 +267,9 @@ public sealed class CatalogPage : PageBase
 
     protected override void OnDeactivate()
     {
+        if (_catalogView is { } view) view.Host.Changed -= view.Changed;
+        _catalogView = null;
+        if (_mode == Mode.Installed) ++_searchToken;
         _debounce.Stop();
         if (_searchInFlight)
         {
@@ -254,9 +278,22 @@ public sealed class CatalogPage : PageBase
         }
     }
 
+    private void OnCatalogPolicyChanged(CatalogView view, string capability)
+    {
+        if (capability != CatalogManagementPlan.Capability) return;
+        // The old provider may be selected again before the dispatcher drains.
+        // Invalidate on publication, not only when the later refresh starts.
+        long revision = Interlocked.Increment(ref view.Revision);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_catalogView, view) && revision == Volatile.Read(ref view.Revision) && _mode == Mode.Installed)
+                Run(LoadInstalledAsync, I18nCore.Tr("读取已安装列表失败"));
+        });
+    }
+
     protected override void OnEvent(ApiEvent ev)
     {
-        if (ev.Event == "finished" && ev.Success && _mode == Mode.Installed)
+        if (ev.Event == "finished" && ev.Success && _mode == Mode.Installed && _catalogView != null)
             Run(LoadInstalledAsync, I18nCore.Tr("读取已安装列表失败"));
     }
 
@@ -343,7 +380,7 @@ public sealed class CatalogPage : PageBase
 
     private Task ReloadCurrentAsync() => _mode switch
     {
-        Mode.Installed => LoadInstalledAsync(),
+        Mode.Installed => _catalogView == null ? Task.CompletedTask : LoadInstalledAsync(),
         Mode.Favorites => LoadFavoritesAsync(),
         _ => SearchAsync(),
     };
@@ -455,7 +492,17 @@ public sealed class CatalogPage : PageBase
     private async Task LoadInstalledAsync()
     {
         int token = ++_searchToken;
+        var view = _catalogView;
+        var host = view?.Host ?? CompositionHost.Current;
+        long revision = view == null ? 0 : Volatile.Read(ref view.Revision);
+        var policy = CatalogManagementPlan.Current(host);
+        bool Current() => token == _searchToken && ReferenceEquals(view, _catalogView) &&
+            ReferenceEquals(policy, CatalogManagementPlan.Current(host)) &&
+            (view == null || revision == Volatile.Read(ref view.Revision));
+        Func<bool> current = Current;
         CancelSearch();
+        _installedVer.IsEnabled = false;
+        _results.Children.Clear();
         ShowPlaceholder(Skeleton(46));
         string inst = CurrentInstance();
         if (inst.Length == 0)
@@ -463,21 +510,27 @@ public sealed class CatalogPage : PageBase
             ShowPlaceholder(UiClass.Empty(_kind.Icon, I18nCore.Tr("还没有实例"), "先到「实例库」页新建一个"));
             return;
         }
-        if (!await FillInstalledVersionsAsync(inst, token)) return;
-        string version = InstalledVersion();
+        if (!policy.Available)
+        {
+            if (Current()) ShowFailure(I18nCore.Tr("读取失败"), I18nCore.Tr("已装内容管理扩展不可用，请在扩展系统中恢复或重新选择。"));
+            return;
+        }
         try
         {
+            if (!await FillInstalledVersionsAsync(inst, current) || !Current()) return;
+            string version = InstalledVersion();
             if (_kind.Key == "mod")
             {
-                var mods = await Api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
+                var mods = await _installedReader.CallAsync<List<ModEntry>>("get_installed_mod_entries",
                     new { instance = inst, version, shared = version.Length == 0 }) ?? new();
-                if (token != _searchToken) return;
+                if (!Current()) return;
                 if (mods.Count == 0)
                     ShowPlaceholder(UiClass.Empty(_kind.Icon, I18nCore.Tr("这个实例还没有 Mod"), I18nCore.Tr("切回「搜索下载」装一个")));
                 else
                 {
                     _exports = (inst, version, mods.Select(m => m.Filename).ToList());
-                    ShowRows(mods.Select(m => (object)(m, inst, version)).ToList());
+                    _installedRowsCurrent = current;
+                    ShowRows(mods.Select(m => (object)(m, inst, version, current)).ToList());
                 }
                 return;
             }
@@ -487,28 +540,32 @@ public sealed class CatalogPage : PageBase
                 return;
             }
             object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
-            var files = await Api.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new();
-            if (token != _searchToken) return;
+            var files = await _installedReader.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new();
+            if (!Current()) return;
             if (files.Count == 0)
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, $"这个实例还没有{_kind.Title}", I18nCore.Tr("切回「搜索下载」装一个")));
             else
             {
+                _installedRowsCurrent = current;
                 if (ExportKind().Length > 0) _exports = (inst, version, files);
-                ShowRows(files.Select(file => (object)(file, inst, version)).ToList());
+                ShowRows(files.Select(file => (object)(file, inst, version, current)).ToList());
             }
         }
         catch (Exception ex)
         {
-            if (token == _searchToken) ShowPlaceholder(UiClass.Empty("Warning", I18nCore.Tr("读取失败"), ex.Message));
+            if (Current()) ShowFailure(I18nCore.Tr("读取失败"), ex.Message);
         }
     }
 
-    private async Task<bool> FillInstalledVersionsAsync(string instance, int token)
+    private async Task<bool> FillInstalledVersionsAsync(string instance, Func<bool> current)
     {
-        var targets = await Api.TryCallAsync<List<ModsTarget>>("get_mods_targets", null,
-            new { instance, datapacks = _kind.Key == "datapack" }) ?? new();
-        if (token != _searchToken) return false;
-        if (targets.Count == 0) targets.Add(new ModsTarget { Label = I18nCore.Tr("实例共享目录"), Value = "" });
+        var targets = await _installedReader.CallAsync<List<ModsTarget>>("get_mods_targets",
+            new { instance, datapacks = _kind.Key == "datapack" });
+        if (!current()) return false;
+        // A failed request is not a signal to switch to the shared directory.
+        // Successful get_mods_targets always includes at least that target.
+        if (targets is not { Count: > 0 })
+            throw new InvalidOperationException(I18nCore.Tr("版本列表格式错误"));
         string previous = InstalledVersion();
         _sync = true;
         _installedVer.Items.Clear();
@@ -516,6 +573,7 @@ public sealed class CatalogPage : PageBase
         _installedVerValues = targets.Select(t => t.Value).ToList();
         _installedVer.SelectedIndex = Math.Max(0, _installedVerValues.IndexOf(previous));
         _sync = false;
+        _installedVer.IsEnabled = true;
         return true;
     }
 
@@ -524,7 +582,7 @@ public sealed class CatalogPage : PageBase
         var rows = await Api.CallAsync<List<object?>>("check_mod_updates", new { instance = CurrentInstance() }) ?? new();
         if (rows.Count == 0) Toast(I18nCore.Tr("没有可更新的模组"));
         else Toast("有可用更新", $"{rows.Count} 个模组可以更新(到「实例详情」页处理)");
-        if (_mode == Mode.Installed) await LoadInstalledAsync();
+        if (_mode == Mode.Installed && _catalogView != null) await LoadInstalledAsync();
     }
 
     // ───────────────────────────── 结果渲染 ─────────────────────────────
@@ -532,6 +590,7 @@ public sealed class CatalogPage : PageBase
     private void ShowPlaceholder(params Control[] kids)
     {
         _exports = null;
+        _installedRowsCurrent = null;
         _exportAll.IsVisible = false;
         _placeholder.Children.Clear();
         foreach (var k in kids) _placeholder.Children.Add(k);
@@ -567,8 +626,8 @@ public sealed class CatalogPage : PageBase
     private Control BuildRow(object item) => item switch
     {
         CatalogItem ci => ResultCard(ci),
-        (ModEntry m, string inst, string ver) => ModRow(m, inst, ver),
-        (string file, string inst, string ver) => InstalledRow(file, inst, ver),
+        (ModEntry m, string inst, string ver, Func<bool> current) => ModRow(m, inst, ver, current),
+        (string file, string inst, string ver, Func<bool> current) => InstalledRow(file, inst, ver, current),
         _ => UiClass.Txt(item?.ToString() ?? ""),
     };
 
@@ -643,12 +702,13 @@ public sealed class CatalogPage : PageBase
         return rowCard;
     }
 
-    private Control ModRow(ModEntry m, string inst, string ver)
+    private Control ModRow(ModEntry m, string inst, string ver, Func<bool> current)
     {
         string file = m.Filename;
         var sw = UiClass.Switch(m.Enabled);
         sw.IsCheckedChanged += (_, _) =>
         {
+            if (!current()) return;
             bool on = sw.IsChecked == true;
             sw.IsEnabled = false;
             Run(async () =>
@@ -658,10 +718,10 @@ public sealed class CatalogPage : PageBase
                     await Api.CallAsync<object>(on ? "enable_mod" : "disable_mod",
                         new { instance = inst, filename = file, version = ver });
                 }
-                finally { if (_mode == Mode.Installed) await LoadInstalledAsync(); }
+                finally { if (current()) await LoadInstalledAsync(); }
             }, I18nCore.Tr("切换模组状态失败"));
         };
-        var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver), I18nCore.Tr("删除失败")));
+        var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver, current), I18nCore.Tr("删除失败")));
 
         var col = UiClass.V(1,
             UiClass.Txt(string.IsNullOrWhiteSpace(m.Name) ? file : m.Name),
@@ -677,23 +737,23 @@ public sealed class CatalogPage : PageBase
         state.Mk(8, 0, 0, 0);
         state.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(state, 0, 2);
-        grid.Add(ExportButton(file, inst, ver), 0, 3);
+        grid.Add(ExportButton(file, inst, ver, current), 0, 3);
         del.Mk(8, 0, 0, 0);
         del.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(del, 0, 4);
         return UiClass.RowCard(grid, null, 10);
     }
 
-    private Control InstalledRow(string file, string inst, string ver)
+    private Control InstalledRow(string file, string inst, string ver, Func<bool> current)
     {
         var del = UiClass.Btn(_kind.IsModpack ? I18nCore.Tr("移除标记") : I18nCore.Tr("删除"), BtnKind.Ghost,
-            (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver), I18nCore.Tr("删除失败")));
+            (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver, current), I18nCore.Tr("删除失败")));
         del.VerticalAlignment = VerticalAlignment.Center;
         var grid = UiClass.G(null, "*,Auto,Auto");
         var name = UiClass.Txt(file, 12.5);
         name.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(name, 0, 0);
-        if (ExportKind().Length > 0) grid.Add(ExportButton(file, inst, ver), 0, 1);
+        if (ExportKind().Length > 0) grid.Add(ExportButton(file, inst, ver, current), 0, 1);
         grid.Add(del, 0, 2);
         return UiClass.RowCard(grid, null, 10);
     }
@@ -972,45 +1032,47 @@ public sealed class CatalogPage : PageBase
         await DoInstallAsync(extra);
     }
 
-    private async Task DeleteInstalledAsync(string filename, string inst, string ver)
+    private async Task DeleteInstalledAsync(string filename, string inst, string ver, Func<bool> current)
     {
-        if (_kind.DeleteMethod.Length == 0) return;
+        if (!current() || _kind.DeleteMethod.Length == 0) return;
         if (_kind.DeleteMethod == "delete_modpack")
         {
             bool ok = await Dlg.Confirm(I18nCore.Tr("移除整合包标记"),
                 "只清掉「已安装整合包」这条记录,游戏目录里的模组与存档一个不动。\n要腾空间的话,到「实例库」里逐个卸载版本。",
                 I18nCore.Tr("移除标记"), I18nCore.Tr("取消"));
-            if (!ok) return;
+            if (!ok || !current()) return;
             await Api.CallAsync<object>("delete_modpack", new { instance = inst, filename, purge_instance = false });
         }
         else
         {
             bool ok = await Dlg.Confirm(I18nCore.Tr("删除确认"), $"将删除「{filename}」,不可恢复。", I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true);
-            if (!ok) return;
+            if (!ok || !current()) return;
             await Api.CallAsync<object>(_kind.DeleteMethod, new { instance = inst, filename, version = ver });
         }
         Toast(I18nCore.Tr("已处理"), filename, ToastKind.Success);
-        if (_mode == Mode.Installed) await LoadInstalledAsync();
+        if (_mode == Mode.Installed && _catalogView != null && current()) await LoadInstalledAsync();
     }
 
-    private Button ExportButton(string file, string instance, string version)
+    private Button ExportButton(string file, string instance, string version, Func<bool> current)
     {
         var button = U.Btn(I18nCore.Tr("导出"), BtnKind.Chip,
-            (_, _) => Run(() => ExportInstalledAsync(file, instance, version), I18nCore.Tr("导出失败")), "Export");
+            (_, _) => Run(() => ExportInstalledAsync(file, instance, version, current), I18nCore.Tr("导出失败")), "Export");
         button.Mk(0, 0, 6, 0);
         button.VerticalAlignment = VerticalAlignment.Center;
         return button;
     }
 
-    private async Task ExportInstalledAsync(string name, string instance, string version)
+    private async Task ExportInstalledAsync(string name, string instance, string version, Func<bool> current)
     {
         string kind = ExportKind();
-        if (kind.Length == 0) return;
+        if (!current() || kind.Length == 0) return;
         using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
         string last = await Api.CallAsync<string>("default_export_dir") ?? "";
+        if (!current()) return;
         string? folder = await Dlg.PickFolder(last.Length == 0 ? I18nCore.Tr("选择导出位置") : $"选择导出位置(上次:{last})");
-        if (folder == null) return;
+        if (folder == null || !current()) return;
         await Api.CallAsync<string>("remember_export_dir", new { path = folder });
+        if (!current()) return;
         string? dest = await Api.CallAsync<string>("export_content", new
         {
             kind,
@@ -1024,13 +1086,16 @@ public sealed class CatalogPage : PageBase
 
     private async Task ExportAllInstalledAsync()
     {
-        if (_exports is not { } snapshot) return;
+        var current = _installedRowsCurrent;
+        if (current == null || !current() || _exports is not { } snapshot) return;
         string kind = ExportKind();
         using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
         string last = await Api.CallAsync<string>("default_export_dir") ?? "";
+        if (!current()) return;
         string? folder = await Dlg.PickFolder(last.Length == 0 ? I18nCore.Tr("选择导出位置") : $"选择导出位置(上次:{last})");
-        if (folder == null) return;
+        if (folder == null || !current()) return;
         await Api.CallAsync<string>("remember_export_dir", new { path = folder });
+        if (!current()) return;
         var res = await Api.CallAsync<PyDict>("export_contents", new
         {
             kind,

@@ -1058,10 +1058,10 @@ public sealed class InProcessApi : IApi
                     "search_shaders" => "shader",
                     _ => "mod",
                 };
-                return SearchCatalog(kind, args);
+                return SearchCatalog(kind, args, ct);
             }
             case "search_worlds":
-                return SearchCatalog("world", args);
+                return SearchCatalog("world", args, ct);
             case "list_catalog_files":
                 return CatalogFiles.ListProjectFiles(new DownloadManager(2L), Py.D(args.Get("extra")));
 
@@ -1526,13 +1526,26 @@ public sealed class InProcessApi : IApi
     private static string ModsFolder(Instance inst, object version = null!)
         => Mods.ManagedFolder(inst, version);
 
-    private static List<object> SearchCatalog(string kind, PyDict args)
+    private static List<object> SearchCatalog(string kind, PyDict args, CancellationToken ct)
     {
-        var rows = CatalogFiles.SearchProjects(new DownloadManager(2L), kind, args.Get("query"), args.Get("source"), Py.D(args.Get("extra")));
+        ct.ThrowIfCancellationRequested();
+        List<object> rows;
+        try
+        {
+            rows = CatalogFiles.SearchProjects(new DownloadManager(2L, token: ct),
+                kind, args.Get("query"), args.Get("source"), Py.D(args.Get("extra")));
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested &&
+            ex is (DownloadError or NetError or ModError or ModpackError or TaskCancelled))
+        {
+            // The synchronous search helpers can wrap transport cancellation as a download/source failure.
+            throw new OperationCanceledException("Catalog search was cancelled.", ex, ct);
+        }
         var mapped = new List<object>();
         foreach (object r in rows)
             if (r is PyDict d)
                 mapped.Add(CatalogRow(d, kind));
+        ct.ThrowIfCancellationRequested();
         CatalogCache[kind] = mapped;
         return mapped;
     }
