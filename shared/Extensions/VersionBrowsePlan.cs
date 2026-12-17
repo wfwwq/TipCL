@@ -89,9 +89,9 @@ internal sealed class VersionBrowsePlan
     internal static List<object> Search(DownloadManager dm, object query, object kind)
     {
         var all = Cached();
-        if (all.Count == 0) all = Manifest.ListRemoteVersions(dm);
         // A choice revoked while HTTP was in flight never affects this result.
         var selected = Current(CompositionHost.Current);
+        if (all.Count == 0) all = Manifest.ListRemoteVersions(dm);
         string term = Py.S(query).Trim();
         string channel = Py.S(Py.Or(kind, "release")).Trim().ToLowerInvariant();
         return selected.Model(all).Where(e => (channel == "all" || e.Matches(channel)) &&
