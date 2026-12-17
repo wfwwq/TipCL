@@ -405,10 +405,10 @@ public sealed class InProcessApi : IApi
             case "list_mods":
             case "get_installed_mod_entries":
             {
-                // version 非空 → 指到该版本的隔离 mods 目录(照 Windows get_installed_mod_entries)
+                // 目录页的“共享”是明确目标；未指定目标的调用仍自动解析实例的实际游戏目录。
                 var modsInst = Inst();
                 object modsVer = args.Get("version");
-                return Py.Truthy(modsVer)
+                return Py.Truthy(modsVer) || args.Get("shared") is true
                     ? Mods.ListModEntriesAt(ModsFolder(modsInst, modsVer))
                     : (object)Mods.ListInstanceModEntries(modsInst);
             }

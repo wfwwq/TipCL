@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using TipCL.Core;
+using TipCL.Core.Launcher;
+using Xunit;
+#if WPF_CLIENT_TESTS
+using System.Runtime.CompilerServices;
+#else
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using TipCL.App.Common;
+using TipCL.App.Pages.Install;
+using TipCL.Tests.App;
+#endif
+
+namespace TipCL.Tests.Core;
+
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
+public sealed class LoaderInventoryTests
+{
+    private static async Task<List<PyDict>> Query(string family, string mc = "1.20.1")
+    {
+#if WPF_CLIENT_TESTS
+        // list_loader_versions needs no sign-in or account startup services.
+        var api = (BackendApi)RuntimeHelpers.GetUninitializedObject(typeof(BackendApi));
+        var data = await Task.Run(() => new RpcDispatcher(api).Call("list_loader_versions",
+            PyDict.Of("mc_version", mc, "loader", family)));
+#else
+        var data = await InProcessApi.Instance.CallAsync<object>("list_loader_versions", new { mc_version = mc, loader = family });
+#endif
+        return Assert.IsType<List<object>>(data).Select(o => Assert.IsType<PyDict>(o)).ToList();
+    }
+
+    private static string Maven(params string[] versions) => "<metadata><versioning><versions>" +
+        string.Concat(versions.Select(v => $"<version>{v}</version>")) + "</versions></versioning></metadata>";
+
+    [Fact]
+    public async Task InvalidQueriesNeverReachTheNetwork()
+    {
+        await using var source = new Replay(_ => "[]");
+        foreach (var family in new[] { "none", "", "无" }) Assert.Empty(await Query(family));
+        foreach (var mc in new[] { "", "..", "1/20", "1%2f20", "a?x", "foo\\bar", new string('1', 129) })
+            await Assert.ThrowsAsync<InstallError>(() => Query("forge", mc));
+        await Assert.ThrowsAsync<InstallError>(() => Query("unknown"));
+        Assert.Empty(source.Requests);
+    }
+
+    [Theory]
+    [InlineData("fabric")]
+    [InlineData("quilt")]
+    public async Task VersionAndCaseOrderAreExactAndOnlyTrueIsStable(string family)
+    {
+        await using var source = new Replay(_ => """
+            [{"loader":{"version":"0.16+ABC","stable":"true"}},{"loader":{"version":"0.16+ABC"}},
+             {"loader":{"version":"0.16+abc","stable":true}},{"loader":{"version":"0.15"}}]
+            """);
+        var results = await Query(family);
+        Assert.Equal(new[] { "0.16+ABC", "0.16+abc", "0.15" }, results.Select(x => x["id"]));
+        Assert.Equal(new[] { false, true, false }, results.Select(x => (bool)x["stable"]));
+        Assert.All(results, x =>
+        {
+            Assert.Equal(new[] { "id", "label", "stable" }, x.Keys);
+            Assert.Equal(x["id"], x["label"]);
+        });
+    }
+
+    [Theory]
+    [InlineData("fabric", "{}")]
+    [InlineData("quilt", "not-json")]
+    [InlineData("quilt", "[{}]")]
+    [InlineData("fabric", """[{"loader":{"version":"../bad"}}]""")]
+    [InlineData("quilt", """[{"loader":{"version":"1"}},{"loader":{"version":"1","stable":true}}]""")]
+    [InlineData("optifine", """[{"mcversion":"1.20.2","type":"HD_U","patch":"I6"}]""")]
+    [InlineData("optifine", """[{"type":"HD_U","patch":"I6"},{"type":"HD","patch":"U_I6"}]""")]
+    [InlineData("liteloader", """{"versions":{"1.20.1":{}}}""")]
+    [InlineData("neoforge", "<html>not metadata</html>")]
+    [InlineData("neoforge", "<metadata><versioning><versions><version>x")]
+    [InlineData("neoforge", "<!DOCTYPE metadata><metadata><versioning><versions/></versioning></metadata>")]
+    public async Task InvalidMetadataIsNotAbsence(string family, string body)
+    {
+        await using var source = new Replay(_ => body);
+        var error = await Assert.ThrowsAsync<InstallError>(() => Query(family));
+        Assert.Equal("加载器版本列表格式错误", error.Message);
+    }
+
+    [Fact]
+    public async Task EmptyAndUnreadableSourcesAreDifferent()
+    {
+        await using var source = new Replay(url => url.Contains("neoforged") ? Maven("47.10.1") : null);
+        Assert.Empty(await Query("neoforge"));
+        var error = await Assert.ThrowsAsync<InstallError>(() => Query("quilt"));
+        Assert.Equal("无法读取加载器版本列表", error.Message);
+    }
+
+    [Fact]
+    public async Task OptiFineKeepsTupleRatherThanSplittingTheFirstUnderscore()
+    {
+        await using var source = new Replay(_ => """[{"type":"HD_U","patch":"I6_pre1","mcversion":"1.20.1"}]""");
+        var row = Assert.Single(await Query("optifine"));
+        Assert.Equal("HD_U_I6_pre1", row["id"]);
+        Assert.Equal("HD_U", row["type"]);
+        Assert.Equal("I6_pre1", row["patch"]);
+        Assert.Equal("HD_U I6_pre1", row["label"]);
+    }
+
+    [Fact]
+    public async Task LiteLoaderRequiresAnExplicitMatchingMavenBuild()
+    {
+        await using var source = new Replay(_ => """
+            {"versions":{"1.12.2":{"artefacts":{"com.mumfrey:liteloader":{
+              "latest":{"version":"1.12.2-SNAPSHOT"},"1.12.2-SNAPSHOT":{},"old":{"version":"1.8.9-SNAPSHOT"}}}}}}
+            """);
+        var row = Assert.Single(await Query("liteloader", "1.12.2"));
+        Assert.Equal("1.12.2-SNAPSHOT", row["id"]);
+        Assert.False((bool)row["stable"]);
+        Assert.Empty(await Query("liteloader"));
+    }
+
+    [Fact]
+    public async Task ForgeFallsBackWithinFamilyAndRetainsExactBranch()
+    {
+        await using var source = new Replay(url => url.Contains("/forge/minecraft/")
+            ? """[{"mcversion":"1.20.2","version":"48.1.0"}]"""
+            : Maven("1.20.2-48.1.0", "1.20.1-47.2.0", "1.20.1-47.10.0-branch", "1.20.1-47.2.0"));
+        var rows = await Query("forge");
+        Assert.Equal(new[] { "1.20.1-47.10.0-branch", "1.20.1-47.2.0" }, rows.Select(x => x["id"]));
+        Assert.Contains("/forge/minecraft/1.20.1", source.Requests.First());
+        Assert.EndsWith("/net/minecraftforge/forge/maven-metadata.xml", source.Requests.Last());
+    }
+
+    [Fact]
+    public async Task ForgeAdmitsSplitVersionsOnlyWithExplicitMc()
+    {
+        await using var source = new Replay(_ => """
+            [{"version":"47.1.0","mcversion":"1.20.1","branch":"branch"},{"version":"1.20.1-47.1.0-branch"}]
+            """);
+        Assert.Equal("1.20.1-47.1.0-branch", Assert.Single(await Query("forge"))["id"]);
+        Assert.Single(source.Requests);
+    }
+
+    [Theory]
+    [InlineData("1.20.1", "47.1.2", "47.10.2")]
+    [InlineData("1.21", "21.0.2", "21.01.2")]
+    [InlineData("26.3", "26.3.0.11-beta", "26.3.1.3")]
+    public async Task NeoForgeUsesPrefixBoundariesAndLegacyOnlyIfNeeded(string mc, string match, string other)
+    {
+        await using var source = new Replay(_ => Maven(mc + "-old", other, match));
+        Assert.Equal(match, Assert.Single(await Query("neoforge", mc))["id"]);
+        Assert.Equal(new[] { mc + "-old" }, LoaderMeta.FilterNeoforgeVersions(new object[] { mc + "-old", other }, mc));
+    }
+
+    [Fact]
+    public async Task NeoForgeBridgeWindowDoesNotEraseOlderIds()
+    {
+        await using var source = new Replay(_ => Maven(Enumerable.Range(1, 81).Select(n => $"47.1.{n}").ToArray()));
+        var rows = await Query("neoforge");
+        Assert.Equal(80, rows.Count);
+        Assert.Equal("47.1.81", rows.First()["id"]);
+        Assert.Equal("47.1.2", rows.Last()["id"]);
+#if !WPF_CLIENT_TESTS
+        var (status, full) = LoaderMeta.Read(new DownloadManager(), "1.20.1", "neoforge");
+        Assert.Equal(LoaderMeta.Status.Available, status);
+        Assert.Equal("47.1.1", full.Last().Id);
+#endif
+    }
+
+    [Fact]
+    public async Task CancellationStopsBeforeAReadOrTheNextMirror()
+    {
+        await using var source = new Replay(_ => "[]");
+        var cancelled = new DownloadManager(token: new CancellationToken(true));
+        Assert.Throws<TaskCancelled>(() => LoaderMeta.ListLoaderVersions(cancelled, "1.20.1", "forge"));
+        Assert.Empty(source.Requests);
+        var during = new DownloadManager(cancel: () => !source.Requests.IsEmpty);
+        Assert.Throws<TaskCancelled>(() => LoaderMeta.ListLoaderVersions(during, "1.20.1", "forge"));
+        Assert.Single(source.Requests);
+    }
+
+#if !WPF_CLIENT_TESTS
+    [Fact]
+    public async Task NativeCardsDistinguishPendingFailureAndUnsupported()
+    {
+        await using var source = new Replay(url =>
+            url.Contains("/v2/versions/loader/") ? """[{"loader":{"version":"0.15.2","stable":true}}]""" :
+            url.Contains("/v3/versions/loader/") ? "[]" : url.Contains("/liteloader/") ? """{"versions":{}}""" : "{}");
+        await TestApp.RunAsync(async () =>
+        {
+            var page = new InstallPage("1.20.1", "正式版", () => { });
+            var window = new Window { Content = page, Width = 1000, Height = 680 };
+            try
+            {
+                window.Show();
+                Border Card(string name) => page.GetVisualDescendants().OfType<TextBlock>()
+                    .First(t => t.Text == name).GetVisualAncestors().OfType<Border>().First(b => b.Cursor != null);
+                Assert.False(Card("Fabric").IsEnabled);
+                for (int i = 0; i < 200 && !Card("Fabric").IsEnabled; i++) await Task.Delay(25);
+                Assert.True(Card("Fabric").IsEnabled);
+                Assert.False(Card("Quilt").IsEnabled);
+                Assert.False(Card("Forge").IsEnabled);
+                Assert.Contains(Card("Quilt").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "不支持此版本");
+                Assert.Contains(Card("Forge").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "加载失败");
+                Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "加载失败");
+            }
+            finally { window.Close(); }
+        });
+    }
+#endif
+
+    // Exercise the real transport and parser, replacing only the remote endpoints.
+    private sealed class Replay : IAsyncDisposable
+    {
+        private readonly TcpListener listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource stop = new();
+        private readonly string? previous = Environment.GetEnvironmentVariable("TIPCL_HTTP_REPLAY");
+        private readonly Task loop;
+        internal readonly ConcurrentQueue<string> Requests = new();
+
+        internal Replay(Func<string, string?> respond)
+        {
+            listener.Start();
+            Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", "http://" + listener.LocalEndpoint);
+            loop = Task.Run(async () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    using var client = await listener.AcceptTcpClientAsync(stop.Token);
+                    using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, Encoding.ASCII);
+                    string url = "";
+                    while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 } line)
+                    {
+                        const string key = "X-TipCL-Replay-Url:";
+                        if (line.StartsWith(key, StringComparison.OrdinalIgnoreCase)) url = line.Substring(key.Length).Trim();
+                    }
+                    Requests.Enqueue(url);
+                    string? body = respond(url);
+                    byte[] bytes = Encoding.UTF8.GetBytes(body ?? "unavailable");
+                    string code = body == null ? "404 Not Found" : "200 OK";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code}\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"));
+                    await stream.WriteAsync(bytes);
+                }
+            });
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", previous);
+            stop.Cancel();
+            try { await loop; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            finally { listener.Stop(); stop.Dispose(); }
+        }
+    }
+}

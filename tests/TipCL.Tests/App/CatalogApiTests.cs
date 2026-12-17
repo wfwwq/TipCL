@@ -5,6 +5,8 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using TipCL.App.Common;
 using TipCL.App.Pages.Download;
 using TipCL.Core;
@@ -150,6 +152,95 @@ public class CatalogApiTests : IDisposable
 
         await _api.CallAsync<PyDict>("delete_mod", new { instance = _inst, filename = "demo.jar", version = "" });
         Assert.False(File.Exists(Path.Combine(mods, "demo.jar")));
+    });
+
+    private string IsolatedDir(string sub, string version = "V")
+    {
+        string root = Dir(Path.Combine("versions", version));
+        File.WriteAllText(Path.Combine(root, version + ".json"), "{}");
+        File.WriteAllText(Path.Combine(root, "tipcl.json"), "{\"isolation\":\"all\"}");
+        return Dir(Path.Combine("versions", version, sub));
+    }
+
+    [Fact]
+    public Task ExplicitSharedListingPreservesAutomaticAndVersionedCallers() => TestApp.RunAsync(async () =>
+    {
+        File.WriteAllText(Path.Combine(Dir("mods"), "shared.jar"), "shared");
+        File.WriteAllText(Path.Combine(IsolatedDir("mods"), "isolated.jar"), "isolated");
+        async Task<string> Only(object args)
+        {
+            var entries = await _api.CallAsync<List<ModEntry>>("get_installed_mod_entries", args);
+            return Assert.Single(entries!).Filename;
+        }
+
+        Assert.Equal("shared.jar", await Only(new { instance = _inst, version = "", shared = true }));
+        Assert.Equal("isolated.jar", await Only(new { instance = _inst }));
+        Assert.Equal("isolated.jar", await Only(new { instance = _inst, version = "" }));
+        Assert.Equal("isolated.jar", await Only(new { instance = _inst, version = "V", shared = true }));
+        await Assert.ThrowsAsync<PathEscapeError>(() => Only(new { instance = _inst, version = "../V", shared = true }));
+    });
+
+    [Theory]
+    [InlineData("mod", "mods", "same.jar", true)]
+    [InlineData("mod", "mods", "same.jar.disabled", true)]
+    [InlineData("mod", "mods", "same.jar", false)]
+    [InlineData("datapack", "datapacks", "same.zip", true)]
+    [InlineData("resourcepack", "resourcepacks", "same.zip", true)]
+    [InlineData("shader", "shaderpacks", "same.zip", true)]
+    public Task InstalledRowDeletesOnlyItsListedScope(string kind, string folder, string file, bool isolated)
+        => TestApp.RunAsync(async () =>
+    {
+        string shared = Path.Combine(Dir(folder), file);
+        string local = Path.Combine(IsolatedDir(folder), file);
+        File.WriteAllText(shared, "shared");
+        File.WriteAllText(local, "local");
+        string target = isolated ? local : shared;
+        string other = isolated ? shared : local;
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(other)!, "other-" + file), "other");
+
+        var page = new CatalogPage(CatalogKind.All.Single(k => k.Key == kind));
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        T Field<T>(string name) => (T)typeof(CatalogPage).GetField(name, flags)!.GetValue(page)!;
+        var sync = typeof(CatalogPage).GetField("_sync", flags)!;
+        var instance = Field<ComboBox>("_inst");
+        var versions = Field<ComboBox>("_installedVer");
+        var load = typeof(CatalogPage).GetMethod("LoadInstalledAsync", flags)!;
+        sync.SetValue(page, true);
+        instance.Items.Add(_inst);
+        instance.SelectedIndex = 0;
+        await (Task)load.Invoke(page, null)!;
+        versions.SelectedIndex = isolated ? 1 : 0;
+        IsolatedDir(folder, "A"); // 新版本排在 V 前面，刷新不能把旧下标当作版本。
+        await (Task)load.Invoke(page, null)!;
+        var row = Assert.Single(Field<StackPanel>("_results").Children);
+        var delete = Assert.Single(row.GetLogicalDescendants().OfType<Button>(),
+            b => b.Content is TextBlock t && t.Text == I18nCore.Tr("删除"));
+
+        var previous = Dlg.Owner;
+        var owner = new Window();
+        try
+        {
+            owner.Show();
+            Dlg.Owner = owner;
+            // 模拟旧行还在、实例已切换；确认框未关闭时再切版本。
+            sync.SetValue(page, true);
+            instance.Items.Add(_inst + "-other");
+            instance.SelectedIndex = 1;
+            delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var dialog = Assert.Single(owner.OwnedWindows);
+            versions.SelectedIndex = isolated ? 0 : 1;
+            var accept = Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), b => b.IsDefault);
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (File.Exists(target) && File.Exists(other)) await Task.Delay(10, timeout.Token);
+            Assert.False(File.Exists(target));
+            Assert.Equal(isolated ? "shared" : "local", File.ReadAllText(other));
+        }
+        finally
+        {
+            owner.Close();
+            Dlg.Owner = previous;
+        }
     });
 
     [Fact]

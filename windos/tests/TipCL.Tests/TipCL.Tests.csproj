@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderInventoryTests.cs" Link="LoaderInventoryTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>

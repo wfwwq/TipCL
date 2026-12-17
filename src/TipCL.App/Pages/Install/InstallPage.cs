@@ -77,7 +77,13 @@ public sealed class InstallPage : UserControl
 
     private int _sel;
 
-    private bool _hasOf;
+    private readonly TextBlock _liteName = UiClass.Txt("LiteLoader", 13.5);
+
+    private string _ofStatus = "…";
+
+    private CancellationTokenSource? _probe;
+
+    private bool _loaded;
 
     private bool _autoName = true;
 
@@ -141,6 +147,8 @@ public sealed class InstallPage : UserControl
                     Select(k);
                 e.Handled = true;
             };
+            card.IsEnabled = i == 0;
+            card.Opacity = i == 0 ? 1.0 : 0.45;
             _cards[i] = card;
             _chks[i] = chk;
             lds.Add(card, 0, i);
@@ -158,7 +166,8 @@ public sealed class InstallPage : UserControl
         why.VerticalAlignment = VerticalAlignment.Center;
         why.Margin = new Thickness(8, 0, 0, 0);
         ((Grid)ofGrid).Add(why, 0, 1);
-        _liteRow = SepRow(Row(UiClass.Txt("LiteLoader", 13.5), I18nCore.Tr("仅老版本可用"), _lite));
+        _lite.IsEnabled = false;
+        _liteRow = SepRow(Row(_liteName, I18nCore.Tr("仅老版本可用"), _lite));
         _liteRow.IsVisible = false;
         var vbox = UiClass.Card(UiClass.V(0, _verRow, _apiRow, SepRow(ofGrid), _liteRow), 0);
         vbox.Padding = new Thickness(0, 4, 0, 4);
@@ -217,7 +226,8 @@ public sealed class InstallPage : UserControl
         TipCL.Presentation.SimpleLayoutHost.Bind(lds, "catalog.install", footBar, foot, bk);
         Content = root;
         Select(0);
-        _ = LoadAsync();
+        Loaded += (_, _) => _ = LoadAsync();
+        Unloaded += (_, _) => _probe?.Cancel();
     }
 
     /// <summary>布局文档里的页面 id(设置 → 布局 → 页面区块里的「版本安装」)。</summary>
@@ -278,36 +288,57 @@ public sealed class InstallPage : UserControl
 
     private async Task LoadAsync()
     {
+        if (_loaded) return;
+        using var request = new CancellationTokenSource();
+        _probe = request;
+        try
+        {
+            await LoadAsync(request.Token);
+        }
+        finally
+        {
+            if (_probe == request) _probe = null;
+        }
+    }
+
+    private async Task LoadAsync(CancellationToken ct)
+    {
         var infos = await InProcessApi.Instance.TryCallAsync<object?>("get_instances", null);
+        if (ct.IsCancellationRequested) return;
         _instances = ParseNames(infos);
-        await ApplyDefaultInstanceAsync();
+        await ApplyDefaultInstanceAsync(ct);
+        if (ct.IsCancellationRequested) return;
         SyncName();
         // 加载器版本探测：6 请求并发（fabric/forge/neoforge/quilt/optifine/liteloader × 当前 MC 版本）
-        var tasks = LoaderKeys.Select(k => InProcessApi.Instance.TryCallAsync<object?>("list_loader_versions", null,
-            new { mc_version = _ver, loader = k })).ToArray();
-        var res = await Task.WhenAll(tasks);
+        var res = await Task.WhenAll(LoaderKeys.Select(k => ProbeAsync(k, ct)));
+        if (ct.IsCancellationRequested) return;
+        _loaded = true;
         for (int i = 1; i < 5; i++)
         {
-            var l = ParseLoaderRows(res[i - 1]);
-            _vers[i] = l;
-            _subs[i].Text = l.Count == 0 ? I18nCore.Tr("不支持此版本") : Best(l).Id;
-            _cards[i].IsEnabled = l.Count > 0;
-            _cards[i].Opacity = l.Count > 0 ? 1.0 : 0.45;
+            var rows = _vers[i] = res[i - 1];
+            _subs[i].Text = rows == null ? I18nCore.Tr("加载失败")
+                : rows.Count == 0 ? I18nCore.Tr("不支持此版本") : Best(rows).Id;
+            _cards[i].IsEnabled = rows is { Count: > 0 };
+            _cards[i].Opacity = _cards[i].IsEnabled ? 1.0 : 0.45;
         }
-        _hasOf = ParseLoaderRows(res[4]).Count > 0;
-        _liteRow.IsVisible = ParseLoaderRows(res[5]).Count > 0;
+        _ofStatus = res[4] == null ? I18nCore.Tr("加载失败")
+            : res[4] is { Count: 0 } ? I18nCore.Tr("此版本没有可用的 OptiFine") : "";
+        _lite.IsEnabled = res[5] is { Count: > 0 };
+        if (res[5] == null) _liteName.Text = "LiteLoader · " + I18nCore.Tr("加载失败");
+        _liteRow.IsVisible = res[5] is not { Count: 0 };
         Select(_sel);
     }
 
     // R36-F4:回填“当前实例”作为默认装入目标(已有实例),避免默认按版本号新建实例。
     // 当前实例 = default_instance 指向的实例;若它失效/不在列表里,则回落到游戏根目录。
-    private async Task ApplyDefaultInstanceAsync()
+    private async Task ApplyDefaultInstanceAsync(CancellationToken ct)
     {
         if (!_autoName)
             return;
         string def = await InProcessApi.Instance.TryCallAsync<string>("get_setting", "", new { key = "default_instance", dflt = "" }) ?? "";
         if (def.Length == 0 || !_instances.Contains(def))
             def = await InProcessApi.Instance.TryCallAsync<string>("game_root_name", "") ?? "";
+        if (ct.IsCancellationRequested || !_autoName) return;
         if (def.Length > 0 && _instances.Contains(def))
         {
             _lastAutoName = def;
@@ -335,22 +366,27 @@ public sealed class InstallPage : UserControl
         return names;
     }
 
-    private static List<LoaderRow> ParseLoaderRows(object? data)
+    // null = 获取失败；只有确认收到空列表，才表示该版本不受支持。
+    private async Task<List<LoaderRow>?> ProbeAsync(string key, CancellationToken ct)
     {
-        var rows = new List<LoaderRow>();
-        if (data is System.Collections.IEnumerable en && data is not string)
+        try
         {
-            foreach (var item in en)
+            var data = await InProcessApi.Instance.CallAsync<List<object>>("list_loader_versions",
+                new { mc_version = _ver, loader = key }, ct);
+            if (data == null) return null;
+            var rows = new List<LoaderRow>();
+            foreach (var item in data)
             {
-                if (item is PyDict d)
-                {
-                    string id = Py.S(d.Get("id"));
-                    if (id.Length == 0) continue;
-                    rows.Add(new LoaderRow(id, Py.Truthy(d.Get("stable"))));
-                }
+                if (item is not PyDict d || d.Get("id") is not string { Length: > 0 } id || d.Get("stable") is not bool stable)
+                    return null;
+                rows.Add(new LoaderRow(id, stable));
             }
+            return rows;
         }
-        return rows;
+        catch (Exception ex) when (ex is InstallError or TaskCancelled or OperationCanceledException or InvalidCastException)
+        {
+            return null;
+        }
     }
 
     private static LoaderRow Best(List<LoaderRow> l) => l.FirstOrDefault(v => v.Stable) ?? l[0];
@@ -359,6 +395,8 @@ public sealed class InstallPage : UserControl
 
     private void Select(int k)
     {
+        var l = _vers[k];
+        if (k > 0 && l is not { Count: > 0 }) return;
         _sel = k;
         for (int i = 0; i < 5; i++)
         {
@@ -368,36 +406,24 @@ public sealed class InstallPage : UserControl
             if (_chks[i] != null)
                 _chks[i]!.IsVisible = on;
         }
-        var l = _vers[k];
         _verRow.IsVisible = k != 0;
         _verLabel.Text = $"{Names[k]} 版本";
-        if (k > 0)
+        if (k > 0 && l != null)
         {
-            var items = new List<string>();
-            if (l == null || l.Count == 0)
-            {
-                items.Add(I18nCore.Tr("最新"));
-            }
-            else
-            {
-                var best = Best(l);
-                items.AddRange(l.Select(v => v == best ? $"{v.Id} · 推荐" : v.Id));
-            }
+            var best = Best(l);
             _loaderVer.Items.Clear();
-            foreach (var it in items) _loaderVer.Items.Add(it);
-            _loaderVer.SelectedIndex = 0;
-            if (l != null && l.Count > 0)
-                _loaderVer.SelectedIndex = l.IndexOf(Best(l));
+            foreach (var v in l) _loaderVer.Items.Add(v == best ? $"{v.Id} · 推荐" : v.Id);
+            _loaderVer.SelectedIndex = l.IndexOf(best);
         }
         bool fab = k == 1 || k == 4;
         _apiRow.IsVisible = fab;
         _api.IsChecked = fab;
-        bool ofOk = _hasOf && (k == 0 || k == 2);
+        bool ofOk = _ofStatus.Length == 0 && (k == 0 || k == 2);
         _of.IsEnabled = ofOk;
         if (!ofOk)
             _of.IsChecked = false;
         _ofName.Opacity = ofOk ? 1.0 : 0.5;
-        _ofWhy.Text = ofOk ? "" : (!_hasOf ? I18nCore.Tr("此版本没有可用的 OptiFine") : $"与 {Names[k]} 不兼容，可改装 Sodium + Iris");
+        _ofWhy.Text = ofOk ? "" : (_ofStatus.Length > 0 ? _ofStatus : $"与 {Names[k]} 不兼容，可改装 Sodium + Iris");
         // R36-F4:不再随加载器选择把名字改成“加载器 + 版本号”;名字保持为加载时回填的当前实例。
         Sync();
     }
@@ -452,6 +478,7 @@ public sealed class InstallPage : UserControl
 
     private async Task InstallAsync()
     {
+        if (_sel > 0 && LoaderVersion().Length == 0) return;
         string name = _name.Text?.Trim() ?? "";
         if (name.Length == 0)
         {

@@ -441,22 +441,13 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private UIElement BuildRow(object item)
+	private UIElement BuildRow(object item) => item switch
 	{
-		if (!(item is CatalogItem item2))
-		{
-			if (!(item is ModEntry m))
-			{
-				if (item is string file)
-				{
-					return InstalledRow(file);
-				}
-				return Ui.Txt(item?.ToString() ?? "");
-			}
-			return ModRow(m);
-		}
-		return ResultCard(item2);
-	}
+		CatalogItem entry => ResultCard(entry),
+		(ModEntry mod, string inst, string ver) => ModRow(mod, inst, ver),
+		(string file, string inst, string ver) => InstalledRow(file, inst, ver),
+		_ => Ui.Txt(item?.ToString() ?? "")
+	};
 
 	protected override async Task LoadAsync()
 	{
@@ -1023,7 +1014,7 @@ public sealed class CatalogPage : PageBase
 			ShowPlaceholder(Ui.Empty(Glyph(), I18n.L("还没有实例"), I18n.L("先到「实例」页新建一个")));
 			return;
 		}
-		await FillInstalledVersionsAsync(inst);
+		if (!await FillInstalledVersionsAsync(inst, token)) return;
 		string version = InstalledVersion();
 		try
 		{
@@ -1042,15 +1033,13 @@ public sealed class CatalogPage : PageBase
 					}
 					else
 					{
-						ShowRows(list);
+						ShowRows(list.Select(m => (m, inst, version)).ToList());
 					}
 				}
 				return;
 			}
-			List<string> list2 = (await PageBase.Api.TryCallAsync(_kind.InstalledMethod, new
-			{
-				instance = inst
-			}, new List<string>())) ?? new List<string>();
+			object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
+			List<string> list2 = (await PageBase.Api.TryCallAsync(_kind.InstalledMethod, target, new List<string>())) ?? new List<string>();
 			if (token == _searchToken)
 			{
 				if (list2.Count == 0)
@@ -1060,7 +1049,7 @@ public sealed class CatalogPage : PageBase
 				else
 				{
 					_installedNames = list2;
-					ShowRows(list2);
+					ShowRows(list2.Select(file => (file, inst, version)).ToList());
 				}
 			}
 		}
@@ -1073,9 +1062,10 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private async Task FillInstalledVersionsAsync(string instance)
+	private async Task<bool> FillInstalledVersionsAsync(string instance, int token)
 	{
 		List<ModsTarget> list = (await PageBase.Api.TryCallAsync("get_mods_targets", new { instance }, new List<ModsTarget>())) ?? new List<ModsTarget>();
+		if (token != _searchToken) return false;
 		if (list.Count == 0)
 		{
 			list.Add(new ModsTarget
@@ -1084,22 +1074,21 @@ public sealed class CatalogPage : PageBase
 				Value = ""
 			});
 		}
-		int selectedIndex = _installedVer.SelectedIndex;
+		string previous = InstalledVersion();
 		_sync = true;
 		_installedVer.Items.Clear();
 		foreach (ModsTarget item in list)
 		{
 			_installedVer.Items.Add(item.Label);
 		}
-		_installedVer.SelectedIndex = ((selectedIndex >= 0 && selectedIndex < list.Count) ? selectedIndex : 0);
 		_installedVerValues = list.Select((ModsTarget t) => t.Value).ToList();
+		_installedVer.SelectedIndex = Math.Max(0, _installedVerValues.IndexOf(previous));
 		_sync = false;
+		return true;
 	}
 
-	private UIElement ModRow(ModEntry m)
+	private UIElement ModRow(ModEntry m, string inst, string ver)
 	{
-		string inst = CurrentInstance();
-		string ver = InstalledVersion();
 		string file = m.Filename;
 		CheckBox checkBox = Ui.Switch(m.Enabled);
 		checkBox.Checked += delegate
@@ -1123,7 +1112,7 @@ public sealed class CatalogPage : PageBase
 		};
 		Button el = Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "Auto,*,Auto,Auto");
 		grid.Add(checkBox.M(0.0, 0.0, 10.0).VCenter(), 0);
@@ -1133,11 +1122,11 @@ public sealed class CatalogPage : PageBase
 		return Ui.RowCard(grid, null, 10.0);
 	}
 
-	private UIElement InstalledRow(string file)
+	private UIElement InstalledRow(string file, string inst, string ver)
 	{
 		Button el = Ui.Btn(_kind.IsModpack ? I18n.L("移除标记") : I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "*,Auto,Auto");
 		grid.Add(Ui.Txt(file, 12.5).Trim().VCenter(), 0);
@@ -1260,13 +1249,12 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private async Task DeleteInstalledAsync(string filename)
+	private async Task DeleteInstalledAsync(string filename, string inst, string ver)
 	{
 		if (string.IsNullOrEmpty(_kind.DeleteMethod))
 		{
 			return;
 		}
-		string inst = CurrentInstance();
 		if (_kind.DeleteMethod == "delete_modpack")
 		{
 			if (!(await Dlg.Confirm(I18n.L("移除整合包标记"), I18n.L("只清掉「已安装整合包」这条记录，游戏目录里的模组与存档一个不动。\n要腾空间的话，到「原版游戏」里逐个卸载版本。"), I18n.L("移除标记"), I18n.L("取消"))))
@@ -1286,26 +1274,10 @@ public sealed class CatalogPage : PageBase
 			{
 				return;
 			}
-			if (!(_kind.DeleteMethod == "delete_mod"))
-			{
-				await PageBase.Api.CallAsync(_kind.DeleteMethod, new
-				{
-					instance = inst,
-					filename = filename
-				});
-			}
-			else
-			{
-				await PageBase.Api.CallAsync(_kind.DeleteMethod, new
-				{
-					instance = inst,
-					filename = filename,
-					version = ""
-				});
-			}
+			await PageBase.Api.CallAsync(_kind.DeleteMethod, new { instance = inst, filename, version = ver });
 		}
 		PageBase.Toast(I18n.L("已处理"), filename, ToastKind.Success);
-		await LoadInstalledAsync();
+		if (_mode == Mode.Installed) await LoadInstalledAsync();
 	}
 
 	public override void OnEvent(BridgeEvent ev)
