@@ -144,6 +144,15 @@ public sealed class PageProviderLifecycleTests
             Click(window, "ResetDesktopSlot");
             Assert.Same(native, news.Child);
             Assert.Equal("tipcl.launch.news", host.Provider("slot.launch.news"));
+
+            using var brokenSlot = host.Register<IPageProvider>("slot.launch.news", "test.broken-slot",
+                new PagePresentation("Broken", Array.Empty<PageCard>()));
+            host.Select("slot.launch.news", "test.broken-slot");
+            Tick();
+            Assert.Same(native, news.Child);
+            host.Select("slot.launch.news", null);
+            Tick();
+            Assert.Same(native, news.Child);
             Assert.Equal("{\"user\":true}", File.ReadAllText(sentinel));
         }
         finally
