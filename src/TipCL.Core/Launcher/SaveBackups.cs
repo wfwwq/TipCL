@@ -18,6 +18,8 @@ public static class SaveBackups
 {
     // Advisory UI state only; execution rechecks policy under a lease.
     public static bool AllowsOverwrite => RestorePlan.Current(CompositionHost.Current).AllowsOverwrite;
+    // One snapshot for both the checkbox's enabled state and its initial value.
+    public static (bool Allowed, bool Suggested) OverwriteOptions => RestorePlan.Current(CompositionHost.Current).OverwriteOptions;
 
     internal static string Destination(string saves, string world, bool overwrite, RestorePlan policy)
     {
@@ -89,8 +91,12 @@ public static class SaveBackups
         Action<string, long, long>? onProgress = null) =>
         RestoreReviewed(instance, backupName, version, overwrite, null, onProgress);
 
+    public static PyDict RestoreConfirmedClassic(Instance instance, string backupName, object? version, bool overwrite,
+        (string Saves, string Archive) shown) =>
+        RestoreReviewed(instance, backupName, version, overwrite, null, confirmedScope: shown);
+
     internal static PyDict RestoreReviewed(Instance instance, string backupName, object? version, bool overwrite,
-        PyDict? args, Action<string, long, long>? onProgress = null)
+        PyDict? args, Action<string, long, long>? onProgress = null, (string Saves, string Archive)? confirmedScope = null)
     {
         using var lease = BusinessServices.Hold(RestorePlan.Capability);
         var policy = RestorePlan.Current(CompositionHost.Current);
@@ -101,6 +107,6 @@ public static class SaveBackups
         {
             throw new SaveError(Py.Fmt("备份不存在: {0}", backupName));
         }
-        return Saves.RestoreCore(instance, backupName, version, plan.Get("target"), overwrite, onProgress, policy, plan);
+        return Saves.RestoreCore(instance, backupName, version, plan.Get("target"), overwrite, onProgress, policy, plan, confirmedScope);
     }
 }

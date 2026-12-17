@@ -584,6 +584,7 @@ public sealed class SaveManagerDialog
 
 	private async Task RestoreAsync(SaveGroup g, WorldSummary s)
 	{
+		string savesDir = Path.GetFullPath(g.SavesDir);
 		List<BackupRow> rows = (await _api.TryCallAsync("list_save_backups", new
 		{
 			instance = g.Instance,
@@ -595,10 +596,10 @@ public sealed class SaveManagerDialog
 			await Dlg.Alert(I18n.L("没有备份"), I18n.L("「{0}」还没有备份。先点「备份」做一份。", s.DisplayName));
 			return;
 		}
-		ComboBox pick = Ui.Combo(rows.Select((BackupRow r) => r.Name + " · " + r.Size + " · " + r.Date));
+		ComboBox pick = Ui.Combo(rows.Select((BackupRow r) => r.Name + " · " + r.Size + " · " + r.Date + " · " + r.KindLabel));
 		pick.SelectedIndex = 0;
-		bool canOverwrite = SaveBackups.AllowsOverwrite;
-		CheckBox overwrite = Ui.Check(I18n.L("覆盖现有存档（覆盖前会自动再备份一次）"), canOverwrite);
+		var (canOverwrite, suggestOverwrite) = SaveBackups.OverwriteOptions;
+		CheckBox overwrite = Ui.Check(I18n.L("覆盖现有存档（覆盖前会自动再备份一次）"), suggestOverwrite);
 		overwrite.IsEnabled = canOverwrite;
 		if (!(await Dlg.Ask(I18n.L("从备份恢复 · {0}", s.DisplayName), Ui.V(10.0, Ui.Muted(I18n.L("选择要恢复的备份")), pick, overwrite,
 			Ui.Small(I18n.L("不覆盖时会恢复成一个新的存档文件夹")).Wrap()), I18n.L("恢复"))))
@@ -611,13 +612,9 @@ public sealed class SaveManagerDialog
 		using (Dlg.Busy(I18n.L("正在恢复…")))
 		{
 			// The backend validates, takes the world lock and creates exactly one safety ZIP.
-			var result = await _api.CallAsync("restore_save_backup", new
-			{
-				instance = g.Instance,
-				backup_name = row.Name,
-				version = g.VersionId,
-				overwrite = replace
-			});
+			var result = await _api.CallAsync("restore_selected_save_backup",
+				new { instance = g.Instance, backup_name = row.Name, version = g.VersionId, world = s.Folder, overwrite = replace,
+					saves_dir = savesDir, archive_path = row.Path });
 			if (result.TryGetProperty("safety_backup", out var backup)) safety = backup.GetString() ?? "";
 		}
 		_cache.Remove(CheckKey(g, s.Folder));

@@ -17,6 +17,71 @@ public static partial class Saves
 
 	/// <summary>「回滚前」整档备份的文件名标记：&lt;世界&gt;-yyyyMMdd-HHmmss.tm-rollback.zip（与手动备份区分，单独做保留策略）。</summary>
 	public const string ROLLBACK_BACKUP_MARK = ".tm-rollback";
+    private static readonly Regex RollbackBackupName = new Regex(
+        @"\A(?<world>.+)-(?<stamp>[0-9]{8}-[0-9]{6})(?:-[0-9]+)?[.]tm-rollback[.]zip\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // A ZIP comment is only a classification hint, not a signature or permission.
+    // Older readers can restore tagged ZIPs without receiving any extra world file.
+    private static readonly byte[] RollbackZipComment = Encoding.ASCII.GetBytes("TipCL.RollbackBackup.v1");
+    private const int ZipEndBytes = 22, ZipLocalHeaderBytes = 30, MaxFirstEntryNameBytes = 4096;
+
+    private static void MarkRollbackZip(FileStream stream)
+    {
+        long end = stream.Length - ZipEndBytes;
+        if (end < ZipLocalHeaderBytes) throw new InvalidDataException("Missing ZIP end record.");
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        stream.Position = end;
+        if (reader.ReadUInt32() != 0x06054b50) throw new InvalidDataException("Invalid ZIP end record.");
+        stream.Position = stream.Length - sizeof(ushort);
+        if (reader.ReadUInt16() != 0) throw new InvalidDataException("ZIP already has a comment.");
+        stream.Position -= sizeof(ushort);
+        stream.WriteByte((byte)RollbackZipComment.Length);
+        stream.WriteByte(0);
+        stream.Write(RollbackZipComment, 0, RollbackZipComment.Length);
+    }
+
+    private static bool IsRollbackBackup(string path)
+    {
+        var name = RollbackBackupName.Match(Path.GetFileName(path));
+        if (!name.Success || !DateTime.TryParseExact(name.Groups["stamp"].Value, "yyyyMMdd-HHmmss",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            return false;
+        try
+        {
+            SaveSafety.RejectLink(path);
+            using var reader = new BinaryReader(File.OpenRead(path));
+            var stream = reader.BaseStream;
+            long end = stream.Length - ZipEndBytes - RollbackZipComment.Length;
+            if (end < ZipLocalHeaderBytes) return false;
+            stream.Position = end;
+            if (reader.ReadUInt32() != 0x06054b50 || reader.ReadUInt16() != 0 || reader.ReadUInt16() != 0)
+                return false;
+            ushort diskCount = reader.ReadUInt16(), totalCount = reader.ReadUInt16();
+            uint centralSize = reader.ReadUInt32(), centralOffset = reader.ReadUInt32();
+            if (diskCount != totalCount || totalCount == 0 || centralSize == 0 ||
+                reader.ReadUInt16() != RollbackZipComment.Length ||
+                !reader.ReadBytes(RollbackZipComment.Length).SequenceEqual(RollbackZipComment))
+                return false;
+            // For an ordinary (non-ZIP64) end record the directory is inside this ZIP.
+            if (centralOffset != uint.MaxValue && centralSize != uint.MaxValue &&
+                (centralOffset < ZipLocalHeaderBytes || (long)centralOffset + centralSize > end))
+                return false;
+            stream.Position = 0;
+            if (reader.ReadUInt32() != 0x04034b50) return false;
+            stream.Position = 26;
+            int count = reader.ReadUInt16(), extra = reader.ReadUInt16();
+            if (count <= 0 || count > MaxFirstEntryNameBytes || ZipLocalHeaderBytes + count + extra > end)
+                return false;
+            string entry = new UTF8Encoding(false, true).GetString(reader.ReadBytes(count));
+            string prefix = name.Groups["world"].Value + "/";
+            return entry.Length > prefix.Length && entry.StartsWith(prefix, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
 
 	private static readonly Regex _STAMP_RE = new Regex("-(\\d{8}-\\d{6})(?:-\\d+)?(?:\\.tm-rollback)?$");
 
@@ -160,7 +225,7 @@ public static partial class Saves
         _ => "other"
     };
 
-    internal static void ZipFolder(string src, string outPath, Action<int, int> onFile, CancellationToken token = default)
+    internal static void ZipFolder(string src, string outPath, Action<int, int> onFile, CancellationToken token = default, bool rollback = false)
     {
         using var lease = Modules.Hold(BackupPlan.Capability);
         var plan = BackupPlan.Current(CompositionHost.Current);
@@ -192,6 +257,7 @@ public static partial class Saves
         // Never authorize replacement with a safety ZIP missing a newly written region.
         if (!files.SequenceEqual(SaveSafety.WorldFiles(src))) throw new IOException(I18nCore.Tr("备份期间存档已变更，请重试。"));
         SaveManager.EnsureNotLocked(src);
+        if (rollback && files.Length > 0) MarkRollbackZip(stream);
         stream.Flush(flushToDisk: true);
     }
 
@@ -359,7 +425,7 @@ public static partial class Saves
 		catch (Exception)
 		{
 		}
-		string text3 = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		string text3 = DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
 		string text4 = PPath.Join(text2, srcName + "-" + text3 + mark + ".zip");
 		int num = 1;
 		while (LocalFs.Exists(text4))
@@ -375,7 +441,7 @@ public static partial class Saves
 			ZipFolder(text, text5, delegate(int i, int total)
 			{
 				on_progress?.Invoke("备份 " + srcName, i, total);
-			}, token);
+			}, token, rollback: mark == ROLLBACK_BACKUP_MARK);
 			token.ThrowIfCancellationRequested();
 			File.Move(PPath.Abs(text5), PPath.Abs(text4));
 		}
@@ -394,7 +460,7 @@ public static partial class Saves
 		{
 			lock (_activePartials) _activePartials.Remove(activeKey);
 		}
-		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "save", srcName, "bytes", LocalFs.Size(text4), "mtime", LocalFs.MTimeInt(text4), "kind", mark.Length > 0 ? "rollback" : "manual");
+		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "save", srcName, "bytes", LocalFs.Size(text4), "mtime", LocalFs.MTimeInt(text4), "kind", mark.Length > 0 && IsRollbackBackup(text4) ? "rollback" : "manual");
 	}
 
     internal static PyDict SafetyBackup(string world, string backups, Action<string, long, long>? progress)
@@ -409,6 +475,19 @@ public static partial class Saves
         return safety;
     }
 
+    // Renaming only the casing keeps access to old backups. A currently
+    // occupied, differently cased name denotes a different world on volumes
+    // that support both names, not an alias the picker may silently use.
+    private static bool BackupMatchesWorld(string requested, string archived, Func<bool> archivedNameExists)
+    {
+        return string.Equals(requested, archived, StringComparison.Ordinal) ||
+            (string.Equals(requested, archived, StringComparison.OrdinalIgnoreCase) && !archivedNameExists());
+    }
+
+    private static HashSet<string> WorldEntryNames(string saves) => new HashSet<string>(
+        Directory.Exists(saves) ? Directory.EnumerateFileSystemEntries(saves).Select(p => Path.GetFileName(p)) : Array.Empty<string>(),
+        StringComparer.Ordinal);
+
 	public static List<object> ListBackups(Instance instance, object save_name = null, object version_id = null)
 	{
 		using var serviceLease = Modules.Hold(Modules.Saves);
@@ -418,6 +497,8 @@ public static partial class Saves
 		{
 			return new List<object>();
 		}
+        string requested = Py.S(save_name);
+        HashSet<string>? worldNames = null;
 		List<PyDict> list = new List<PyDict>();
 		foreach (string item in LocalFs.Children(text))
 		{
@@ -426,11 +507,13 @@ public static partial class Saves
 			if ((Utils.IS_WINDOWS ? name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) : name.EndsWith(".zip", StringComparison.Ordinal)) && !name.StartsWith(".") && LocalFs.IsFile(item))
 			{
 				string text2 = StripStamp(pPath.Stem);
-				// 按存档名过滤不区分大小写：只改了大小写的存档也要看得到它以前的备份
-				if (index.Matches(save_name, text2))
+                if (requested.Length == 0 || BackupMatchesWorld(requested, text2,
+                    () => (worldNames ??= WorldEntryNames(Worlds.SavesRoot(instance, version_id))).Contains(text2)))
 				{
-					bool rollback = pPath.Stem.EndsWith(ROLLBACK_BACKUP_MARK, StringComparison.OrdinalIgnoreCase);
-					list.Add(PyDict.Of("name", name, "path", item, "save", text2, "bytes", LocalFs.Size(item), "mtime", LocalFs.MTimeInt(item), "kind", rollback ? "rollback" : "manual"));
+                    bool rollback = IsRollbackBackup(item);
+                    list.Add(PyDict.Of("name", name, "path", item, "save", text2, "bytes", LocalFs.Size(item), "mtime", LocalFs.MTimeInt(item),
+                        "kind", rollback ? "rollback" : "manual",
+                        "kind_label", I18nCore.Tr(rollback ? "自动回滚备份" : "手动或旧备份")));
 				}
 			}
 		}
@@ -454,8 +537,30 @@ public static partial class Saves
         return RestoreCore(instance, backup_name, version_id, target_name, overwrite, on_progress, policy, null);
     }
 
+    /// <summary>Restore the world and ZIP shown by the picker, using the world's current name for a copy.</summary>
+    public static PyDict RestoreSelectedBackup(Instance instance, object backupName, object versionId, string targetWorld,
+        bool overwrite, string selectedSaves, string selectedArchive)
+    {
+        if (string.IsNullOrWhiteSpace(targetWorld) || string.IsNullOrWhiteSpace(selectedSaves) || string.IsNullOrWhiteSpace(selectedArchive))
+            throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
+        using var lease = Modules.Hold(RestorePlan.Capability);
+        var policy = RestorePlan.Current(CompositionHost.Current);
+        return RestoreCore(instance, backupName, versionId, targetWorld, overwrite, null, policy, null,
+            (selectedSaves, selectedArchive), selectedWorld: true);
+    }
+
+    // The classic list can restore a deleted world's backup; it still must not change scope.
+    public static PyDict RestoreClassicBackup(Instance instance, object backupName, object versionId, bool overwrite,
+        string selectedSaves, string selectedArchive)
+    {
+        using var lease = Modules.Hold(RestorePlan.Capability);
+        var policy = RestorePlan.Current(CompositionHost.Current);
+        return RestoreCore(instance, backupName, versionId, "", overwrite, null, policy, null, (selectedSaves, selectedArchive));
+    }
+
     internal static PyDict RestoreCore(Instance instance, object backup_name, object version_id, object target_name,
-        bool overwrite, Action<string, long, long>? on_progress, RestorePlan policy, PyDict? planned)
+        bool overwrite, Action<string, long, long>? on_progress, RestorePlan policy, PyDict? planned,
+        (string Saves, string Archive)? selectedScope = null, bool selectedWorld = false)
     {
         using var serviceLease = Modules.Hold(Modules.Saves);
         policy.CheckChoice(overwrite);
@@ -463,22 +568,37 @@ public static partial class Saves
         string backups = PPath.Join(game, BACKUP_DIR_NAME);
         SaveSafety.RejectLink(backups);
         string archivePath = _safe_child(backups, backup_name, "备份");
+        // The picker paths can only reject a changed selection; the host derives every path it opens.
+        if (selectedScope is { } selection &&
+            (!string.Equals(Path.GetFullPath(saves), selection.Saves, SaveSafety.PathComparison) ||
+             !string.Equals(archivePath, selection.Archive, SaveSafety.PathComparison)))
+            throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
         if (!File.Exists(archivePath)) throw new SaveError("备份不存在: " + backup_name);
-        string folder = Py.Truthy(target_name) ? Py.Str(target_name) : StripStamp(new PPath(archivePath).Stem);
+        string archiveWorld = StripStamp(new PPath(archivePath).Stem);
+        string folder = Py.Truthy(target_name) ? Py.Str(target_name) : archiveWorld;
         string target = planned != null ? SaveSafety.Child(saves, folder)
             : SaveBackups.Destination(saves, folder, overwrite, policy);
         // The same immutable plan drives preview and commit. Do not retarget a restore on a late conflict.
-        string current = planned == null ? target : SaveSafety.Child(saves, Py.S(planned.Get("world")));
+        string current = selectedWorld ? SaveSafety.Child(saves, folder)
+            : planned == null ? target : SaveSafety.Child(saves, Py.S(planned.Get("world")));
         if (planned != null && (target != Py.S(planned.Get("target_path")) || archivePath != Py.S(planned.Get("backup_path"))))
             throw new SaveError(I18nCore.Tr("存档目录已变更，请刷新后重试。"));
+        using var archiveLease = RestoreLock(archivePath);
+        SaveSafety.RejectLink(backups);
+        SaveSafety.RejectLink(archivePath);
         using ZipArchive archive = Utils.OpenZip(archivePath);
         SaveSafety.ValidateArchive(archive);
         if (!archive.Entries.Any(e => !SaveSafety.EntryName(e).EndsWith("/", StringComparison.Ordinal)))
             throw new SaveError("备份是空的");
-        Directory.CreateDirectory(saves);
+        if (!selectedWorld) Directory.CreateDirectory(saves);
+        else if (!Directory.Exists(current)) throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
         using IDisposable held = RestoreLock(target, current);
         SaveSafety.RejectLink(target);
         bool existed = Directory.Exists(target);
+        if (selectedWorld) SaveSafety.RejectLink(current);
+        if (selectedWorld && (!Directory.Exists(current) || !BackupMatchesWorld(folder, archiveWorld,
+            () => WorldEntryNames(saves).Contains(archiveWorld))))
+            throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
         if (planned != null && Directory.Exists(current) != Py.Truthy(planned.Get("current_exists")))
             throw new SaveError(I18nCore.Tr("还原目标已变更，请重新确认。"));
         if (File.Exists(target) || (!overwrite && existed)) throw new IOException("目标存档已存在: " + target);
@@ -716,21 +836,28 @@ public static partial class Saves
 		throw new FileExistsError("[Errno 17] No usable temporary directory name found");
 	}
 
-	public static void DeleteBackup(Instance instance, object backup_name, object version_id = null)
-	{
+    public static void DeleteBackup(Instance instance, object backup_name, object version_id = null)
+    {
+        using var lease = Modules.Hold(BackupRemovalPlan.Capability);
+        var plan = BackupRemovalPlan.Current(CompositionHost.Current);
         Worlds.SavesRoot(instance, version_id, out var game);
         string backups = Path.Combine(game, BACKUP_DIR_NAME);
         SaveSafety.RejectLink(backups);
-        string text = _safe_child(backups, backup_name, "备份");
-        if (!text.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || !File.Exists(text))
-		{
-			throw new SaveError(Py.Fmt("备份不存在: {0}", backup_name));
-		}
-		File.Delete(PPath.Abs(text));
-	}
+        string path = _safe_child(backups, backup_name, "备份");
+        if (!path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            throw new SaveError(Py.Fmt("备份不存在: {0}", backup_name));
+        using var held = SaveSafety.Lock(I18nCore.Tr("删除备份"), path);
+        SaveSafety.RejectLink(backups);
+        SaveSafety.RejectLink(path);
+        if (!File.Exists(path)) throw new SaveError(Py.Fmt("备份不存在: {0}", backup_name));
+        plan.Check(IsRollbackBackup(path));
+        File.Delete(path);
+    }
 
 	public static string ExportSave(Instance instance, object name, object dest, object version_id = null, Action<string, long, long> on_progress = null)
 	{
+        using var lease = Modules.Hold(WorldExportPlan.Capability);
+        var plan = WorldExportPlan.Current(CompositionHost.Current);
         string text = _safe_child(Worlds.SavesRoot(instance, version_id), name);
 		if (!LocalFs.IsDir(text))
 		{
@@ -738,7 +865,8 @@ public static partial class Saves
 		}
 		string srcName = new PPath(text).Name;
 		PPath pPath = new PPath(Py.AsStr(dest, "__fspath__"));
-		if (pPath.IsDir())
+        bool unnamed = pPath.IsDir();
+		if (unnamed)
 		{
 			pPath /= srcName + ".zip";
 		}
@@ -751,12 +879,26 @@ public static partial class Saves
         SaveSafety.RejectLink(output);
         using IDisposable held = SaveSafety.Lock(I18nCore.Tr("导出存档"), text, output);
         SaveManager.EnsureNotLocked(text);
+        bool Occupied() => File.Exists(output) || Directory.Exists(output);
+        if (unnamed && plan.NumberUnnamed && Occupied())
+        {
+            string parent = pPath.Parent.ToString();
+            for (int index = 2; index <= 100 && Occupied(); index++)
+            {
+                pPath = new PPath(Path.Combine(parent, srcName + " (" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").zip"));
+                output = Path.GetFullPath(pPath.ToString());
+            }
+            SaveSafety.RejectLink(output);
+        }
+        if (!plan.ReplaceExisting && Occupied())
+            throw new SaveError(I18nCore.Tr("已保留同名备份，请更换导出文件名。"));
         Utils.EnsureDir(pPath.Parent.ToString());
         string temp = output + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
             ZipFolder(text, temp, (i, total) => on_progress?.Invoke("导出 " + srcName, i, total));
-            SaveSafety.Publish(temp, output);
+            if (plan.ReplaceExisting) SaveSafety.Publish(temp, output);
+            else File.Move(temp, output);
         }
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { } }
 

@@ -1,0 +1,18 @@
+{
+  "id": "rule-protect-manual-backups",
+  "name": "保护手动存档备份",
+  "version": "1.0.0",
+  "description": "只允许手动清理时光机自动生成的回滚备份，其他备份保持不变。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.saves.backup.remove"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves.backup.remove",
+        "scope": "rollbackOnly"
+      }
+    ]
+  }
+}

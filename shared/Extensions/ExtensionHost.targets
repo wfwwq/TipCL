@@ -119,6 +119,12 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/global-mods/default.json"
              Link="official-runtime/global-mods.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/world-export/default.json"
+             Link="official-runtime/world-export.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/backup-removal/default.json"
+             Link="official-runtime/backup-removal.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Data-only composition presets are shipped independently of installable packs. -->
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
                       LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />

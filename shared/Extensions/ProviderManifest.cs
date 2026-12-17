@@ -22,7 +22,7 @@ public static partial class ProviderManifest
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, VersionBrowsePlan.Capability, AssetOrderPlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
-            WorldCopyPlan.Capability, WorldRemovalPlan.Capability, WorldDatapackPlan.Capability,
+            WorldCopyPlan.Capability, WorldRemovalPlan.Capability, WorldDatapackPlan.Capability, WorldExportPlan.Capability, BackupRemovalPlan.Capability,
             LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimeFormat.Capability, PlaytimePlan.Capability,
             GameLocationPlan.Capability, AppearancePlan.Capability, CatalogManagementPlan.Capability,
             GlobalModPlan.Capability }).ToArray());
@@ -63,6 +63,8 @@ public static partial class ProviderManifest
         AppearancePlan.Capability => I18nCore.Tr("定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。"),
         WorldCopyPlan.Capability => I18nCore.Tr("提供存档复制条件和自动重名规则，不能读取存档、修改用户指定的名称或替换已有存档。"),
         WorldDatapackPlan.Capability => I18nCore.Tr("决定是否使用共享数据包，拒绝覆盖同名文件。不能读取存档、指定路径或发起安装。"),
+        WorldExportPlan.Capability => I18nCore.Tr("保留同名备份，不读取存档或指定导出路径。"),
+        BackupRemovalPlan.Capability => I18nCore.Tr("保护已有备份。不能指定备份、读取压缩包或发起删除。"),
         WorldRemovalPlan.Capability => I18nCore.Tr("提供移到回收站前的备份保护，可阻止永久删除。不能读取存档、指定目标或发起删除。"),
         CatalogManagementPlan.Capability => I18nCore.Tr("提供已装内容排序并限制可用操作。不读取文件或路径，不能代替用户启停或删除内容。"),
         GlobalModPlan.Capability => I18nCore.Tr("只允许缩减全局模组注入范围和管理操作，不读取文件、设置目录或启用模组。"),
@@ -396,6 +398,16 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only world datapack package");
                 def.Value = WorldDatapackRules(spec, "rules");
+            }
+            else if (key == WorldExportPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only world export package");
+                def.Value = WorldExportRules(spec, "rules");
+            }
+            else if (key == BackupRemovalPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only backup removal package");
+                def.Value = BackupRemovalRules(spec, "rules");
             }
             else if (key == WorldRemovalPlan.Capability)
             {

@@ -1,0 +1,21 @@
+{
+  "id": "rule-copy-first-restore",
+  "name": "默认还原为副本",
+  "version": "1.0.0",
+  "description": "在还原确认中默认选用副本。仅在启动器本身允许覆盖时，使用者才可显式改选覆盖。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.saves.restore"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves.restore",
+        "copySuffix": "还原",
+        "require": "any",
+        "copyOnly": false,
+        "preferCopy": true
+      }
+    ]
+  }
+}

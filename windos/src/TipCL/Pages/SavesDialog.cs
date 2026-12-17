@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using TipCL.Models;
-using SaveManager = TipCL.Core.Launcher.SaveManager;
+using TipCL.Core.Launcher;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -122,22 +122,21 @@ public static class SavesDialog
 			{
 				string bn = item2.Name;
 				Grid grid3 = Ui.G(null, "*,Auto");
-				grid3.Add(Ui.V(1.0, Ui.Txt(bn, 12.0).Trim(), Ui.Small(item2.Size + " · " + item2.Date)).VCenter(), 0);
+				grid3.Add(Ui.V(1.0, Ui.Txt(bn, 12.0).Trim(), Ui.Small(item2.Size + " · " + item2.Date + " · " + item2.KindLabel)).VCenter(), 0);
 				grid3.Add(Ui.H(6.0, Ui.Btn(I18n.L("还原"), BtnKind.Chip, delegate
 				{
 					PageBase.Run(async delegate
 					{
-						bool replace = TipCL.Core.Launcher.SaveBackups.AllowsOverwrite;
+						string savesDir = Path.GetFullPath(Worlds.SavesRoot(Saves.SelectedInstance(instance), version));
+						bool replace = SaveBackups.OverwriteOptions.Suggested;
 						string prompt = replace ? I18n.L("用「{0}」覆盖现有存档？覆盖前会自动备份。", bn)
 							: I18n.L("将「{0}」还原为副本？不会覆盖现有存档。", bn);
 						if (await Dlg.Confirm(I18n.L("还原备份"), prompt, I18n.L("还原")))
 						{
-							await api.CallAsync("restore_save_backup", new
+							await api.CallAsync("restore_classic_save_backup", new
 							{
-								instance = instance,
-								backup_name = bn,
-								version = version,
-								overwrite = replace
+								instance, backup_name = bn, version, overwrite = replace,
+								saves_dir = savesDir, archive_path = item2.Path
 							});
 							AppServices.Toast(I18n.L("已还原"), bn, ToastKind.Success);
 							await Reload();
@@ -147,6 +146,7 @@ public static class SavesDialog
 				{
 					PageBase.Run(async delegate
 					{
+						if (!await Dlg.Confirm(I18n.L("删除备份"), bn, I18n.L("删除"), danger: true)) return;
 						await api.CallAsync("delete_save_backup", new
 						{
 							instance = instance,

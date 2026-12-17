@@ -85,3 +85,15 @@ ASCII 路径的检出如果也被沙箱标记过，会以同样方式失败（�
 > 说明：中文路径全量第一次跑到 578 条时遇到过一次偶发 testhost 崩溃（前 578 条全过，
 > 与权限问题无关），串行重跑即 2080 全绿；同时跑多份全量测试时更容易触发。CI/本地并发跑多份
 > 时建议串行，别把并发崩溃和上面的权限问题混为一谈。
+
+### 还原确认的建议与执行权限
+
+`rule-copy-first-restore` 复用现有 `service.saves.restore` 能力，不安装时保持原来的确认方式。
+选用后，存档管理仍显示复选框，初始不勾“覆盖”；经典列表默认提示恢复为副本。
+只有启动器已核验的官方恢复规则允许、选中的规则没有禁止时，操作者才可显式选择覆盖。
+官方资源缺失、损坏或已选普通规则待恢复时，不允许通过桥接参数直接覆盖。
+
+筛选 `ReviewedRestoreDefaultSuggestsCopyWithoutGrantingOverwrite` 验证双端实际还原和安全 ZIP；
+`SaveManagerRestorePickerUsesTheCopySuggestionWithoutDisablingExplicitChoice` 验证 Avalonia 的真实存档
+管理控件（无头，不视为 OS 原生）。故障运行只移除或损坏 `official-runtime/save-restore.json`，
+设置 `TIPCL_TEST_RESTORE_PAYLOAD=missing` 或 `tamper`，保持其他规则原样。

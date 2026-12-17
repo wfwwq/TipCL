@@ -4288,5 +4288,14 @@
  "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "Changes only the display order in the extension marketplace. It cannot read searches, access the network, change sources or install extensions.",
  "推荐排序": "Recommended order",
  "扩展市场排序": "Extension market ordering",
- "声明式": "Declarative"
+ "声明式": "Declarative",
+ "已保留同名备份，请更换导出文件名。": "The existing backup was kept. Choose another export filename.",
+ "保留同名备份，不读取存档或指定导出路径。": "Keep existing backups. Cannot read worlds or choose export paths.",
+ "存档导出保护": "World export protection",
+ "当前规则禁止删除备份，仍可从备份还原。": "The current rules block deleting backups. You can still restore from a backup.",
+ "当前规则保护手动备份，只允许删除时光机自动备份。": "The current rules protect manual backups. Only automatic Time Machine backups can be deleted.",
+ "保护已有备份。不能指定备份、读取压缩包或发起删除。": "Protect existing backups. Cannot choose or read an archive, or start a deletion.",
+ "备份删除保护": "Backup deletion protection",
+ "自动回滚备份": "Automatic rollback backup",
+ "手动或旧备份": "Manual or legacy backup"
 }

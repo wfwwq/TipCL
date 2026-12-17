@@ -51,17 +51,29 @@ internal sealed class RestorePlan
 
     internal string Kind { get; }
     private readonly string _suffix, _require;
-    private readonly bool _copyOnly;
-    internal RestorePlan(string kind, string suffix, string require, bool copyOnly) =>
-        (Kind, _suffix, _require, _copyOnly) = (kind, suffix, require, copyOnly);
+    private readonly bool _copyOnly, _preferCopy;
+    internal RestorePlan(string kind, string suffix, string require, bool copyOnly, bool preferCopy = false) =>
+        (Kind, _suffix, _require, _copyOnly, _preferCopy) = (kind, suffix, require, copyOnly, preferCopy);
 
     internal string CopySuffix(int n) => "-" + _suffix + (n == 1 ? "" : n.ToString(CultureInfo.InvariantCulture));
 
-    internal bool AllowsOverwrite => !_copyOnly;
+    // Community rules may restrict the original host behavior, never restore
+    // overwrite when the trusted, physically removable rule is unavailable.
+    internal bool AllowsOverwrite => !_copyOnly && (Kind == "publisher" ||
+        (Kind == "rules" && Default.Kind == "publisher" && !Default._copyOnly));
+
+    internal (bool Allowed, bool Suggested) OverwriteOptions
+    {
+        get
+        {
+            bool allowed = AllowsOverwrite;
+            return (allowed, allowed && !_preferCopy);
+        }
+    }
 
     internal void CheckChoice(bool overwrite)
     {
-        if (_copyOnly && overwrite)
+        if (overwrite && !AllowsOverwrite)
             throw new SaveError(I18nCore.Tr("当前还原规则只允许恢复为副本，请取消覆盖或在扩展管理中重新选择规则。"));
     }
 
@@ -100,12 +112,13 @@ public static partial class ProviderManifest
 
     internal static RestorePlan RestoreRules(PyDict spec, string source)
     {
-        Fields(spec, "capability", "requires", "copySuffix", "require", "copyOnly");
+        Fields(spec, "capability", "requires", "copySuffix", "require", "copyOnly", "preferCopy");
         string suffix = Text(spec.Get("copySuffix"), 16);
         if (spec.Get("capability") is not RestorePlan.Capability ||
             spec.Get("require") is not ("any" or "world" or "level") ||
-            spec.Get("copyOnly") is not bool copyOnly || !suffix.All(char.IsLetterOrDigit))
+            spec.Get("copyOnly") is not bool copyOnly || !suffix.All(char.IsLetterOrDigit) ||
+            (spec.ContainsKey("preferCopy") && spec.Get("preferCopy") is not bool))
             throw Error("invalid restore rules");
-        return new RestorePlan(source, suffix, (string)spec["require"], copyOnly);
+        return new RestorePlan(source, suffix, (string)spec["require"], copyOnly, spec.Get("preferCopy") is true);
     }
 }

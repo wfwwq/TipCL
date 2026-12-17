@@ -41,31 +41,36 @@ internal static class SavesRestore
     /// <summary>游戏运行中时给用户的提示。</summary>
     internal static string RunningHint => I18nCore.Tr("游戏正在运行,存档还在被写入:先退出游戏再还原备份");
 
-    /// <summary>
-    /// 还原(覆盖同名存档):先自动备份当前存档,再回滚;游戏运行中直接拒绝(抛 InvalidOperationException,消息已走词表)。
-    /// 返回 SaveBackups.RestoreWithSafetyBackup 的结果 <c>{name, path, from, overwrite, safety_backup, safety_backup_path}</c>。
-    /// </summary>
-    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName, string? targetName = null, bool overwrite = true)
+    // Keep the exact row and scope shown in the grouped picker.
+    internal static async Task<PyDict> RestoreSelectedAsync(string instance, string version, string backupName,
+        string targetName, bool overwrite, string savesDir, string archivePath)
     {
-        if (GameRunning())
-        {
-            throw new InvalidOperationException(RunningHint);
-        }
-        var inst = new Instance(string.IsNullOrEmpty(instance) ? null! : instance);
+        if (GameRunning()) throw new InvalidOperationException(RunningHint);
+        return await InProcessApi.Instance.CallAsync<PyDict>("restore_selected_save_backup",
+            new { instance, backup_name = backupName, version, world = targetName, overwrite, saves_dir = savesDir, archive_path = archivePath })
+            ?? throw new InvalidOperationException(I18nCore.Tr("还原目标已变更，请重新确认。"));
+    }
+
+    /// <summary>传统备份列表回滚：覆盖前先自动备份；游戏运行时拒绝。</summary>
+    internal static async Task<PyDict> RestoreAsync(string instance, string version, string backupName, bool overwrite = true,
+        (string Saves, string Archive)? shown = null)
+    {
+        if (GameRunning()) throw new InvalidOperationException(RunningHint);
+        var inst = shown.HasValue ? Saves.SelectedInstance(instance) : new Instance(string.IsNullOrEmpty(instance) ? null! : instance);
         object? ver = string.IsNullOrEmpty(version) ? null : version;
         PyDict result = await Task.Run(() =>
         {
             // 别的启动器 / 手动开的游戏 LaunchCore 看不到：按要覆盖的世界查占用（WorldInUse：Linux 扫 /proc）与时光机忙碌
             PyDict plan = SaveBackups.PlanRestore(inst, backupName, ver, overwrite);
-            string current = targetName == null ? Py.S(plan.Get("current_path"))
-                : System.IO.Path.Combine(Saves.BackupsDir(inst, ver), "..", "saves", targetName);
+            string current = Py.S(plan.Get("current_path"));
             if (Py.Truthy(plan.Get("current_exists")))
             {
                 string why = BlockedReason(current);
                 if (why.Length > 0) throw new InvalidOperationException(why);
             }
-            return targetName == null ? SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite)
-                : Saves.RestoreBackup(inst, backupName, ver, targetName, overwrite);
+            return shown is { } scope
+                ? SaveBackups.RestoreConfirmedClassic(inst, backupName, ver, overwrite, scope)
+                : SaveBackups.RestoreWithSafetyBackup(inst, backupName, ver, overwrite);
         });
         try
         {

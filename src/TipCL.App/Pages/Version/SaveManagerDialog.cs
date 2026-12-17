@@ -459,6 +459,7 @@ public sealed class SaveManagerDialog
 
     private async Task RestoreAsync(SaveGroup g, WorldSummary s)
     {
+        string savesDir = Path.GetFullPath(g.SavesDir);
         var rows = (await _api.TryCallAsync<List<object?>>("list_save_backups", null, new { instance = g.Instance, name = s.Folder, version = g.VersionId }) ?? new())
             .OfType<PyDict>().ToList();
         if (rows.Count == 0)
@@ -471,26 +472,20 @@ public sealed class SaveManagerDialog
             ToastHost.Show(I18nCore.Tr("还原失败"), SavesRestore.RunningHint, ToastKind.Warning);
             return;
         }
-        var labels = rows.Select(d => Py.S(d.Get("name")) + " · " + GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))) + " · " + FormatTime(Py.Int(d.Get("mtime")) * 1000)).ToList();
+        var labels = rows.Select(d => Py.S(d.Get("name")) + " · " + GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))) + " · " + FormatTime(Py.Int(d.Get("mtime")) * 1000) + " · " + Py.S(d.Get("kind_label"))).ToList();
         var pick = UiClass.Combo(labels, labels[0], 420);
-        bool canOverwrite = SaveBackups.AllowsOverwrite;
-        var overwrite = UiClass.Check(I18nCore.Tr("覆盖现有存档（覆盖前会自动再备份一次）"), canOverwrite);
+        var (canOverwrite, suggestOverwrite) = SaveBackups.OverwriteOptions;
+        var overwrite = UiClass.Check(I18nCore.Tr("覆盖现有存档（覆盖前会自动再备份一次）"), suggestOverwrite);
         overwrite.IsEnabled = canOverwrite;
         if (!await Dlg.Ask(I18nCore.Tr("从备份恢复 · {name}").Replace("{name}", s.DisplayName),
                 UiClass.V(10, UiClass.Muted(I18nCore.Tr("选择要恢复的备份")), pick, overwrite, UiClass.Small(I18nCore.Tr("不覆盖时会恢复成一个新的存档文件夹")).Wrap()),
                 I18nCore.Tr("恢复"), owner: _owner))
             return;
-        string backup = Py.S(rows[Math.Max(0, pick.SelectedIndex)].Get("name"));
-        if (overwrite.IsChecked == true)
-        {
-            PyDict restored = await SavesRestore.RestoreAsync(g.Instance, g.VersionId, backup, s.Folder);
-            ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, backup), ToastKind.Success);
-        }
-        else
-        {
-            await _api.CallAsync<object>("restore_save_backup", new { instance = g.Instance, backup_name = backup, version = g.VersionId, overwrite = false });
-            ToastHost.Show(I18nCore.Tr("已还原"), backup, ToastKind.Success);
-        }
+        var row = rows[Math.Max(0, pick.SelectedIndex)];
+        string backup = Py.S(row.Get("name"));
+        PyDict restored = await SavesRestore.RestoreSelectedAsync(g.Instance, g.VersionId, backup, s.Folder,
+            overwrite.IsChecked == true, savesDir, Py.S(row.Get("path")));
+        ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, backup), ToastKind.Success);
         _cache.Remove(CheckKey(g, s.Folder));
         await ReloadAsync(false);
     }

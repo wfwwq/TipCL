@@ -354,15 +354,391 @@ public sealed class LocalWorkflowProviderTests : IDisposable
 
     private const string Archive = "rule-safekeeping", BackupKey = "service.saves.backup", RestoreKey = "service.saves.restore";
 
-    private static async Task<PyDict> RestoreApi(Instance inst, string backup, bool overwrite)
+    private static async Task<PyDict> RestoreApi(Instance inst, string backup, bool overwrite, string version = "")
     {
 #if WPF_CLIENT_TESTS
         var api = new BackendApi(new EventBus());
-        return await Task.Run(() => Assert.IsType<PyDict>(api.restore_save_backup(inst.name, backup, "", overwrite)));
+        return await Task.Run(() => Assert.IsType<PyDict>(api.restore_save_backup(inst.name, backup, version, overwrite)));
 #else
         return Assert.IsType<PyDict>(await InProcessApi.Instance.CallAsync<PyDict>("restore_save_backup",
-            new { instance = inst.name, backup_name = backup, overwrite }));
+            new { instance = inst.name, backup_name = backup, version, overwrite }));
 #endif
+    }
+
+    private const string PreferCopyPackage = "rule-copy-first-restore";
+
+    [Fact]
+    public async Task ReviewedRestoreDefaultSuggestsCopyWithoutGrantingOverwrite()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_RESTORE_PAYLOAD") ?? "publisher";
+        Payload("save-restore", asset);
+        bool trusted = asset == "publisher";
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string live = Path.Combine(version, "saves", "World", "level.dat");
+        string zipPath, zipName;
+        using (var initial = new Session(_home))
+        {
+            Assert.Equal((trusted, trusted), SaveBackups.OverwriteOptions);
+            var snapshot = Saves.BackupSave(inst, "World", "Original");
+            zipName = Py.S(snapshot["name"]);
+            zipPath = Py.S(snapshot["path"]);
+            initial.Install(PreferCopyPackage, RestoreKey);
+        }
+
+        using var session = new Session(_home);
+        Assert.Equal("community." + PreferCopyPackage, session.Host.Provider(RestoreKey));
+        Assert.Equal((trusted, false), SaveBackups.OverwriteOptions);
+        byte[] previous = File.ReadAllBytes(zipPath);
+        Write(live, "current world");
+        var copy = await RestoreApi(inst, zipName, SaveBackups.OverwriteOptions.Suggested, "Original");
+        Assert.Equal("World-还原", Py.S(copy["name"]));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(copy["path"]), "level.dat")));
+        Assert.Equal("current world", File.ReadAllText(live));
+        Assert.Equal(previous, File.ReadAllBytes(zipPath));
+
+        if (trusted)
+        {
+            var overwrite = await RestoreApi(inst, zipName, true, "Original");
+            Assert.Equal("private world", File.ReadAllText(live));
+            using var safety = ZipFile.OpenRead(Py.S(overwrite["safety_backup_path"]));
+            using var data = new StreamReader(safety.GetEntry("World/level.dat")!.Open());
+            Assert.Equal("current world", data.ReadToEnd());
+        }
+        else
+        {
+            await Assert.ThrowsAsync<SaveError>(() => RestoreApi(inst, zipName, true, "Original"));
+            Assert.Equal("current world", File.ReadAllText(live));
+            Assert.Single(Directory.GetFiles(Path.Combine(version, "backups"), "*.zip"));
+        }
+
+        session.Disable(PreferCopyPackage);
+        Assert.Equal((false, false), SaveBackups.OverwriteOptions);
+        Assert.Contains(RestoreKey, session.Host.Pending);
+        await Assert.ThrowsAsync<SaveError>(() => RestoreApi(inst, zipName, true, "Original"));
+        Assert.Equal(previous, File.ReadAllBytes(zipPath));
+        session.Host.Select(RestoreKey, null);
+        Assert.Equal((trusted, trusted), SaveBackups.OverwriteOptions);
+    }
+
+    [Theory]
+    [InlineData("\"preferCopy\": true", "\"preferCopy\": \"yes\"")]
+    [InlineData("\"preferCopy\": true", "\"preferCopy\": true, \"authorizeOverwrite\": true")]
+    public void RestoreSuggestionCannotCarryOverwritePermission(string field, string invalid)
+    {
+        string manifest = File.ReadAllText(Sample(PreferCopyPackage));
+        Assert.Contains(field, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(field, invalid)));
+    }
+
+#if !WPF_CLIENT_TESTS
+    [Fact]
+    public Task SaveManagerRestorePickerUsesTheCopySuggestionWithoutDisablingExplicitChoice() => TestApp.RunAsync(async () =>
+    {
+        using var session = new Session(_home);
+        session.Install(PreferCopyPackage, RestoreKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        Saves.BackupSave(inst, "World", "Original");
+        string live = Path.Combine(version, "saves", "World", "level.dat");
+        Write(live, "current");
+        var owner = new Window { Width = 600, Height = 500 };
+        owner.Show();
+        var panelTask = TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(inst.name, "Original", "World", owner);
+        try
+        {
+            var manager = Assert.Single(owner.OwnedWindows);
+            static async Task Until(Func<bool> ready)
+            {
+                var end = DateTime.UtcNow.AddSeconds(8);
+                while (!ready() && DateTime.UtcNow < end)
+                {
+                    Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+                Assert.True(ready(), "Timed out waiting for the restore dialog.");
+            }
+            static void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Button? restore = null;
+            await Until(() => (restore = manager.GetLogicalDescendants().OfType<Button>().SingleOrDefault(b =>
+                Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("从备份恢复…"))) != null);
+            Click(restore!);
+            await Until(() => manager.OwnedWindows.Any());
+            var picker = Assert.Single(manager.OwnedWindows);
+            var overwrite = Assert.Single(picker.GetLogicalDescendants().OfType<CheckBox>());
+            Assert.True(overwrite.IsEnabled);
+            Assert.False(overwrite.IsChecked ?? true);
+            Click(Assert.Single(picker.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Content, I18nCore.Tr("恢复"))));
+            string copy = Path.Combine(version, "saves", "World-还原", "level.dat");
+            await Until(() => File.Exists(copy));
+            Assert.Equal("private world", File.ReadAllText(copy));
+            Assert.Equal("current", File.ReadAllText(live));
+        }
+        finally
+        {
+            foreach (var manager in owner.OwnedWindows.ToArray())
+            {
+                foreach (var picker in manager.OwnedWindows.ToArray()) picker.Close();
+                manager.Close();
+            }
+            owner.Close();
+            await panelTask;
+        }
+    });
+#endif
+
+    [Fact]
+    public async Task SelectedBackupRestoresCaseRenamedWorldButNeverItsDistinctCaseSibling()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string saves = Path.Combine(version, "saves");
+        string historical = Path.Combine(saves, "World");
+        string selected = Path.Combine(saves, "world");
+        string other = Path.Combine(saves, "Other", "level.dat");
+        Write(other, "unconfirmed target");
+        string shared = Path.Combine(inst.path, "saves", "world", "level.dat");
+        Write(shared, "unselected shared world");
+        var backup = Saves.BackupSave(inst, "World", "Original");
+        string name = Py.S(backup["name"]);
+        string archive = Py.S(backup["path"]);
+        byte[] archiveBytes = File.ReadAllBytes(archive);
+
+        // Two moves make the spelling physical even on case-insensitive filesystems.
+        string staging = Path.Combine(saves, "rename-staging");
+        Directory.Move(historical, staging);
+        Directory.Move(staging, selected);
+        Assert.Contains("world", Directory.EnumerateDirectories(saves).Select(Path.GetFileName));
+        Assert.DoesNotContain("World", Directory.EnumerateDirectories(saves).Select(Path.GetFileName));
+        string current = Path.Combine(selected, "level.dat");
+        Write(current, "current renamed world");
+
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        Task<List<object>> List() => Task.Run(() => Assert.IsType<List<object>>(api.list_save_backups(inst.name, "world", "Original")));
+        Task<PyDict> Restore(string folder, bool overwrite = true) => Task.Run(() =>
+            Assert.IsType<PyDict>(api.restore_selected_save_backup(inst.name, name, folder, saves, archive, "Original", overwrite)));
+#else
+        Assert.False(PluginLauncherCatalog.Supports("restore_selected_save_backup"));
+        async Task<List<object>> List() => Assert.IsType<List<object>>(await InProcessApi.Instance.CallAsync<List<object>>(
+            "list_save_backups", new { instance = inst.name, name = "world", version = "Original" }));
+        async Task<PyDict> Restore(string folder, bool overwrite = true) => Assert.IsType<PyDict>(await InProcessApi.Instance.CallAsync<PyDict>(
+            "restore_selected_save_backup", new { instance = inst.name, backup_name = name, version = "Original", world = folder, overwrite,
+                saves_dir = saves, archive_path = archive }));
+#endif
+        Assert.Equal(name, Py.D(Assert.Single(await List()))["name"]);
+        await Assert.ThrowsAsync<SaveError>(() => Restore("Other"));
+        await Assert.ThrowsAsync<SaveError>(() => Restore("Missing"));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(archive)!, "*.zip"));
+        Assert.Equal("unconfirmed target", File.ReadAllText(other));
+
+        var copy = await Restore("world", overwrite: false);
+        Assert.Equal("world-还原", Py.S(copy["name"]));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(copy["path"]), "level.dat")));
+        Assert.Equal("current renamed world", File.ReadAllText(current));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(archive)!, "*.zip"));
+
+        var restored = await Restore("world");
+        Assert.Equal(selected, Py.S(restored["path"]));
+        Assert.Equal("private world", File.ReadAllText(current));
+        Assert.DoesNotContain("World", Directory.EnumerateDirectories(saves).Select(Path.GetFileName));
+        using (var old = ZipFile.OpenRead(Py.S(restored["safety_backup_path"])))
+        using (var text = new StreamReader(old.GetEntry("world/level.dat")!.Open()))
+            Assert.Equal("current renamed world", text.ReadToEnd());
+
+        // On a case-sensitive volume a new sibling with the old spelling
+        // must immediately make the same historical archive ineligible here.
+        if (!Directory.Exists(historical))
+        {
+            string sibling = Path.Combine(historical, "level.dat");
+            Write(sibling, "distinct sibling");
+            Write(current, "protected current world");
+            Assert.DoesNotContain(await List(), row => Py.S(Py.D(row)["name"]) == name);
+            await Assert.ThrowsAsync<SaveError>(() => Restore("world", overwrite: false));
+            await Assert.ThrowsAsync<SaveError>(() => Restore("world"));
+            Assert.Equal("protected current world", File.ReadAllText(current));
+            Assert.Equal("distinct sibling", File.ReadAllText(sibling));
+        }
+        Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(archive)!, "*.zip").Length);
+        Assert.Equal("unselected shared world", File.ReadAllText(shared));
+        Assert.Equal(archiveBytes, File.ReadAllBytes(archive));
+        Assert.Empty(Directory.GetDirectories(saves, ".restore-*"));
+    }
+
+    [Fact]
+    public async Task RestorePickerRejectsSharedArchiveAfterSelectedVersionStopsIsolatingSaves()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        const string version = "Original";
+        string saves = Path.Combine(VersionFixture(inst), "saves");
+        string sharedSaves = Path.Combine(inst.path, "saves");
+        string live = Path.Combine(saves, "World", "level.dat");
+        string sharedLive = Path.Combine(sharedSaves, "World", "level.dat");
+        Write(sharedLive, "historical shared data");
+        string selected = Py.S(Saves.BackupSave(inst, "World", version)["path"]);
+        string name = Path.GetFileName(selected);
+        string shared = Path.Combine(Saves.BackupsDir(inst), name);
+        string sharedSnapshot = Py.S(Saves.BackupSave(inst, "World")["path"]);
+        if (sharedSnapshot != shared) File.Move(sharedSnapshot, shared);
+        byte[] selectedBytes = File.ReadAllBytes(selected), sharedBytes = File.ReadAllBytes(shared);
+        Write(live, "private live world");
+        Write(sharedLive, "shared live world");
+
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        Task<PyDict> ListRow() => Task.Run(() => Assert.IsType<PyDict>(
+            Assert.Single(Assert.IsType<List<object>>(api.list_save_backups(inst.name, "World", version)))));
+        Task ChangeScope(string isolation) => Task.Run(() =>
+            api.save_version_settings(inst.name, version, PyDict.Of("isolation", isolation)));
+        Task<PyDict> Restore(string archive, bool overwrite) => Task.Run(() =>
+            Assert.IsType<PyDict>(api.restore_selected_save_backup(inst.name, name, "World", saves, archive, version, overwrite)));
+#else
+        async Task<PyDict> ListRow() => Assert.IsType<PyDict>(Assert.Single(Assert.IsType<List<object>>(
+            await InProcessApi.Instance.CallAsync<List<object>>("list_save_backups", new { instance = inst.name, name = "World", version }))));
+        Task ChangeScope(string isolation) => InProcessApi.Instance.CallAsync<PyDict>(
+            "save_version_settings", new { instance = inst.name, version, data = new { isolation } });
+        async Task<PyDict> Restore(string archive, bool overwrite) => Assert.IsType<PyDict>(
+            await InProcessApi.Instance.CallAsync<PyDict>("restore_selected_save_backup", new
+            {
+                instance = inst.name, backup_name = name, version, world = "World", overwrite,
+                saves_dir = saves, archive_path = archive
+            }));
+#endif
+        // The open picker has a version-scoped row and immutable saves directory.
+        var chosen = await ListRow();
+        Assert.Equal(name, Py.S(chosen["name"]));
+        string chosenPath = Py.S(chosen["path"]);
+        Assert.Equal(selected, chosenPath);
+        await ChangeScope("none");
+        var moved = await ListRow();
+        Assert.Equal(name, Py.S(moved["name"]));
+        Assert.Equal(shared, Py.S(moved["path"]));
+        Assert.Equal(sharedSaves, Worlds.SavesRoot(inst, version));
+        await Assert.ThrowsAsync<SaveError>(() => Restore(chosenPath, overwrite: false));
+        await Assert.ThrowsAsync<SaveError>(() => Restore(chosenPath, overwrite: true));
+        Assert.Single(Directory.GetDirectories(sharedSaves));
+        Assert.Single(Directory.GetDirectories(saves));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(shared)!, "*.zip"));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(selected)!, "*.zip"));
+        Assert.Equal("private live world", File.ReadAllText(live));
+        Assert.Equal("shared live world", File.ReadAllText(sharedLive));
+
+        await ChangeScope("all");
+        // A row listed only during the shared interval cannot authorize a private read either.
+        await Assert.ThrowsAsync<SaveError>(() => Restore(Py.S(moved["path"]), overwrite: false));
+        var result = await Restore(chosenPath, overwrite: false);
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(result["path"]), "level.dat")));
+        Assert.Equal(saves, Path.GetDirectoryName(Py.S(result["path"])));
+        Assert.Equal("private live world", File.ReadAllText(live));
+        Assert.Equal("shared live world", File.ReadAllText(sharedLive));
+        Assert.Equal(selectedBytes, File.ReadAllBytes(selected));
+        Assert.Equal(sharedBytes, File.ReadAllBytes(shared));
+    }
+
+    [Fact]
+    public async Task ClassicRestoreCanRecoverAnAbsentWorldButNotFromADifferentBackupDirectory()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        const string version = "Original";
+        string versionDir = VersionFixture(inst);
+        string saves = Path.Combine(versionDir, "saves");
+        var row = Assert.IsType<PyDict>(Saves.BackupSave(inst, "World", version));
+        string name = Py.S(row["name"]), archive = Py.S(row["path"]);
+        string sharedSaves = Path.Combine(inst.path, "saves");
+        string sharedLive = Path.Combine(sharedSaves, "World", "level.dat");
+        Write(sharedLive, "the shared world is not selected");
+        string sharedZip = Py.S(Saves.BackupSave(inst, "World")["path"]);
+        string homonym = Path.Combine(Path.GetDirectoryName(sharedZip)!, name);
+        if (sharedZip != homonym) File.Move(sharedZip, homonym);
+        Directory.Move(Path.Combine(saves, "World"), Path.Combine(versionDir, "world-before-restore"));
+        Assert.Empty(Directory.GetDirectories(saves));
+
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        Task<PyDict> Confirm() => Task.Run(() => Assert.IsType<PyDict>(
+            api.restore_classic_save_backup(inst.name, name, saves, archive, version, false)));
+#else
+        Task<PyDict> Confirm() => TipCL.App.Pages.Version.SavesRestore.RestoreAsync(
+            inst.name, version, name, overwrite: false, shown: (saves, archive));
+#endif
+        // The list row was chosen before confirming. The displayed version still
+        // exists, but the same name now resolves to a different backup directory.
+        VersionSettings.Save(inst, version, PyDict.Of("isolation", "none"));
+        Assert.Equal(inst.path, VersionSettings.GameDir(inst, version));
+        await Assert.ThrowsAsync<SaveError>(Confirm);
+        Assert.Equal("the shared world is not selected", File.ReadAllText(sharedLive));
+        Assert.Single(Directory.GetDirectories(sharedSaves));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(homonym)!, "*.zip"));
+        Assert.Empty(Directory.GetDirectories(saves));
+
+        VersionSettings.Save(inst, version, PyDict.Of("isolation", "all"));
+        var restored = await Confirm();
+        Assert.Equal(Path.Combine(saves, "World"), Py.S(restored["path"]));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(saves, "World", "level.dat")));
+        Assert.Equal("the shared world is not selected", File.ReadAllText(sharedLive));
+        Assert.Equal("", Py.S(restored["safety_backup"]));
+    }
+
+    [Fact]
+    public async Task DesktopArchiveFallbackKeepsTheSelectedVersionAndNeverReplacesALiveWorld()
+    {
+        string backupAsset = Environment.GetEnvironmentVariable("TIPCL_TEST_BACKUP_PAYLOAD") ?? "publisher";
+        string restoreAsset = Environment.GetEnvironmentVariable("TIPCL_TEST_RESTORE_PAYLOAD") ?? "publisher";
+        Payload("save-backup", backupAsset);
+        Payload("save-restore", restoreAsset);
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string saves = Path.Combine(version, "saves");
+        string live = Path.Combine(saves, "World", "level.dat");
+        string shared = Path.Combine(inst.path, "saves", "World", "level.dat");
+        const string selected = "Original";
+        string region = new string('r', 131072);
+        Write(Path.Combine(saves, "World", "region", "r.0.0.mca"), region);
+        Write(shared, "shared untouched");
+
+#if WPF_CLIENT_TESTS
+        await AwaitTask(api => api.backup_save(inst.name, "World", selected));
+#else
+        await AwaitTask("backup_save", new { instance = inst.name, name = "World", version = selected });
+#endif
+        string dir = Path.Combine(version, "backups");
+        string archivePath = Assert.Single(Directory.GetFiles(dir, "*.zip"));
+        using (var archive = ZipFile.OpenRead(archivePath))
+        {
+            using var input = new StreamReader(archive.GetEntry("World/level.dat")!.Open());
+            Assert.Equal("private world", input.ReadToEnd());
+            var entry = archive.GetEntry("World/region/r.0.0.mca")!;
+            Assert.True(entry.CompressedLength < 4096);
+            using var chunks = new StreamReader(entry.Open());
+            Assert.Equal(region, chunks.ReadToEnd());
+        }
+        byte[] original = File.ReadAllBytes(archivePath);
+        string backup = Path.GetFileName(archivePath);
+        Write(live, "newer live world");
+        string occupied = Path.Combine(saves, "World-Recovery");
+        Write(Path.Combine(occupied, "level.dat"), "already here");
+
+        if (restoreAsset != "publisher")
+        {
+            await Assert.ThrowsAsync<SaveError>(() => RestoreApi(inst, backup, true, selected));
+            Assert.Single(Directory.GetFiles(dir, "*.zip"));
+        }
+        string target = Path.Combine(saves, restoreAsset == "publisher" ? "World-还原" : "World-Recovery2");
+        Assert.Equal(target, Py.S(SaveBackups.PlanRestore(inst, backup, selected, false)["target_path"]));
+        Assert.Equal(target, Py.S((await RestoreApi(inst, backup, false, selected))["path"]));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(target, "level.dat")));
+        Assert.Equal(region, File.ReadAllText(Path.Combine(target, "region", "r.0.0.mca")));
+        Assert.Equal("newer live world", File.ReadAllText(live));
+        Assert.Equal("already here", File.ReadAllText(Path.Combine(occupied, "level.dat")));
+        Assert.Equal("shared untouched", File.ReadAllText(shared));
+        Assert.Equal(original, File.ReadAllBytes(archivePath));
+        Assert.Single(Directory.GetFiles(dir, "*.zip"));
+        Assert.Empty(Directory.GetDirectories(saves, ".restore-*"));
     }
 
     [Fact]
@@ -430,6 +806,131 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         session.Host.Select(RestoreKey, null);
         Assert.Equal(asset == "publisher" ? "Sky-还原" : "Sky-Recovery", SaveBackups.PlanRestore(inst, name, null, false)["target"]);
         Assert.Equal("current", File.ReadAllText(data));
+    }
+
+    [Theory]
+    [InlineData("approved")]
+    [InlineData("receipt")]
+    [InlineData("one-grant")]
+    [InlineData("revoked")]
+    public async Task ArchiveReceiptSurvivesColdStartOnlyWithBothOriginalGrants(string state)
+    {
+        Payload("save-backup", "publisher");
+        Payload("save-restore", "publisher");
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        const string selected = "Original";
+        string world = Path.Combine(version, "saves", "World");
+        string original = Path.Combine(world, "level.dat");
+        string shared = Path.Combine(inst.path, "saves", "World", "level.dat");
+        string region = new string('r', 131072);
+        Write(Path.Combine(world, "region", "r.0.0.mca"), region);
+        Write(shared, "unselected world");
+        string backups = Path.Combine(version, "backups");
+        string profile = Path.Combine(_home, "composition.json");
+        var dirs = new PluginDirs(_home);
+        string manifest = Path.Combine(dirs.PluginDir(Archive), PluginManifest.FileName);
+        const string owner = "community." + Archive;
+
+        async Task<string> Backup()
+        {
+            string[] before = Directory.Exists(backups) ? Directory.GetFiles(backups, "*.zip") : Array.Empty<string>();
+#if WPF_CLIENT_TESTS
+            await AwaitTask(api => api.backup_save(inst.name, "World", selected));
+#else
+            await AwaitTask("backup_save", new { instance = inst.name, name = "World", version = selected });
+#endif
+            return Assert.Single(Directory.GetFiles(backups, "*.zip").Except(before, StringComparer.Ordinal));
+        }
+
+        long VerifyZip(string path, string level)
+        {
+            using var zip = ZipFile.OpenRead(path);
+            using var summary = new StreamReader(zip.GetEntry("World/level.dat")!.Open());
+            Assert.Equal(level, summary.ReadToEnd());
+            var regionEntry = zip.GetEntry("World/region/r.0.0.mca")!;
+            using var chunks = new StreamReader(regionEntry.Open());
+            Assert.Equal(region, chunks.ReadToEnd());
+            return regionEntry.CompressedLength;
+        }
+
+        static PyDict Review(PyDict document) => Py.D(Py.D(document["plugins"])[Archive]);
+        byte[] choice, payload, stockBytes;
+        string stock;
+        using (var first = new Session(_home))
+        {
+            Assert.Equal((true, true), SaveBackups.OverwriteOptions);
+            stock = await Backup();
+            Assert.True(VerifyZip(stock, "private world") < 4096);
+            stockBytes = File.ReadAllBytes(stock);
+
+            first.Install(Archive, BackupKey, RestoreKey);
+            choice = File.ReadAllBytes(profile);
+            payload = File.ReadAllBytes(manifest);
+            if (state == "revoked") first.Disable(Archive);
+            Assert.Equal(choice, File.ReadAllBytes(profile));
+        }
+
+        // Corrupt only the stored approval, not the reviewed package or the
+        // world. An omitted grant cannot mount the remaining half of this ZIP.
+        var savedState = Assert.IsType<PyDict>(Utils.ReadJson(dirs.StateFile));
+        var review = Review(savedState);
+        string correctReceipt = Py.S(review["manifestHash"]);
+        Assert.NotEmpty(correctReceipt);
+        Assert.Equal(new[] { BackupKey, RestoreKey }, Py.ListOr(review["grantedPermissions"]).Select(Py.S).ToArray());
+        Assert.Equal(state != "revoked", Py.Truthy(review["enabled"]));
+        if (state == "receipt")
+        {
+            review["manifestHash"] = new string('0', correctReceipt.Length);
+            Utils.WriteJson(dirs.StateFile, savedState);
+        }
+        else if (state == "one-grant")
+        {
+            review["grantedPermissions"] = Py.L(BackupKey);
+            Utils.WriteJson(dirs.StateFile, savedState);
+        }
+
+        bool approved = state == "approved";
+        using var cold = new Session(_home);
+        Assert.Equal(approved, cold.Host.Provider(BackupKey) == owner);
+        Assert.Equal(approved, cold.Host.Provider(RestoreKey) == owner);
+        Assert.Equal(approved ? 2 : 0, cold.Host.Describe().Count(e => e.IsAdapter && e.Provider == owner));
+        Assert.Equal(!approved, cold.Host.Pending.Contains(BackupKey));
+        Assert.Equal(!approved, cold.Host.Pending.Contains(RestoreKey));
+        Assert.Equal((false, false), SaveBackups.OverwriteOptions);
+        Write(original, "playing world");
+        string archive = await Backup();
+        long bytes = VerifyZip(archive, "playing world");
+        Assert.True(approved ? bytes >= region.Length : bytes < 4096);
+
+        string name = Path.GetFileName(stock);
+        string[] before = Directory.GetFiles(backups, "*.zip");
+        await Assert.ThrowsAsync<SaveError>(() => RestoreApi(inst, name, true, selected));
+        Assert.Equal(before.OrderBy(x => x), Directory.GetFiles(backups, "*.zip").OrderBy(x => x));
+        var copy = await RestoreApi(inst, name, false, selected);
+        Assert.Equal(approved ? "World-副本" : "World-Recovery", Py.S(copy["name"]));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(copy["path"]), "level.dat")));
+        Assert.Equal("playing world", File.ReadAllText(original));
+        Assert.Equal("unselected world", File.ReadAllText(shared));
+        Assert.Equal(stockBytes, File.ReadAllBytes(stock));
+        Assert.Equal(payload, File.ReadAllBytes(manifest));
+        Assert.Equal(choice, File.ReadAllBytes(profile));
+        var loaded = Review(Assert.IsType<PyDict>(Utils.ReadJson(dirs.StateFile)));
+        Assert.Equal(Py.S(review["manifestHash"]), Py.S(loaded["manifestHash"]));
+        Assert.Equal(Py.ListOr(review["grantedPermissions"]).Select(Py.S).OrderBy(x => x),
+            Py.ListOr(loaded["grantedPermissions"]).Select(Py.S).OrderBy(x => x));
+
+        if (state == "revoked")
+        {
+            cold.Host.Select(BackupKey, null);
+            cold.Host.Select(RestoreKey, null);
+            Assert.Equal((true, true), SaveBackups.OverwriteOptions);
+            var restored = await RestoreApi(inst, name, true, selected);
+            Assert.Equal("private world", File.ReadAllText(original));
+            Assert.True(VerifyZip(Py.S(restored["safety_backup_path"]), "playing world") < 4096);
+            Assert.Equal(stockBytes, File.ReadAllBytes(stock));
+            Assert.Equal("unselected world", File.ReadAllText(shared));
+        }
     }
 
     [Fact]
@@ -1489,6 +1990,287 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         Assert.Throws<IOException>(() => SaveManager.Delete(Path.Combine(saves, "World"), permanent: true));
         Assert.Equal("outside", File.ReadAllText(keep));
         Assert.Equal("outside archive", File.ReadAllText(zip));
+    }
+
+    private const string ExportPackage = "rule-world-export", ExportKey = "service.saves.export";
+
+    private static async Task<string> ExportWorldApi(Instance instance, string dest)
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        return await Task.Run(() => Assert.IsType<string>(api.export_save(instance.name, "World", dest, "Original")));
+#else
+        return Assert.IsType<string>(await InProcessApi.Instance.CallAsync<string>("export_save",
+            new { instance = instance.name, name = "World", dest, version = "Original" }));
+#endif
+    }
+
+    [Fact]
+    public async Task ReviewedExportRulesKeepEarlierArchivesAtTheActualDesktopEntryPoint()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_EXPORT_PAYLOAD") ?? "publisher";
+        Payload("world-export", asset);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(instance);
+        string source = Path.Combine(version, "saves", "World", "level.dat");
+        Write(Path.Combine(instance.path, "saves", "World", "level.dat"), "different world");
+        string destination = Directory.CreateDirectory(Path.Combine(_home, "export")).FullName;
+        string initialPath = Path.Combine(destination, "World.zip");
+        string numbered = Path.Combine(destination, "World (2).zip");
+        static string Level(string path)
+        {
+            using var zip = ZipFile.OpenRead(path);
+            using var input = new StreamReader(zip.GetEntry("World/level.dat")!.Open());
+            return input.ReadToEnd();
+        }
+
+        using (var initial = new Session(_home))
+        {
+            Assert.Equal(initialPath, await ExportWorldApi(instance, destination));
+            Assert.Equal("private world", Level(initialPath));
+            byte[] previous = File.ReadAllBytes(initialPath);
+            Write(source, "newer");
+            if (asset == "publisher")
+            {
+                Assert.Equal(initialPath, await ExportWorldApi(instance, destination));
+                Assert.Equal("newer", Level(initialPath));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<SaveError>(() => ExportWorldApi(instance, destination));
+                Assert.Equal(previous, File.ReadAllBytes(initialPath));
+                Assert.False(File.Exists(numbered));
+                Assert.Equal("newer", Level(await ExportWorldApi(instance, Path.Combine(destination, "Fresh.zip"))));
+            }
+            initial.Install(ExportPackage, ExportKey);
+        }
+
+        using var session = new Session(_home);
+        Assert.Equal("community." + ExportPackage, session.Host.Provider(ExportKey));
+        byte[] old = File.ReadAllBytes(initialPath);
+        Write(source, "community export");
+        Assert.Equal(numbered, await ExportWorldApi(instance, destination));
+        Assert.Equal("community export", Level(numbered));
+        await Assert.ThrowsAsync<SaveError>(() => ExportWorldApi(instance, initialPath));
+        Assert.Equal(old, File.ReadAllBytes(initialPath));
+        string late = Path.Combine(destination, "Late.zip");
+        Assert.Throws<IOException>(() => Saves.ExportSave(instance, "World", late, "Original", (_, _, _) =>
+        {
+            Assert.Throws<InvalidOperationException>(() => session.Host.Select(ExportKey, null));
+            Write(late, "other process");
+        }));
+        Assert.Equal("other process", File.ReadAllText(late));
+        Assert.Empty(Directory.GetFiles(destination, "*.part"));
+
+        session.Disable(ExportPackage);
+        await Assert.ThrowsAsync<SaveError>(() => ExportWorldApi(instance, destination));
+        Assert.False(File.Exists(Path.Combine(destination, "World (3).zip")));
+        Assert.Equal(old, File.ReadAllBytes(initialPath));
+        session.Host.Select(ExportKey, null);
+        if (asset == "publisher")
+        {
+            Assert.Equal(initialPath, await ExportWorldApi(instance, destination));
+            Assert.Equal("community export", Level(initialPath));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<SaveError>(() => ExportWorldApi(instance, destination));
+            Assert.Equal(old, File.ReadAllBytes(initialPath));
+        }
+    }
+
+    [Theory]
+    [InlineData("\"numberUnnamed\"", "\"replace\"")]
+    [InlineData("\"numberUnnamed\"", "\"numberUnnamed\", \"destination\": \"other.zip\"")]
+    public void ExportPolicyCannotChooseTheDestinationOrAllowOverwriting(string old, string replacement)
+    {
+        string manifest = File.ReadAllText(Sample(ExportPackage));
+        Assert.Contains(old, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(old, replacement)));
+    }
+
+    private const string BackupRemovePackage = "rule-protect-manual-backups", BackupRemoveKey = "service.saves.backup.remove";
+
+    private static async Task DeleteBackupApi(Instance instance, string backupName, string version)
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        await Task.Run(() => api.delete_save_backup(instance.name, backupName, version));
+#else
+        await InProcessApi.Instance.CallAsync<object>("delete_save_backup",
+            new { instance = instance.name, backup_name = backupName, version });
+#endif
+    }
+
+    [Fact]
+    public async Task ReviewedBackupRemovalRulesProtectManualArchivesAndKeepRestoreWorking()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_BACKUP_REMOVAL_PAYLOAD") ?? "publisher";
+        Payload("backup-removal", asset);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(instance);
+        string source = Path.Combine(version, "saves", "World", "level.dat");
+        const string selectedVersion = "Original";
+        string manualName, automaticName, manualPath, automaticPath;
+        byte[] manualBytes;
+        using (var initial = new Session(_home))
+        {
+            var manual = Saves.BackupSave(instance, "World", selectedVersion);
+            manualName = Py.S(manual["name"]);
+            manualPath = Py.S(manual["path"]);
+            manualBytes = File.ReadAllBytes(manualPath);
+            var automatic = Saves.BackupBeforeRollback(instance, "World", selectedVersion);
+            automaticName = Py.S(automatic["name"]);
+            automaticPath = Py.S(automatic["path"]);
+            string disposable = Path.Combine(version, "backups", "Disposable.zip");
+            File.Copy(manualPath, disposable);
+            if (asset == "publisher")
+            {
+                await DeleteBackupApi(instance, "Disposable.zip", selectedVersion);
+                Assert.False(File.Exists(disposable));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<SaveError>(() => DeleteBackupApi(instance, "Disposable.zip", selectedVersion));
+                Assert.Equal(manualBytes, File.ReadAllBytes(disposable));
+            }
+            initial.Install(BackupRemovePackage, BackupRemoveKey);
+        }
+        string shared = Path.Combine(instance.path, "backups", automaticName);
+        Directory.CreateDirectory(Path.GetDirectoryName(shared)!);
+        File.Copy(automaticPath, shared);
+        using var session = new Session(_home);
+        Assert.Equal("community." + BackupRemovePackage, session.Host.Provider(BackupRemoveKey));
+        await Assert.ThrowsAsync<SaveError>(() => DeleteBackupApi(instance, manualName, selectedVersion));
+        Assert.Equal(manualBytes, File.ReadAllBytes(manualPath));
+
+        // A real restore of the ZIP owns the same per-archive operation lock used by delete.
+        string archiveKey = WorldLocks.Key(automaticPath);
+        bool heldDuringRestore = false;
+        void Observe(string key)
+        {
+            if (key == archiveKey && WorldLocks.IsBusy(key)) heldDuringRestore = true;
+        }
+        WorldLocks.Changed += Observe;
+        try
+        {
+            Write(source, "working world");
+            PyDict restored = await RestoreApi(instance, automaticName, false, selectedVersion);
+            Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(restored["path"]), "level.dat")));
+            Assert.Equal("working world", File.ReadAllText(source));
+        }
+        finally { WorldLocks.Changed -= Observe; }
+        Assert.True(heldDuringRestore);
+        Assert.False(WorldLocks.IsBusy(automaticPath));
+        await DeleteBackupApi(instance, automaticName, selectedVersion);
+        Assert.False(File.Exists(automaticPath));
+        Assert.True(File.Exists(shared));
+
+        session.Disable(BackupRemovePackage);
+        await Assert.ThrowsAsync<SaveError>(() => DeleteBackupApi(instance, manualName, selectedVersion));
+        PyDict fallback = await RestoreApi(instance, manualName, false, selectedVersion);
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(fallback["path"]), "level.dat")));
+        session.Host.Select(BackupRemoveKey, null);
+        if (asset == "publisher")
+        {
+            await DeleteBackupApi(instance, manualName, selectedVersion);
+            Assert.False(File.Exists(manualPath));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<SaveError>(() => DeleteBackupApi(instance, manualName, selectedVersion));
+            Assert.Equal(manualBytes, File.ReadAllBytes(manualPath));
+        }
+    }
+
+    [Fact]
+    public async Task RealBackupListAndDeletionAgreeOnTaggedArchivesAndProtectLegacyZip()
+    {
+        using var session = new Session(_home);
+        session.Install(BackupRemovePackage, BackupRemoveKey);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        VersionFixture(instance);
+        const string selected = "Original";
+        var manual = Saves.BackupSave(instance, "World", selected);
+        var automatic = Saves.BackupBeforeRollback(instance, "World", selected);
+        string name = Py.S(automatic["name"]), source = Py.S(automatic["path"]);
+        string dir = Path.GetDirectoryName(source)!;
+        const string legacy = "World.tm-rollback.zip";
+        const string renamed = "World-20261201-120000.tm-rollback.zip";
+        const string malformed = "World-20261201-120001.tm-rollback.zip";
+        const string wrongWorld = "Other-20261201-120002.tm-rollback.zip";
+        File.Copy(Py.S(manual["path"]), Path.Combine(dir, legacy));
+        File.Copy(Py.S(manual["path"]), Path.Combine(dir, renamed));
+        Write(Path.Combine(dir, malformed), "not a ZIP");
+        File.Copy(source, Path.Combine(dir, wrongWorld));
+        var unknown = new[] { legacy, renamed, malformed, wrongWorld };
+        var payloads = unknown.ToDictionary(n => n, n => File.ReadAllBytes(Path.Combine(dir, n)));
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        var list = await Task.Run(() => Assert.IsType<List<object>>(api.list_save_backups(instance.name, "", selected)));
+#else
+        var list = Assert.IsType<List<object>>(await InProcessApi.Instance.CallAsync<List<object>>("list_save_backups",
+            new { instance = instance.name, version = selected }));
+#endif
+        var rows = list.OfType<PyDict>().ToDictionary(d => Py.S(d["name"]));
+        Assert.Equal("rollback", rows[name]["kind"]);
+        Assert.Equal(I18nCore.Tr("自动回滚备份"), rows[name]["kind_label"]);
+        foreach (string backup in unknown)
+        {
+            Assert.Equal("manual", rows[backup]["kind"]);
+            Assert.Equal(I18nCore.Tr("手动或旧备份"), rows[backup]["kind_label"]);
+            await Assert.ThrowsAsync<SaveError>(() => DeleteBackupApi(instance, backup, selected));
+            Assert.Equal(payloads[backup], File.ReadAllBytes(Path.Combine(dir, backup)));
+        }
+
+        // Real ZIP restore ignores the comment; no metadata file can leak into a world.
+        PyDict taggedCopy = await RestoreApi(instance, name, false, selected);
+        PyDict legacyCopy = await RestoreApi(instance, renamed, false, selected);
+        foreach (PyDict restored in new[] { taggedCopy, legacyCopy })
+        {
+            string path = Py.S(restored["path"]);
+            Assert.Equal("private world", File.ReadAllText(Path.Combine(path, "level.dat")));
+            Assert.False(File.Exists(Path.Combine(path, "TipCL.RollbackBackup.v1")));
+        }
+        await DeleteBackupApi(instance, name, selected);
+        Assert.False(File.Exists(source));
+        Assert.All(unknown, backup => Assert.Equal(payloads[backup], File.ReadAllBytes(Path.Combine(dir, backup))));
+    }
+
+    [Fact]
+    public async Task ReviewedBackupRemovalRespectsTheArchiveMarkerBeforeDeleting()
+    {
+        using var session = new Session(_home);
+        session.Install(BackupRemovePackage, BackupRemoveKey);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        var backup = Saves.BackupBeforeRollback(inst, "World", "Original");
+        string name = Py.S(backup["name"]), path = Py.S(backup["path"]);
+        byte[] image = File.ReadAllBytes(path);
+        string marker = WorldLocks.LockFilePath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+        // Reserve the on-disk marker directly: there is no in-process WorldLocks
+        // owner here to block on. Another launcher would use the same marker.
+        using (File.Open(marker, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() => DeleteBackupApi(inst, name, "Original"));
+            Assert.Equal(image, File.ReadAllBytes(path));
+        }
+        PyDict restored = await RestoreApi(inst, name, false, "Original");
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(Py.S(restored["path"]), "level.dat")));
+        Assert.Equal("private world", File.ReadAllText(Path.Combine(version, "saves", "World", "level.dat")));
+        await DeleteBackupApi(inst, name, "Original");
+        Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData("\"rollbackOnly\"", "\"all\"")]
+    [InlineData("\"rollbackOnly\"", "\"rollbackOnly\", \"backup_name\": \"other.zip\"")]
+    public void BackupRemovalPackagesCannotChooseArchivesOrPermitMoreDeletion(string old, string replacement)
+    {
+        string manifest = File.ReadAllText(Sample(BackupRemovePackage));
+        Assert.Contains(old, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(old, replacement)));
     }
 
     private const string RemovalPackage = "rule-safe-remove", RemovalKey = "service.saves.remove";

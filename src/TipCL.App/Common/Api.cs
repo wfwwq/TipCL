@@ -1427,6 +1427,14 @@ public sealed class InProcessApi : IApi
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return r;
             }
+            case "restore_selected_save_backup":
+            {
+                PyDict r = Saves.RestoreSelectedBackup(Saves.SelectedInstance(args.Get("instance")),
+                    args.Get("backup_name"), args.Get("version"), Py.S(args.Get("world")), Py.Truthy(args.Get("overwrite")),
+                    Py.S(args.Get("saves_dir")), Py.S(args.Get("archive_path")));
+                RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                return r;
+            }
             case "delete_save_backup":
                 Saves.DeleteBackup(Saves.SelectedInstance(args.Get("instance")), args.Get("backup_name"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });

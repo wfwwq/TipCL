@@ -3751,6 +3751,24 @@ public partial class BackendApi
 		return result;
 	}
 
+	public object restore_selected_save_backup(object instance, object backup_name, object world, object saves_dir, object archive_path,
+		[Def("")] object version = null, [Def(false)] object overwrite = null)
+	{
+		PyDict result = Saves.RestoreSelectedBackup(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())),
+			backup_name, version, Py.S(world), Py.Truthy(overwrite), Py.S(saves_dir), Py.S(archive_path));
+		Emit("ui_changed", new PyDict());
+		return result;
+	}
+
+	public object restore_classic_save_backup(object instance, object backup_name, object saves_dir, object archive_path,
+		[Def("")] object version = null, [Def(false)] object overwrite = null)
+	{
+		PyDict result = Saves.RestoreClassicBackup(Saves.SelectedInstance(instance), backup_name, version,
+			Py.Truthy(overwrite), Py.S(saves_dir), Py.S(archive_path));
+		Emit("ui_changed", new PyDict());
+		return result;
+	}
+
 	public object delete_save_backup(object instance, object backup_name, [Def("")] object version = null)
 	{
 		Saves.DeleteBackup(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), backup_name, version);

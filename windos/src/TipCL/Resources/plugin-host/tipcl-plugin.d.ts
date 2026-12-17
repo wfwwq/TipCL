@@ -319,6 +319,8 @@ type ProviderSpec =
       capability: 'service.saves.restore';
       /** Up to 16 letters or digits; never a path. */
       copySuffix: string; require: 'any' | 'world' | 'level'; copyOnly: boolean;
+      /** Default to a copy in the launcher UI without granting or revoking explicit overwrite. */
+      preferCopy?: boolean;
     }
   | {
       capability: 'service.instances.copy';
@@ -342,6 +344,9 @@ type ProviderSpec =
     ))
   /** Community rules can require recovery, never permit permanent deletion. */
   | { capability: 'service.saves.remove'; backupBeforeRecycle: true; fallback: 'keep' }
+  /** Numbering applies only when the caller chose a folder, not a filename. */
+  | { capability: 'service.saves.export'; existing: 'refuse' | 'numberUnnamed' }
+  | { capability: 'service.saves.backup.remove'; scope: 'rollbackOnly' | 'none' }
   | { capability: 'service.saves.datapack'; sharedFallback: boolean; existing: 'refuse' }
   | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | MarketBrowseProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
 export type ProviderCapability = ProviderSpec['capability'];

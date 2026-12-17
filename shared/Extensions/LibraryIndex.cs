@@ -108,16 +108,6 @@ internal sealed class SaveIndex
     internal List<object> Backups(List<PyDict> backups) =>
         Sort(backups, _backups, x => Py.Str(x["name"]), x => Py.Int(x["mtime"])).Cast<object>().ToList();
 
-    // A backup picker for one world must never receive a fuzzy match for a different world.
-    internal bool Matches(object filter, string save)
-    {
-        if (!Py.Truthy(filter)) return true;
-#if NETFRAMEWORK
-        return Py.Eq(save, filter);
-#else
-        return string.Equals(save, Py.Str(filter), StringComparison.OrdinalIgnoreCase);
-#endif
-    }
 }
 
 public static partial class ProviderManifest

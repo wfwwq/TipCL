@@ -1,0 +1,4 @@
+{
+  "capability": "service.saves.backup.remove",
+  "scope": "all"
+}

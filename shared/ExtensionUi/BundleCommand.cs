@@ -120,6 +120,8 @@ internal static class BundleCommand
         var worldImport = WorldImportPlan.Current(host);
         var worldCopy = WorldCopyPlan.Current(host);
         var worldRemoval = WorldRemovalPlan.Current(host);
+        var worldExport = WorldExportPlan.Current(host);
+        var backupRemoval = BackupRemovalPlan.Current(host);
         var worldDatapack = WorldDatapackPlan.Current(host);
         var firstRun = FirstRunPlan.Current(host);
         var location = GameLocationPlan.Current(host);
@@ -168,6 +170,8 @@ internal static class BundleCommand
             WorldImportPlan.Capability => worldImport.Kind == "rescue",
             WorldCopyPlan.Capability => worldCopy.Kind == "rescue",
             WorldRemovalPlan.Capability => worldRemoval.Kind == "rescue",
+            WorldExportPlan.Capability => worldExport.Kind == "rescue",
+            BackupRemovalPlan.Capability => backupRemoval.Kind == "rescue",
             WorldDatapackPlan.Capability => worldDatapack.Kind == "rescue",
             _ => false
         };
@@ -218,6 +222,8 @@ internal static class BundleCommand
                 worldImport = worldImport.Kind,
                 worldCopy = worldCopy.Kind,
                 worldRemoval = worldRemoval.Kind,
+                worldExport = worldExport.Kind,
+                backupRemoval = backupRemoval.Kind,
                 worldDatapack = worldDatapack.Kind,
                 probeOrder = instances.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
             },

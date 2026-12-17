@@ -1,0 +1,18 @@
+{
+  "id": "rule-world-export",
+  "name": "保留已有存档压缩包",
+  "version": "1.0.0",
+  "description": "保留之前的压缩包。只选择文件夹时自动给新导出添加编号；明确选择的同名文件不覆盖。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.saves.export"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves.export",
+        "existing": "numberUnnamed"
+      }
+    ]
+  }
+}

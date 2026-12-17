@@ -64,6 +64,8 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(PlaytimePlan.Capability, "tipcl.playtime.summary", PlaytimePlan.Default);
             Bind(WorldCopyPlan.Capability, "tipcl.saves.copy", WorldCopyPlan.Default);
             Bind(WorldRemovalPlan.Capability, "tipcl.saves.remove", WorldRemovalPlan.Default);
+            Bind(WorldExportPlan.Capability, "tipcl.saves.export", WorldExportPlan.Default);
+            Bind(BackupRemovalPlan.Capability, "tipcl.saves.backup.remove", BackupRemovalPlan.Default);
             Bind(WorldDatapackPlan.Capability, "tipcl.saves.datapack", WorldDatapackPlan.Default);
             Bind(PlaytimeFormat.Capability, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", PlaytimeFormat.Clock);

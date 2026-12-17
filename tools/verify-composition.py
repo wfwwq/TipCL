@@ -23,7 +23,7 @@ SERVICES = {"download.search", "download.versions", "settings.search", "update.n
             "market.browse", "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
             "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy",
-            "saves.remove", "catalog.manage", "saves.datapack", "mods.global"}
+            "saves.remove", "catalog.manage", "saves.datapack", "mods.global", "saves.export", "saves.backup.remove"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -119,7 +119,7 @@ def exercise(host, target):
                   "Vanilla browser selected without executing its published ordering")
             for policy in ("marketBrowse", "globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
                            "loaderChoice", "assetOrder", "catalogFavorites", "catalogFiles", "catalogExport",
-                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval", "worldDatapack",
+                           "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval", "worldDatapack", "worldExport", "backupRemoval",
                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeFormat", "playtimeSummary"):
                 check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),

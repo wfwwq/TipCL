@@ -289,6 +289,8 @@ public sealed class CompositionHost
             WorldImportPlan.Capability => typeof(T) == typeof(WorldImportPlan) && implementation is WorldImportPlan { Kind: "rules" },
             WorldCopyPlan.Capability => typeof(T) == typeof(WorldCopyPlan) && implementation is WorldCopyPlan { Kind: "rules" },
             WorldRemovalPlan.Capability => typeof(T) == typeof(WorldRemovalPlan) && implementation is WorldRemovalPlan { Kind: "rules" },
+            WorldExportPlan.Capability => typeof(T) == typeof(WorldExportPlan) && implementation is WorldExportPlan { Kind: "rules" },
+            BackupRemovalPlan.Capability => typeof(T) == typeof(BackupRemovalPlan) && implementation is BackupRemovalPlan { Kind: "rules" },
             WorldDatapackPlan.Capability => typeof(T) == typeof(WorldDatapackPlan) && implementation is WorldDatapackPlan { Kind: "rules" },
             _ => false
         };

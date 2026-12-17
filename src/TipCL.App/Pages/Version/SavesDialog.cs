@@ -147,7 +147,8 @@ public static class SavesDialog
                 string bn = Py.S(d.Get("name"));
                 var col = UiClass.V(1,
                     UiClass.Txt(bn, 12).Trim(),
-                    UiClass.Small(JoinMeta(GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))), TimeText(Py.Int(d.Get("mtime"))))));
+                    UiClass.Small(JoinMeta(GlobalModsDialog.SizeText(Py.Int(d.Get("bytes"))), TimeText(Py.Int(d.Get("mtime"))),
+                        Py.S(d.Get("kind_label")))));
                 var acts = UiClass.H(6);
                 // AI2-i18n-ux:还原 = 先自动备份当前存档再回滚(SaveBackups.RestoreWithSafetyBackup,与 AI 工具一致)
                 var restore = Chip(I18nCore.Tr("还原"), async () =>
@@ -158,12 +159,13 @@ public static class SavesDialog
                         await ReloadAsync();
                         return;
                     }
-                    bool replace = SaveBackups.AllowsOverwrite;
+                    var shown = (Path.GetFullPath(Worlds.SavesRoot(Saves.SelectedInstance(instance), version)), Py.S(d.Get("path")));
+                    bool replace = SaveBackups.OverwriteOptions.Suggested;
                     string prompt = replace ? I18nCore.Tr("用「{name}」覆盖现有存档?还原前会先自动备份当前存档。")
                         : I18nCore.Tr("将「{name}」还原为副本？不会覆盖现有存档。");
                     if (await Dlg.Confirm(I18nCore.Tr("还原备份"), prompt.Replace("{name}", bn), I18nCore.Tr("还原")))
                     {
-                        PyDict restored = await SavesRestore.RestoreAsync(instance, version, bn, overwrite: replace);
+                        PyDict restored = await SavesRestore.RestoreAsync(instance, version, bn, overwrite: replace, shown: shown);
                         ToastHost.Show(I18nCore.Tr("已还原"), SavesRestore.DoneText(restored, bn), ToastKind.Success);
                         await ReloadAsync();
                     }

@@ -26,6 +26,16 @@ public sealed class PluginHostIsolationTests
     }
 
     [Fact]
+    public void LauncherPermissionDoesNotStandInForNativeSaveConfirmation()
+    {
+        var api = new PluginHostApi(null);
+        Assert.Equal("permission_denied",
+            Assert.Throws<PluginRpcException>(() => api.LauncherCall("restore_selected_save_backup", null, null)).Code);
+        Assert.Equal("permission_denied",
+            Assert.Throws<PluginRpcException>(() => api.LauncherCall("restore_classic_save_backup", null, null)).Code);
+    }
+
+    [Fact]
     public void SharedHomeKeepsAvaloniaConsentAndHostBoundaryAcrossUnrelatedSaves()
     {
         using var home = new TestHome();

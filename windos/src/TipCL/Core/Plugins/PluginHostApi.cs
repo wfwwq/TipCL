@@ -21,6 +21,8 @@ public sealed class PluginHostApi
 	private static readonly HashSet<string> LauncherDeny = new HashSet<string>(StringComparer.Ordinal)
 	{
 		"ai_confirm", "ai_answer", "shutdown", "start_task",
+        // This route consumes the native save manager's own explicit confirmation.
+        "restore_selected_save_backup", "restore_classic_save_backup",
 		// Generic launcher access is not permission to edit identities or initiate sign-in.
 		"add_offline_account", "remove_account", "set_active_account", "set_account_skin",
 		"start_microsoft_login", "start_authlib_login", "start_nide8_login"

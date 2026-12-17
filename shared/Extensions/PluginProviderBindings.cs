@@ -71,6 +71,8 @@ internal sealed class PluginProviderBindings
                 case WorldImportPlan worldImport: Offer(worldImport); break;
                 case WorldCopyPlan worldCopy: Offer(worldCopy); break;
                 case WorldRemovalPlan worldRemoval: Offer(worldRemoval); break;
+                case WorldExportPlan worldExport: Offer(worldExport); break;
+                case BackupRemovalPlan backupRemoval: Offer(backupRemoval); break;
                 case WorldDatapackPlan worldDatapack: Offer(worldDatapack); break;
                 default: throw new ValueError("Unsupported adapter.");
             }

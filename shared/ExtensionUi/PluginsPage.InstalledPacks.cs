@@ -241,6 +241,8 @@ public sealed partial class PluginsPage
         "service.saves.import" => Tr("存档导入"),
         "service.saves.copy" => Tr("存档复制"),
         "service.saves.remove" => Tr("存档删除保护"),
+        "service.saves.export" => Tr("存档导出保护"),
+        "service.saves.backup.remove" => Tr("备份删除保护"),
         "service.saves.datapack" => Tr("存档数据包安装"),
         "page.launch" => Tr("启动页"),
         "page.library" => Tr("实例库"),
