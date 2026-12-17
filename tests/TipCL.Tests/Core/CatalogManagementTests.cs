@@ -153,6 +153,46 @@ public sealed class CatalogManagementTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData("delete_resourcepack", "resourcepacks")]
+    [InlineData("delete_shader", "shaderpacks")]
+    [InlineData("delete_datapack", "datapacks")]
+    public async Task InstalledArchiveRemovalIsIdempotentOnlyForValidMissingTargets(string method, string folder)
+    {
+        var host = new CompositionHost();
+        await ReviewedPlan.WithManager(host, _home, async _ =>
+        {
+            string local = Path.Combine(_version, folder);
+            string shared = Path.Combine(_instance.path, folder, "a.zip");
+            await Call(method, Request("a.zip"));
+            await Call(method, Request("a.zip"));
+            Assert.False(File.Exists(Path.Combine(local, "a.zip")));
+            Assert.Equal(_instance.path, File.ReadAllText(shared));
+
+            await Call(method, PyDict.Of("instance", _instance.name, "filename", "absent.jar", "version", ""));
+            await Assert.ThrowsAsync<ModError>(() => Call(method, Request("absent.txt")));
+            await Assert.ThrowsAsync<ModError>(() => Call(method, Request("..\\absent.zip")));
+            await Assert.ThrowsAsync<ModError>(() => Call(method, Request("NUL.zip")));
+            await Assert.ThrowsAsync<ModError>(() => Call(method,
+                PyDict.Of("instance", _instance.name, "filename", "absent.zip", "version", "NotInstalled")));
+
+            string collision = Directory.CreateDirectory(Path.Combine(local, "same.zip")).FullName;
+            string child = Path.Combine(collision, "keep.txt");
+            File.WriteAllText(child, "not an archive");
+            await Assert.ThrowsAsync<ModError>(() => Call(method, Request("same.zip")));
+            Assert.Equal("not an archive", File.ReadAllText(child));
+
+            if (!OperatingSystem.IsWindows())
+            {
+                string target = Path.Combine(local, "does-not-exist");
+                string link = Path.Combine(local, "dangling.zip");
+                File.CreateSymbolicLink(link, target);
+                await Assert.ThrowsAsync<ModError>(() => Call(method, Request("dangling.zip")));
+                Assert.Equal(target, new FileInfo(link).LinkTarget);
+            }
+        });
+    }
+
     [Fact]
     public async Task SelectedWorldPackCannotFallBackToASharedNamesake()
     {
@@ -220,6 +260,7 @@ public sealed class CatalogManagementTests : IDisposable
                 {
                     Assert.Equal(new[] { "z.zip", "a.zip" }, await Entries("get_installed_" + kind + "s"));
                     await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_" + kind, Request("a.zip")));
+                    await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_" + kind, Request("absent.zip")));
                 }
                 await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_modpack", Pack("Pack 3")));
                 await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_mod", Request()));

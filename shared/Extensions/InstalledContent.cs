@@ -118,8 +118,39 @@ public static partial class Mods
         string name = Py.S(filename);
         var path = ListContentFiles(instance, subdir, version_id)
             .SingleOrDefault(p => new PPath(p).Name == name);
-        if (path == null) throw new ModError(Py.Fmt("非法路径: {0}", filename));
-        File.Delete(PPath.Abs(path));
+        ModError InvalidPath() => new ModError(Py.Fmt("非法路径: {0}", filename));
+        if (path != null)
+        {
+            string file = PPath.Abs(path);
+            // The catalog can enumerate link entries, including dangling ones.
+            if ((File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw InvalidPath();
+            File.Delete(file);
+            return;
+        }
+
+        // Repeated removal of a valid, missing archive is a no-op. Never treat
+        // an unlisted existing entry or an unknown instance/version as missing.
+        if (filename is not string || !LocalFs.IsDir(instance.path) ||
+            (version_id != null && (version_id is not string version ||
+                (version.Length != 0 && !instance.InstalledIds().Contains(version)))))
+            throw InvalidPath();
+
+        string directory = PPath.Abs(ContentDir(instance, subdir, version_id));
+        string candidate;
+        try { candidate = SaveSafety.Child(directory, name, checkLink: false); }
+        catch (SaveError) { throw InvalidPath(); }
+        if (Py.Lower(new PPath(candidate).Suffix) is not (".zip" or ".jar"))
+            throw InvalidPath();
+        try
+        {
+            if ((File.GetAttributes(directory) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                throw InvalidPath();
+            File.GetAttributes(candidate);
+        }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        throw InvalidPath();
     }
 
     private static string InstalledPackName(Instance instance)
