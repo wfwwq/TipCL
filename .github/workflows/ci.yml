@@ -519,8 +519,7 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
             -p:UseSharedCompilation=false
-          Get-ChildItem dist/TipCL-win-x64 -Exclude *.exe, "TipCL.App" | Remove-Item -Recurse -Force
-          # 出包后立刻冒烟:--smoke 应 exit 0 并产出 smoke.png(与 tools/package.ps1 同口径)
+          # 保留 official-runtime/:Windows 包里缺这份目录就等于没有官方默认规则。
           Get-ChildItem dist/TipCL-win-x64 | Format-Table Name, Length
 
       # 冒烟:**只作提示、不作门槛** —— 托管 runner 没有交互桌面,Win32 窗口可能建不起来
@@ -545,11 +544,14 @@ jobs:
             Write-Host "::warning title=win-x64 smoke 未通过(托管 runner 无桌面,不阻断)::exit=$code smoke.png=$png tail=$tail"
           }
 
-      # zip 只装 exe:冒烟产物跑在 RUNNER_TEMP 里,不会混进交付物(原先 smoke 在包目录里跑,
-      # 成功时 smoke.png 会被一起压进 zip —— 顺手修掉)。
-      - name: zip
+      # zip 只装 exe 和已校验的 official-runtime:冒烟产物跑在 RUNNER_TEMP 里,不会混进交付物。
+      # 不能用 Compress-Archive 直接压目录 —— 之前 publish 步骤会把 official-runtime 删掉,
+      # 交付的 zip 因此只有 TipCL.App.exe(实测 1 个条目、0 份官方规则)。
+      - name: zip (launcher + verified official-runtime sidecars)
         shell: pwsh
-        run: Compress-Archive -Path dist/TipCL-win-x64/* -DestinationPath dist/TipCL-win-x64.zip -Force
+        run: |
+          python tools/package-runtime.py dist/TipCL-win-x64/TipCL.App.exe --single-file --zip dist/TipCL-win-x64.zip
+          if ($LASTEXITCODE -ne 0) { throw "便携压缩包校验失败" }
 
       - name: hashes
         shell: pwsh
