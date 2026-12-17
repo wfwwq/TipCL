@@ -9,7 +9,7 @@
 //      任何渲染回调、不建可见控件 ⇒ 对启动耗时与无头测试(TestApp)零影响;
 //   2) 每个窗口最多挂一份角标(Attach 幂等),窗口 Closed 时整份摘掉,静态表里不留窗口引用;
 //   3) 角标 IsHitTestVisible=false:它盖在窗口右下角,绝不能吃掉鼠标命中(否则右下角的按钮点不到);
-//   4) 计帧循环有「续命」兜底:每 500ms 采样时若发现上一帧回调没回来(窗口最小化 / 渲染循环
+//   4) 计帧循环有「续命」兜底:每次采样时若发现上一帧回调没回来(窗口最小化 / 渲染循环
 //      暂停),补一次 RequestAnimationFrame,免得循环死在半路、开关开着却再也不更新。
 using System;
 using System.Collections.Generic;
@@ -21,6 +21,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Common;
 
@@ -34,7 +35,7 @@ public static class FpsOverlay
     public const string ConfigKey = "ui_show_fps";
 
     /// <summary>采样周期(毫秒):半秒一次,读数不至于抖得像跑马灯。</summary>
-    private const double SampleMs = 500;
+    private static int SampleMs => AppearancePlan.Current(CompositionHost.Current).FpsSampleMs;
 
     /// <summary>已挂载的角标(每个窗口一份)。</summary>
     private static readonly List<Attachment> _live = new();
@@ -175,7 +176,11 @@ public static class FpsOverlay
         public void Sync(bool on)
         {
             Root.IsVisible = on;
-            if (on) Start();
+            if (on)
+            {
+                if (_timer != null) _timer.Interval = TimeSpan.FromMilliseconds(SampleMs);
+                Start();
+            }
             else Stop();
         }
 

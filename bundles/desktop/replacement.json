@@ -20,6 +20,8 @@
         "service.news": "tipcl.news@1.0.0",
         "service.install.loader": "tipcl.loader.choice@1.0.0",
         "service.first.run": "tipcl.first.run@1.0.0",
+        "service.game.location": "tipcl.game.location@1.0.0",
+        "service.appearance": "tipcl.appearance@1.0.0",
         "service.language": "tipcl.language@1.0.0",
         "service.update.notice": "tipcl.update.notice@1.0.0",
         "service.settings.search": "tipcl.settings.search@1.0.0",

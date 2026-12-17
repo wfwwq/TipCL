@@ -1,0 +1,17 @@
+{
+  "id": "rule-game-location",
+  "name": "Existing game directories only",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.game.location"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.game.location",
+        "relative": false,
+        "create": false,
+        "details": ["versions", "assets", "libraries", "current"]
+      }
+    ]
+  }
+}

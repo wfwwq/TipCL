@@ -15,8 +15,10 @@ using TipCL.App.Shell;
 using TipCL.App.Ui;
 using UiClass = TipCL.App.Ui.Ui;
 using TipCL.Core;
+using TipCL.ExtensionUi;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Pages.Settings;
 
@@ -160,7 +162,7 @@ public sealed partial class SettingsPage
             await ReloadInstancesAsync();
             _multi.IsChecked = await Api.TryCallAsync("allow_multi_instance", false);
             await ReloadLanguagesAsync();
-            _motion.IsChecked = Motion.Enabled;
+            _motion.IsChecked = Py.Truthy(Config.CONFIG.Get("ui_motion", Motion.UserEnabled));
             // 帧率角标(默认关):回填开关 + 让角标按配置跟上(这里只改运行态不写盘)
             bool fpsOn = FpsOverlay.ReadConfig();
             _fps.IsChecked = fpsOn;
@@ -183,7 +185,7 @@ public sealed partial class SettingsPage
             IsEnabled = true;
         }
         _loaded = true;
-        await ReloadThemePacksAsync();
+        await ReloadThemesAsync();
     }
 
     private async Task ReloadInstancesAsync()
@@ -202,14 +204,21 @@ public sealed partial class SettingsPage
             _inst.SelectedItem = dflt;
     }
 
-    private async Task ReloadThemePacksAsync()
+    private async Task ReloadThemesAsync()
     {
-        var packs = await Api.TryCallAsync<List<string>>("list_themes");
+        var plan = AppearancePlan.Current(_appearanceHost);
+        var packs = plan.Available ? await Api.TryCallAsync<List<object>>("list_themes") : null;
+        if (!ReferenceEquals(plan, AppearancePlan.Current(_appearanceHost))) return;
+        _listedAppearance = plan;
+        string? selected = _themePack.SelectedItem as string;
         _themePack.Items.Clear();
         if (packs != null)
-            foreach (var p in packs)
-                if (!string.IsNullOrWhiteSpace(p)) _themePack.Items.Add(p);
-        _themeInfo.Text = packs == null ? "主题包后端 M3 接入，暂不可用" : (_themePack.Items.Count == 0 ? "还没有保存的主题包" : "");
+            foreach (var row in packs.Cast<PyDict>())
+                if (row.Get("name") is string name && !string.IsNullOrWhiteSpace(name)) _themePack.Items.Add(name);
+        if (selected != null && _themePack.Items.Contains(selected)) _themePack.SelectedItem = selected;
+        else if (_themePack.Items.Count > 0) _themePack.SelectedIndex = 0;
+        _themeInfo.Text = packs == null ? I18nCore.Tr("区块不可用")
+            : _themePack.Items.Count == 0 ? I18nCore.Tr("还没有保存的主题包") : "";
     }
 
     // ───────────────────────────── 自动保存（500ms 防抖） ─────────────────────────────
@@ -301,19 +310,24 @@ public sealed partial class SettingsPage
 
     private async Task SaveAsync(bool auto)
     {
-        // 游戏目录：本地校验可写性（set_game_dir 后端 M3 接，先写 game_dir 键）
+        // 先预览再确认，取消时不提交旧输入，也不覆盖确认期间的新草稿。
         string typed = (_gameDir.Text ?? "").Trim();
         if (typed.Length > 0 && typed != _gameDir0)
         {
             try
             {
                 // Reuse the launcher's canonical path validation and instances_dir update.
-                _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path = typed }) ?? typed;
-                if ((_gameDir.Text ?? "").Trim() == typed) _gameDir.Text = _gameDir0;
+                string current = _gameDir0;
+                string? accepted = await GameLocationDialog.ConfirmAsync(typed, current,
+                    _shareLib.IsChecked == true, _shareAssets.IsChecked == true,
+                    () => _gameDir0 == current && _gameDir.Text?.Trim() == typed);
+                if (accepted != null) _gameDir0 = accepted;
+                if (_gameDir.Text?.Trim() == typed) _gameDir.Text = _gameDir0;
+                if (accepted == null) return;
             }
             catch (Exception ex)
             {
-                _gameDir.Text = _gameDir0;
+                if (_gameDir.Text?.Trim() == typed) _gameDir.Text = _gameDir0;
                 Toast(I18nCore.Tr("游戏目录无效"), ex.Message, ToastKind.Error);
                 return;
             }
@@ -605,19 +619,17 @@ private void SyncAiRows()
 
     private async Task BrowseGameDirAsync()
     {
+        string current = _gameDir0;
+        string? draft = _gameDir.Text;
         string? path = await Dlg.PickFolder(I18nCore.Tr("选择游戏目录"));
-        if (string.IsNullOrEmpty(path)) return;
-        try
-        {
-            _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path }) ?? path;
-            _gameDir.Text = _gameDir0;
-            Toast(I18nCore.Tr("已切换目录"), _gameDir0, ToastKind.Success);
-        }
-        catch (Exception ex)
-        {
-            Toast("目录无效", ex.Message, ToastKind.Error);
-        }
-        QueueSave();
+        if (string.IsNullOrEmpty(path) || path == current) return;
+        string? accepted = await GameLocationDialog.ConfirmAsync(path, current,
+            _shareLib.IsChecked == true, _shareAssets.IsChecked == true,
+            () => _gameDir0 == current && _gameDir.Text == draft);
+        if (accepted == null) return;
+        _gameDir0 = accepted;
+        if (_gameDir.Text == draft) _gameDir.Text = accepted;
+        Toast(I18nCore.Tr("已切换目录"), accepted, ToastKind.Success);
     }
 
     private async Task TestAiAsync()
@@ -640,54 +652,63 @@ private void SyncAiRows()
 
     private Func<Task> ThemeOpAsync(string op) => async () =>
     {
-        string? name = (_themePack.SelectedItem as string) ?? "";
+        var shown = ListedAppearance;
+        string? name = _themePack.SelectedItem as string;
         if (op == "save_theme")
         {
             name = await Dlg.Prompt(I18nCore.Tr("保存为主题包"), I18nCore.Tr("主题包名称"), $"我的主题 {_themePack.Items.Count + 1}");
             if (string.IsNullOrWhiteSpace(name)) return;
+            name = name.Trim();
+            using var lease = BeginThemeAction(shown);
+            var data = shown.Project(ReadSettingsValues());
+            await Api.CallAsync<object?>("save_settings", new { data });
+            await Api.CallAsync<object?>("save_theme", new { name });
+            Toast(I18nCore.Tr("已保存"), name, ToastKind.Success);
         }
-        // [audit/B] 导入 / 导出要的是**文件路径**(IApi: import_theme(path) / export_theme(name, dest)),
-        // 原来一律只传 { name } ⇒ 后端必然失败,失败又被翻译成「后端 M3 接入」,看起来像功能没做。
-        if (op == "import_theme" || op == "export_theme")
+        else if (op == "import_theme")
         {
-            if (op == "import_theme")
-            {
-                string? from = await Dlg.PickFile(I18nCore.Tr("导入主题包"), "*.json");
-                if (from == null) return;
-                string imported = await Api.CallAsync<string>("import_theme", new { path = from }) ?? "";
-                Toast(I18nCore.Tr("已导入主题包"), imported, ToastKind.Success);
-                await ReloadThemePacksAsync();
-                return;
-            }
-            string? to = await Dlg.SaveFile(I18nCore.Tr("导出主题包"), (name.Length > 0 ? name : "theme") + ".json");
-            if (to == null) return;
-            string written = await Api.CallAsync<string>("export_theme", new { name, dest = to }) ?? "";
-            Toast(I18nCore.Tr("已导出主题包"), written, ToastKind.Success);
-            return;
+            string? path = await Dlg.PickFile(I18nCore.Tr("导入主题包"), "*.json");
+            if (path == null) return;
+            using var lease = BeginThemeAction(shown);
+            name = await Api.CallAsync<string>("import_theme", new { path });
+            Toast(I18nCore.Tr("已导入主题包"), name ?? "", ToastKind.Success);
         }
         else if (string.IsNullOrEmpty(name))
         {
-            Toast("先选一个主题包", "从「已保存」下拉里挑一个", ToastKind.Warning);
+            Toast(I18nCore.Tr("先选一个主题包"), I18nCore.Tr("从「已保存」下拉里挑一个"), ToastKind.Warning);
             return;
         }
-        var data = new PyDict
+        else if (op == "export_theme")
         {
-            ["theme_color"] = _color,
-            ["ui_bg_preset"] = KeyOf(_bg),
-            ["window_mode"] = KeyOf(_win),
-            ["homepage_mode"] = KeyOf(_home),
-        };
-        await Api.CallAsync<object?>("save_settings", new { data });
-        object? result = await Api.TryCallAsync<object?>(op, null, new { name });
-        if (result == null && op != "save_theme")
-        {
-            // [audit/B] 主题包这几个操作(save/load/delete)后端都是**已实现**的;走到这里说明真的失败了
-            // (文件坏了 / 目录不可写),如实说失败,不再谎报"后端还没接"。
-            Toast(I18nCore.Tr("操作失败"), $"主题包{op}没能完成,看日志里的原因", ToastKind.Warning);
+            string? dest = await Dlg.SaveFile(I18nCore.Tr("导出主题包"), name + ".json");
+            if (dest == null) return;
+            using var lease = BeginThemeAction(shown);
+            string? written = await Api.CallAsync<string>("export_theme", new { name, dest });
+            Toast(I18nCore.Tr("已导出主题包"), written ?? dest, ToastKind.Success);
             return;
         }
-        Toast("主题包已保存", name, ToastKind.Success);
-        await ReloadThemePacksAsync();
+        else if (op == "delete_theme")
+        {
+            if (!await Dlg.Confirm(I18nCore.Tr("删除主题包"), name, I18nCore.Tr("删除"), danger: true)) return;
+            using var lease = BeginThemeAction(shown);
+            await Api.CallAsync<object?>("delete_theme", new { name });
+            Toast(I18nCore.Tr("已删除"), name, ToastKind.Success);
+        }
+        else if (op == "load_theme")
+        {
+            if (_saving || _saveTimer?.IsEnabled == true)
+            {
+                Toast(I18nCore.Tr("保存中…"), "", ToastKind.Info);
+                return;
+            }
+            using var lease = BeginThemeAction(shown);
+            await Api.CallAsync<object?>("load_theme", new { name });
+            await LoadAsync();
+            Toast(I18nCore.Tr("已加载"), name, ToastKind.Success);
+            return;
+        }
+        await ReloadThemesAsync();
+        if (name != null && _themePack.Items.Contains(name)) _themePack.SelectedItem = name;
     };
 
     /// <summary>异步动作统一入口：异常转 Toast 不崩 UI（照 Windows 版 PageBase.Run）。</summary>

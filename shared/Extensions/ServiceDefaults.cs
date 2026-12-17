@@ -28,6 +28,8 @@ public sealed class DefaultServiceBundle : IDisposable
                 DownloadSearchPolicy.Standard.Available ? new DownloadSearchPolicy(DownloadSourceChoice.Modrinth)
                     : DownloadSearchPolicy.Standard);
             Bind(FirstRunPlan.Capability, "tipcl.first.run", FirstRunPlan.Default);
+            Bind(GameLocationPlan.Capability, "tipcl.game.location", GameLocationPlan.Default);
+            Bind(AppearancePlan.Capability, "tipcl.appearance", AppearancePlan.Default);
             Bind(LanguagePlan.Capability, "tipcl.language", LanguagePlan.Default);
             Bind(StartupUpdatePlan.Capability, "tipcl.update.notice", StartupUpdatePlan.Default);
             Bind(SettingsSearchPlan.Capability, "tipcl.settings.search", SettingsSearchPlan.Default);

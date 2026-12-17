@@ -21,8 +21,8 @@ public static partial class ProviderManifest
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
-            LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimePlan.Capability
-            }).ToArray());
+            LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimePlan.Capability,
+            GameLocationPlan.Capability, AppearancePlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
@@ -49,6 +49,8 @@ public static partial class ProviderManifest
         JavaRuntimePlan.Capability => I18nCore.Tr("按来源和版本选择本机 Java，可关闭自动下载。不能指定可执行文件、命令或下载地址。"),
         CrashPlan.Capability => I18nCore.Tr("按固定的错误信号判读崩溃原因。不接收日志、模组名或路径，不能执行修复。"),
         PlaytimePlan.Capability => I18nCore.Tr("按会话时长与日期筛选统计结果。不读取账号、版本名或路径，不改动原始时长记录。"),
+        GameLocationPlan.Capability => I18nCore.Tr("限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。"),
+        AppearancePlan.Capability => I18nCore.Tr("定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -319,6 +321,16 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only playtime summary");
                 def.Value = PlaytimeRules(spec, "rules");
+            }
+            else if (key == GameLocationPlan.Capability)
+            {
+                if (!inert) throw Error("game-location rules require a data-only package");
+                def.Value = GameLocationRules(spec, "rules");
+            }
+            else if (key == AppearancePlan.Capability)
+            {
+                if (!inert) throw Error("appearance rules require a data-only package");
+                def.Value = AppearanceRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

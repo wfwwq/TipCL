@@ -1,0 +1,32 @@
+{
+  "id": "rule-appearance",
+  "name": "Quiet palettes",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.appearance"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.appearance",
+        "sections": ["palette"],
+        "order": "dark-first",
+        "motion": "reduced",
+        "fpsSampleMs": 1000,
+        "backgrounds": {
+          "eye": {
+            "light": ["#E5F3ED", "#F2FAF5", "#E5F3ED", "#E2F2EA"],
+            "dark": ["#10251E", "#142921", "#142B22", "#10251E"]
+          },
+          "warm": {
+            "light": ["#FFF1DD", "#FFF6E8", "#FFF1DD", "#FBE7D2"],
+            "dark": ["#2C201B", "#34241E", "#2C201B", "#271C18"]
+          },
+          "mist": {
+            "light": ["#E8EAF7", "#F7F6FF", "#E8EAF7", "#E3E9F7"],
+            "dark": ["#191B30", "#1D203A", "#1D2032", "#191B30"]
+          }
+        }
+      }
+    ]
+  }
+}

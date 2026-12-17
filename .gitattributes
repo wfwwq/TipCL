@@ -64,3 +64,5 @@ official/playtime-summary/default.json text eol=lf
 official/crash-diagnosis/default.json text eol=lf
 official/java-runtime/default.json text eol=lf
 official/launch-account/default.json text eol=lf
+official/game-location/default.json text eol=lf
+official/appearance/default.json text eol=lf

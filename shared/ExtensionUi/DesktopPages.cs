@@ -123,11 +123,22 @@ internal sealed class DesktopPages : IDisposable
 
     private void Changed(string capability)
     {
-        if (!capability.StartsWith("page.", StringComparison.Ordinal)) return;
-        string id = capability.Substring(5);
+        if (capability != AppearancePlan.Capability && !capability.StartsWith("page.", StringComparison.Ordinal)) return;
         void Apply()
         {
             if (_disposed) return;
+            if (capability == AppearancePlan.Capability)
+            {
+#if NETFRAMEWORK
+                SettingsPage.ApplyVisuals();
+                TipCL.Services.Motion.RefreshPolicy();
+#else
+                ThemeService.Replay();
+                FpsOverlay.Apply(FpsOverlay.Enabled);
+#endif
+                return;
+            }
+            string id = capability.Substring(5);
             if (_replacements.TryGetValue(id, out var prior)
                 && !ReferenceEquals(_host.Resolve<IPageProvider>(capability), prior.Provider))
                 _replacements.Remove(id);

@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Common;
 
@@ -16,7 +17,12 @@ namespace TipCL.App.Common;
 /// </summary>
 public static class Motion
 {
-    public static bool Enabled { get; set; } = true;
+    public static bool UserEnabled { get; private set; } = true;
+    public static bool Enabled
+    {
+        get => UserEnabled && AppearancePlan.Current(CompositionHost.Current).AllowMotion;
+        set => UserEnabled = value;
+    }
 
     /// <summary>
     /// 延后执行一段动画收尾代码。**这里必须吞掉异常** —— 动画定时器可能在 Avalonia 平台 / 服务

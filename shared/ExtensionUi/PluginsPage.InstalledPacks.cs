@@ -208,6 +208,8 @@ public sealed partial class PluginsPage
         "slot.download.sources" => Tr("下载页来源"),
         "service.download.search" => Tr("内容搜索与结果合并"),
         "service.first.run" => Tr("启动向导"),
+        "service.game.location" => Tr("游戏目录"),
+        "service.appearance" => Tr("界面外观"),
         "service.language" => Tr("语言"),
         "service.update.notice" => Tr("启动更新提醒"),
         "service.settings.search" => Tr("搜索设置"),

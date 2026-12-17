@@ -227,7 +227,9 @@ public static class FirstRunWizard
         {
             try
             {
-                await api.CallAsync<string>("set_game_dir", new { path = typed });
+                if (await TipCL.ExtensionUi.GameLocationDialog.ConfirmAsync(typed, curDir,
+                    Py.Truthy(Config.CONFIG.Get("shared_libraries")), Py.Truthy(Config.CONFIG.Get("shared_assets")), Active) == null)
+                    return;
             }
             catch (Exception ex)
             {

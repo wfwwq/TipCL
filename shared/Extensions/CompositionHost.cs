@@ -190,6 +190,10 @@ public sealed class CompositionHost
                 typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
             FirstRunPlan.Capability => typeof(T) == typeof(FirstRunPlan) &&
                 implementation is FirstRunPlan { Kind: "rules" },
+            GameLocationPlan.Capability => typeof(T) == typeof(GameLocationPlan) &&
+                implementation is GameLocationPlan { Kind: "rules" },
+            AppearancePlan.Capability => typeof(T) == typeof(AppearancePlan) &&
+                implementation is AppearancePlan { Kind: "rules" },
             LanguagePlan.Capability => typeof(T) == typeof(LanguagePlan) &&
                 implementation is LanguagePlan { Kind: "rules" },
             StartupUpdatePlan.Capability => typeof(T) == typeof(StartupUpdatePlan) &&

@@ -12,6 +12,7 @@
 // `SMOKE_PROBE=dialog-close`(Session/SmokeRunner.cs)是同一语义的真机版探针:新机器上装完包
 // 跑一条命令就能验,不依赖测试宿主。
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -20,6 +21,10 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TipCL.App.Common;
+using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
+using TipCL.ExtensionUi;
+using TipCL.Tests.Core;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -98,6 +103,66 @@ public class DlgCloseTests
         Assert.False(Dlg.AnyOpen, "模态状态(Dlg.AnyOpen)没退出");
         Assert.Equal(expected, await task);
     }
+
+    [Fact]
+    public Task LocationPreviewNeedsConfirmationAndRejectsARevokedChoice() => TestApp.RunAsync(async () =>
+    {
+        string oldRoot = Utils.ROOT;
+        string root = Directory.CreateTempSubdirectory("tipcl-location-confirm-").FullName;
+        try
+        {
+            using var app = new Host();
+            Utils.SetRoot(root);
+            Config.Reset();
+            Config.CONFIG.Save();
+            var host = new CompositionHost();
+            await ReviewedPlan.WithManager(host, root, async plugins =>
+            {
+                const string id = "rule-game-location";
+                ReviewedPlan.Install(plugins, host, id, GameLocationPlan.Capability, ReviewedPlan.Package(root, id));
+                var before = File.ReadAllBytes(Config.CONFIG_FILE);
+                string current = Config.CONFIG.instances_dir;
+                string game = Directory.CreateDirectory(Path.Combine(root, "choice")).FullName;
+                bool unchanged = true;
+                Task<string?> Open(Window _) => GameLocationDialog.ConfirmAsync(game, current, false, false, () => unchanged);
+
+                var (cancel, preview) = await OpenAsync(app, Open);
+                Assert.Contains(preview.GetLogicalDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains(Path.Combine(game, "versions")) == true);
+                Assert.Equal(before, File.ReadAllBytes(Config.CONFIG_FILE));
+                Assert.Empty(Directory.EnumerateFileSystemEntries(game));
+                FindButton(preview, I18nCore.Tr("取消")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await AssertClosedAsync(cancel, preview, expected: (string?)null);
+
+                var (stale, previous) = await OpenAsync(app, Open);
+                unchanged = false;
+                FindButton(previous, I18nCore.Tr("确定")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await AssertClosedAsync(stale, previous, expected: (string?)null);
+                Assert.Equal(before, File.ReadAllBytes(Config.CONFIG_FILE));
+
+                unchanged = true;
+                var (accepted, dialog) = await OpenAsync(app, Open);
+                FindButton(dialog, I18nCore.Tr("确定")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await AssertClosedAsync(accepted, dialog, expected: game);
+                Assert.Equal(game, new LauncherConfig().instances_dir);
+                var saved = File.ReadAllBytes(Config.CONFIG_FILE);
+                current = game;
+                game = Directory.CreateDirectory(Path.Combine(root, "second choice")).FullName;
+                var (revoked, final) = await OpenAsync(app, Open);
+                plugins.SetEnabled(id, false);
+                FindButton(final, I18nCore.Tr("确定")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await AssertClosedAsync(revoked, final, expected: (string?)null);
+                Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
+                Assert.Empty(Directory.EnumerateFileSystemEntries(game));
+            });
+        }
+        finally
+        {
+            Utils.SetRoot(oldRoot);
+            Config.Reset();
+            Directory.Delete(root, true);
+        }
+    });
 
     [Fact]
     public void Confirm_ClickOk_ClosesWindowAndReturnsTrue() => TestApp.RunAsync(async () =>

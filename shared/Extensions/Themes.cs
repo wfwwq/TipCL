@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
@@ -11,11 +13,15 @@ public static class Themes
 
 	public const string THEME_EXT = ".json";
 
-	private static readonly string[] _KEYS = new string[13]
+	private static IDisposable Begin(out AppearancePlan plan)
 	{
-		"theme_color", "ui_dark", "ui_background", "ui_sidebar_opacity", "ui_background_blur", "ui_background_dim", "ui_background_folder", "ui_background_shuffle", "ui_background_interval", "ui_bg_preset",
-		"window_mode", "custom_homepage", "homepage_mode"
-	};
+		var host = CompositionHost.Current;
+		var lease = host.Acquire(AppearancePlan.Capability);
+		plan = AppearancePlan.Current(host);
+		if (plan.Available) return lease;
+		lease.Dispose();
+		throw new ValueError(I18nCore.Tr("区块不可用"));
+	}
 
 	private static string _themes_dir()
 	{
@@ -74,6 +80,7 @@ public static class Themes
 
 	public static List<object> ListThemes()
 	{
+		using var lease = Begin(out var plan);
 		string text = _themes_dir();
 		List<object> list = new List<object>();
 		if (!LocalFs.IsDir(text))
@@ -83,65 +90,57 @@ public static class Themes
 		foreach (string item in LocalFs.SortedChildren(text))
 		{
 			PPath pPath = new PPath(item);
-			if (!(pPath.Suffix.ToLowerInvariant() != ".json") && Utils.ReadJson(item) is PyDict pyDict)
+			if (pPath.Suffix.Equals(".json", StringComparison.OrdinalIgnoreCase) && Utils.ReadJson(item) is PyDict pyDict)
 			{
-				list.Add(PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : pPath.Stem, "file", pPath.Name, "theme_color", pyDict.ContainsKey("theme_color") ? pyDict["theme_color"] : "#2E9B6B", "ui_dark", Py.Truthy(pyDict.ContainsKey("ui_dark") ? pyDict["ui_dark"] : ((object)false))));
+				list.Add(PyDict.Of("name", pyDict.Get("name") as string ?? pPath.Stem, "file", pPath.Name,
+					"theme_color", pyDict.Get("theme_color") as string ?? "#2E9B6B", "ui_dark", Py.Truthy(pyDict.Get("ui_dark"))));
 			}
 		}
-		return list;
+		return plan.Order(list);
 	}
 
 	public static PyDict SaveTheme(object name)
 	{
-		PyDict pyDict = _current_theme();
+		using var lease = Begin(out var plan);
+		PyDict pyDict = plan.Project(_current_theme());
 		pyDict["name"] = name;
 		Utils.WriteJson(_theme_path(name), pyDict);
 		return pyDict;
 	}
 
+	private static PyDict ReadPackage(AppearancePlan plan, string path, string name)
+	{
+		if (!LocalFs.IsFile(path)) throw new FileNotFoundError("主题包不存在: " + name);
+		if (Utils.ReadJson(path) is not PyDict data) throw new ValueError("主题包数据损坏: " + name);
+		var fields = plan.Project(data);
+		if (fields.Count == 0) throw new ValueError(I18nCore.Tr("文件不是有效的主题包"));
+		fields["name"] = data.Get("name") is string title && !string.IsNullOrWhiteSpace(title) ? title : name;
+		return fields;
+	}
+
 	public static object LoadTheme(object name)
 	{
-		string text = _theme_path(name);
-		if (!LocalFs.IsFile(text))
+		using var lease = Begin(out var plan);
+		var package = ReadPackage(plan, _theme_path(name), Py.Str(name));
+		var changes = package.Copy();
+		changes.Remove("name");
+		var config = Config.CONFIG;
+		string image = Py.S(config.Get("ui_background"));
+		string folder = Py.S(config.Get("ui_background_folder"));
+		if (Py.S(changes.Get("ui_background", image)) != image || Py.S(changes.Get("ui_background_folder", folder)) != folder)
 		{
-			throw new FileNotFoundError("主题包不存在: " + Py.Str(name));
+			var history = Config.PushBackgroundHistory(image, folder);
+			changes["ui_background_history"] = history.images;
+			changes["ui_background_folder_history"] = history.folders;
 		}
-		if (!(Utils.ReadJson(text, new PyDict()) is PyDict pyDict))
-		{
-			throw new ValueError("主题包数据损坏: " + Py.Str(name));
-		}
-		PyDict pyDict2 = new PyDict();
-		string[] kEYS = _KEYS;
-		foreach (string key in kEYS)
-		{
-			if (pyDict.ContainsKey(key))
-			{
-				pyDict2[key] = pyDict[key];
-			}
-		}
-		LauncherConfig cONFIG = Config.CONFIG;
-		string text2 = Py.S(cONFIG.Get("ui_background"));
-		string text3 = Py.S(cONFIG.Get("ui_background_folder"));
-		string text4 = Py.S(pyDict2.ContainsKey("ui_background") ? pyDict2["ui_background"] : text2);
-		string text5 = Py.S(pyDict2.ContainsKey("ui_background_folder") ? pyDict2["ui_background_folder"] : text3);
-		if (text4 != text2 || text5 != text3)
-		{
-			(List<object> images, List<object> folders) tuple = Config.PushBackgroundHistory(text2, text3);
-			List<object> item = tuple.images;
-			List<object> item2 = tuple.folders;
-			pyDict2["ui_background_history"] = item;
-			pyDict2["ui_background_folder_history"] = item2;
-		}
-		if (pyDict2.Count > 0)
-		{
-			cONFIG.Update(pyDict2);
-			cONFIG.Save();
-		}
-		return pyDict;
+		config.Update(changes);
+		config.Save();
+		return package;
 	}
 
 	public static void DeleteTheme(object name)
 	{
+		using var lease = Begin(out _);
 		string text = _theme_path(name);
 		if (LocalFs.IsFile(text))
 		{
@@ -168,30 +167,26 @@ public static class Themes
 
 	public static string ExportTheme(object name, object dest)
 	{
-		string text = _theme_path(name);
-		if (!LocalFs.IsFile(text))
-		{
-			throw new FileNotFoundError("主题包不存在: " + Py.Str(name));
-		}
-		string text2 = PPath.Norm(Py.AsStr(dest, "__fspath__"));
-		Copy2(text, text2);
-		return text2;
+		using var lease = Begin(out var plan);
+		string src = _theme_path(name);
+		var package = ReadPackage(plan, src, Py.Str(name));
+		string target = PPath.Norm(Py.AsStr(dest, "__fspath__"));
+		string path = LocalFs.IsDir(target) ? PPath.Join(target, new PPath(src).Name) : target;
+		if (string.Equals(PPath.Abs(src), PPath.Abs(path), Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+			throw new IOException(I18nCore.Tr("请选择其他位置"));
+		Utils.WriteJson(path, package);
+		return target;
 	}
 
 	public static string ImportTheme(object path)
 	{
-		string text = PPath.Norm(Py.AsStr(path, "__fspath__"));
-		if (!LocalFs.IsFile(text))
-		{
-			throw new FileNotFoundError("文件不存在: " + Py.Str(path));
-		}
-		if (!(Utils.ReadJson(text) is PyDict pyDict))
-		{
-			throw new ValueError("文件不是有效的主题包");
-		}
-		string text2 = Py.Str(pyDict.ContainsKey("name") ? pyDict["name"] : new PPath(text).Stem);
-		string dst = _theme_path(text2);
-		Copy2(text, dst);
-		return text2;
+		using var lease = Begin(out var plan);
+		string src = PPath.Norm(Py.AsStr(path, "__fspath__"));
+		var package = ReadPackage(plan, src, new PPath(src).Stem);
+		string name = (string)package["name"];
+		string target = _theme_path(name);
+		if (!string.Equals(PPath.Abs(src), PPath.Abs(target), Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+			Utils.WriteJson(target, package);
+		return name;
 	}
 }

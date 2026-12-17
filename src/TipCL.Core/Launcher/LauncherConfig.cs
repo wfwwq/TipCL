@@ -49,10 +49,11 @@ public sealed class LauncherConfig
 			}
 			foreach (KeyValuePair<string, object> item in pyDict)
 			{
-				if (!Config.DEFAULT_CONFIG.ContainsKey(item.Key))
-				{
-					data[item.Key] = item.Value;
-				}
+				if (Config.DEFAULT_CONFIG.ContainsKey(item.Key)) continue;
+				string key = StorageKey(item.Key);
+				if (key == item.Key) data[key] = item.Value;
+				else if (!pyDict.ContainsKey(key) && item.Value is bool enabled)
+					data[key] = enabled;
 			}
 			if (MigrateLegacyInstancesDir())
 			{
@@ -216,16 +217,25 @@ public sealed class LauncherConfig
 		}
 	}
 
+	// The desktop wire format uses share_*, while instance resolution consumes shared_*.
+	// A canonical value already present on disk wins over an obsolete UI alias.
+	private static string StorageKey(string key) => key switch
+	{
+		"share_libraries" => "shared_libraries",
+		"share_assets" => "shared_assets",
+		_ => key
+	};
+
 	public object Get(string key, object dflt = null)
 	{
-		return data.Get(key, dflt);
+		return data.Get(StorageKey(key), dflt);
 	}
 
 	public void Set(string key, object value)
 	{
 		lock (_lock)
 		{
-			data[key] = value;
+			data[StorageKey(key)] = value;
 			revision++;
 		}
 	}

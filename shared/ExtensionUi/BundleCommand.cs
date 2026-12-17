@@ -110,6 +110,8 @@ internal static class BundleCommand
         var instanceRepair = InstanceRepairPlan.Current(host);
         var worldImport = WorldImportPlan.Current(host);
         var firstRun = FirstRunPlan.Current(host);
+        var location = GameLocationPlan.Current(host);
+        var appearance = AppearancePlan.Current(host);
         var language = LanguagePlan.Current(host);
         var notice = StartupUpdatePlan.Current(host);
         var pending = host.Pending;
@@ -119,6 +121,8 @@ internal static class BundleCommand
         bool Unavailable(string capability) => capability switch
         {
             FirstRunPlan.Capability => !firstRun.Available,
+            GameLocationPlan.Capability => !location.Available,
+            AppearancePlan.Capability => !appearance.Available,
             LanguagePlan.Capability => !language.Available,
             StartupUpdatePlan.Capability => !host.SafeMode && notice.Kind == "off" &&
                 !AutomaticUpdatesDisabled(Path.Combine(new PluginDirs().Home, "config.json")),
@@ -165,6 +169,8 @@ internal static class BundleCommand
                 launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
                 firstRun = firstRun.Kind,
+                gameLocation = location.Kind,
+                appearance = appearance.Kind,
                 language = language.Kind,
                 updateNotice = notice.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,

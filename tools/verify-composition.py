@@ -21,7 +21,7 @@ SERVICES = {"download.search", "settings.search", "update.notice", "news", "down
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export",
             "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
-            "launch.account", "java.runtime", "crash.diagnosis"}
+            "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -111,7 +111,7 @@ def exercise(host, target):
             active = {p["capability"]: p["version"] for p in status["providers"] if p["selected"]}
             check(set(active) == KEYS and set(active.values()) == {"1.0.0"}, "Provider version drift")
             runtime = status["runtime"]
-            for policy in ("firstRun", "language", "updateNotice", "settingsSearch", "launchWorkflow",
+            for policy in ("firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchWorkflow",
                            "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
                            "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport",
                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeSummary"):

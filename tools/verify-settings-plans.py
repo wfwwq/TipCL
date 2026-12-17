@@ -12,10 +12,12 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-PLANS = ("settings-search", "update-notice", "language", "first-run")
+PLANS = ("settings-search", "update-notice", "language", "first-run", "game-location", "appearance")
 CASES = {
     "avalonia": {
         "ColdReviewedZipUsesOnlyItsOwnRulesAndFailsClosed": 5,
+        "AppearanceRulesRefreshTheThemePickerAndRenderTheSelectedPalette": 1,
+        "LocationPreviewNeedsConfirmationAndRejectsARevokedChoice": 1,
         "LanguagePlanRebindsLivePreviewAndPersistsOnlyUserSelections": 1,
         "QuickSetupRequiresAPresetClickAndRevokingAnOpenWizardDoesNotSave": 1,
         "SettingsProviderSwitchInvalidatesOldClickAndQueuedFocusAndPreservesDraft": 1,
@@ -27,6 +29,8 @@ CASES = {
 
 def exercise(client, build, results):
     cases = dict(CASES[client], ReviewedPackageChoosesQuietHoursAndNotificationsIndependentlyOfStock=1,
+                 ReviewedThemeRulesLimitBothStoredAndImportedPackagesAtColdStart=1,
+                 ExistingOnlyLocationRulesSurviveRestartAndGuardBothWriteRoutes=1,
                  LanguagePackageControlsTheRealBridgeAfterRestartAndRevocation=4,
                  ReviewedWizardChangesTheFlowWithoutImplicitOrHiddenWrites=1)
     filters = "|".join("FullyQualifiedName~" + case for case in cases)

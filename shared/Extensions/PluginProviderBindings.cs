@@ -38,6 +38,8 @@ internal sealed class PluginProviderBindings
                 case PagePresentation page: Offer<IPageProvider>(page); break;
                 case DownloadSearchPolicy search: Offer<IDownloadSearchPolicy>(search); break;
                 case FirstRunPlan firstRun: Offer(firstRun); break;
+                case GameLocationPlan gameLocation: Offer(gameLocation); break;
+                case AppearancePlan appearance: Offer(appearance); break;
                 case LanguagePlan language: Offer(language); break;
                 case StartupUpdatePlan notice: Offer(notice); break;
                 case LaunchAccountPlan account: Offer(account); break;

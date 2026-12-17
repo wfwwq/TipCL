@@ -1,0 +1,21 @@
+{
+  "capability": "service.appearance",
+  "sections": ["palette", "wallpaper", "window", "homepage"],
+  "order": "name",
+  "motion": "user",
+  "fpsSampleMs": 500,
+  "backgrounds": {
+    "eye": {
+      "light": ["#EBF4EC", "#EFF7F0", "#EAF4EB", "#EDF6EE"],
+      "dark": ["#121A15", "#141D17", "#16211A", "#121A15"]
+    },
+    "warm": {
+      "light": ["#F7F3EA", "#F9F5ED", "#F6F2E8", "#F8F4EC"],
+      "dark": ["#1B1813", "#1D1A15", "#201C16", "#1B1813"]
+    },
+    "mist": {
+      "light": ["#EDF1F6", "#F0F4F9", "#EBF0F6", "#EEF2F8"],
+      "dark": ["#14181D", "#161B21", "#181E25", "#14181D"]
+    }
+  }
+}

@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Services;
 
@@ -50,7 +51,7 @@ public static class Motion
 		{
 			if (_enabled && SystemParameters.ClientAreaAnimation)
 			{
-				return !SystemParameters.IsRemoteSession;
+				return !SystemParameters.IsRemoteSession && AppearancePlan.Current(CompositionHost.Current).AllowMotion;
 			}
 			return false;
 		}
@@ -67,6 +68,8 @@ public static class Motion
 	public static bool UserEnabled => _enabled;
 
 	public static event Action? EnabledChanged;
+
+	internal static void RefreshPolicy() => EnabledChanged?.Invoke();
 
 	private static void Play(IAnimatable target, DependencyProperty prop, AnimationTimeline an, double final, Action? done = null)
 	{

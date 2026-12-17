@@ -11,6 +11,8 @@ using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
 using LaunchWorkflow = TipCL.Core.Plugins.LaunchWorkflow;
 using Modules = TipCL.Core.Plugins.BusinessServices;
+using CompositionHost = TipCL.Core.Plugins.CompositionHost;
+using GameLocationPlan = TipCL.Core.Plugins.GameLocationPlan;
 
 namespace TipCL.Core;
 
@@ -2334,77 +2336,16 @@ public partial class BackendApi
 
 	public object set_game_dir(object path)
 	{
-		string text = Py.AsStr(path, "__fspath__");
-		PPath pPath = new PPath(ExpandUser(text));
-		string text2 = (pPath.IsAbsolute ? pPath.ToString() : PPath.Join(Utils.ROOT, text));
-		try
-		{
-			MkdirParents(text2);
-			string path2 = PPath.Join(text2, ".tipcl-write-test");
-			File.WriteAllText(PPath.Abs(path2), "ok");
-			File.Delete(PPath.Abs(path2));
-		}
-		catch (OSError oSError)
-		{
-			throw new InstanceError(Py.Fmt(I18nCore.Tr("游戏目录不可写: {0}"), text2) + "\n" + oSError.Message);
-		}
-		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-		{
-			throw new InstanceError(Py.Fmt(I18nCore.Tr("游戏目录不可写: {0}"), text2) + "\n" + Py.ExcStr(ex));
-		}
-		CONFIG.Set("instances_dir", pPath.IsAbsolute ? pPath.ToString() : text);
+		var host = CompositionHost.Current;
+		using var lease = host.Acquire(GameLocationPlan.Capability);
+		var plan = GameLocationPlan.Current(host);
+		string stored = plan.Prepare(Py.AsStr(path, "__fspath__"));
+		if (!ReferenceEquals(plan, GameLocationPlan.Current(host))) throw new InstanceError(I18nCore.Tr("区块不可用"));
+		CONFIG.Set("instances_dir", stored);
 		CONFIG.Save();
+		_inst_cache = null;
 		Emit("ui_changed", new PyDict());
 		return CONFIG.instances_dir;
-	}
-
-	private static string ExpandUser(string s)
-	{
-		if (!s.StartsWith("~"))
-		{
-			return s;
-		}
-		int num = s.IndexOfAny(new char[2] { '/', '\\' });
-		if (((num < 0) ? s : s.Substring(0, num)) != "~")
-		{
-			return s;
-		}
-		string text = (Utils.IS_WINDOWS ? Environment.GetEnvironmentVariable("USERPROFILE") : Environment.GetEnvironmentVariable("HOME"));
-		if (string.IsNullOrEmpty(text))
-		{
-			text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-		}
-		return text + ((num < 0) ? "" : s.Substring(num));
-	}
-
-	private static void MkdirParents(string target)
-	{
-		string path = PPath.Abs(target);
-		if (Directory.Exists(path))
-		{
-			return;
-		}
-		if (File.Exists(path))
-		{
-			throw new FileExistsError("[Errno 17] File exists: " + Py.Repr(target));
-		}
-		PPath pPath = new PPath(target);
-		PPath parent = pPath.Parent;
-		while (!parent.Equals(pPath))
-		{
-			string path2 = PPath.Abs(parent.ToString());
-			if (Directory.Exists(path2))
-			{
-				break;
-			}
-			if (File.Exists(path2))
-			{
-				throw new OSError("[Errno 20] Not a directory: " + Py.Repr(target));
-			}
-			pPath = parent;
-			parent = pPath.Parent;
-		}
-		Directory.CreateDirectory(path);
 	}
 
 	public object get_installed_versions(object instance, [Def(false)] object include_hidden = null)
@@ -4248,6 +4189,11 @@ public partial class BackendApi
 		{
 			d.Update(extra);
 		}
+		if (d.TryGetValue("instances_dir", out var directory) && Equals(directory, CONFIG.Get("instances_dir")))
+			d.Remove("instances_dir");
+		using var location = d.ContainsKey("instances_dir") ? CompositionHost.Current.Acquire(GameLocationPlan.Capability) : null;
+		if (location != null) d["instances_dir"] = GameLocationPlan.Current(CompositionHost.Current)
+			.Resolve(Py.AsStr(directory, "__fspath__")).Stored;
 		PyDict pyDict = new PyDict();
 		if (Has("default_resolution"))
 		{

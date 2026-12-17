@@ -1,0 +1,6 @@
+{
+  "capability": "service.game.location",
+  "relative": true,
+  "create": true,
+  "details": ["current", "libraries", "assets"]
+}

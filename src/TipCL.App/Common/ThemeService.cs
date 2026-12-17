@@ -6,6 +6,7 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using UiFacade = TipCL.App.Ui.Ui;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Common;
 
@@ -99,27 +100,12 @@ public static class ThemeService
                 }
             }
 
-            switch (bg)
-            {
-                case "eye":
-                    SetBackground(app, isDark ? "#121A15" : "#EBF4EC",
-                        isDark ? new[] { "#141D17", "#16211A", "#121A15" } : new[] { "#EFF7F0", "#EAF4EB", "#EDF6EE" });
-                    break;
-                case "warm":
-                    SetBackground(app, isDark ? "#1B1813" : "#F7F3EA",
-                        isDark ? new[] { "#1D1A15", "#201C16", "#1B1813" } : new[] { "#F9F5ED", "#F6F2E8", "#F8F4EC" });
-                    break;
-                case "mist":
-                    SetBackground(app, isDark ? "#14181D" : "#EDF1F6",
-                        isDark ? new[] { "#161B21", "#181E25", "#14181D" } : new[] { "#F0F4F9", "#EBF0F6", "#EEF2F8" });
-                    break;
-                default:
-                    foreach (string key in BackgroundKeys)
-                    {
-                        if (palette.TryGetResource(key, null, out var v)) app.Resources[key] = v;
-                    }
-                    break;
-            }
+            var wash = AppearancePlan.Current(CompositionHost.Current).Background(bg, isDark);
+            if (wash != null)
+                SetBackground(app, wash);
+            else
+                foreach (string key in BackgroundKeys)
+                    if (palette.TryGetResource(key, null, out var v)) app.Resources[key] = v;
         }
         catch (Exception)
         {
@@ -131,9 +117,9 @@ public static class ThemeService
     /// <summary>明暗切换后由外壳重放（依赖申请：外壳 SetDark 后调用此方法）。</summary>
     public static void Replay() => Apply(CurrentColor, CurrentBackground);
 
-    private static void SetBackground(Application app, string canvasHex, string[] wash)
+    private static void SetBackground(Application app, IReadOnlyList<string> wash)
     {
-        Color canvas = Parse(canvasHex);
+        Color canvas = Parse(wash[0]);
         app.Resources["C.Canvas"] = canvas;
         app.Resources["B.Canvas"] = new SolidColorBrush(canvas);
         var gradient = new LinearGradientBrush
@@ -141,9 +127,9 @@ public static class ThemeService
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
             EndPoint = new RelativePoint(0.9, 1, RelativeUnit.Relative),
         };
-        gradient.GradientStops.Add(new GradientStop(Parse(wash[0]), 0.0));
-        gradient.GradientStops.Add(new GradientStop(Parse(wash[1]), 0.55));
-        gradient.GradientStops.Add(new GradientStop(Parse(wash[2]), 1.0));
+        gradient.GradientStops.Add(new GradientStop(Parse(wash[1]), 0.0));
+        gradient.GradientStops.Add(new GradientStop(Parse(wash[2]), 0.55));
+        gradient.GradientStops.Add(new GradientStop(Parse(wash[3]), 1.0));
         app.Resources["B.PageWash"] = gradient;
     }
 

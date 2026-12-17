@@ -55,6 +55,9 @@ public partial class MainWindow : Window
             savedDark = TipCL.Core.Py.Truthy(TipCL.Core.Launcher.Config.CONFIG.Get("ui_dark", TipCL.Core.Py.Box(false)));
         }
         catch { }
+        // Respect the saved opt-out before constructing the first page; never re-enable a
+        // process-wide opt-out set by the render tour or by an accessibility session.
+        if (Config.CONFIG.Get("ui_motion") is false) TipCL.App.Common.Motion.Enabled = false;
         SetDark(savedDark);
         TipCL.App.Common.ThemeService.Apply(
             TipCL.Core.Py.S(Config.CONFIG.Get("theme_color", TipCL.App.Common.ThemeService.DefaultAccent)),

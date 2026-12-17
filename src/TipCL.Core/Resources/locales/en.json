@@ -5363,5 +5363,14 @@
  "筛选合计 · 每实例最近 500 次中筛选": "Filtered total · Last 500 sessions per instance",
  "自动选择：优先使用本机 Java，缺少合适的版本时可自动下载。": "Automatic: Prefer a local Java installation and download a compatible version if needed.",
  "自动选择：只使用本机 Java，启动游戏时不会自动下载。": "Automatic: Use only local Java installations. Java won't be downloaded at launch.",
- "请先在启动页明确选择要使用的账号。": "Choose the account you want to use on the Launch page first."
+ "请先在启动页明确选择要使用的账号。": "Choose the account you want to use on the Launch page first.",
+ "从「已保存」下拉里挑一个": "Choose one from the Saved dropdown",
+ "先选一个主题包": "Select a theme pack first",
+ "定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。": "Controls background colors, reduced motion, frame-rate sampling, and theme pack fields. It can't read settings or files.",
+ "文件不是有效的主题包": "This file is not a valid theme pack",
+ "界面外观": "Appearance",
+ "请使用绝对路径": "Use an absolute path",
+ "请选择其他位置": "Choose a different location",
+ "还没有保存的主题包": "No saved theme packs yet",
+ "限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。": "Limits which folders you can choose and what the confirmation preview shows. It can't select a path, read folders, or confirm a choice for you."
 }

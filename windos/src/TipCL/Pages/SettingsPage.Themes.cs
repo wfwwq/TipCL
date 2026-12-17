@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using TipCL.Models;
 using TipCL.Services;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages;
 
@@ -22,7 +23,16 @@ public sealed partial class SettingsPage
 {
 	private async Task ReloadThemesAsync()
 	{
-		List<ThemeRow> list = (await PageBase.Api.TryCallAsync("list_themes", null, new List<ThemeRow>())) ?? new List<ThemeRow>();
+		var plan = AppearancePlan.Current(_appearanceHost);
+		var list = plan.Available ? await PageBase.Api.TryCallAsync<List<ThemeRow>>("list_themes") : null;
+		if (!ReferenceEquals(plan, AppearancePlan.Current(_appearanceHost))) return;
+		_listedAppearance = plan;
+		if (list == null)
+		{
+			_themePack.Items.Clear();
+			_themeInfo.Text = I18n.L("区块不可用");
+			return;
+		}
 		string keep = _themePack.Str();
 		_themePack.Fill(list.Select((ThemeRow t) => t.Name), keep);
 		_themeInfo.Text = ((list.Count == 0) ? I18n.L("还没有主题包。调好配色后点「保存为主题包」。") : (I18n.L("共 {0} 个：", list.Count) + string.Join(I18n.L("、"), from t in list.Take(6)
@@ -31,9 +41,11 @@ public sealed partial class SettingsPage
 
 	private async Task SaveThemeAsync()
 	{
+		var shown = ListedAppearance;
 		string name = await Dlg.Prompt(I18n.L("保存主题包"), I18n.L("主题包名称"), I18n.L("我的主题"));
 		if (!string.IsNullOrWhiteSpace(name))
 		{
+			using var lease = BeginThemeAction(shown);
 			await PageBase.Api.CallAsync<object>("save_settings", new
 			{
 				data = new Dictionary<string, object>
@@ -57,12 +69,14 @@ public sealed partial class SettingsPage
 
 	private async Task LoadThemeAsync()
 	{
+		var shown = ListedAppearance;
 		string name = _themePack.Str();
 		if (string.IsNullOrEmpty(name))
 		{
 			PageBase.Toast(I18n.L("没有主题包"), I18n.L("先保存一个再来加载"), ToastKind.Warning);
 			return;
 		}
+		using var lease = BeginThemeAction(shown);
 		await PageBase.Api.CallAsync<object>("load_theme", new { name });
 		await LoadAsync();
 		await Wallpaper.ReloadAsync();
@@ -72,6 +86,7 @@ public sealed partial class SettingsPage
 
 	private async Task DeleteThemeAsync()
 	{
+		var shown = ListedAppearance;
 		string name = _themePack.Str();
 		bool flag = !string.IsNullOrEmpty(name);
 		if (flag)
@@ -80,6 +95,7 @@ public sealed partial class SettingsPage
 		}
 		if (flag)
 		{
+			using var lease = BeginThemeAction(shown);
 			await PageBase.Api.CallAsync<object>("delete_theme", new { name });
 			PageBase.Toast(I18n.L("已删除"), name, ToastKind.Success);
 			await ReloadThemesAsync();
@@ -88,9 +104,11 @@ public sealed partial class SettingsPage
 
 	private async Task ImportThemeAsync()
 	{
+		var shown = ListedAppearance;
 		string path = Dlg.PickFile(I18n.L("主题包 (*.json)|*.json|全部文件|*.*"), I18n.L("导入主题包"));
 		if (path != null)
 		{
+			using var lease = BeginThemeAction(shown);
 			string text = await PageBase.Api.CallAsync<string>("import_theme", new { path });
 			PageBase.Toast(I18n.L("已导入"), string.IsNullOrEmpty(text) ? path : I18n.L("主题包「{0}」", text), ToastKind.Success);
 			await ReloadThemesAsync();
@@ -99,6 +117,7 @@ public sealed partial class SettingsPage
 
 	private async Task ExportThemeAsync()
 	{
+		var shown = ListedAppearance;
 		string text = _themePack.Str();
 		if (string.IsNullOrEmpty(text))
 		{
@@ -108,6 +127,7 @@ public sealed partial class SettingsPage
 		string dest = Dlg.SaveFile(I18n.L("主题包 (*.json)|*.json"), text + ".json", I18n.L("导出主题包"));
 		if (dest != null)
 		{
+			using var lease = BeginThemeAction(shown);
 			string text2 = await PageBase.Api.CallAsync<string>("export_theme", new
 			{
 				name = text,
@@ -156,47 +176,27 @@ public sealed partial class SettingsPage
 			{
 				ApplyAccent(paletteDictionary, Opaque(Parse(color)), paper, isDark);
 			}
-			(string, string[]) tuple;
-			switch (bg)
+			var wash = AppearancePlan.Current(CompositionHost.Current).Background(bg, isDark);
+			if (wash == null)
 			{
-			case "default":
+				foreach (string key in BackgroundKeys)
+					if (resourceDictionary.Contains(key)) paletteDictionary[key] = resourceDictionary[key];
+			}
+			else
 			{
-				string[] accentKeys = BackgroundKeys;
-				foreach (string key2 in accentKeys)
+				Color canvas = Parse(wash[0]);
+				paletteDictionary["C.Canvas"] = canvas;
+				paletteDictionary["B.Canvas"] = new SolidColorBrush(canvas);
+				var gradient = new LinearGradientBrush
 				{
-					if (resourceDictionary.Contains(key2))
-					{
-						paletteDictionary[key2] = resourceDictionary[key2];
-					}
-				}
-				goto end_IL_0025;
+					StartPoint = new Point(0.0, 0.0),
+					EndPoint = new Point(0.9, 1.0)
+				};
+				gradient.GradientStops.Add(new GradientStop(Parse(wash[1]), 0.0));
+				gradient.GradientStops.Add(new GradientStop(Parse(wash[2]), 0.55));
+				gradient.GradientStops.Add(new GradientStop(Parse(wash[3]), 1.0));
+				paletteDictionary["B.PageWash"] = gradient;
 			}
-			case "eye":
-				tuple = (isDark ? ("#121A15", new string[3] { "#141D17", "#16211A", "#121A15" }) : ("#EBF4EC", new string[3] { "#EFF7F0", "#EAF4EB", "#EDF6EE" }));
-				break;
-			case "warm":
-				tuple = (isDark ? ("#1B1813", new string[3] { "#1D1A15", "#201C16", "#1B1813" }) : ("#F7F3EA", new string[3] { "#F9F5ED", "#F6F2E8", "#F8F4EC" }));
-				break;
-			default:
-				tuple = (isDark ? ("#14181D", new string[3] { "#161B21", "#181E25", "#14181D" }) : ("#EDF1F6", new string[3] { "#F0F4F9", "#EBF0F6", "#EEF2F8" }));
-				break;
-			}
-			(string, string[]) tuple2 = tuple;
-			string item = tuple2.Item1;
-			string[] item2 = tuple2.Item2;
-			Color color3 = Parse(item);
-			paletteDictionary["C.Canvas"] = color3;
-			paletteDictionary["B.Canvas"] = new SolidColorBrush(color3);
-			LinearGradientBrush linearGradientBrush = new LinearGradientBrush
-			{
-				StartPoint = new Point(0.0, 0.0),
-				EndPoint = new Point(0.9, 1.0)
-			};
-			linearGradientBrush.GradientStops.Add(new GradientStop(Parse(item2[0]), 0.0));
-			linearGradientBrush.GradientStops.Add(new GradientStop(Parse(item2[1]), 0.55));
-			linearGradientBrush.GradientStops.Add(new GradientStop(Parse(item2[2]), 1.0));
-			paletteDictionary["B.PageWash"] = linearGradientBrush;
-			end_IL_0025:;
 		}
 		catch (Exception)
 		{

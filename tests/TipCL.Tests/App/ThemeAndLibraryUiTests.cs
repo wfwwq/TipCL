@@ -27,16 +27,18 @@ public sealed class ThemeAndLibraryUiTests
         using var packs = ExtensionScope.Use();
         string home = Directory.CreateTempSubdirectory("tipcl-ui-theme-").FullName;
         string originalHome = Utils.ROOT;
-        bool dark = Ui.IsDark;
+        bool dark = Ui.IsDark, animations = Motion.UserEnabled;
         string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
         MainWindow? window = null;
         try
         {
             File.WriteAllText(Path.Combine(home, "config.json"),
-                """{"ui_dark":false,"theme_color":"#AE5938","ui_bg_preset":"mist"}""");
+                """{"ui_dark":false,"ui_motion":false,"theme_color":"#AE5938","ui_bg_preset":"mist"}""");
             Utils.SetRoot(home);
             Config.Reset();
+            Motion.Enabled = true;
             window = new MainWindow();
+            Assert.False(Motion.UserEnabled);
             Assert.Equal("#AE5938", ThemeService.CurrentColor);
             Assert.Equal("mist", ThemeService.CurrentBackground);
             Assert.Equal(Color.Parse("#AE5938"), Brush("B.Accent"));
@@ -65,6 +67,7 @@ public sealed class ThemeAndLibraryUiTests
             window?.Close();
             Utils.SetRoot(originalHome);
             Config.Reset();
+            Motion.Enabled = animations;
             Ui.ApplyTheme(dark);
             ThemeService.Apply(accent, background);
             Directory.Delete(home, recursive: true);

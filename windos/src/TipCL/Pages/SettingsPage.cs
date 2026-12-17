@@ -15,6 +15,7 @@ using System.Windows.Media;
 using TipCL.Models;
 using TipCL.Pages.Layout;
 using TipCL.Services;
+using TipCL.ExtensionUi;
 
 using TipCL.Core.Launcher.Layout;
 
@@ -766,6 +767,7 @@ public sealed partial class SettingsPage : PageBase
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
 		}, "\ue7c1").Left(), I18n.L("目录、下载源、内存、隔离会再问一遍，最后一步还会指一遍容易错过的功能"))));
 		WireAutoSave();
+		WireAppearance();
 		// 布局自定义：每个「分组小标题 + 卡片」包成一个区块（标题留在块内，重排/显隐时跟着走），
 		// 块内间距对齐原 ScrollBody 的 10，默认顺序与可见性和旧版完全一致
 		var generalBlocks = new List<BlockSpec>
@@ -1731,15 +1733,17 @@ public sealed partial class SettingsPage : PageBase
 		{
 			try
 			{
-				_gameDir0 = (await PageBase.Api.CallAsync<string>("set_game_dir", new
-				{
-					path = typed
-				})) ?? typed;
-				_gameDir.Text = _gameDir0;
+				string current = _gameDir0;
+				string? accepted = await GameLocationDialog.ConfirmAsync(typed, current,
+					_shareLib.IsChecked == true, _shareAssets.IsChecked == true,
+					() => _gameDir0 == current && _gameDir.Text?.Trim() == typed);
+				if (accepted != null) _gameDir0 = accepted;
+				if (_gameDir.Text?.Trim() == typed) _gameDir.Text = _gameDir0;
+				if (accepted == null) return;
 			}
 			catch (Exception ex)
 			{
-				_gameDir.Text = _gameDir0;
+				if (_gameDir.Text?.Trim() == typed) _gameDir.Text = _gameDir0;
 				PageBase.Toast(I18n.L("游戏目录无效"), ex.Message, ToastKind.Error);
 				Motion.Shake(_gameDir);
 				return;
@@ -1981,14 +1985,17 @@ public sealed partial class SettingsPage : PageBase
 
 	private async Task BrowseGameDirAsync()
 	{
-		string path = Dlg.PickFolder(I18n.L("选择游戏目录"));
-		if (path != null)
-		{
-			_gameDir0 = (await PageBase.Api.CallAsync<string>("set_game_dir", new { path })) ?? path;
-			_gameDir.Text = _gameDir0;
-			PageBase.Toast(I18n.L("已切换目录"), _gameDir0, ToastKind.Success);
-			await LoadAsync();
-		}
+		string current = _gameDir0;
+		string draft = _gameDir.Text;
+		string? path = Dlg.PickFolder(I18n.L("选择游戏目录"));
+		if (string.IsNullOrEmpty(path) || path == current) return;
+		string? accepted = await GameLocationDialog.ConfirmAsync(path, current,
+			_shareLib.IsChecked == true, _shareAssets.IsChecked == true,
+			() => _gameDir0 == current && _gameDir.Text == draft);
+		if (accepted == null) return;
+		_gameDir0 = accepted;
+		if (_gameDir.Text == draft) _gameDir.Text = accepted;
+		PageBase.Toast(I18n.L("已切换目录"), accepted, ToastKind.Success);
 	}
 
 	private async Task CheckUpdateAsync()

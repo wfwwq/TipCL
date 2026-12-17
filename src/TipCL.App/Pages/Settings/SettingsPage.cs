@@ -259,7 +259,7 @@ public sealed partial class SettingsPage : PageBase
         // 外观即时生效
         _dark.IsCheckedChanged += (_, _) => { if (!_sync) ApplyDark(_dark.IsChecked == true); };
         _bg.SelectionChanged += (_, _) => { if (!_sync) ApplyVisuals(); };
-        _motion.IsCheckedChanged += (_, _) => Motion.Enabled = _motion.IsChecked == true;
+        _motion.IsCheckedChanged += (_, _) => { if (!_sync) Motion.Enabled = _motion.IsChecked == true; };
 
         // 帧率角标:立即生效 + 立即落盘(不走 500ms 防抖 —— 用户点完就关窗口也不该丢)。
         // 装载回填发生在 _sync=true 的窗口里,那种改动不写盘(见 SettingsPage.SaveLoad.LoadAsync)。
@@ -468,6 +468,7 @@ public sealed partial class SettingsPage : PageBase
         Body = root;
 
         WireAutoSave();
+        WireAppearance();
         Select(0);
         AttachedToVisualTree += (_, _) => Run(LoadAsync, "设置加载失败");
         AttachedToVisualTree += (_, _) => RefreshPluginSettingsNav(); // PLUGIN-UI-EXT

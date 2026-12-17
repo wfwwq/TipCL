@@ -426,4 +426,87 @@ public sealed class SettingsSearchTests
             home.Delete(true);
         }
     });
+
+    [Fact]
+    public void AppearanceRulesRefreshTheThemePickerAndRenderTheSelectedPalette() => TestApp.Run(() =>
+    {
+        using var packs = ExtensionScope.Use();
+        using var offline = TestNetworkIsolation.Fake(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest));
+        string original = Utils.ROOT;
+        bool dark = Ui.IsDark, animations = Motion.UserEnabled;
+        string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+        var home = Directory.CreateTempSubdirectory("tipcl-appearance-switch-");
+        var window = new Window { Width = 980, Height = 560 };
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            Config.CONFIG.Set("ui_dark", false);
+            Config.CONFIG.Set("ui_background", "retained");
+            Config.CONFIG.Save();
+            var dir = home.CreateSubdirectory("themes");
+            File.WriteAllText(Path.Combine(dir.FullName, "A.json"), """{"name":"A","ui_dark":false}""");
+            File.WriteAllText(Path.Combine(dir.FullName, "B.json"),
+                """{"name":"B","ui_dark":true,"ui_bg_preset":"mist","theme_color":"#AE5938","ui_background":"ignored"}""");
+            var host = new CompositionHost();
+            using var scope = CompositionHost.UseForTests(host);
+            using var services = new DefaultServiceBundle(host);
+            using var plugins = new PluginHost(new PluginDirs(home.FullName));
+            var page = new SettingsPage();
+            T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var choices = Field<ComboBox>("_themePack");
+            var draft = Field<TextBox>("_cfKey");
+            window.Content = page;
+            window.Show();
+            Until(() => page.IsEnabled && Field<bool>("_loaded"));
+            bool stock = AppearancePlan.Current(host).Available;
+            if (stock) Assert.Equal("A", choices.Items[0]);
+            else Assert.Empty(choices.Items);
+            const string id = "rule-appearance";
+            draft.Text = "unsubmitted";
+            Motion.Enabled = true;
+            ReviewedPlan.Install(plugins, host, id, AppearancePlan.Capability, ReviewedPlan.Package(home.FullName, id));
+            Until(() => choices.Items.Count == 2 && Equals(choices.Items[0], "B"));
+            Assert.False(Motion.Enabled);
+            Assert.True(Motion.UserEnabled);
+            Assert.Equal("unsubmitted", draft.Text);
+            draft.Text = "";
+            choices.SelectedItem = "B";
+            var load = (Func<Task>)typeof(SettingsPage).GetMethod("ThemeOpAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(page, new object[] { "load_theme" })!;
+            var task = load();
+            Until(() => task.IsCompleted);
+            task.GetAwaiter().GetResult();
+            Assert.Equal("#AE5938", ThemeService.CurrentColor);
+            Assert.Equal("mist", ThemeService.CurrentBackground);
+            Assert.Equal("retained", Config.CONFIG.Get("ui_background"));
+            foreach (bool night in new[] { true, false })
+            {
+                ThemeService.Apply(ThemeService.CurrentColor, "mist", night);
+                Assert.Equal(Avalonia.Media.Color.Parse(night ? "#191B30" : "#E8EAF7"),
+                    Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(Ui.Res("B.Canvas")).Color);
+            }
+            var saved = File.ReadAllBytes(Config.CONFIG_FILE);
+            plugins.SetEnabled(id, false);
+            Until(() => choices.Items.Count == 0);
+            host.Select(AppearancePlan.Capability, null);
+            if (stock) Until(() => choices.Items.Count == 2 && Equals(choices.Items[0], "A"));
+            Assert.Equal(stock, Motion.Enabled);
+            Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
+        }
+        finally
+        {
+            window.Close();
+            Tick();
+            Utils.SetRoot(original);
+            Config.Reset();
+            Motion.Enabled = animations;
+            Ui.ApplyTheme(dark);
+            ThemeService.Apply(accent, background);
+            SynchronizationContext.SetSynchronizationContext(previous);
+            home.Delete(true);
+        }
+    });
 }

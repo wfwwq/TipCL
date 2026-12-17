@@ -461,6 +461,11 @@ public sealed class InProcessApi : IApi
                     changes.Remove("language");
                 using var lease = changes.ContainsKey("language") ? CompositionHost.Current.Acquire(LanguagePlan.Capability) : null;
                 if (lease != null) changes["language"] = I18nCore.NormalizeSelection(language);
+                if (changes.TryGetValue("instances_dir", out var directory) && Equals(directory, Config.CONFIG.Get("instances_dir")))
+                    changes.Remove("instances_dir");
+                using var location = changes.ContainsKey("instances_dir") ? CompositionHost.Current.Acquire(GameLocationPlan.Capability) : null;
+                if (location != null) changes["instances_dir"] = GameLocationPlan.Current(CompositionHost.Current)
+                    .Resolve(Py.AsStr(directory, "__fspath__")).Stored;
                 foreach (var kv in changes) Config.CONFIG.Set(kv.Key, kv.Value);
                 Config.CONFIG.Save();
                 if (lease != null) I18nCore.CurrentLang = (string)changes["language"];
@@ -1216,30 +1221,12 @@ public sealed class InProcessApi : IApi
                 return Instances.RootName();
             case "set_game_dir":
             {
-                // 照 Windows set_game_dir:先做一次写测试,通过才落进 instances_dir
-                string raw = Py.AsStr(args.Get("path"), "__fspath__");
-                if (raw.StartsWith("~", StringComparison.Ordinal))
-                {
-                    int cut = raw.IndexOfAny(new[] { '/', '\\' });
-                    string tail = cut < 0 ? "" : raw[cut..];
-                    raw = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + tail;
-                }
-                var p = new PPath(raw);
-                string full = p.IsAbsolute ? p.ToString() : PPath.Join(Utils.ROOT, raw);
-                try
-                {
-                    Directory.CreateDirectory(PPath.Abs(full));
-                    string probe = Path.Combine(PPath.Abs(full), ".tipcl-write-" + Guid.NewGuid().ToString("N"));
-                    using var output = new FileStream(probe, FileMode.CreateNew, FileAccess.Write,
-                        FileShare.None, 1, FileOptions.DeleteOnClose);
-                    output.WriteByte(1);
-                    output.Flush();
-                }
-                catch (Exception ex)
-                {
-                    throw new InstanceError(Py.Fmt(I18nCore.Tr("游戏目录不可写: {0}"), full) + "\n" + Py.ExcStr(ex));
-                }
-                Config.CONFIG.Set("instances_dir", p.IsAbsolute ? p.ToString() : raw);
+                var host = CompositionHost.Current;
+                using var lease = host.Acquire(GameLocationPlan.Capability);
+                var plan = GameLocationPlan.Current(host);
+                string stored = plan.Prepare(Py.AsStr(args.Get("path"), "__fspath__"));
+                if (!ReferenceEquals(plan, GameLocationPlan.Current(host))) throw new InstanceError(I18nCore.Tr("区块不可用"));
+                Config.CONFIG.Set("instances_dir", stored);
                 Config.CONFIG.Save();
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return Config.CONFIG.instances_dir;

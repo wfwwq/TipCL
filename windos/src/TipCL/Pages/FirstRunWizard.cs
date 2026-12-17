@@ -246,10 +246,10 @@ public static class FirstRunWizard
 		{
 			try
 			{
-				await api.CallAsync<string>("set_game_dir", new
-				{
-					path = typed
-				});
+				if (await TipCL.ExtensionUi.GameLocationDialog.ConfirmAsync(typed, text3,
+					settings.TryGetValue("share_libraries", out var libs) && libs.ValueKind == JsonValueKind.True,
+					settings.TryGetValue("share_assets", out var assets) && assets.ValueKind == JsonValueKind.True, Active) == null)
+					return;
 			}
 			catch (Exception ex)
 			{
