@@ -11,11 +11,12 @@
 //      (`<repo>\windos\src\TipCL\TipCL.csproj`,从测试输出目录往上找 `TipCL.Linux.sln` 定仓库根);
 //   2) `LoadedAssembly_IsTheTestOutputCopy_AndCarriesTheSameVersion` —— 真读**测试宿主当下加载的那份
 //      net48 `TipCL.exe` 程序集**(`typeof(AppInfo).Assembly`;断言它的路径正是测试输出目录里的副本,
-//      不是 `bin\Release\net48` 那个交付件),读它的 `AssemblyInformationalVersion` / `AssemblyFileVersion`。
+//      不是 `bin\Release\net48` 那个交付件),读它的 PE 版本资源 `ProductVersion` / `FileVersion`。
 // 两条各自都能被"只改一处"打红:只改 csproj ⇒ 第 1 条红;只改常量 ⇒ 两条都红。
 //
 // 不抄第二份常量自我印证:期望值全部来自 `AppInfo.APP_VERSION` 与磁盘文本,没有硬编码 "1.2.0"。
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -57,22 +58,20 @@ public class VersionLandingPointsTests
 		return version.Value.Trim();
 	}
 
-	/// <summary>`<Version>1.2.0</Version>` 生成的 `AssemblyInformationalVersion` 形如 `1.2.0+&lt;commit sha&gt;`
-	/// (SourceLink 追加),比较前切掉 `+` 后缀;`AssemblyFileVersion` 是四段 `1.2.0.0`。</summary>
+	/// <summary>`<Version>1.2.0</Version>` 生成的 `ProductVersion` 形如 `1.2.0+&lt;commit sha&gt;`
+	/// (SourceLink 追加),比较前切掉 `+` 后缀;`FileVersion` 是四段 `1.2.0.0`。
+	/// 读 PE 版本资源而不是枚举程序集属性:net8 测试宿主实例化不了 net48 WPF 程序集上的
+	/// `PresentationCore`/`PresentationFramework` 属性类型,枚举会在加载属性时抛出
+	/// `FileNotFoundException`,与版本号本身无关。</summary>
 	private static string InformationalVersion(Assembly asm)
 	{
-		AssemblyInformationalVersionAttribute a =
-			asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-		string raw = a == null ? "" : (a.InformationalVersion ?? "");
+		string raw = FileVersionInfo.GetVersionInfo(asm.Location).ProductVersion ?? "";
 		int plus = raw.IndexOf('+');
 		return (plus >= 0 ? raw.Substring(0, plus) : raw).Trim();
 	}
 
-	private static string FileVersion(Assembly asm)
-	{
-		AssemblyFileVersionAttribute a = asm.GetCustomAttribute<AssemblyFileVersionAttribute>();
-		return a == null ? "" : (a.Version ?? "");
-	}
+	private static string FileVersion(Assembly asm) =>
+		FileVersionInfo.GetVersionInfo(asm.Location).FileVersion ?? "";
 
 	/// <summary>
 	/// 磁盘上的 `windos/src/TipCL/TipCL.csproj` 的 `<Version>` 必须等于**运行时的版本真源**
