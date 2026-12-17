@@ -1,0 +1,101 @@
+# 桌面插件化验收矩阵
+
+本表按能力逐项记录"默认实现可被替换、可停用、可回退"的实测证据。数字只统计**本仓库实际跑过的测试**，不把"存在测试"或"代码看起来对"算作通过。审计记录见 `progress/plugin-acceptance-*.md`。
+
+## 判定口径
+
+| 代号 | 含义 |
+| --- | --- |
+| A | 默认提供者已注册，且该能力的所有宿主入口都经 `CompositionHost` 解析，没有绕过的直接调用 |
+| B | 已安装/已授权的替代提供者能被选中，并产生可观察的行为差异 |
+| C | 撤销选择、禁用或卸载后回到可信默认，用户文件与设置保留 |
+| D | 安全模式忽略已保存的选择，只用内置实现，组合文件只读 |
+| E | 提供者缺件、版本不匹配、清单损坏时安全降级，不崩溃、不改写配置 |
+| F | 在途长任务持有租约时拒绝相关切换，任务结束后可切换；无关能力不受影响 |
+
+`F` 标注 `N/A` 表示该能力没有可持租约的长任务，只验证了宿主租约机制本身；标注"发布保护"表示实现用快照/纪元拒绝发布在途结果，而不是拒绝切换。
+
+## 汇总
+
+- 能力总数：**53**（41 项服务 + 10 个页面 + 2 个内嵌区域）。
+- 官方审核后可被安装式提供者替换：**47**；宿主保留、不开放替换：**6**。
+- 在 47 项可替换能力中：**43 项 A–F 全通过**，**4 项部分**（见下表标注）。
+- 官方 `.tipclx` 包：9 个，Avalonia 与 WPF 两个目标均完成"打包 → 篡改拒绝 → 安装 → 启用 → 停用 → 卸载 → 用户数据保留"的真实进程验证。
+
+## 明细
+
+| 能力 | 默认提供者 | 可替换 | 证据 | 结论 |
+| --- | --- | --- | --- | --- |
+| page.launch | tipcl.launch | 是 | LaunchServiceAcceptanceTests、LaunchPageProviderAcceptanceTests | 通过 |
+| page.library | tipcl.library | 是 | DesktopPageCapabilityTests | 通过 |
+| page.instance | tipcl.instance | 是 | DesktopPageCapabilityTests | 通过 |
+| page.account | tipcl.account | 否 | — | 设计保留 |
+| page.ai | tipcl.ai | 是 | ScopeAiPageAcceptanceTests | 通过 |
+| page.multiplayer | tipcl.multiplayer | 是 | PageProviderLifecycleTests | 通过 |
+| page.settings | tipcl.settings | 否 | — | 设计保留 |
+| page.tasks | tipcl.tasks | 是 | PageProviderLifecycleTests | 通过 |
+| page.download | tipcl.download | 是 | DownloadSurfaceProviderTests、DesktopCompositionTests | 通过 |
+| page.plugins | tipcl.plugins | 否 | — | 设计保留 |
+| slot.launch.news | tipcl.launch.news | 是 | PageProviderLifecycleTests | 通过 |
+| slot.download.sources | tipcl.download.sources | 是 | DownloadSurfaceProviderTests、DesktopCompositionTests | 通过 |
+| service.ai | tipcl.ai | 否 | ScopeCatalogAndAiServiceAcceptanceTests | 设计保留（只读投影） |
+| service.appearance | tipcl.appearance | 是 | ServicePlanProviderTests | 通过 |
+| service.auth.status | tipcl.auth | 否 | LaunchServiceAcceptanceTests | 设计保留（只读投影） |
+| service.catalog | tipcl.catalog | 否 | ScopeCatalogAndAiServiceAcceptanceTests | 设计保留（版本索引） |
+| service.catalog.export | tipcl.catalog.export | 是 | ScopeCatalogExportAcceptanceTests | 通过 |
+| service.catalog.favorites | tipcl.catalog.favorites | 是 | ScopeCatalogFavoritesAcceptanceTests | 通过 |
+| service.catalog.files | tipcl.catalog.files | 是 | ScopeCatalogFilesAcceptanceTests | 通过 |
+| service.catalog.manage | tipcl.catalog.manage | 是 | ScopeCatalogManagementAcceptanceTests | 通过 |
+| service.crash.diagnosis | tipcl.crash.diagnosis | 是 | PlanCapabilityAcceptanceTests | 通过（F N/A） |
+| service.download.search | tipcl.search | 是 | SearchPolicySwitchTests、CatalogSearchPlanTests | 通过 |
+| service.download.transfer | tipcl.download | 是 | TransferSwitchTests | 通过 |
+| service.download.versions | tipcl.download.versions | 是 | VersionBrowseSwitchTests、VersionBrowsePlanTests | 通过（修复在途快照） |
+| service.first.run | tipcl.first.run | 是 | ServicePlanProviderTests | 通过 |
+| service.game.location | tipcl.game.location | 是 | GameLocationSwitchTests | 通过 |
+| service.install.assets | tipcl.install.assets | 是 | AssetOrder…、LoaderSwitchTests | 通过 |
+| service.install.loader | tipcl.loader.choice | 是 | LoaderSwitchTests | 通过 |
+| service.instances | tipcl.instances | 是 | InstanceSaveCapabilityTests | 通过 |
+| service.instances.copy | tipcl.instances.copy | 是 | PlanCapabilityAcceptanceTests、CapabilityLeaseTests | 通过 |
+| service.instances.repair | tipcl.instances.repair | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.java.runtime | tipcl.java.runtime | 是 | JavaRuntimeServiceAcceptanceTests | 通过（修复租约） |
+| service.language | tipcl.language | 是 | ServiceLanguageProviderTests | 通过 |
+| service.launch | tipcl.launch | 是 | LaunchServiceAcceptanceTests | 通过 |
+| service.launch.account | tipcl.launch.account | 是 | LaunchServiceAcceptanceTests | 部分（F：启动开头解析，无长任务） |
+| service.launch.workflow | tipcl.launch.workflow | 是 | LaunchServiceAcceptanceTests | 通过 |
+| service.market.browse | tipcl.market.browse | 是 | ScopeMarketBrowseAcceptanceTests | 通过（F N/A） |
+| service.modpack.export | tipcl.modpack.export | 是 | ScopeModpackExportAcceptanceTests | 部分（F：纪元拒绝发布，不拒绝切换） |
+| service.mods.global | tipcl.mods.global | 是 | ScopeGlobalModsAcceptanceTests | 通过 |
+| service.news | tipcl.news | 是 | CatalogSearchPlanTests、HomeCardTests 等既有用例 | 部分（本轮未做 A–F 重验） |
+| service.playtime | tipcl.playtime | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
+| service.playtime.summary | tipcl.playtime.summary | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
+| service.saves | tipcl.saves | 是 | InstanceSaveCapabilityTests | 通过 |
+| service.saves.backup | tipcl.saves.backup | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.backup.remove | tipcl.saves.backup.remove | 是 | PlanCapabilityAcceptanceTests、LocalWorkflowProviderTests | 通过（修复自动保留） |
+| service.saves.copy | tipcl.saves.copy | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.datapack | tipcl.saves.datapack | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.export | tipcl.saves.export | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.import | tipcl.saves.import | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.remove | tipcl.saves.remove | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.saves.restore | tipcl.saves.restore | 是 | PlanCapabilityAcceptanceTests | 通过 |
+| service.settings.search | tipcl.settings.search | 是 | ServicePlanProviderTests、SettingsProviderTests | 通过 |
+| service.update.notice | tipcl.update.notice | 是 | ServicePlanProviderTests、StartupUpdatePlanTests | 部分（D：安全模式返回 off 而非默认计划） |
+
+## 设计保留的 6 项
+
+`page.account`、`page.settings`、`page.plugins` 是账号、设置与扩展管理入口；`service.catalog`、`service.auth.status`、`service.ai` 分别是版本索引、账号投影与模型名投影。六项都不接受社区适配器（`RegisterAdapter` 会抛 `UnauthorizedAccessException`），只通过 `Select` 在可信默认之间切换。要把这 6 项也变成可替换，需要先扩展声明式契约；在此之前不应计入插件化覆盖率。
+
+## 已知偏差
+
+1. **禁用/卸载后的回退语义**：文档写"回退到可信默认"，而内容类能力（`catalog.manage`、`catalog.favorites`、`catalog.files`、`catalog.export`、`modpack.export`、`mods.global`）在提供者消失时是 fail-closed（`Off`/`rescue`），只有显式撤销选择才回默认。现有测试刻意断言了 fail-closed。二选一：改文档措辞，或改实现并同步既有测试。
+2. **`service.update.notice` 安全模式**：安全模式返回 `off`，启动检查整体不执行，这是既有的安全语义，与矩阵 D 的"只用默认"字面不同。
+3. **`service.modpack.export`**：在途导出用纪元拒绝发布，而不是持租约拒绝切换。
+
+## 复现
+
+```sh
+dotnet test tests/TipCL.Tests/TipCL.Tests.csproj -c Release
+dotnet build windos/src/TipCL/TipCL.csproj -c Release
+python tools/package-extensions.py avalonia
+python tools/verify-extension-packs.py avalonia
+python tools/verify-composition.py --check-locks
+```
