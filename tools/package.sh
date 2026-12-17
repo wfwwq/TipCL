@@ -5,7 +5,7 @@
 #   ./tools/package.sh                       # 发布 + dist/TipCL-linux-x64 单文件 + AppImage 结构组装
 #   ./tools/package.sh --no-appimage         # 只出单文件产物，不组装 AppImage
 #   ./tools/package.sh --appimage-only       # 跳过 dotnet publish，只用已有的
-#                                            # dist/TipCL-linux-x64/TipCL.App 组装 AppImage
+#                                            # dist/TipCL-linux-x64/{TipCL.App,official-runtime/} 组装 AppImage
 #                                            # （发布在 Windows/CI 做、组装在 Linux 上做时用这条，
 #                                            #  R21 的做法就是这个，见 progress/M4-H-R21-AppImage组装与实机验证.md）
 #   ./tools/package.sh --deb                 # 额外打一个 .deb（纯 dpkg-deb，不引入新依赖，见 tools/deb.sh）
@@ -87,13 +87,14 @@ else
     dotnet build-server shutdown >/dev/null 2>&1 || true
     dotnet publish src/TipCL.App -c Release -r linux-x64 "${PUBLISH_ARGS[@]}" -o dist/TipCL-linux-x64
 fi
-# 只留单文件本体；pdb 调试符号不随包分发
+# 保留可独立移除的官方规则；pdb 调试符号不随包分发
 rm -f dist/TipCL-linux-x64/*.pdb
 chmod +x dist/TipCL-linux-x64/TipCL.App
 SIZE=$(du -h dist/TipCL-linux-x64/TipCL.App | cut -f1)
 echo "产物: dist/TipCL-linux-x64/TipCL.App ($SIZE)"
 
 if [[ $NO_APPIMAGE -eq 1 ]]; then
+    python3 -I tools/package-runtime.py --single-file dist/TipCL-linux-x64/TipCL.App
     echo ""
     echo "提示: 扩展网页内嵌需要宿主机安装 libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3 python3-gi;"
     echo "      缺任一项时仍可启动,扩展网页会降级到系统浏览器。"
@@ -110,6 +111,7 @@ mkdir -p "$APPDIR/usr/bin" \
          "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
 cp dist/TipCL-linux-x64/TipCL.App "$APPDIR/usr/bin/TipCL"
+python3 -I tools/package-runtime.py --single-file dist/TipCL-linux-x64/TipCL.App --copy-to "$APPDIR/usr/bin"
 chmod +x "$APPDIR/usr/bin/TipCL"
 cp tools/AppImage/tipcl.desktop "$APPDIR/tipcl.desktop"
 cp tools/AppImage/tipcl.desktop "$APPDIR/usr/share/applications/tipcl.desktop"

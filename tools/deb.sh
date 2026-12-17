@@ -76,6 +76,7 @@ mkdir -p "$PKG/DEBIAN" "$PKG/opt/TipCL" "$PKG/usr/bin" \
          "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps"
 
 install -m 0755 "$BIN" "$PKG/opt/TipCL/TipCL.App"
+python3 -I tools/package-runtime.py --single-file "$BIN" --copy-to "$PKG/opt/TipCL"
 
 # 包装脚本:桌面项里 Exec=tipcl,真正启动的是 /opt 下那份单文件
 cat > "$PKG/usr/bin/tipcl" <<'EOF'

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from xml.etree import ElementTree
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -137,6 +138,10 @@ def main():
         public_catalog = staging / f"catalog-{target}.json"
         public_catalog.write_bytes(data)
         build(host)
+        if target == "wpf":
+            subprocess.run([sys.executable, "-I", str(ROOT / "tools/package-runtime.py"),
+                            str(host.parent / "bin/Release/net48/TipCL.exe"),
+                            "--wpf-zip", str(ROOT / "dist/TipCL-wpf.zip")], check=True)
         for archive in staging.glob("*.tipclx"):
             archive.replace(out / archive.name)
         public_catalog.replace(out / public_catalog.name)

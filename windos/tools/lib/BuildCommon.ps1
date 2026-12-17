@@ -134,6 +134,10 @@ function Publish-TipCLToDist {
 
     New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
     $dest = Join-Path $DistDir $Name
+    $runtime = Join-Path $TipCLWinRoot '..\tools\package-runtime.py'
+    $zip = [IO.Path]::ChangeExtension($dest, '.zip')
+    & python -I $runtime $Exe --copy-to $DistDir --wpf-zip $zip | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw '官方规则打包失败' }
     Copy-Item -LiteralPath $Exe -Destination $dest -Force
 
     Set-TipCLIntegrityMedium -Path @($dest)

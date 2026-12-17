@@ -40,26 +40,30 @@ function Invoke-Publish([string]$Rid, [string]$OutDir) {
     dotnet build-server shutdown | Out-Null
     dotnet publish src/TipCL.App @publishArgs -r $Rid -o $OutDir
     if ($LASTEXITCODE -ne 0) { Write-Error "publish $Rid 失败（退出码 $LASTEXITCODE）。"; exit $LASTEXITCODE }
-    # 只留单文件本体；pdb 调试符号不随包分发
-    Get-ChildItem $OutDir -Exclude *.exe, "TipCL.App" | Remove-Item -Recurse -Force
-    $bin = Get-ChildItem $OutDir | Select-Object -First 1
+    # 保留可独立移除的官方规则；pdb 调试符号不随包分发
+    $name = if ($Rid -like "win-*") { "TipCL.App.exe" } else { "TipCL.App" }
+    $bin = Get-Item -LiteralPath (Join-Path $OutDir $name)
+    python -I tools/package-runtime.py --single-file $bin.FullName
+    if ($LASTEXITCODE -ne 0) { throw "官方规则校验失败" }
+    Get-ChildItem -LiteralPath $OutDir -File -Filter "*.pdb" | Remove-Item -Force
     Write-Host ("产物: {0} ({1:N1} MB)" -f $bin.FullName, ($bin.Length / 1MB))
 }
 
-function Compress-Product([string]$Dir, [string]$Zip) {
+function Compress-Product([string]$Binary, [string]$Zip) {
     if (Test-Path $Zip) { Remove-Item $Zip -Force }
-    Compress-Archive -Path (Join-Path $Dir "*") -DestinationPath $Zip
+    $runtime = Join-Path (Split-Path -Parent $Binary) "official-runtime"
+    Compress-Archive -LiteralPath @($Binary, $runtime) -DestinationPath $Zip
     Write-Host ("压缩包: {0} ({1:N1} MB)" -f $Zip, ((Get-Item $Zip).Length / 1MB))
 }
 
 if (-not $SkipLinux) {
     Invoke-Publish "linux-x64" "dist/TipCL-linux-x64"
-    Compress-Product "dist/TipCL-linux-x64" "dist/TipCL-linux-x64.zip"
+    Compress-Product "dist/TipCL-linux-x64/TipCL.App" "dist/TipCL-linux-x64.zip"
 }
 
 if (-not $SkipWin) {
     Invoke-Publish "win-x64" "dist/TipCL-win-x64"
-    Compress-Product "dist/TipCL-win-x64" "dist/TipCL-win-x64.zip"
+    Compress-Product "dist/TipCL-win-x64/TipCL.App.exe" "dist/TipCL-win-x64.zip"
 
     # Windows 产物冒烟：--smoke 应退出码 0 并产出 smoke.png（Linux 产物无法在本机运行）
     Write-Host "`n===== win-x64 冒烟 (--smoke) =====" -ForegroundColor Cyan
@@ -76,5 +80,5 @@ if (-not $SkipWin) {
 Write-Host "`n打包完成。" -ForegroundColor Green
 Write-Host "Linux 产物使用: chmod +x dist/TipCL-linux-x64/TipCL.App && ./dist/TipCL-linux-x64/TipCL.App"
 Write-Host "AppImage 组装见 tools/package.sh（需在 Linux 上跑）。"
-Write-Host "  AppImage 组装也可以拆开做: 本机发布 dist/TipCL-linux-x64/TipCL.App, 拷到 Linux 上跑 tools/package.sh --appimage-only"
+Write-Host "  AppImage 组装也可以拆开做: 本机发布 dist/TipCL-linux-x64/TipCL.App, 连同 official-runtime 目录拷到 Linux 上跑 tools/package.sh --appimage-only"
 Write-Host "  前置条件(见脚本注释): file 包必须装; 没有 /dev/fuse 时给 linuxdeploy 与产物前缀 APPIMAGE_EXTRACT_AND_RUN=1"

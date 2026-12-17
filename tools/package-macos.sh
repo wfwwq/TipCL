@@ -103,6 +103,7 @@ for RID in "${RIDS[@]}"; do
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp -R "$OUT/." "$APP/Contents/MacOS/"
+    python3 -I tools/package-runtime.py "$APP/Contents/MacOS/TipCL.App"
     write_plist "$APP/Contents/Info.plist"
     if make_icns "$APP/Contents/Resources/tipcl.icns"; then
         echo "图标: tipcl.icns"
