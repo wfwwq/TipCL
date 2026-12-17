@@ -114,4 +114,80 @@ public sealed class InstanceSaveCapabilityTests : IDisposable
         }
         Assert.Equal(bytes, File.ReadAllBytes(Profile));
     }
+
+    private static void Write(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    private static void RegisterSaves(CompositionHost host) =>
+        host.RegisterAdapter<SaveIndex>(SavesKey, "community.test.saves",
+            new SaveIndex("rules", "oldest", "oldest", "phrase"), "1.0.0",
+            Array.Empty<string>(), new[] { SavesKey });
+
+    [Fact]
+    public void SaveOrderProviderIsSelectableReversibleAndSafeModeIgnoresIt()
+    {
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(instance.path, "saves");
+        Write(Path.Combine(saves, "A", "level.dat"), "world A");
+        Write(Path.Combine(saves, "Z", "level.dat"), "world Z");
+        Directory.SetLastWriteTimeUtc(Path.Combine(saves, "A"), DateTime.UtcNow.AddDays(-2));
+        Directory.SetLastWriteTimeUtc(Path.Combine(saves, "Z"), DateTime.UtcNow.AddDays(-1));
+        var older = Saves.BackupSave(instance, "A");
+        var newer = Saves.BackupSave(instance, "Z");
+        File.SetLastWriteTimeUtc(Py.S(older["path"]), DateTime.UtcNow.AddDays(-2));
+        File.SetLastWriteTimeUtc(Py.S(newer["path"]), DateTime.UtcNow.AddDays(-1));
+        string[] Worlds() => Saves.ListSaves(instance).Select(row => Py.S(Py.D(row)["name"])).ToArray();
+        string[] Backups() => Saves.ListBackups(instance).Select(row => Py.S(Py.D(row)["name"])).ToArray();
+        Assert.Equal(new[] { "A", "Z" }, Worlds());
+        Assert.Equal(new[] { Py.S(newer["name"]), Py.S(older["name"]) }, Backups());
+
+        var host = new CompositionHost(Profile);
+        using (var scope = CompositionHost.UseForTests(host))
+        using (var bundle = new DefaultServiceBundle(host))
+        {
+            RegisterSaves(host);
+            host.Select(SavesKey, "tipcl.saves.latest");
+            Assert.Equal(new[] { "Z", "A" }, Worlds());
+            host.Select(SavesKey, "community.test.saves");
+            Assert.Equal(new[] { "A", "Z" }, Worlds());
+            Assert.Equal(new[] { Py.S(older["name"]), Py.S(newer["name"]) }, Backups());
+            host.Select(SavesKey, null);
+            Assert.Equal("tipcl.saves", host.Provider(SavesKey));
+            Assert.Equal(new[] { "A", "Z" }, Worlds());
+            Assert.Equal(new[] { Py.S(newer["name"]), Py.S(older["name"]) }, Backups());
+            Assert.Equal("world A", File.ReadAllText(Path.Combine(saves, "A", "level.dat")));
+            Assert.Equal("world Z", File.ReadAllText(Path.Combine(saves, "Z", "level.dat")));
+        }
+
+        string json = Choices((SavesKey, "community.test.saves"));
+        File.WriteAllText(Profile, json);
+        byte[] bytes = File.ReadAllBytes(Profile);
+        var safe = new CompositionHost(Profile, safeMode: true);
+        using (var scope = CompositionHost.UseForTests(safe))
+        using (var bundle = new DefaultServiceBundle(safe))
+        {
+            RegisterSaves(safe);
+            Assert.True(safe.SafeMode);
+            Assert.Equal("tipcl.saves", safe.Provider(SavesKey));
+            Assert.Equal(new[] { "A", "Z" }, Worlds());
+            Assert.Equal(new[] { Py.S(newer["name"]), Py.S(older["name"]) }, Backups());
+            Assert.Throws<InvalidOperationException>(() => safe.Select(SavesKey, "community.test.saves"));
+        }
+        Assert.Equal(bytes, File.ReadAllBytes(Profile));
+
+        File.WriteAllText(Profile, Choices((SavesKey, "community.test.gone@9.9.9")));
+        bytes = File.ReadAllBytes(Profile);
+        var missing = new CompositionHost(Profile);
+        using (var scope = CompositionHost.UseForTests(missing))
+        using (var bundle = new DefaultServiceBundle(missing))
+        {
+            Assert.Contains(SavesKey, missing.Pending);
+            Assert.Equal("tipcl.saves", missing.Provider(SavesKey));
+            Assert.Equal(new[] { "A", "Z" }, Worlds());
+        }
+        Assert.Equal(bytes, File.ReadAllBytes(Profile));
+    }
 }
