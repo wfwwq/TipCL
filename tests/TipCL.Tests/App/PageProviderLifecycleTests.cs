@@ -215,6 +215,9 @@ public sealed class PageProviderLifecycleTests
             Assert.Equal("tipcl.multiplayer", host.Provider("page.multiplayer"));
             Assert.Equal("tipcl.launch.news", host.Provider("slot.launch.news"));
             Assert.Same(DesktopPageBundle.Find("multiplayer"), host.Resolve<IPageProvider>("page.multiplayer"));
+            Assert.Throws<InvalidOperationException>(() => host.Select("page.multiplayer", Owner + "@9.9.9"));
+            Assert.Equal("tipcl.multiplayer", host.Provider("page.multiplayer"));
+            Assert.Equal(before, File.ReadAllText(path));
 
             var register = host.RegisterAdapter<IPageProvider>("page.multiplayer", Owner,
                 View("联机示例", "library"), "1.0.0", Array.Empty<string>(), new[] { "page.multiplayer" });
