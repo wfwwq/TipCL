@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
@@ -79,6 +80,19 @@ public class CoreResourcesPackTests
 		Assert.Equal(0x08, packed.ReadByte());
 		Assert.Contains(file, CoreResources.ListDir("locales"));
 		Assert.Equal(placeholder, I18nCore.Tr("Settings.Search.Placeholder", lang));
+	}
+
+	[Theory]
+	[InlineData("en", "Can't repair game assets offline: the local asset index or files are missing or damaged, and no download URL is available.")]
+	[InlineData("zh_CN", "无法离线修复游戏资源：本地资源索引或资源文件缺失、损坏，且没有下载地址。")]
+	public void OfflineAssetRepairFailureUsesEmbeddedTranslation(string lang, string expected)
+	{
+		const string key = "无法离线修复游戏资源：本地资源索引或资源文件缺失、损坏，且没有下载地址。";
+		byte[]? text = CoreResources.ReadBytes("locales/" + lang + ".json");
+		Assert.NotNull(text);
+		using var locale = JsonDocument.Parse(text!);
+		Assert.Equal(expected, locale.RootElement.GetProperty(key).GetString());
+		Assert.Equal(expected, I18nCore.Tr(key, lang));
 	}
 
 	[Fact]

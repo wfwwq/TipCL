@@ -151,6 +151,66 @@ public sealed class FullClientArchiveTests : IDisposable
     }
 
     [Theory]
+    [InlineData("assets/virtual/", '/')]
+    [InlineData("AsSeTs/ViRtUaL/", '\\')]
+    public void DottedLegacyClientKeepsSelectedVersionAndPreexpandedResources(string virtualPrefix, char separator)
+    {
+        const string root = "PCL.legacy/.minecraft/";
+        const string version = "Classic.Pack.1";
+        const string parent = "1.7.10";
+        const string indexId = "Legacy.Assets";
+        const string soundPath = "Sound.Folder/Step.MixedCase.ogg";
+        const string sound = "inert legacy sound bytes";
+        string digest = Utils.Sha1Bytes(Encoding.UTF8.GetBytes(sound));
+        string index = PyJson.Dumps(PyDict.Of("virtual", true, "objects",
+            PyDict.Of(soundPath, PyDict.Of("hash", digest, "size", (long)sound.Length))));
+        var parentJson = PyDict.Of("id", parent, "mainClass", "net.minecraft.client.main.Main",
+            "assetIndex", PyDict.Of("id", indexId, "sha1", Utils.Sha1Bytes(Encoding.UTF8.GetBytes(index)),
+                "size", (long)Encoding.UTF8.GetByteCount(index)));
+        var childJson = PyDict.Of("id", version, "inheritsFrom", parent,
+            "minecraftArguments", "${game_assets}");
+        var files = new (string Name, string Content)[] {
+            (root + $"versions/{version}/{version}.json", PyJson.Dumps(childJson)),
+            (root + $"versions/{version}/config/pack-overrides.txt", "isolated config"),
+            (root + $"versions/{parent}/{parent}.json", PyJson.Dumps(parentJson)),
+            (root + $"versions/{parent}/{parent}.jar", "inert parent client"),
+            (root + "versions/1.20.1/1.20.1.json", Vanilla),
+            (root + "versions/1.20.1/1.20.1.jar", "unselected sibling"),
+            (root + $"assets/indexes/{indexId}.json", index),
+            (root + $"assets/objects/{digest.Substring(0, 2)}/{digest}", sound),
+            (root + virtualPrefix + indexId + "/" + soundPath, sound),
+            (root + "ReSoUrCeS/Music.Batch/Intro.MixedCase.mid", "inert legacy resource")
+        };
+        string zip = Zip(files.Select(file => (file.Name.Replace('/', separator), file.Content)).ToArray());
+        var choices = FullClientArchive.Probe(zip);
+        Assert.Equal(3, choices.Count);
+        var selected = Assert.Single(choices.Where(c => c.Version == version));
+        Assert.Equal(root, selected.Root);
+
+        var imported = Modpack.InstallAuto(null!, zip, new Instance(), clientMember: selected.Member);
+        var instance = new Instance(imported["instance"]);
+        Assert.Equal(version, imported["version_id"]);
+        Assert.Equal(parent, imported["mc_version"]);
+        Assert.True(instance.IsVersionComplete(version));
+        Assert.True(VersionOps.IsHidden(instance, parent));
+        Assert.False(instance.HasVersion("1.20.1"));
+
+        var resolved = Manifest.ResolveInherits((PyDict)instance.VersionJson(version),
+            id => (PyDict)instance.VersionJson(id));
+        Assert.Equal(indexId, Assert.IsType<PyDict>(resolved["assetIndex"])["id"]);
+        string assets = instance.AssetsDir();
+        Assert.Equal(index, File.ReadAllText(Path.Combine(assets, "indexes", indexId + ".json")));
+        string virtualRoot = Path.Combine(assets, "virtual", indexId);
+        string copiedSound = Assert.Single(Directory.EnumerateFiles(Path.Combine(virtualRoot, "Sound.Folder")));
+        Assert.Equal("Step.MixedCase.ogg", Path.GetFileName(copiedSound));
+        Assert.Equal(sound, File.ReadAllText(copiedSound));
+
+        string game = VersionSettings.ApplyIsolation(instance, version);
+        Assert.Equal("isolated config", File.ReadAllText(Path.Combine(game, "config", "pack-overrides.txt")));
+        Assert.Equal("inert legacy resource", File.ReadAllText(Path.Combine(game, "resources", "Music.Batch", "Intro.MixedCase.mid")));
+    }
+
+    [Theory]
     [InlineData("valid")]
     [InlineData("missing-index")]
     [InlineData("corrupt-index")]
@@ -241,6 +301,77 @@ public sealed class FullClientArchiveTests : IDisposable
         Assert.Equal("none", VersionSettings.Load(instance, "A")["isolation"]);
         Assert.True(File.Exists(Path.Combine(VersionSettings.ModsDir(instance, "A"), "demo.jar")));
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(Instances.RootDir(), "A")));
+    }
+
+    [Theory]
+    [InlineData(false, '/')]
+    [InlineData(true, '\\')]
+    public void PclWrappedGameCategoriesKeepNestedBytesAndCanonicalPaths(bool isolated, char separator)
+    {
+        const string prefix = "PCL导出/Game/.minecraft/";
+        const string version = "1.20.1";
+        var files = new System.Collections.Generic.List<(string Name, string Content)> {
+            (prefix + "VeRsIoNs/" + version + "/" + version + ".json", Vanilla),
+            (prefix + "VeRsIoNs/" + version + "/" + version + ".jar", "inert client"),
+            (prefix + "MoDs/Optional/Variants/Example.jar.disabled", "inert shared mod"),
+            (prefix + "MoDs/Optional/credentials.json", "must not import"),
+            (prefix + "ResourcePacks/ExamplePack/assets/game/MiXeD.txt", "resource bytes"),
+            (prefix + "options.txt", "volume:0.5")
+        };
+        if (isolated)
+            files.Add((prefix + "VeRsIoNs/" + version + "/mODS/Own/Addon.jar", "inert isolated mod"));
+        string zip = Zip(files.Select(file => (file.Name.Replace('/', separator), file.Content)).ToArray());
+        string sentinel = Path.Combine(Instances.RootDir(), "options.txt");
+        File.WriteAllText(sentinel, "untouched original game");
+
+        var imported = Modpack.InstallAuto(null!, zip, new Instance());
+        var instance = new Instance(imported["instance"]);
+        Assert.Equal(isolated ? "all" : "none", VersionSettings.Load(instance, version)["isolation"]);
+        string game = VersionSettings.ApplyIsolation(instance, version);
+        Assert.Equal(Path.GetFullPath(isolated ? Path.Combine(instance.VersionsDir(), version) : instance.path),
+            Path.GetFullPath(game));
+
+        // Directory enumeration checks the actual on-disk case even on Windows.
+        var rootNames = Directory.EnumerateFileSystemEntries(instance.path).Select(Path.GetFileName).ToArray();
+        Assert.Contains("mods", rootNames);
+        Assert.Contains("resourcepacks", rootNames);
+        Assert.Contains("options.txt", rootNames);
+        string sharedMods = Path.Combine(instance.path, "mods", "Optional");
+        Assert.Equal("inert shared mod", File.ReadAllText(Path.Combine(sharedMods, "Variants", "Example.jar.disabled")));
+        Assert.False(File.Exists(Path.Combine(sharedMods, "credentials.json")));
+        string mods = VersionSettings.ModsDir(instance, version);
+        if (isolated)
+        {
+            Assert.Equal("inert isolated mod", File.ReadAllText(Path.Combine(mods, "Own", "Addon.jar")));
+            Assert.False(Directory.Exists(Path.Combine(mods, "Optional"))); // do not mix mod sets
+        }
+        else
+        {
+            Assert.Equal("inert shared mod", File.ReadAllText(Path.Combine(mods, "Optional", "Variants", "Example.jar.disabled")));
+        }
+        string resourceFolder = Path.Combine(game, "resourcepacks", "ExamplePack", "assets", "game");
+        string resource = Assert.Single(Directory.EnumerateFiles(resourceFolder));
+        Assert.Equal("MiXeD.txt", Path.GetFileName(resource));
+        Assert.Equal("resource bytes", File.ReadAllText(resource));
+        Assert.Equal("volume:0.5", File.ReadAllText(Path.Combine(game, "options.txt")));
+        Assert.Equal("untouched original game", File.ReadAllText(sentinel));
+    }
+
+    [Theory]
+    [InlineData("Mods/Optional/Example.jar", "mods/Optional/EXAMPLE.jar")]
+    [InlineData("Mods/Optional", "mods/Optional/Example.jar")]
+    public void CaseAliasedPclTargetsFailBeforeExtraction(string first, string second)
+    {
+        const string prefix = "PCL/.minecraft/";
+        string zip = Zip((prefix + "versions/1.20.1/1.20.1.json", Vanilla),
+            (prefix + "versions/1.20.1/1.20.1.jar", "inert client"),
+            (prefix + first, "first"), (prefix + second, "second"));
+
+        int extractionProgress = 0;
+        Assert.Throws<InvalidDataException>(() => Modpack.InstallAuto(null!, zip, new Instance(),
+            (_, _, _) => extractionProgress++));
+        Assert.Equal(0, extractionProgress);
+        Assert.Empty(Directory.EnumerateDirectories(Instances.RootDir()));
     }
 
     [Fact]

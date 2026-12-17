@@ -39,6 +39,15 @@ public static partial class FullClientArchive
         return !Names.Equals(ext, ".jar") || Names.Equals(path.Substring(0, slash), "mods");
     }
 
+    // Archive classification is case-insensitive, but the game opens these
+    // fixed names literally on case-sensitive filesystems. Leave user names alone.
+    private static string CanonicalGameDataPath(string path)
+    {
+        int slash = path.IndexOf('/');
+        return slash < 0 ? path :
+            path.Substring(0, slash).ToLowerInvariant() + path.Substring(slash);
+    }
+
     private static List<Choice> Dependencies(List<Choice> choices, Choice selected)
     {
         var chain = new List<Choice> { selected };
@@ -112,21 +121,24 @@ public static partial class FullClientArchive
             {
                 string data = rel.Substring(versionPrefix.Length);
                 if (!IsGameData(data)) continue;
-                rel = versionPrefix + data;
+                rel = versionPrefix + CanonicalGameDataPath(data);
             }
             else if (rel.StartsWith("libraries/", StringComparison.OrdinalIgnoreCase)
                 && rel.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
                 rel = "libraries/" + rel.Substring("libraries/".Length);
             else if (AssetObject.IsMatch(rel))
                 rel = "assets/objects/" + rel.Substring("assets/objects/".Length);
-            else if (rel.StartsWith("assets/virtual/", StringComparison.Ordinal))
+            else if (rel.StartsWith("assets/virtual/", StringComparison.OrdinalIgnoreCase))
             {
                 if (SkipExtensions.Contains(Path.GetExtension(rel)) || PrivateFile.IsMatch(rel)) continue;
+                rel = "assets/virtual/" + rel.Substring("assets/virtual/".Length);
             }
-            else if (!IsGameData(rel)) continue;
+            else if (IsGameData(rel)) rel = CanonicalGameDataPath(rel);
+            else continue;
 
             if (e.Length < 0 || e.Length > (2L << 30) || e.Length > remaining || e.CompressedLength > (2L << 30)) throw TooLarge();
             remaining -= e.Length;
+            if (files.ContainsKey(rel)) throw new InvalidDataException(rel);
             files.Add(rel, e);
         }
         var gameJar = chain.Select(c => ClientJar(c.Version))
@@ -160,6 +172,20 @@ public static partial class FullClientArchive
         }
         if (files.Count > MaxEntries || files.Values.Sum(e => e.Length) > MaxOutput) throw TooLarge();
         return mode;
+    }
+
+    private static void ValidateTargets(Dictionary<string, ZipArchiveEntry> files)
+    {
+        var names = files.Keys.ToArray();
+        Array.Sort(names, Names);
+        foreach (string file in names)
+        {
+            string prefix = file + "/";
+            int child = Array.BinarySearch(names, prefix, Names);
+            if (child < 0) child = ~child;
+            if (child < names.Length && names[child].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(file);
+        }
     }
 
     private static void Extract(Dictionary<string, ZipArchiveEntry> plan, string dest,
@@ -213,10 +239,11 @@ public static partial class FullClientArchive
         var pack = PyDict.Of("source", "full-client", "name", name, "instance", name, "version_id", selected.Version,
             "mc_version", chain.Select(c => c.Minecraft).FirstOrDefault(x => x.Length > 0) ?? "",
             "loader", chain.Select(c => c.Loader).FirstOrDefault(x => x.Length > 0)?.ToLowerInvariant() ?? "");
+        string mode = PrepareIsolation(plan, selected.Version);
+        ValidateTargets(plan);
         try
         {
             Directory.CreateDirectory(dest);
-            string mode = PrepareIsolation(plan, selected.Version);
             Extract(plan, dest, progress, cancel);
             foreach (var c in chain)
             {
