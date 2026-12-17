@@ -683,6 +683,14 @@ public sealed class VersionManagePage : PageBase
 
     private void FolderMenu(Control anchor, string instance)
     {
+        async Task ExportAsync(string format)
+        {
+            string? dest = await Dlg.SaveFile(I18nCore.Tr("导出整合包"), instance + ModpackExport.Extension(format));
+            if (dest == null) return;
+            await Api.CallAsync<string>("export_modpack", new { instance, dest, format, replace_existing = true });
+            ToastHost.Show("已开始导出", instance);
+            if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");
+        }
         var menu = new List<MenuItemFx>
         {
             new MenuItemFx(I18nCore.Tr("打开实例文件夹"), async () => { await Api.CallAsync<string>("open_instance_folder", new { name = instance }); }),
@@ -694,14 +702,8 @@ public sealed class VersionManagePage : PageBase
             }),
             new MenuItemFx("选择 Java...", () => PickJavaAsync(instance)),
             new MenuItemFx(I18nCore.Tr("管理模组"), () => ModsDialog.ShowAsync(instance)),
-            new MenuItemFx(I18nCore.Tr("导出为整合包"), async () =>
-            {
-                string? dest = await Dlg.SaveFile(I18nCore.Tr("导出整合包"), instance + ".mrpack");
-                if (dest == null) return;
-                await Api.CallAsync<string>("export_modpack", new { instance, dest });
-                ToastHost.Show("已开始导出", instance);
-                if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");
-            }),
+            new MenuItemFx(I18nCore.Tr("导出 Modrinth 整合包"), () => ExportAsync("mrpack")),
+            new MenuItemFx(I18nCore.Tr("导出 CurseForge 整合包"), () => ExportAsync("curseforge")),
             new MenuItemFx("重命名...", async () =>
             {
                 string? name = await Dlg.Prompt(I18nCore.Tr("重命名实例"), I18nCore.Tr("新名称"), instance);

@@ -113,7 +113,9 @@ public static class News
 		Utils.log.Info("新闻获取失败,本次显示「暂无新闻」: %s", Py.ExcStr(error));
 
 	/// <summary>读缓存;文件不存在 / JSON 坏 / 结构不对一律返回空列表(不抛)。</summary>
-	public static List<object> LoadCached()
+	public static List<object> LoadCached() => Modules.NewsSource.Cached();
+
+	internal static List<object> ReadCache()
 	{
 		object raw;
 		try

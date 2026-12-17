@@ -1301,7 +1301,8 @@ public sealed class InProcessApi : IApi
                     string dest = Py.S(args.Get("dest"));
                     if (dest.Length == 0) throw new ValueError(I18nCore.Tr("请先选择保存位置"));
                     prog.Report(I18nCore.Tr("导出中"), 0, 1);
-                    string outPath = ExportPack.ExportMrpack(inst, dest,
+                    string format = Py.S(Py.Or(args.Get("format"), "mrpack"));
+                    string outPath = ExportPack.Export(inst, dest, format, Py.Truthy(args.Get("replace_existing")),
                         MakeDm(ct, 2L, (m, c, t) => prog.Report(m, c, t)), (m, c, t) => prog.Report(m, c, t));
                     prog.Log("已导出 " + outPath);
                     return Task.CompletedTask;

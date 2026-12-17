@@ -34,6 +34,9 @@
     <Compile Include="../../../tests/TipCL.Tests/Core/CatalogExportPlanTests.cs" Link="CatalogExportPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/CatalogFilesPlanTests.cs" Link="CatalogFilesPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/CatalogFavoritesTests.cs" Link="CatalogFavoritesTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/ModpackExportPolicyTests.cs" Link="ModpackExportPolicyTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/ModpackOutputTests.cs" Link="ModpackOutputTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/NewsPolicyTests.cs" Link="NewsPolicyTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/LanguagePlanTests.cs" Link="LanguagePlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/FirstRunPlanTests.cs" Link="FirstRunPlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderProviderTests.cs" Link="LoaderProviderTests.cs" />

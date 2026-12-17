@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher.Ai;
 
@@ -290,6 +291,7 @@ public sealed partial class ToolRunner
             return ToolErr(call.name, "permission_denied", "这一步被工具钩子拦下了:" + hookBlocked, "");
         }
 
+        if (call.name == "export_modpack") call.ModpackPolicyEpoch = CompositionHost.Current.ModpackEpoch;
         bool readOnly = ToolMeta.Get(call.name)!.@readonly;
         var dev = DeveloperTools.Current;
         bool requirePrompt = !readOnly && dev?.ForceAsk(call, Instance) == true;

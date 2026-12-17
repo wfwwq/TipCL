@@ -1,0 +1,30 @@
+{
+  "id": "rule-modpack-export",
+  "name": "Shareable archives without bundled mods",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": [
+    "service.modpack.export"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.modpack.export",
+        "mrpack": {
+          "compression": "store",
+          "overrides": [
+            "resourcepacks"
+          ],
+          "bundleJars": false
+        },
+        "curseforge": {
+          "compression": "fast",
+          "overrides": [
+            "shaderpacks"
+          ],
+          "bundleJars": false
+        }
+      }
+    ]
+  }
+}

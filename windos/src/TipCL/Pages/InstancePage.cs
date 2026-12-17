@@ -415,19 +415,17 @@ public sealed class InstancePage : PageBase
 			await PageBase.Api.StartTaskAsync("start_mod_updates", new { instance });
 			PageBase.Win?.FlyToTasks(anchor, I18n.L("检查更新"));
 		});
-		Item(I18n.L("导出为整合包"), async delegate
+		async Task ExportAsync(string format)
 		{
-			string text = Dlg.SaveFile(I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack"), instance + ".mrpack", I18n.L("导出整合包"));
-			if (text != null)
-			{
-				await PageBase.Api.StartTaskAsync("export_modpack", new
-				{
-					instance = instance,
-					dest = text
-				});
-				PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
-			}
-		});
+			bool curse = format == "curseforge";
+			string filter = curse ? I18n.L("CurseForge 整合包 (*.zip)|*.zip") : I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack");
+			string? path = Dlg.SaveFile(filter, instance + (curse ? ".zip" : ".mrpack"), I18n.L("导出整合包"));
+			if (path == null) return;
+			await PageBase.Api.StartTaskAsync("export_modpack", new { instance, dest = path, format, replace_existing = true });
+			PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
+		}
+		Item(I18n.L("导出 Modrinth 整合包"), () => ExportAsync("mrpack"));
+		Item(I18n.L("导出 CurseForge 整合包"), () => ExportAsync("curseforge"));
 		menu.Items.Add(new Separator());
 		Item(I18n.L("重命名…"), async delegate
 		{

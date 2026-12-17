@@ -1,0 +1,23 @@
+{
+  "capability": "service.modpack.export",
+  "mrpack": {
+    "compression": "optimal",
+    "overrides": [
+      "config",
+      "resourcepacks",
+      "shaderpacks",
+      "datapacks"
+    ],
+    "bundleJars": true
+  },
+  "curseforge": {
+    "compression": "optimal",
+    "overrides": [
+      "config",
+      "resourcepacks",
+      "shaderpacks",
+      "datapacks"
+    ],
+    "bundleJars": true
+  }
+}

@@ -17,6 +17,8 @@ public sealed class SettingsProviderTests
     [InlineData("receipt")]
     [InlineData("payload")]
     [InlineData("permission")]
+    [InlineData("disabled")]
+    [InlineData("uninstalled")]
     [InlineData("safe")]
     public void ColdReviewedZipUsesOnlyItsOwnRulesAndFailsClosed(string state)
     {
@@ -33,6 +35,8 @@ public sealed class SettingsProviderTests
             {
                 Install(plugins, first);
                 if (state == "receipt") plugins.StateStore.Update(Id, x => x.ContentHash = "invalid");
+                if (state == "disabled") plugins.SetEnabled(Id, false);
+                if (state == "uninstalled") plugins.Uninstall(Id, false);
                 if (state == "permission") plugins.StateStore.Update(Id, x => x.GrantedPermissions.Clear());
                 if (state == "payload") File.AppendAllText(Path.Combine(dirs.PluginDir(Id), PluginManifest.FileName), " ");
             }
@@ -44,6 +48,8 @@ public sealed class SettingsProviderTests
             var loaded = restarted.LoadEnabled();
             Assert.False(restarted.Runtime.HostRunning);
             Assert.Equal(snapshot, File.ReadAllBytes(profile));
+            if (state == "disabled") Assert.False(restarted.StateStore.Get(Id).Enabled);
+            if (state == "uninstalled") Assert.Null(restarted.StateStore.Get(Id));
             var current = SettingsSearchPlan.Current(cold);
             if (state != "valid")
             {
@@ -54,6 +60,9 @@ public sealed class SettingsProviderTests
                 {
                     Assert.Contains(Cap, cold.Pending);
                     Assert.False(current.Available);
+                    cold.Select(Cap, null);
+                    Assert.Same(SettingsSearchPlan.Default, SettingsSearchPlan.Current(cold));
+                    Assert.DoesNotContain(Cap, cold.Pending);
                 }
                 return;
             }

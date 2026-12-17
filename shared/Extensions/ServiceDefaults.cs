@@ -43,6 +43,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(GlobalModPlan.Capability, "tipcl.mods.global", GlobalModPlan.Default);
             Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
             Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
+            Bind(ModpackExportPolicy.Capability, "tipcl.modpack.export", ModpackExportPolicy.Default);
             Bind(CatalogExportPlan.Capability, "tipcl.catalog.export", CatalogExportPlan.Default);
             Bind(BusinessServices.Auth, "tipcl.auth", AccountStatus.Standard);
             Bind(BusinessServices.Instances, "tipcl.instances", InstanceIndex.Standard);
@@ -119,5 +120,5 @@ internal static class BusinessServices
     // Reject foreign CLR implementations without ever evaluating their getters.
     internal static DownloadSearchPolicy SearchSource => DownloadSearchPolicy.Require();
     internal static NewsPolicy NewsSource =>
-        Host.Resolve<INewsPolicy>(News) as NewsPolicy ?? NewsPolicy.Standard;
+        NewsPolicy.Current(Host);
 }

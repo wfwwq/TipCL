@@ -74,3 +74,5 @@ official/world-removal/default.json text eol=lf
 official/catalog-manage/default.json text eol=lf
 official/world-datapack/default.json text eol=lf
 official/global-mods/default.json text eol=lf
+official/news/default.json text eol=lf
+official/modpack-export/default.json text eol=lf

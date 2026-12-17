@@ -54,6 +54,7 @@ internal sealed class PluginProviderBindings
                 case GlobalModPlan global: Offer(global); break;
                 case CatalogFavoritesPlan favorites: Offer(favorites); break;
                 case CatalogFilesPlan files: Offer(files); break;
+                case ModpackExportPolicy modpack: Offer(modpack); break;
                 case CatalogExportPlan exports: Offer(exports); break;
                 case TransferPlan transfer: Offer(transfer); break;
                 case LoaderChoicePlan loaders: Offer(loaders); break;

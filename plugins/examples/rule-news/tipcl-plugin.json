@@ -1,0 +1,12 @@
+{
+  "id": "rule-news",
+  "name": "One headline per version",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.news"],
+  "contributes": {
+    "providers": [
+      { "capability": "service.news", "limit": 2, "onePerVersion": true }
+    ]
+  }
+}

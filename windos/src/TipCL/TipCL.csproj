@@ -30,6 +30,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../../src/TipCL.Core/Launcher/ExportPack.cs" Link="Core/Launcher/ExportPack.cs" />
+    <Compile Include="../../../src/TipCL.Core/Launcher/ModpackSource.cs" Link="Core/Launcher/ModpackSource.cs" />
+    <Compile Include="../../../src/TipCL.Core/Launcher/ModpackDistribution.cs" Link="Core/Launcher/ModpackDistribution.cs" />
+    <Compile Include="../../../src/TipCL.Core/Launcher/ModpackExport.cs" Link="Core/Launcher/ModpackExport.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Search.cs" Link="Pages\SettingsPage.Search.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Language.cs" Link="Pages\SettingsPage.Language.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\FullClientArchive*.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
@@ -156,17 +160,20 @@
     </ItemGroup>
   </Target>
 
+  <!-- 仅从源码词表生成 compact 资源；CoreResources / Payload 沿用原有资源名。 -->
+  <Target Name="PackLocaleResources" BeforeTargets="SplitResourcesByCulture">
+    <TipCLGzipFiles Files="$(MSBuildProjectDirectory)/Resources/locales/en.json;$(MSBuildProjectDirectory)/Resources/locales/zh_CN.json" DestinationFolder="$(IntermediateOutputPath)locales" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)locales/en.json.gz" LogicalName="TipCL.Core.locales.en.json" WithCulture="false" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)locales/zh_CN.json.gz" LogicalName="TipCL.Core.locales.zh_CN.json" WithCulture="false" />
+      <FileWrites Include="$(IntermediateOutputPath)locales/*.json.gz" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <!-- 内置图标字体：替代系统 Segoe MDL2 / Fluent Icons -->
     <Resource Include="Resources\fonts\TipCLIcons.ttf" />
-    <!-- 内置资源：词表与 AI 模型规则（CoreResources 以 TipCL.Core.<路径> 读取） -->
-    <!-- 上面这些源文件先由 tools/pack-core-resources.ps1 确定性 gzip 成同目录 .gz,再内嵌;
-         读取侧由 CoreResources.ReadByResourceName 按 gzip 魔数透明解压 → Payload / Python / Node 侧零改动。
-         注意:LogicalName 必须与未压缩时逐字相同(CoreResources.ListDir 靠「前缀 + 恰好一个点」枚举,
-         把 .gz 后缀带进 LogicalName 会让 ListDir 直接把它过滤掉);
-         改了源就必须重跑 pack-core-resources.ps1,否则 tests/TipCL.Tests/CoreResourcesPackTests.cs 会当场红。 -->
-    <EmbeddedResource Include="Resources\locales\en.json.gz" LogicalName="TipCL.Core.locales.en.json" WithCulture="false" />
-    <EmbeddedResource Include="Resources\locales\zh_CN.json.gz" LogicalName="TipCL.Core.locales.zh_CN.json" WithCulture="false" />
+    <!-- 模型规则与 Node 宿主脚本使用离线 gzip 镜像，读取侧按魔数透明解压。 -->
     <EmbeddedResource Include="Resources\ai\model_rules.json.gz" LogicalName="TipCL.Core.ai.model_rules.json" WithCulture="false" />
     <!-- 插件 Node 宿主脚本（node-host 维护；运行时释放到 runtime/plugin-host，见 Core/Plugins/NodeRuntime.cs） -->
     <!-- host.mjs.gz / sdk.js.gz 取 %(Filename) 去掉 .gz；SDK 声明由 PackPluginSdkResource 内嵌。 -->

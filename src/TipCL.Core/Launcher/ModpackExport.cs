@@ -15,11 +15,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
@@ -52,6 +52,8 @@ public sealed class ModpackExportOptions
 
     /// <summary>目标文件已存在时是否覆盖(界面保存对话框已问过用户 = true;AI 工具 = false)。</summary>
     public bool Overwrite;
+
+    internal long? ExpectedPolicyEpoch;
 
     /// <summary>联网源(空 = ModpackSources.Get)。</summary>
     public IModpackSource? Source;
@@ -225,8 +227,13 @@ public static class ModpackExport
     /// forbidden / excluded / total_bytes(包内文件压缩前合计)/ linked_bytes / warnings / distribution(检查结果,可空)。
     /// </summary>
     public static PyDict BuildPlan(Instance inst, ModpackExportOptions opt, DownloadManager? dm = null, Action<string, long, long>? onNote = null)
+        => BuildPlan(inst, opt, ModpackExportPolicy.Require(CompositionHost.Current), dm, onNote);
+
+    private static PyDict BuildPlan(Instance inst, ModpackExportOptions opt, ModpackExportPolicy policy,
+        DownloadManager? dm, Action<string, long, long>? onNote)
     {
         string format = ModpackDistribution.NormalizeFormat(opt.Format);
+        var rule = policy.For(format);
         bool check = opt.CheckDistribution || format == "curseforge";
         (string mc, string loader, string lv) = DetectLoader(inst);
         (string name, string version) = NameVersion(inst, opt.Name, opt.Version);
@@ -266,7 +273,7 @@ public static class ModpackExport
                             forbidden.Add(e);
                             break;
                         default:
-                            if (Py.Truthy(e.Get("needs_consent")) && !opt.AllowBundledJars)
+                            if (!rule.BundleJars || (Py.Truthy(e.Get("needs_consent")) && !opt.AllowBundledJars))
                             {
                                 skipped.Add(e);
                             }
@@ -317,10 +324,11 @@ public static class ModpackExport
                     e["url"] = Py.S(hit.Get("url"));
                     linked.Add(Linked(e, "mrpack"));
                 }
-                else
+                else if (rule.BundleJars)
                 {
                     bundled.Add(e);
                 }
+                else skipped.Add(e);
             }
         }
 
@@ -336,7 +344,7 @@ public static class ModpackExport
             string file = Py.S(e.Get("filename"));
             files.Add(PyDict.Of("zip_path", "overrides/mods/" + file, "src", PPath.Join(modsDir, file), "size", Py.Int(Py.Or(e.Get("size"), 0L)), "kind", "jar"));
         }
-        var dirs = opt.Overrides.Select(d => Py.Lower(Py.Strip(d))).Where(d => ExportPack.OVERRIDE_DIRS.Contains(d)).Distinct().ToList();
+        var dirs = opt.Overrides.Select(d => Py.Lower(Py.Strip(d))).Where(rule.Includes).Distinct().ToList();
         foreach (string d in ExportPack.OVERRIDE_DIRS.Where(dirs.Contains))
         {
             // 与上面的 modsDir 同一个 gameDir:隔离实例的 config / resourcepacks 也在版本目录里。
@@ -500,74 +508,54 @@ public static class ModpackExport
     public static PyDict Export(Instance inst, string dest, ModpackExportOptions opt, DownloadManager? dm = null, Action<string, long, long>? onNote = null)
     {
         dest = PPath.Norm(dest);
-        PyDict plan = BuildPlan(inst, opt, dm, onNote);
+        var host = CompositionHost.Current;
+        var (policy, epoch) = host.ModpackExportSnapshot();
+        if (opt.ExpectedPolicyEpoch is long expected && expected != epoch) throw ModpackOutput.PolicyChanged();
+        if (!LocalFs.IsDir(inst.path)) throw new InstanceError(Tr("实例不存在：{name}").Replace("{name}", inst.name));
+        var output = new ModpackOutput(dest, opt.Overwrite);
+        var cancellation = dm?.Token ?? System.Threading.CancellationToken.None;
+        cancellation.ThrowIfCancellationRequested();
+        PyDict plan = BuildPlan(inst, opt, policy, dm, onNote);
         string refuse = ForbiddenMessage(plan);
         if (refuse.Length > 0)
         {
             throw new ModpackError(refuse);
         }
         string abs = PPath.Abs(dest);
-        Utils.EnsureDir(new PPath(dest).Parent.ToString());
-        if (File.Exists(abs) && !opt.Overwrite)
-        {
-            throw new FileExistsError(Tr("目标文件已存在,不覆盖:{path}").Replace("{path}", dest));
-        }
         string format = Py.S(plan.Get("format"));
-        string tmp = abs + ".part";
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         List<object> files = Py.ListOr(plan.Get("files"));
-        try
+        var compression = policy.For(format).Compression;
+        output.Write(host, epoch, zip =>
         {
-            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.ReadWrite))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            void Text(string entryName, string content)
             {
-                void Text(string entryName, string content)
-                {
-                    using Stream s = zip.CreateEntry(entryName, CompressionLevel.Optimal).Open();
-                    byte[] bytes = utf8.GetBytes(content);
-                    s.Write(bytes, 0, bytes.Length);
-                }
-                if (format == "curseforge")
-                {
-                    Text("manifest.json", PyJson.Dumps(CurseManifest(plan), 2, ensureAscii: false));
-                    Text("modlist.html", ModList(plan));
-                }
-                else
-                {
-                    Text("modrinth.index.json", PyJson.Dumps(MrpackIndex(plan), 2, ensureAscii: false));
-                }
-                for (int i = 0; i < files.Count; i++)
-                {
-                    PyDict f = Py.D(files[i]);
-                    string src = Py.S(f.Get("src"));
-                    ZipArchiveEntry entry = zip.CreateEntry(Py.S(f.Get("zip_path")), CompressionLevel.Optimal);
-                    DateTime t = File.GetLastWriteTime(PPath.Abs(src));
-                    entry.LastWriteTime = t.Year < 1980 ? new DateTime(1980, 1, 1) : t;
-                    using Stream to = entry.Open();
-                    using FileStream from = File.OpenRead(PPath.Abs(src));
-                    from.CopyTo(to);
-                }
+                using Stream s = zip.CreateEntry(entryName, compression).Open();
+                byte[] bytes = utf8.GetBytes(content);
+                s.Write(bytes, 0, bytes.Length);
             }
-            if (File.Exists(abs))
+            if (format == "curseforge")
             {
-                File.Delete(abs);
+                Text("manifest.json", PyJson.Dumps(CurseManifest(plan), 2, ensureAscii: false));
+                Text("modlist.html", ModList(plan));
             }
-            File.Move(tmp, abs);
-        }
-        catch (Exception)
-        {
-            try
+            else
             {
-                if (File.Exists(tmp))
-                {
-                    File.Delete(tmp);
-                }
+                Text("modrinth.index.json", PyJson.Dumps(MrpackIndex(plan), 2, ensureAscii: false));
             }
-            catch (Exception)
+            for (int i = 0; i < files.Count; i++)
             {
+                cancellation.ThrowIfCancellationRequested();
+                PyDict f = Py.D(files[i]);
+                string src = Py.S(f.Get("src"));
+                var entry = zip.CreateEntry(Py.S(f.Get("zip_path")), compression);
+                DateTime t = File.GetLastWriteTime(PPath.Abs(src));
+                entry.LastWriteTime = t.Year < 1980 ? new DateTime(1980, 1, 1) : t;
+                using Stream to = entry.Open();
+                using FileStream from = File.OpenRead(PPath.Abs(src));
+                from.CopyTo(to);
             }
-            throw;
-        }
+        }, cancellation);
         onNote?.Invoke(Tr("导出完成"), 1L, 1L);
         return PyDict.Of(
             "ok", true,

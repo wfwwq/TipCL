@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1] / "bundles" / "desktop"
 ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "settings",
           "tasks", "download", "plugins"}
 SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog",
-            "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export",
+            "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export", "modpack.export",
             "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
             "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy",

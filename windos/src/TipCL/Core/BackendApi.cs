@@ -1222,14 +1222,17 @@ public partial class BackendApi
 		return Shortcut.CreateLaunchShortcut(instance, version, username, account, name);
 	}
 
-	public object export_modpack(object instance, [Def("")] object dest = null)
+	public object export_modpack(object instance, [Def("")] object dest = null,
+		[Def("mrpack")] object format = null, object replace_existing = null)
 	{
 		return StartTask("导出整合包 " + Py.Str(instance), delegate(TaskContext ctx)
 		{
-			Instance instance2 = _instance_ro(instance);
-			string dest2 = (Py.Truthy(dest) ? Py.Str(dest) : PPath.Join(Utils.ROOT, "exports", instance2.name + ".mrpack"));
+			var instance2 = new Instance(Py.Or(instance, Instances.EffectiveDefault()));
+			string selectedFormat = Py.S(Py.Or(format, "mrpack"));
+			string dest2 = Py.Truthy(dest) ? Py.Str(dest) :
+				PPath.Join(Utils.ROOT, "exports", instance2.name + ModpackExport.Extension(selectedFormat));
 			DownloadManager dm = _dm(ctx);
-			return ExportPack.ExportMrpack(instance2, dest2, dm, delegate(string m, long a, long b)
+			return ExportPack.Export(instance2, dest2, selectedFormat, Py.Truthy(replace_existing), dm, delegate(string m, long a, long b)
 			{
 				ctx.Progress(a, b, m);
 			});

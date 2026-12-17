@@ -17,7 +17,7 @@ public static partial class ProviderManifest
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
         .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
-            BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
+            BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability, ModpackExportPolicy.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
@@ -37,6 +37,7 @@ public static partial class ProviderManifest
         BusinessServices.Saves => I18nCore.Tr("提供存档和备份的列表排序、筛选规则，不能读取或修改存档。"),
         LaunchPresentation.Capability => I18nCore.Tr("设置全屏启动的最小尺寸和预检通过提示。不能读取日志、隐藏警告或启动游戏。"),
         LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
+        ModpackExportPolicy.Capability => I18nCore.Tr("提供整合包压缩和可选内容的规则，不读取文件、路径或分发许可。"),
         CatalogExportPlan.Capability => I18nCore.Tr("提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。"),
         CatalogFilesPlan.Capability => I18nCore.Tr("提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。"),
         CatalogFavoritesPlan.Capability => I18nCore.Tr("提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。"),
@@ -237,6 +238,11 @@ public static partial class ProviderManifest
                 if (!inert) throw Error("startup update notices require a data-only package");
                 def.Value = UpdateRules(spec, "rules");
             }
+            else if (key == BusinessServices.News && !spec.ContainsKey("policy"))
+            {
+                if (!inert) throw Error("cached news summaries require a data-only package");
+                def.Value = CachedNews(spec);
+            }
             else if (key == SettingsSearchPlan.Capability)
             {
                 if (!inert) throw Error("settings search requires a data-only package");
@@ -256,6 +262,11 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch workflow");
                 def.Value = LaunchRules(spec, "rules");
+            }
+            else if (key == ModpackExportPolicy.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only modpack export plan");
+                def.Value = ModpackRules(spec, "rules");
             }
             else if (key == CatalogExportPlan.Capability)
             {

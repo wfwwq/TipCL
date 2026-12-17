@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
+using TipCL.Core.Plugins;
 using Xunit;
 
 namespace TipCL.Tests.Core;
@@ -420,6 +421,36 @@ public class AiModpackTests : IDisposable
         await runner.RunAsync(new ToolCall("e3", "export_modpack", new PyDict(args)));
         Assert.Equal(3, previews.Count);
         Assert.True(File.Exists(Path.Combine(f.OutDir, "Tool Pack-1.2.3-2.mrpack")));
+    }
+
+    [Fact]
+    public async Task ModpackApprovalCannotPublishUnderARevokedRuleEvenAfterRestoringTheSameChoice()
+    {
+        using var f = new MpFixture();
+        ModpackSources.Factory = () => f.Src;
+        var host = new CompositionHost(Path.Combine(f.OutDir, "composition.json"));
+        await ReviewedPlan.WithManager(host, f.OutDir, async manager =>
+        {
+            const string id = "rule-modpack-export";
+            ReviewedPlan.Install(manager, host, id, ModpackExportPolicy.Capability, ReviewedPlan.Package(f.OutDir, id));
+            var runner = new ToolRunner(new NfFakeApi()) { PermissionMode = "default", Instance = f.T.Name };
+            var args = PyDict.Of("instance", f.T.Name, "name", "Confirmed", "dest", f.OutDir, "exclude", Py.L("c.jar"));
+            runner.Confirm = (call, label, reason, preview) =>
+            {
+                var lines = Preview.Flatten(preview);
+                Assert.Contains(lines, line => line.Contains("overrides/resourcepacks/pack.zip"));
+                Assert.DoesNotContain(lines, line => line.Contains("overrides/config/"));
+                manager.SetEnabled(id, false);
+                manager.SetEnabled(id, true);
+                host.Select(ModpackExportPolicy.Capability, "community." + id);
+                return Task.FromResult((true, false));
+            };
+            var request = new ToolCall("policy-changed", "export_modpack", args);
+            await runner.RunAsync(request);
+            Assert.Equal(ToolCallStatus.FAILED, request.status);
+            Assert.Empty(Directory.GetFiles(f.OutDir, "*.mrpack"));
+            Assert.Empty(Directory.GetFiles(f.OutDir, "*.part"));
+        });
     }
 
     [Fact]

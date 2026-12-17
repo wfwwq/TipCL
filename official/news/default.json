@@ -1,0 +1,4 @@
+{
+  "capability": "service.news",
+  "sources": ["primary", "legacy"]
+}

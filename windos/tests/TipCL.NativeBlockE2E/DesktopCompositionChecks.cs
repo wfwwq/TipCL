@@ -19,7 +19,7 @@ namespace TipCL.NativeBlockE2E;
 /// No sample installation, plugin discovery, live account or persistent home.</summary>
 internal static class DesktopCompositionChecks
 {
-    internal static int Run()
+    internal static int Run(Action? checkPage = null)
     {
         string home = Path.Combine(Path.GetTempPath(), "tipcl-desktop-check-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(home);
@@ -34,6 +34,11 @@ internal static class DesktopCompositionChecks
                     Source = new Uri("/TipCL;component/Themes/" + file + ".xaml", UriKind.Relative)
                 });
             I18n.Init();
+            if (checkPage != null)
+            {
+                checkPage();
+                return 0;
+            }
             var window = new MainWindow();
             try
             {
@@ -127,7 +132,7 @@ internal static class DesktopCompositionChecks
         Require(ReferenceEquals(window.PageInstance("download"), download) && search.Text == "local draft", "draft restored");
     }
 
-    private static T Field<T>(object owner, string key) =>
+    internal static T Field<T>(object owner, string key) =>
         (T)owner.GetType().GetField(key, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(owner)!;
 
     private static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
@@ -139,7 +144,7 @@ internal static class DesktopCompositionChecks
         }
     }
 
-    private static void Require(bool condition, string reason)
+    internal static void Require(bool condition, string reason)
     {
         if (!condition) throw new InvalidOperationException(reason);
     }

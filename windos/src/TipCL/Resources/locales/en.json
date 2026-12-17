@@ -1,4 +1,13 @@
 {
+ "导出 Modrinth 整合包": "Export Modrinth modpack",
+ "整合包文件后缀与所选格式不一致。": "The file extension doesn't match the chosen modpack format.",
+ "整合包导出扩展不可用，请恢复或重新选择。": "Modpack export is unavailable. Restore it or select another extension.",
+ "整合包导出规则已更改，未写入文件；请重新预览并确认。": "Modpack export rules changed. No file was written. Preview and confirm again.",
+ "提供整合包压缩和可选内容的规则，不读取文件、路径或分发许可。": "Controls modpack compression and optional contents without access to files, paths or distribution permissions.",
+ "导出 CurseForge 整合包": "Export CurseForge modpack",
+ "CurseForge 整合包 (*.zip)|*.zip": "CurseForge modpack (*.zip)|*.zip",
+ "不打包（当前导出规则或分发许可不允许）：{n} 个": "Not bundled (blocked by current export rules or distribution permissions): {n}",
+ "目标文件已存在,不覆盖:{path}": "Target file already exists, not overwriting: {path}",
  "Settings.Search.Placeholder": "Search settings",
  "Settings.Search.Clear": "Clear search",
  "Settings.Search.Empty": "No matching settings. Try another keyword.",

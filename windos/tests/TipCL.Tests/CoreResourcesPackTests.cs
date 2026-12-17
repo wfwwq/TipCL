@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using TipCL.Core;
+using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 using Xunit;
 
@@ -63,6 +64,21 @@ public class CoreResourcesPackTests
 		Assert.Equal(expected.Length, actual!.Length);
 		Assert.True(expected.SequenceEqual(actual),
 			"内嵌资源与源文件不一致:" + rel);
+	}
+
+	[Theory]
+	[InlineData("en", "Search settings")]
+	[InlineData("zh_CN", "搜索设置")]
+	public void BuildLocaleRemainsCompressedAndDiscoverableByRuntime(string lang, string placeholder)
+	{
+		string file = lang + ".json";
+		using Stream? packed = typeof(CoreResources).Assembly.GetManifestResourceStream("TipCL.Core.locales." + file);
+		Assert.NotNull(packed);
+		Assert.Equal(0x1f, packed!.ReadByte());
+		Assert.Equal(0x8b, packed.ReadByte());
+		Assert.Equal(0x08, packed.ReadByte());
+		Assert.Contains(file, CoreResources.ListDir("locales"));
+		Assert.Equal(placeholder, I18nCore.Tr("Settings.Search.Placeholder", lang));
 	}
 
 	[Fact]

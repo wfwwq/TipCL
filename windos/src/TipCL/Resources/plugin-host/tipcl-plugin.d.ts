@@ -227,6 +227,11 @@ type LibraryMatch = 'phrase' | 'prefix' | 'tokens' | 'exact';
 type SaveOrder = 'name' | 'oldest' | 'newest';
 type SetupStep = 'directory' | 'runtime' | 'import' | 'ai' | 'tips';
 type BackupCompression = 'optimal' | 'fast' | 'store';
+type ModpackArchive = {
+  compression: 'optimal' | 'fast' | 'store';
+  overrides: ('config' | 'resourcepacks' | 'shaderpacks' | 'datapacks')[];
+  bundleJars: boolean;
+};
 type ProviderSpec =
   | { capability: PresentationCapability; title: string; cards: PresentationCard[] }
   | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
@@ -238,6 +243,9 @@ type ProviderSpec =
   /** Dedicated data-only display rule: no access to the duration ledger. */
   | ({ capability: 'service.playtime'; schema: 1 } &
       ({ mode: 'words'; showSecondsWithHours: boolean } | { mode: 'clock'; showSecondsWithHours: false }))
+  | { capability: 'service.modpack.export'; mrpack: ModpackArchive; curseforge: ModpackArchive }
+  /** Offline only. limit: integer 1..12. Does not write the cached rows. */
+  | { capability: 'service.news'; limit: number; onePerVersion: boolean }
   | {
       capability: 'service.settings.search';
       focus: 'editor' | 'section';

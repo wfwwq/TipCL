@@ -14,6 +14,9 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/update-notice/default.json"
              Link="official-runtime/update-notice.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/news/default.json"
+             Link="official-runtime/news.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/settings-search/default.json"
              Link="official-runtime/settings-search.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
@@ -28,6 +31,9 @@
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/launch-workflow/default.json"
              Link="official-runtime/launch-workflow.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/modpack-export/default.json"
+             Link="official-runtime/modpack-export.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/catalog-export/default.json"
              Link="official-runtime/catalog-export.json" CopyToOutputDirectory="PreserveNewest"

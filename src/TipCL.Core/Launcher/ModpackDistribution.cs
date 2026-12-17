@@ -103,7 +103,7 @@ public static class ModpackDistribution
     {
         using FileStream fs = File.OpenRead(PPath.Abs(path));
         using SHA512 sha = SHA512.Create();
-        return Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
+        return Utils.Hex(sha.ComputeHash(fs));
     }
 
     private static string ModName(string jar)

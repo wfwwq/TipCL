@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace TipCL.Core.Launcher;
 
@@ -15,8 +14,19 @@ public static class ExportPack
 	public static readonly string[] OVERRIDE_DIRS = new string[4] { "config", "resourcepacks", "shaderpacks", "datapacks" };
 
 	public static string ExportMrpack(Instance inst, string dest, DownloadManager dm = null, Action<string, long, long> on_note = null)
+		=> Export(inst, dest, "mrpack", true, dm, on_note);
+
+	public static string Export(Instance inst, string dest, string format, bool overwrite,
+		DownloadManager? dm = null, Action<string, long, long>? note = null)
 	{
-		PyDict result = ModpackExport.Export(inst, dest, ModpackExportOptions.Legacy(), dm ?? new DownloadManager(4L), on_note);
+		if (format is not ("mrpack" or "curseforge") ||
+			!string.Equals(System.IO.Path.GetExtension(dest), ModpackExport.Extension(format), StringComparison.OrdinalIgnoreCase))
+			throw new ModpackError(I18nCore.Tr("整合包文件后缀与所选格式不一致。"));
+		var options = ModpackExportOptions.Legacy();
+		options.Format = format;
+		options.Overwrite = overwrite;
+		if (format == "curseforge") options.AllowBundledJars = false;
+		PyDict result = ModpackExport.Export(inst, dest, options, dm ?? new DownloadManager(4L), note);
 		return Py.S(result.Get("path"));
 	}
 }

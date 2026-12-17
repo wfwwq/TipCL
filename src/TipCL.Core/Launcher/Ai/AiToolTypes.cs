@@ -216,6 +216,8 @@ public sealed class ToolCall
     /// </summary>
     public string code = "";
 
+    internal long? ModpackPolicyEpoch;
+
     public double started_at;
 
     public double ended_at;

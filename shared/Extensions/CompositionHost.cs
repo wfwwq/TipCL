@@ -138,6 +138,26 @@ public sealed class CompositionHost
         }
     }
 
+    private long _modpackEpoch;
+    internal (ModpackExportPolicy Policy, long Epoch) ModpackExportSnapshot()
+    {
+        lock (_gate) return (ModpackExportPolicy.Require(this), _modpackEpoch);
+    }
+
+    internal long ModpackEpoch { get { lock (_gate) return _modpackEpoch; } }
+
+    internal void PublishModpack(long epoch, string staged, string destination, bool replace, CancellationToken cancellation)
+    {
+        if (Path.GetDirectoryName(staged) != Path.GetDirectoryName(destination))
+            throw new InvalidOperationException("Modpack publication must be a same-directory rename.");
+        lock (_gate)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (_changing || epoch != _modpackEpoch) throw Launcher.ModpackOutput.PolicyChanged();
+            Launcher.ModpackOutput.Publish(staged, destination, replace);
+        }
+    }
+
     // A shortcut can start before general extension discovery. Read only the
     // explicitly selected community package from one registry snapshot.
     internal string? PendingPackage(string capability)
@@ -243,6 +263,8 @@ public sealed class CompositionHost
                 implementation is CatalogFavoritesPlan { Kind: "rules" },
             CatalogFilesPlan.Capability => typeof(T) == typeof(CatalogFilesPlan) &&
                 implementation is CatalogFilesPlan { Kind: "rules" },
+            ModpackExportPolicy.Capability => typeof(T) == typeof(ModpackExportPolicy) &&
+                implementation is ModpackExportPolicy { Kind: "rules" },
             CatalogExportPlan.Capability => typeof(T) == typeof(CatalogExportPlan) &&
                 implementation is CatalogExportPlan { Kind: "rules" },
             BusinessServices.Transfer => typeof(T) == typeof(TransferPlan) && implementation is TransferPlan { Kind: "rules" },
@@ -499,6 +521,8 @@ public sealed class CompositionHost
                 ++_loaderEpoch;
             if (changed.Contains(BusinessServices.Transfer) || pendingChanges.Contains(BusinessServices.Transfer))
                 Interlocked.Increment(ref _transferEpoch);
+            if (changed.Contains(ModpackExportPolicy.Capability) || pendingChanges.Contains(ModpackExportPolicy.Capability))
+                ++_modpackEpoch;
             foreach (var key in removed)
                 foreach (var binding in _bindings.AsEnumerable().Reverse().Where(b => b.Capability == key))
                 {

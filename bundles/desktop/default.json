@@ -32,6 +32,7 @@
         "service.catalog.favorites": "tipcl.catalog.favorites@1.0.0",
         "service.catalog.files": "tipcl.catalog.files@1.0.0",
         "service.catalog.export": "tipcl.catalog.export@1.0.0",
+        "service.modpack.export": "tipcl.modpack.export@1.0.0",
         "service.auth.status": "tipcl.auth@1.0.0",
         "service.instances": "tipcl.instances@1.0.0",
         "service.saves": "tipcl.saves@1.0.0",

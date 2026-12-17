@@ -969,7 +969,7 @@ public sealed partial class LaunchPage : PageBase
     private async Task LoadNewsAsync()
     {
         int generation = ++_newsGeneration, revision = _newsSlot.Revision;
-        bool Current() => generation == _newsGeneration && revision == _newsSlot.Revision && _newsSlot.IsOriginal;
+        bool Current() => generation == _newsGeneration && _newsSlot.CurrentNews(revision);
         if (!Current()) return;
         _newsHost.Children.Clear();
         string mode = Py.S(Config.CONFIG.Get("homepage_mode", "news"));

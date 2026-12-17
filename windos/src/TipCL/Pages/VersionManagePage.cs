@@ -1035,19 +1035,17 @@ public sealed class VersionManagePage : PageBase
 		{
 			await ModsDialog.ShowAsync(instance);
 		});
-		Item(I18n.L("导出为整合包"), async delegate
+		async Task ExportAsync(string format)
 		{
-			string text2 = Dlg.SaveFile(I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack"), instance + ".mrpack", I18n.L("导出整合包"));
-			if (text2 != null)
-			{
-				await PageBase.Api.StartTaskAsync("export_modpack", new
-				{
-					instance = instance,
-					dest = text2
-				});
-				PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
-			}
-		});
+			bool curse = format == "curseforge";
+			string filter = curse ? I18n.L("CurseForge 整合包 (*.zip)|*.zip") : I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack");
+			string? path = Dlg.SaveFile(filter, instance + (curse ? ".zip" : ".mrpack"), I18n.L("导出整合包"));
+			if (path == null) return;
+			await PageBase.Api.StartTaskAsync("export_modpack", new { instance, dest = path, format, replace_existing = true });
+			PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
+		}
+		Item(I18n.L("导出 Modrinth 整合包"), () => ExportAsync("mrpack"));
+		Item(I18n.L("导出 CurseForge 整合包"), () => ExportAsync("curseforge"));
 		((ItemsControl)menu).Items.Add((object)new Separator());
 		Item(I18n.L("重命名…"), async delegate
 		{

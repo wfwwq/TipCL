@@ -68,7 +68,9 @@ public static class News
 
 	internal static void WriteCache(List<object> rows) => Utils.WriteJson(CACHE, rows);
 
-	public static List<object> LoadCached()
+	public static List<object> LoadCached() => Modules.NewsSource.Cached();
+
+	internal static List<object> ReadCache()
 	{
 		object obj = Utils.ReadJson(CACHE);
 		if (obj is List<object> result)

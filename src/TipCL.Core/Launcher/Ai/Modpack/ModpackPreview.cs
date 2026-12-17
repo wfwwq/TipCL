@@ -194,7 +194,7 @@ public static class ModpackPreview
         List<object> skipped = Py.ListOr(plan.Get("skipped_jars"));
         if (skipped.Count > 0)
         {
-            lines.Add(Tr("不打包（来源不明或许可未知，可能侵权；用户同意后才能打包）：{n} 个").Replace("{n}", skipped.Count.ToString()));
+            lines.Add(Tr("不打包（当前导出规则或分发许可不允许）：{n} 个").Replace("{n}", skipped.Count.ToString()));
             truncated |= ListInto(lines, skipped.Select(x => "  ⊘ " + Py.S(Py.D(x).Get("filename"))));
         }
         List<object> excluded = Py.ListOr(plan.Get("excluded"));

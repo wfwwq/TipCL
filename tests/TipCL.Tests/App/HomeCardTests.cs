@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -11,7 +12,10 @@ using Avalonia.Threading;
 using TipCL.App.Common;
 using Kit = TipCL.App.Ui.Ui;
 using TipCL.App.Pages.Launch;
+using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
+using TipCL.Tests.Core;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -157,6 +161,84 @@ public sealed class HomeCardTests
             Utils.SetRoot(previous);
             Config.Reset();
             Directory.Delete(home, recursive: true);
+        }
+    });
+
+    [Fact]
+    public Task OpenNewsPopupTracksReviewedSummariesAndRestoresUnchangedCacheOnDisable() => TestApp.RunAsync(async () =>
+    {
+        using var packs = ExtensionScope.Use();
+        string previous = Utils.ROOT, cache = News.CachePathOverride;
+        bool motion = Motion.Enabled;
+        bool dark = Kit.IsDark;
+        var home = Directory.CreateTempSubdirectory("tipcl-open-news-");
+        var window = new Window { Width = 1060, Height = 640 };
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(req =>
+        {
+            if (req.RequestUri?.Host == "launchercontent.mojang.com") Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        });
+        try
+        {
+            Kit.ApplyTheme(false);
+            Motion.Enabled = false;
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            Config.CONFIG.Set("homepage_mode", "news");
+            News.CachePathOverride = Path.Combine(home.FullName, "feed.json");
+            static object Row(string title, string version) => PyDict.Of("title", title, "version", version, "body", "");
+            string[] titles = { "first title", "second for same version", "next version", "older version" };
+            Utils.WriteJson(News.CACHE, Py.L(Row(titles[0], "one"), Row(titles[1], "ONE"), Row(titles[2], "two"), Row(titles[3], "three")));
+            var before = File.ReadAllBytes(News.CACHE);
+
+            var host = new CompositionHost(Path.Combine(home.FullName, "composition.json"));
+            using var scope = CompositionHost.UseForTests(host);
+            using var plugins = new PluginHost(new PluginDirs(home.FullName));
+            var page = new LaunchPage(); // constructs the normal desktop service bundle
+            window.Content = page;
+            window.Show();
+            Render(window);
+            var card = Named<Grid>(page, "HomeCard_news");
+            IEnumerable<TextBlock> Labels(Control c) => c.GetLogicalDescendants().OfType<TextBlock>();
+            static async Task Until(Func<bool> ready)
+            {
+                var wait = Stopwatch.StartNew();
+                while (!ready() && wait.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(20);
+                Assert.True(ready());
+            }
+
+            ReviewedPlan.Install(plugins, host, "rule-news", "service.news", ReviewedPlan.Package(home.FullName, "rule-news"));
+            // Drain the slot's queued rebind under this fixture's AsyncLocal composition scope.
+            Dispatcher.UIThread.RunJobs();
+            await Until(() => Labels(card).Any(t => t.Text == titles[0]));
+            var ticker = Labels(card).Single(t => t.Text == titles[0]);
+            Render(window);
+            var hit = ticker.TranslatePoint(new Point(ticker.Bounds.Width / 2, ticker.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(hit);
+            window.MouseDown(hit, MouseButton.Left);
+            window.MouseUp(hit, MouseButton.Left);
+            var popup = Assert.Single(page.GetLogicalDescendants().OfType<Popup>(), p => p.IsOpen);
+            string[] Displayed() => Labels(popup.Child!).Select(t => t.Text ?? "").Where(t => titles.Contains(t)).ToArray();
+            Assert.True(popup.IsOpen);
+            await Until(() => Displayed().SequenceEqual(new[] { titles[0], titles[2] }));
+            plugins.SetEnabled("rule-news", false);
+            Dispatcher.UIThread.RunJobs();
+            await Until(() => Displayed().SequenceEqual(titles));
+            Assert.True(popup.IsOpen);
+            Assert.Equal(0, requests);
+            Assert.Equal(before, File.ReadAllBytes(News.CACHE));
+            popup.IsOpen = false;
+        }
+        finally
+        {
+            window.Close();
+            Motion.Enabled = motion;
+            Kit.ApplyTheme(dark);
+            News.CachePathOverride = cache;
+            Utils.SetRoot(previous);
+            Config.Reset();
+            home.Delete(true);
         }
     });
 

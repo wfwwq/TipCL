@@ -33,8 +33,9 @@ public sealed partial class ToolRunner
                 Instance inst = ExistingInstance(Py.S(args.Get("instance")).Length > 0 ? Py.S(args.Get("instance")) : InstName(args));
                 ModpackExportOptions opt = ModpackTools.OptionsFrom(args);
                 opt.Format = format;
+                opt.ExpectedPolicyEpoch = call.ModpackPolicyEpoch;
                 string outPath = ModpackTools.ResolveOutPath(args, inst.name);
-                return await Task.Run(() => ModpackExport.Export(inst, outPath, opt), ct).ConfigureAwait(false);
+                return await Task.Run(() => ModpackExport.Export(inst, outPath, opt, new DownloadManager(token: ct)), ct).ConfigureAwait(false);
             }
 
             case "plan_modpack":

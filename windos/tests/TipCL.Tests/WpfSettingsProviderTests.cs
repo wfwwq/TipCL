@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using TipCL.Core;
 using TipCL.Tests.Core;
 using TipCL.Core.Plugins;
 using Xunit;
@@ -12,8 +13,11 @@ public sealed class WpfSettingsProviderTests
 
     [Theory]
     [InlineData("valid")]
+    [InlineData("receipt")]
     [InlineData("permission")]
     [InlineData("payload")]
+    [InlineData("disabled")]
+    [InlineData("uninstalled")]
     [InlineData("safe")]
     public void ReviewedZipRemainsIndependentAtColdStartAndRevocation(string state)
     {
@@ -33,6 +37,8 @@ public sealed class WpfSettingsProviderTests
                 try
                 {
                     ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(home.Dir, Id));
+                    if (state == "disabled") manager.SetEnabled(Id, false);
+                    if (state == "uninstalled") manager.Market.Uninstall(Id, false);
                     if (state == "permission") manager.State.Update(Id, r => r.GrantedPermissions.Clear());
                     if (state == "payload")
                         File.AppendAllText(Path.Combine(dirs.PluginDir(Id), PluginManifest.FileName), " ");
@@ -43,6 +49,14 @@ public sealed class WpfSettingsProviderTests
                 }
             }
 
+            if (state == "receipt")
+            {
+                var registrations = (PyDict)PyJson.Loads(File.ReadAllText(dirs.StateFile));
+                var record = (PyDict)((PyDict)registrations["plugins"])[Id];
+                Assert.NotEmpty(Py.S(record["manifestHash"]));
+                record["manifestHash"] = "";
+                File.WriteAllText(dirs.StateFile, PyJson.Dumps(registrations));
+            }
             var original = File.ReadAllBytes(profile);
             var cold = new CompositionHost(profile, safeMode: state == "safe");
             using var coldScope = ReviewedPlan.Scope(cold);
@@ -54,6 +68,8 @@ public sealed class WpfSettingsProviderTests
                 restarted.LoadEnabled();
                 Assert.False(restarted.HostRunning);
                 Assert.Equal(original, File.ReadAllBytes(profile));
+                if (state == "disabled") Assert.False(restarted.State.Get(Id).Enabled);
+                if (state == "uninstalled") Assert.Null(restarted.State.Get(Id));
                 var current = SettingsSearchPlan.Current(cold);
                 if (state != "valid")
                 {
@@ -63,6 +79,9 @@ public sealed class WpfSettingsProviderTests
                     {
                         Assert.Contains(Cap, cold.Pending);
                         Assert.False(current.Available);
+                        cold.Select(Cap, null);
+                        Assert.Same(SettingsSearchPlan.Default, SettingsSearchPlan.Current(cold));
+                        Assert.DoesNotContain(Cap, cold.Pending);
                     }
                     return;
                 }

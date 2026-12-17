@@ -54,6 +54,10 @@ internal sealed class DesktopSlot
     internal readonly Element Original;
     internal bool IsOriginal => ReferenceEquals(_anchor.Child, Original);
     internal int Revision { get; private set; }
+    // A provider can change on a worker thread before the dispatcher has rerendered this slot.
+    internal bool CurrentNews(int revision) => revision == Revision && IsOriginal &&
+        ReferenceEquals(_active, _host.Resolve<IPageProvider>(_key) ?? _default) &&
+        ReferenceEquals(_service, NewsPolicy.Current(_host));
 
     internal static DesktopSlot News(Border anchor, Func<Task> reload) =>
         new(anchor, "slot.launch.news", NativeSlot.News, reload, null, null, null);
@@ -103,7 +107,7 @@ internal sealed class DesktopSlot
     private void Render(bool initial)
     {
         var selected = _host.Resolve<IPageProvider>(_key) ?? _default;
-        object? service = _reload == null ? null : _host.Resolve<INewsPolicy>("service.news");
+        object? service = _reload == null ? null : NewsPolicy.Current(_host);
         if (ReferenceEquals(selected, _active) && ReferenceEquals(service, _service)) return;
         Revision++;
         _active = selected;

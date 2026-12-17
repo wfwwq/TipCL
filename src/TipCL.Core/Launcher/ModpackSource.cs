@@ -22,6 +22,7 @@ public interface IModpackSource
     /// <summary>CurseForge 项目信息:mod_id → {name, slug, allow_distribution(true/false/null), url}。联网失败抛异常。</summary>
     Dictionary<string, PyDict> CurseForgeMods(IList<string> modIds);
 
+#if !NETFRAMEWORK
     /// <summary>Modrinth 搜索(按 MC 版本 + 加载器 + 分类过滤;query 为空时按下载量排)。返回 Modrinth 原样的 hits。</summary>
     List<object> SearchModrinth(string query, string mcVersion, string loader, string? category, int limit);
 
@@ -45,6 +46,7 @@ public interface IModpackSource
     /// </summary>
     PyDict? CurseForgeLatestFile(string modId, string mcVersion, string loader)
         => throw new NotSupportedException("CurseForge files not supported by this source");
+#endif
 }
 
 /// <summary>整合包联网源的取用点(测试注入点:非空时用它造源)。</summary>
@@ -128,6 +130,7 @@ public sealed class NetModpackSource : IModpackSource
         return result;
     }
 
+#if !NETFRAMEWORK
     /// <summary>Modrinth 的 facets:每个内层数组是 OR,外层是 AND(MC 版本、加载器、分类各占一组)。</summary>
     public static string Facets(string mcVersion, string loader, string? category)
     {
@@ -263,4 +266,5 @@ public sealed class NetModpackSource : IModpackSource
             "release_type", Py.Int(Py.Or(pick.Get("releaseType"), 0L)),
             "dependencies", deps);
     }
+#endif
 }

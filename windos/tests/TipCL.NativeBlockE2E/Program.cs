@@ -48,6 +48,8 @@ internal static class Program
 	[STAThread]
 	private static int Main(string[] args)
 	{
+		if (args.Length > 0 && args[0] == "--settings-search")
+			return args.Length == 3 ? DesktopCompositionChecks.Run(() => SettingsSearchChecks.Run(args[1], args[2])) : 2;
 		if (Array.IndexOf(args, "--desktop-composition") >= 0)
 			return args.Length == 1 ? DesktopCompositionChecks.Run() : 2;
 

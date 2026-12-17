@@ -102,6 +102,7 @@ internal static class BundleCommand
         var favorites = CatalogFavoritesPlan.Current(host);
         var files = CatalogFilesPlan.Current(host);
         var exports = CatalogExportPlan.Current(host);
+        var modpack = ModpackExportPolicy.Current(host);
         var loaders = LoaderChoicePlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = DownloadSearchPolicy.Current(host);
@@ -127,6 +128,7 @@ internal static class BundleCommand
         // Reviewed alternatives are independent. A pending choice has its own diagnostic.
         bool Unavailable(string capability) => capability switch
         {
+            BusinessServices.News => NewsPolicy.Current(host).Kind == "fallback",
             FirstRunPlan.Capability => !firstRun.Available,
             GameLocationPlan.Capability => !location.Available,
             AppearancePlan.Capability => !appearance.Available,
@@ -149,6 +151,7 @@ internal static class BundleCommand
             CatalogFavoritesPlan.Capability => !favorites.Available,
             CatalogFilesPlan.Capability => !files.Available,
             CatalogExportPlan.Capability => !exports.Available,
+            ModpackExportPolicy.Capability => modpack.Kind == "off",
             BusinessServices.Instances => instances.Kind == "rescue",
             BusinessServices.Saves => saves.Kind == "rescue",
             BackupPlan.Capability => saveBackup.Kind == "rescue",
@@ -192,9 +195,9 @@ internal static class BundleCommand
                 updateNotice = notice.Kind,
                 catalogManagement = management.Kind,
                 globalMods = globalMods.Kind,
-                catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,
+                catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind, modpackExport = modpack.Kind,
                 loaderChoice = loaders.Kind,
-                settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search.Source.ToString(), searchPlan = search.Kind,
+                settingsSearch = settings.Kind, news = news?.Mode.ToString(), newsPlan = NewsPolicy.Current(host).Kind, search = search.Source.ToString(), searchPlan = search.Kind,
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 transferPlan = transfer.Kind, probeWorkers = transfer.WorkerCount(4, 8),
                 instanceLibrary = instances.Kind, saveCatalog = saves.Kind,

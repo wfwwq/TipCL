@@ -53,5 +53,8 @@ public sealed partial class NewsPolicy : INewsPolicy
         if (mode != NewsMode.Official && mode != NewsMode.CacheOnly)
             throw new ArgumentOutOfRangeException(nameof(mode));
         Mode = mode;
+        // Preserve the public mode constructor without reintroducing official routing if the policy is absent.
+        _sources = mode == NewsMode.Official ? Standard._sources : Array.Empty<int>();
+        Kind = mode == NewsMode.Official ? Standard.Kind : "cacheOnly";
     }
 }

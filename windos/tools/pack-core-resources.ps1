@@ -1,11 +1,10 @@
-﻿# pack-core-resources.ps1 —— 把 Core 内嵌资源(locales / ai / plugin-host)确定性 gzip 成同目录同名 .gz
+﻿# pack-core-resources.ps1 —— 把模型规则与 Node 宿主脚本确定性 gzip 成同目录同名 .gz
 #
 # 用法(仓库根或任意位置均可):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\pack-core-resources.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\pack-core-resources.ps1 -Check
 #
-# 为什么需要它:src/TipCL/TipCL.csproj 的 4 条 EmbeddedResource 指向 .gz(LogicalName 不变),
-# exe 因此少 387,539 B(≈378.5 KB)。读取侧的解压收口在 src/TipCL/Core/CoreResources.cs。
+# 词表与 SDK 声明由 csproj 在构建期从源码生成，不在源码目录写 .gz。
 #
 # 确定性:固定 gzip level 9 且不写 mtime/.NET GZipStream 只写 MTIME=0,同一输入必得同一字节,
 # 所以重复运行不会产生 diff。
@@ -25,12 +24,8 @@ if (-not $Repo) {
 $resRoot = Join-Path $Repo 'src\TipCL\Resources'
 if (-not (Test-Path $resRoot)) { throw "未找到资源根: $resRoot" }
 
-# 只处理这三类(与 csproj 里被 gzip 内嵌的资源一一对应)
-$groups = @(
-    'locales\en.json',
-    'locales\zh_CN.json',
-    'ai\model_rules.json'
-)
+# 与 csproj 里仍使用离线 gzip 的资源一一对应。
+$groups = @('ai\model_rules.json')
 $phRoot = Join-Path $resRoot 'plugin-host'
 foreach ($f in (Get-ChildItem $phRoot -Recurse -File | Sort-Object FullName)) {
     # 只打包 csproj 的脚本通配项；SDK 声明由构建生成，不在源码目录写 .gz。

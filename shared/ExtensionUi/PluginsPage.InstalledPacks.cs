@@ -217,6 +217,7 @@ public sealed partial class PluginsPage
         "service.mods.global" => Tr("全局模组"),
         "service.catalog.favorites" => Tr("目录收藏"),
         "service.catalog.files" => Tr("目录版本选择"),
+        ModpackExportPolicy.Capability => Tr("导出整合包"),
         "service.catalog.export" => Tr("内容导出"),
         "service.download.transfer" => Tr("下载并发与分段"),
         "service.install.loader" => Tr("加载器版本筛选与推荐"),
