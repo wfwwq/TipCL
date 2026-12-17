@@ -10,17 +10,18 @@ using TipCL.Core.Launcher;
 namespace TipCL.Core.Plugins;
 
 /// <summary>Only data the two trusted desktop renderers and source policies understand.</summary>
-public static class ProviderManifest
+public static partial class ProviderManifest
 {
     private static readonly string[] Routes =
         { "launch", "library", "instance", "download", "ai", "multiplayer", "tasks" };
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
-        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news" }).ToArray());
+        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news", SettingsSearchPlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
     {
         "service.download.search" => I18nCore.Tr("提供内置搜索来源选项，不接收你的搜索词。"),
+        SettingsSearchPlan.Capability => I18nCore.Tr("提供设置搜索别名、排序和定位规则，不读取你的输入或设置值。"),
         "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
@@ -193,7 +194,12 @@ public static class ProviderManifest
             if (!IsCapability(key) || !grants.Contains(key) || !seen.Add(key))
                 throw Error("unknown, ungranted or duplicate capability");
             var def = new Definition { Capability = key, Requires = Requirements(spec, key) };
-            if (key.StartsWith("service.", StringComparison.Ordinal))
+            if (key == SettingsSearchPlan.Capability)
+            {
+                if (!inert) throw Error("settings search requires a data-only package");
+                def.Value = SettingsRules(spec, "rules");
+            }
+            else if (key.StartsWith("service.", StringComparison.Ordinal))
             {
                 Fields(spec, "capability", "requires", "policy");
                 def.Value = (key, spec.Get("policy")) switch

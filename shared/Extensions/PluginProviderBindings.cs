@@ -37,6 +37,7 @@ internal sealed class PluginProviderBindings
             {
                 case PagePresentation page: Offer<IPageProvider>(page); break;
                 case DownloadSearchPolicy search: Offer<IDownloadSearchPolicy>(search); break;
+                case SettingsSearchPlan settings: Offer(settings); break;
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
                 default: throw new ValueError("Unsupported adapter.");
             }

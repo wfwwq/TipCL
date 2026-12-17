@@ -594,7 +594,7 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(RecommendAsync, I18n.L("检测失败"));
 		}, "\ue945");
-		Border border = Ui.Card(Rows(SearchField(SearchLabel.Tr("深色模式", "dark mode night 深色主题 暗色 夜间 黑色"), _dark, I18n.L("立即生效")), SearchField(SearchLabel.Tr("主题色", "accent color colour 配色"), _swatches, I18n.L("点一下就换")), SearchField(SearchLabel.Tr("界面背景"), _bg, I18n.L("预设色调，立即生效")), SearchField(SearchLabel.Tr("界面动画", "motion animations 动效"), _motion, I18n.L("换页、进度条、悬浮动效")), SearchField(SearchLabel.Tr("下载飞入动画"), _fly, I18n.L("安装时飞入底部任务条")), SearchField(SearchLabel.Tr("飞入动画时长"), SliderRow(_flyDur, _flyDurLbl), I18n.L("毫秒，建议 400–800"))));
+		Border border = Ui.Card(Rows(SearchField(SearchLabel.Tr("深色模式"), _dark, I18n.L("立即生效")), SearchField(SearchLabel.Tr("主题色"), _swatches, I18n.L("点一下就换")), SearchField(SearchLabel.Tr("界面背景"), _bg, I18n.L("预设色调，立即生效")), SearchField(SearchLabel.Tr("界面动画"), _motion, I18n.L("换页、进度条、悬浮动效")), SearchField(SearchLabel.Tr("下载飞入动画"), _fly, I18n.L("安装时飞入底部任务条")), SearchField(SearchLabel.Tr("飞入动画时长"), SliderRow(_flyDur, _flyDurLbl), I18n.L("毫秒，建议 400–800"))));
 		_bgInterval.ValueChanged += delegate(object _, RoutedPropertyChangedEventArgs<double> e)
 		{
 			_bgIntervalLbl.Text = I18n.L("{0} 分钟", (int)e.NewValue);
@@ -708,8 +708,8 @@ public sealed partial class SettingsPage : PageBase
 			};
 			bgThumbs.Children.Add(thumb);
 		}
-		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), TrackSearchPanel(SearchLabel.Tr("分时壁纸", "timed wallpaper"), TimedWallpaper.Settings()), Rows(Wallpaper.Dynamic?.Settings(_bgInfo) ?? new Grid { Visibility = Visibility.Collapsed }, SearchField(SearchLabel.Tr("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), SearchField(SearchLabel.Tr("壁纸文件", "图片 视频 background image wallpaper"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), SearchField(SearchLabel.Tr("轮播文件夹", "slideshow directory 壁纸目录"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), SearchField(SearchLabel.Tr("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), SearchField(SearchLabel.Tr("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), SearchField(SearchLabel.Tr("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), SearchField(SearchLabel.Tr("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
-		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(SearchField(SearchLabel.Tr("已保存", "保存为主题包 导入 导出 load import export"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
+		Border border2 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("图片或 mp4 动态壁纸；也可以直接把文件拖进窗口")).Wrap(), TrackSearchPanel(SearchLabel.Tr("分时壁纸"), TimedWallpaper.Settings()), Rows(Wallpaper.Dynamic?.Settings(_bgInfo) ?? new Grid { Visibility = Visibility.Collapsed }, SearchField(SearchLabel.Tr("预设背景"), bgThumbs, I18n.L("点一下就换，可再叠加模糊与遮罩")), SearchField(SearchLabel.Tr("壁纸文件"), grid3, I18n.L("留空就不用壁纸。视频会静音循环播放")), SearchField(SearchLabel.Tr("轮播文件夹"), grid4, I18n.L("设了文件夹就按间隔换图，优先于上面那张单图")), SearchField(SearchLabel.Tr("随机顺序"), _bgShuffle, I18n.L("关掉则按文件名顺序轮")), SearchField(SearchLabel.Tr("轮播间隔"), SliderRow(_bgInterval, _bgIntervalLbl), I18n.L("分钟")), SearchField(SearchLabel.Tr("模糊"), SliderRow(_bgBlur, _bgBlurLbl), I18n.L("把壁纸推远一点，文字更好读；随拖随看")), SearchField(SearchLabel.Tr("遮罩浓度"), SliderRow(_bgDim, _bgDimLbl), I18n.L("按当前主题压淡 / 压暗壁纸；随拖随看")), Ui.Field("", Ui.H(8.0, button3, _bgUndo, button4, _bgInfo.VCenter())))));
+		Border border3 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("把当前配色、背景、窗口与主页设置整包存下来，随时切回")).Wrap(), Rows(SearchField(SearchLabel.Tr("已保存"), _themePack, I18n.L("从这里挑一个加载或删除")), Ui.Field("", Ui.H(7.0, Ui.Btn(I18n.L("保存为主题包"), BtnKind.Soft, delegate
 		{
 			PageBase.Run(SaveThemeAsync, I18n.L("保存失败"));
 		}, "\ue74e"), Ui.Btn(I18n.L("加载"), BtnKind.Chip, delegate
@@ -725,7 +725,7 @@ public sealed partial class SettingsPage : PageBase
 		{
 			PageBase.Run(ExportThemeAsync, I18n.L("导出失败"));
 		}, "\uede1")))), _themeInfo));
-		Border border4 = Ui.Card(Rows(SearchField(SearchLabel.Tr("下载并发线程数", "threads parallel concurrent downloads 并行 并发数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), SearchField(SearchLabel.Tr("单文件分片数", "segments chunks 分段"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), SearchField(SearchLabel.Tr("文件下载源", "source mirror BMCLAPI 镜像"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), SearchField(SearchLabel.Tr("社区资源源", "community MCIM mods 模组 整合包 资源镜像"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), SearchField(SearchLabel.Tr("跟随系统代理", "network proxy http 系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), SearchField(SearchLabel.Tr("下载限速 (KB/s)", "speed limit bandwidth 下载速度 带宽"), _limit.Left(), I18n.L("0 表示不限制")), SearchField(SearchLabel.Tr("CurseForge Key", "curseforge api key cf key 密钥"), SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
+		Border border4 = Ui.Card(Rows(SearchField(SearchLabel.Tr("下载并发线程数"), SliderRow(_threads, _threadsLbl), I18n.L("同时下载的文件数量")), SearchField(SearchLabel.Tr("单文件分片数"), SliderRow(_segs, _segsLbl), I18n.L("8MB 以上的大文件拆成几段同时下；1 为关闭")), SearchField(SearchLabel.Tr("文件下载源"), _src, I18n.L("自动测速，官方慢于 4 秒改走 BMCLAPI")), SearchField(SearchLabel.Tr("社区资源源"), _comm, I18n.L("模组 / 整合包：MCIM 国内镜像，挂了可改官方")), SearchField(SearchLabel.Tr("跟随系统代理"), _proxy, I18n.L("默认开。关掉才强制直连")), SearchField(SearchLabel.Tr("下载限速 (KB/s)"), _limit.Left(), I18n.L("0 表示不限制")), SearchField(SearchLabel.Tr("CurseForge Key"), SecretRow(_cfKey, _cfReset), I18n.L("留空不修改；不填用内置 Key"))));
 		// 需求 3：启动的游戏默认中文（GameLang，键 game_default_lang_auto，默认开）
 		CheckBox gameLangSw = Ui.Switch(TipCL.Core.Launcher.GameLang.Enabled);
 		gameLangSw.Click += delegate
@@ -742,19 +742,19 @@ public sealed partial class SettingsPage : PageBase
 		};
 		Grid tmAiRow = SearchField(SearchLabel.Tr("时光机 AI 命名"), tmAiSw, I18n.L("退出游戏后把操作的方块统计（不含坐标和存档文件）发给上面配置的 AI 接口，识别结构并起名；用内置网关时消耗内置额度"));
 		if (timeline == null) tmAiRow.Visibility = Visibility.Collapsed;
-		Border border5 = Ui.Card(Rows(gameLangRow, SearchField(SearchLabel.Tr("游戏目录", "game directory minecraft folder 路径 实例目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), SearchField(SearchLabel.Tr("默认内存", "ram memory heap xmx 分配内存 JVM"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), SearchField(SearchLabel.Tr("默认分辨率", "screen resolution width height 宽度 高度"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), SearchField(SearchLabel.Tr("默认实例", "default instance"), _inst, I18n.L("安装与启动缺省使用的实例")), SearchField(SearchLabel.Tr("新版本默认隔离", "isolation 版本隔离 存档隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), SearchField(SearchLabel.Tr("内存回收器", "gc g1 zgc garbage collector 垃圾回收"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), SearchField(SearchLabel.Tr("默认游戏窗口", "window fullscreen 全屏"), _win, I18n.L("可被版本设置覆盖")), SearchField(SearchLabel.Tr("默认 JVM 参数", "jvm args arguments java 虚拟机参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), SearchField(SearchLabel.Tr("允许多开", "multi instance multiple games 多窗口"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
+		Border border5 = Ui.Card(Rows(gameLangRow, SearchField(SearchLabel.Tr("游戏目录"), grid2, I18n.L("所有实例的落脚处；切换会校验可写性")), SearchField(SearchLabel.Tr("默认内存"), SliderRow(_mem, _memLbl), I18n.L("新实例的默认 JVM 内存")), Ui.Field("", Ui.H(8.0, _rec, Ui.Small(I18n.L("按本机内存 / CPU 给一组推荐值")).VCenter())), SearchField(SearchLabel.Tr("默认分辨率"), Ui.H(6.0, _w, Ui.Txt("×").VCenter(), _h), I18n.L("游戏窗口的默认宽高")), SearchField(SearchLabel.Tr("默认实例"), _inst, I18n.L("安装与启动缺省使用的实例")), SearchField(SearchLabel.Tr("新版本默认隔离"), _iso, I18n.L("安装新版本时写入，可在版本设置里改")), SearchField(SearchLabel.Tr("内存回收器"), _gc, I18n.L("启动时写入 JVM，版本设置可覆盖")), SearchField(SearchLabel.Tr("默认游戏窗口"), _win, I18n.L("可被版本设置覆盖")), SearchField(SearchLabel.Tr("默认 JVM 参数"), _jvm, I18n.L("所有版本都会带上，版本设置可再追加")), SearchField(SearchLabel.Tr("允许多开"), _multi, I18n.L("关掉则游戏已在运行时不再启动第二个"))));
 		// The legacy application-data row was accidentally passed to I18n.L as a
 		// formatting argument. Keep it available for the compact Storage surface.
-		var appData = SearchField(SearchLabel.Tr("应用数据", "cache logs temporary 缓存 日志 临时文件"),
+		var appData = SearchField(SearchLabel.Tr("应用数据"),
 			Ui.H(8.0, _cleanApp, _cleanAppInfo.VCenter()), I18n.L("清理缓存 / 日志 / 临时文件;不动游戏目录与存档"));
 		appData.Visibility = Visibility.Collapsed;
 		Border border6 = Ui.Card(Ui.V(0, Rows(
-			SearchField(SearchLabel.Tr("共享 libraries", "libraries shared 依赖库"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")),
-			SearchField(SearchLabel.Tr("共享 assets 资源", "assets shared 资源文件"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")),
-			SearchField(SearchLabel.Tr("空间清理", "disk cleanup disk space 扫描"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))), appData));
-		Grid aiBaseRow = SearchField(SearchLabel.Tr("端点地址", "api endpoint base url OpenAI 接口地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
-		Grid aiKeyRow = SearchField(SearchLabel.Tr("API Key", "token api key 密钥 令牌"), SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
-		Grid aiModelRow = SearchField(SearchLabel.Tr("模型", "model"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
+			SearchField(SearchLabel.Tr("共享 libraries"), _shareLib, I18n.L("所有实例共享依赖库（节省空间，降低隔离性）")),
+			SearchField(SearchLabel.Tr("共享 assets 资源"), _shareAssets, I18n.L("所有实例共享资源文件（节省空间，降低隔离性）")),
+			SearchField(SearchLabel.Tr("空间清理"), Ui.H(8.0, _clean, _cleanInfo.VCenter()), I18n.L("扫描未引用的依赖库、残留 .part 与更新缓存，确认后再删"))), appData));
+		Grid aiBaseRow = SearchField(SearchLabel.Tr("端点地址"), _aiBase, I18n.L("OpenAI 兼容的 base_url，到 /v1 为止"));
+		Grid aiKeyRow = SearchField(SearchLabel.Tr("API Key"), SecretRow(_aiKey, _aiKeyReset), I18n.L("留空不修改；本地端点不需要可不填"));
+		Grid aiModelRow = SearchField(SearchLabel.Tr("模型"), Ui.H(8.0, _aiModel, _aiModelFetch.VCenter()), I18n.L("填好地址和令牌后自动拉取；拉不到可直接手填"));
 		Grid aiCtxRow = SearchField(SearchLabel.Tr("上下文窗口(token)"), Ui.H(8.0, _aiCtx, _aiCtxNote.VCenter()), I18n.L("窗口设大了会在超限时报错或被自动压小;内置网关固定 258K(264,192 tokens),不能改"));
 		Grid aiFallbackRow = SearchField(SearchLabel.Tr("备用模型（可选）"), _aiFallback, I18n.L("主模型连续 429/5xx 时本回合自动切到它；留空不启用"));
 		Grid aiMaxTokRow = SearchField(SearchLabel.Tr("输出上限(token)"), _aiMaxTok, I18n.L("默认 8192,夹在 512–32768;接口不支持时会自动降到 4096 / 2048"));
@@ -764,10 +764,10 @@ public sealed partial class SettingsPage : PageBase
 		// 这里显示当前选择 + 探到的出口 IP,省得用户遇到"今天特别慢"时无从判断。
 		Grid aiLineRow = SearchField(SearchLabel.Tr("内置网关"), _aiLine, I18n.L("自动"));
 		_aiBuiltinRows.Add(aiLineRow);
-		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(SearchField(SearchLabel.Tr("接入方式", "AI provider custom OpenAI 自定义 模式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, SearchField(SearchLabel.Tr("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
-		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性", "hide minimize 隐藏 最小化 启动后"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")),
-			SearchField(SearchLabel.Tr("组合方案", "composition profile bundle 轻量 替换 恢复默认"), new TipCL.ExtensionUi.BundlePicker()),
-			SearchField(SearchLabel.Tr("启动页主页", "home page homepage 新闻"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页", "html 本地路径"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新", "auto update 检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言", "language locale english 中文 英文"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
+		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(SearchField(SearchLabel.Tr("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, SearchField(SearchLabel.Tr("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
+		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")),
+			SearchField(SearchLabel.Tr("组合方案"), new TipCL.ExtensionUi.BundlePicker()),
+			SearchField(SearchLabel.Tr("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
 		}, "\ue7c1").Left(), I18n.L("目录、下载源、内存、隔离会再问一遍，最后一步还会指一遍容易错过的功能"))));
@@ -788,7 +788,7 @@ public sealed partial class SettingsPage : PageBase
 		generalBlocks.Add(new BlockSpec
 		{
 		    Id = "mcp", Title = "MCP Server",
-		    Content = TrackSearchPanel(SearchLabel.Tr("MCP Server", "mcp https loopback"),
+		    Content = TrackSearchPanel(SearchLabel.Tr("MCP Server"),
 		        new TipCL.ExtensionUi.ServiceSlot(ExtensionPacks.Mcp, () =>
 		            AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.Mcp, "TipCL.Pages.McpSettings") is { } view
 		                ? Ui.V(10.0, Gt("MCP Server"), view) : null))
@@ -796,7 +796,7 @@ public sealed partial class SettingsPage : PageBase
 		generalBlocks.Add(new BlockSpec
 		{
 		    Id = "phoneSync", Title = I18n.L("手机同步"),
-		    Content = TrackSearchPanel(SearchLabel.Tr("手机同步", "phone sync usb adb"),
+		    Content = TrackSearchPanel(SearchLabel.Tr("手机同步"),
 		        new TipCL.ExtensionUi.ServiceSlot(ExtensionPacks.PhoneSync, () =>
 		            AdvancedExtensions.Create<FrameworkElement>(ExtensionPacks.PhoneSync, "TipCL.Pages.PhoneSyncSettings") is { } view
 		                ? Ui.V(10.0, Gt(I18n.L("手机同步")), view) : null))

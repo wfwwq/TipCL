@@ -70,13 +70,14 @@ internal static class BundleCommand
             .ToDictionary(x => x.Capability, x => x.Provider, StringComparer.Ordinal);
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
+        var settings = SettingsSearchPlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = host.Resolve<IDownloadSearchPolicy>("service.download.search");
         var transfer = host.Resolve<TransferPlan>("service.download.transfer");
         var instances = host.Resolve<InstanceIndex>("service.instances");
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x)).ToArray();
         bool healthy = string.IsNullOrEmpty(host.LastError) && host.Pending.Count == 0 &&
-            missing.Length == 0 && launch != null && news != null && search != null && transfer != null && instances != null;
+            missing.Length == 0 && settings.Available && launch != null && news != null && search != null && transfer != null && instances != null;
         output.WriteLine(JsonSerializer.Serialize(new
         {
             schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
@@ -87,7 +88,7 @@ internal static class BundleCommand
             runtime = new
             {
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
-                news = news?.Mode.ToString(), search = search?.Source.ToString(),
+                settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),
                 probeOrder = instances?.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())

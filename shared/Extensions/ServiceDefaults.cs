@@ -7,7 +7,7 @@ namespace TipCL.Core.Plugins;
 /// <summary>
 /// Trusted, offline registration only. Construct once per GUI/CLI lifetime. No
 /// constructors touch accounts, worlds, the network, command lines or a game.
-/// Only the two public, sealed policy values may cross the declarative SDK.
+/// Only reviewed, data-only policy values may cross the declarative SDK.
 /// </summary>
 public sealed class DefaultServiceBundle : IDisposable
 {
@@ -26,6 +26,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search", DownloadSearchPolicy.Standard);
             Offer<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search.modrinth",
                 new DownloadSearchPolicy(DownloadSourceChoice.Modrinth));
+            Bind(SettingsSearchPlan.Capability, "tipcl.settings.search", SettingsSearchPlan.Default);
             Bind<INewsPolicy>(BusinessServices.News, "tipcl.news", NewsPolicy.Standard);
             Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));
             Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);

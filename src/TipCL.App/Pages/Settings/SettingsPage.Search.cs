@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
+using System.Threading;
 #if NETFRAMEWORK
 using System.Windows;
 using System.Windows.Automation;
@@ -36,27 +38,8 @@ namespace TipCL.App.Pages.Settings;
 /// <summary>Pure ranking, also usable by the WPF logic tests without creating a window.</summary>
 public static class SettingsSearchMatch
 {
-    private static string Fold(string text) =>
-        new string(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-
-    public static int Score(string query, string title, string aliases, string section)
-    {
-        string needle = Fold(query);
-        if (needle.Length == 0) return -1;
-        string name = Fold(title);
-        if (name == needle) return 0;
-        if (name.StartsWith(needle, StringComparison.Ordinal)) return 1;
-        if (name.Contains(needle)) return 2;
-        string synonyms = Fold(aliases);
-        if (synonyms.Contains(needle)) return 3;
-        string group = Fold(section);
-        foreach (string token in query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string part = Fold(token);
-            if (!name.Contains(part) && !synonyms.Contains(part) && !group.Contains(part)) return -1;
-        }
-        return 4;
-    }
+    public static int Score(string query, string title, string aliases, string section) =>
+        SettingsSearchPlan.Default.Select(query, "", title, aliases, "", "field", false, section);
 }
 
 public sealed partial class SettingsPage
@@ -67,7 +50,7 @@ public sealed partial class SettingsPage
         public readonly string Text;
         public readonly string Terms;
 
-        private SearchLabel(string key, string aliases)
+        private SearchLabel(string key)
         {
             Key = key;
 #if NETFRAMEWORK
@@ -75,11 +58,11 @@ public sealed partial class SettingsPage
 #else
             Text = I18nCore.Tr(key);
 #endif
-            Terms = I18nCore.Tr(key, "zh_CN") + " " + I18nCore.Tr(key, "en") + " " + aliases;
+            Terms = I18nCore.Tr(key, "zh_CN") + " " + I18nCore.Tr(key, "en");
         }
 
         // Use the exact same translation key for the row and both search languages.
-        public static SearchLabel Tr(string key, string aliases = "") => new SearchLabel(key, aliases);
+        public static SearchLabel Tr(string key) => new SearchLabel(key);
     }
 
     private sealed class SearchTarget
@@ -87,7 +70,8 @@ public sealed partial class SettingsPage
         internal int Tab;
         internal SearchLabel Label;
         internal string Group = "";
-        internal string GroupTerms = "";
+        internal string Scope => BlockId ?? (Tab == 2 ? "java" : Label.Key);
+        internal string Kind => Editor != null || JavaEditor != null ? "field" : BlockId != null ? "group" : "page";
         internal Element? Row;
         internal Element? Editor;
         internal string? BlockId;
@@ -104,7 +88,10 @@ public sealed partial class SettingsPage
     private readonly StackPanel _searchList = new();
     private readonly ScrollViewer _searchResults = new();
     private Button _clearSearch = null!;
-    private int _searchRevision;
+    private readonly CompositionHost _searchHost = CompositionHost.Current;
+    private Grid _searchBar = null!;
+    private SettingsSearchPlan _searchPlan = SettingsSearchPlan.Off;
+    private int _searchRevision, _searchEpoch, _displayedEpoch;
     private SearchTarget? _firstMatch;
 
     // The extension owns the temporary categories. Expose only declared labels,
@@ -192,23 +179,9 @@ public sealed partial class SettingsPage
             var groupPanel = block.Content as Panel;
             if (groupPanel != null)
                 TipCL.Presentation.SimpleLayoutHost.Bind(groupPanel, "settings.block." + block.Id, this);
-            string terms = block.Id switch
-            {
-                "appearance" => SearchLabel.Tr("外观", "theme appearance").Terms,
-                "wallpaper" => SearchLabel.Tr("壁纸", "wallpaper background").Terms,
-                "themePack" => SearchLabel.Tr("主题包", "theme pack").Terms,
-                "launcher" => SearchLabel.Tr("启动器", "launcher").Terms,
-                "game" => SearchLabel.Tr("游戏", "game").Terms,
-                "storage" => SearchLabel.Tr("存储", "storage").Terms,
-                "ai" => SearchLabel.Tr("AI 助手", "ai assistant").Terms,
-                "memory" => SearchLabel.Tr("记忆", "ai memory").Terms,
-                "network" => SearchLabel.Tr("下载与网络", "downloads network").Terms,
-                "phoneSync" => SearchLabel.Tr("手机同步", "phone sync").Terms,
-                _ => block.Id
-            };
             _searchTargets.Add(new SearchTarget
             {
-                Tab = tab, Label = SearchLabel.Tr(block.Title, terms), Row = block.Content,
+                Tab = tab, Label = SearchLabel.Tr(block.Title), Row = block.Content,
                 BlockId = block.Id, Block = block.Content, GroupPanel = groupPanel
             });
             foreach (var field in _searchFields)
@@ -216,7 +189,7 @@ public sealed partial class SettingsPage
                 if (!InSection(field.Row, block.Content, false) || field.Label.Text == block.Title) continue;
                 _searchTargets.Add(new SearchTarget
                 {
-                    Tab = tab, Label = field.Label, Group = block.Title, GroupTerms = terms,
+                    Tab = tab, Label = field.Label, Group = block.Title,
                     Editor = field.Editor, Row = field.Row, BlockId = block.Id, Block = block.Content, GroupPanel = groupPanel
                 });
             }
@@ -252,25 +225,25 @@ public sealed partial class SettingsPage
         IndexBlocks(3, network);
         _searchFields.Clear();
         void Page(int tab, SearchLabel label) => _searchTargets.Add(new SearchTarget { Tab = tab, Label = label });
-        Page(0, SearchLabel.Tr("通用", "general"));
-        Page(1, SearchLabel.Tr("账号", "account login microsoft 登录 账户 离线"));
-        Page(2, SearchLabel.Tr("Java", "jdk jre runtime 运行时"));
+        Page(0, SearchLabel.Tr("通用"));
+        Page(1, SearchLabel.Tr("账号"));
+        Page(2, SearchLabel.Tr("Java"));
         void Java(SearchLabel label, Func<JavaSettings, Element> editor) => _searchTargets.Add(
-            new SearchTarget { Tab = 2, Group = "Java", GroupTerms = "java jdk jre", Label = label, JavaEditor = editor });
-        Java(SearchLabel.Tr("默认 Java", "java default jre"), java => java.DefaultJavaEditor);
-        Java(SearchLabel.Tr("自定义路径", "java path java.exe java 路径"), java => java.JavaPathEditor);
-        Java(SearchLabel.Tr("发行版", "vendor distribution 下载运行时"), java => java.JavaVendorEditor);
-        Page(4, SearchLabel.Tr("服务器", "server multiplayer servers.dat 联机"));
-        Page(5, SearchLabel.Tr("游戏时长", "playtime statistics 游玩时间 时长统计"));
-        Page(6, SearchLabel.Tr("反馈与关于", "about feedback version 版本 帮助"));
-        Page(LayoutView, SearchLabel.Tr("布局", "layout widgets 小组件"));
-        Page(PluginSettingsView, SearchLabel.Tr("扩展设置", "plugins extensions 插件"));
+            new SearchTarget { Tab = 2, Group = "Java", Label = label, JavaEditor = editor });
+        Java(SearchLabel.Tr("默认 Java"), java => java.DefaultJavaEditor);
+        Java(SearchLabel.Tr("自定义路径"), java => java.JavaPathEditor);
+        Java(SearchLabel.Tr("发行版"), java => java.JavaVendorEditor);
+        Page(4, SearchLabel.Tr("服务器"));
+        Page(5, SearchLabel.Tr("游戏时长"));
+        Page(6, SearchLabel.Tr("反馈与关于"));
+        Page(LayoutView, SearchLabel.Tr("布局"));
+        Page(PluginSettingsView, SearchLabel.Tr("扩展设置"));
 #if !NETFRAMEWORK
-        _searchTargets.Add(new SearchTarget { Tab = 0, Label = SearchLabel.Tr("Settings.Search.FrameRate", "fps 帧率"),
+        _searchTargets.Add(new SearchTarget { Tab = 0, Label = SearchLabel.Tr("Settings.Search.FrameRate"),
             Row = _fps, Editor = _fps });
 #endif
         var root = UiFactory.G("Auto,Auto,*");
-        var bar = UiFactory.G(null, "*,Auto");
+        var bar = _searchBar = UiFactory.G(null, "*,Auto");
         // This grid is the right pane. The splitter already supplies its leading inset.
         bar.Margin = new Thickness(0, 12, 18, 6);
         _settingsSearch.Name = "SettingsSearch";
@@ -311,8 +284,30 @@ public sealed partial class SettingsPage
         _settingsSearch.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) RefreshSearch(); };
         AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
 #endif
+        Loaded += (_, _) =>
+        {
+            _searchHost.Changed += SearchProviderChanged;
+            RefreshSearch();
+        };
+        Unloaded += (_, _) =>
+        {
+            _searchHost.Changed -= SearchProviderChanged;
+            Interlocked.Increment(ref _searchEpoch);
+        };
         RefreshSearch();
         return root;
+    }
+
+    private void SearchProviderChanged(string capability)
+    {
+        if (capability != SettingsSearchPlan.Capability) return;
+        int epoch = Interlocked.Increment(ref _searchEpoch);
+        void Update() { if (IsLoaded && epoch == Volatile.Read(ref _searchEpoch)) RefreshSearch(); }
+#if NETFRAMEWORK
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)Update);
+#else
+        Dispatcher.UIThread.Post(Update);
+#endif
     }
 
     private static void ShowSearchElement(Element item, bool show)
@@ -326,26 +321,28 @@ public sealed partial class SettingsPage
 
     private void RefreshSearch()
     {
-        ++_searchRevision;
+        int revision = ++_searchRevision;
+        _displayedEpoch = Volatile.Read(ref _searchEpoch);
+        _searchPlan = SettingsSearchPlan.Current(_searchHost);
+        ShowSearchElement(_searchBar, _searchPlan.Available);
         _firstMatch = null;
         _resultButtons.Clear();
         _searchList.Children.Clear();
         string text = (_settingsSearch.Text ?? "").Trim();
         ShowSearchElement(_clearSearch, !string.IsNullOrEmpty(_settingsSearch.Text));
-        ShowSearchElement(_searchResults, text.Length > 0);
-        if (text.Length == 0) return;
+        ShowSearchElement(_searchResults, _searchPlan.Available && text.Length > 0);
+        if (!_searchPlan.Available || text.Length == 0) return;
         var matches = _searchTargets.Where(CanShow)
-            .Select(t => (Target: t, Rank: SettingsSearchMatch.Score(text, t.Label.Text, t.Label.Terms, t.GroupTerms)))
+            .Select(t => (Target: t, Rank: _searchPlan.Select(text, t.Label.Key, t.Label.Text, t.Label.Terms,
+                t.Scope, t.Kind, SectionSelected != null, t.Group)))
             .Where(x => x.Rank >= 0)
-            // Prefer a whole alias (RAM) over an unrelated substring (frame).
-            .OrderBy(x => SectionSelected != null && x.Rank > 1 &&
-                x.Target.Label.Terms.Split(' ').Contains(text, StringComparer.OrdinalIgnoreCase) ? 1 : x.Rank)
+            .OrderBy(x => x.Rank)
             .ThenBy(x => x.Target.Group.Length == 0 ? 0 : 1);
         foreach (var match in matches)
         {
             var target = match.Target;
             _firstMatch ??= target;
-            var button = UiFactory.Btn(target.Caption, BtnKind.Ghost, (_, _) => RevealSetting(target));
+            var button = UiFactory.Btn(target.Caption, BtnKind.Ghost, (_, _) => RevealSearchResult(target, revision));
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
             button.Content = new TextBlock { Text = target.Caption, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -374,8 +371,18 @@ public sealed partial class SettingsPage
         if (focus) _settingsSearch.Focus();
     }
 
+    private bool CurrentSearch() => IsLoaded && _searchPlan.Available &&
+        _displayedEpoch == Volatile.Read(ref _searchEpoch) && ReferenceEquals(_searchPlan, SettingsSearchPlan.Current(_searchHost));
+
+    private void RevealSearchResult(SearchTarget target, int revision)
+    {
+        if (revision == _searchRevision && CurrentSearch())
+            RevealSetting(target, _searchPlan, _displayedEpoch);
+    }
+
     private void OnSearchKey(object? sender, KeyEventArgs e)
     {
+        if (!CurrentSearch()) return;
 #if NETFRAMEWORK
         bool shortcut = Keyboard.Modifiers == ModifierKeys.Control;
 #else
@@ -392,7 +399,7 @@ public sealed partial class SettingsPage
         else if (e.Key == Key.Escape && !string.IsNullOrEmpty(_settingsSearch.Text)) ResetSearch(true);
         else if (input && e.Key == Key.Enter)
         {
-            if (_firstMatch != null) RevealSetting(_firstMatch);
+            if (_firstMatch != null) RevealSearchResult(_firstMatch, _searchRevision);
         }
         else if ((e.Key == Key.Down || e.Key == Key.Up) && _resultButtons.Count > 0)
         {
@@ -425,7 +432,7 @@ public sealed partial class SettingsPage
 #endif
     }
 
-    private void RevealSetting(SearchTarget target)
+    private void RevealSetting(SearchTarget target, SettingsSearchPlan? plan = null, int epoch = 0)
     {
         if (!CanShow(target)) { RefreshSearch(); return; }
         bool explainMode = SectionSelected != null && CustomAiOnly(target);
@@ -437,12 +444,14 @@ public sealed partial class SettingsPage
         int revision = _searchRevision;
         void Reveal()
         {
+            if (plan != null && (epoch != Volatile.Read(ref _searchEpoch) || !CurrentSearch())) return;
             if (revision != _searchRevision || !CanShow(target)
                 || !ReferenceEquals(_view.Content, _views[target.Tab])) return;
-            Element? editor = target.Editor;
-            if (target.JavaEditor != null && _views[target.Tab] is JavaSettings java)
+            bool sectionOnly = plan?.FocusEditor == false;
+            Element? editor = sectionOnly ? null : target.Editor;
+            if (!sectionOnly && target.JavaEditor != null && _views[target.Tab] is JavaSettings java)
                 editor = target.JavaEditor(java);
-            var row = target.Row ?? editor ?? _views[target.Tab];
+            var row = sectionOnly ? target.Block ?? _views[target.Tab] : target.Row ?? editor ?? _views[target.Tab];
             if (row == null) return;
             // Expand only the selected result, not every candidate as the user types.
             for (Element? current = row; current != null; )

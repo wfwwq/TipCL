@@ -1,0 +1,39 @@
+{
+  "id": "rule-settings-search",
+  "name": "Search by purpose",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": [
+    "service.settings.search"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.settings.search",
+        "aliases": {
+          "默认内存": "hydrate aqua"
+        },
+        "rules": [
+          {
+            "scope": "java",
+            "kind": "field",
+            "rank": -1
+          },
+          {
+            "scope": "game",
+            "match": "alias",
+            "rank": 0
+          },
+          {
+            "kind": "group",
+            "rank": 1
+          },
+          {
+            "rank": 3
+          }
+        ],
+        "focus": "section"
+      }
+    ]
+  }
+}

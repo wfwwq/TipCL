@@ -18,6 +18,7 @@
         "slot.download.sources": "tipcl.download.sources@1.0.0",
         "service.download.search": "tipcl.search@1.0.0",
         "service.news": "tipcl.news@1.0.0",
+        "service.settings.search": "tipcl.settings.search@1.0.0",
         "service.download.transfer": "tipcl.download@1.0.0",
         "service.catalog": "tipcl.catalog@1.0.0",
         "service.auth.status": "tipcl.auth@1.0.0",

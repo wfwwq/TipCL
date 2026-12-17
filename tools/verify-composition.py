@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1] / "bundles" / "desktop"
 ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "settings",
           "tasks", "download", "plugins"}
-SERVICES = {"download.search", "news", "download.transfer", "catalog", "auth.status",
+SERVICES = {"download.search", "settings.search", "news", "download.transfer", "catalog", "auth.status",
             "instances", "saves", "playtime", "launch", "ai"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})

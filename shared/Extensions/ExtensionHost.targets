@@ -11,6 +11,9 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'TipCL.App'">
     <Compile Include="$(MSBuildThisFileDirectory)*.cs;$(MSBuildThisFileDirectory)../PlayerExtensions/*.cs;$(MSBuildThisFileDirectory)../AdvancedExtensions/*.cs"
              Link="Plugins/Extensions/%(Filename)%(Extension)" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/settings-search/default.json"
+             Link="official-runtime/settings-search.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Data-only composition presets are shipped independently of installable packs. -->
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
                       LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />

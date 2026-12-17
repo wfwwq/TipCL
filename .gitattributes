@@ -40,3 +40,7 @@ windos/src/TipCL/Resources/plugin-host/**/*.d.ts text eol=lf
 # (git 的启发式本来就会把 .gz 判成 binary;写出来是为了将来万一有人加 `* text=auto` 时,
 #  .gz 不会被反解成文本,那会直接把内嵌资源弄坏。)
 windos/src/TipCL/Resources/**/*.gz  binary
+
+# Verified desktop composition and removable, data-only settings-search payload.
+bundles/desktop/*.json text eol=lf
+official/settings-search/default.json text eol=lf

@@ -89,6 +89,13 @@ public sealed class CompositionHost
         }
     }
 
+    // The pending decision and selected offer must come from the same published graph.
+    internal T ResolveKeepingPending<T>(string capability, T fallback, T pending) where T : class
+    {
+        lock (_gate)
+            return _graph.Pending.Contains(capability) ? pending : Resolve<T>(capability) ?? fallback;
+    }
+
     public string ExportJson() { lock (_gate) return _profile.Export(); }
 
     private void EnsureWritable()
@@ -146,6 +153,8 @@ public sealed class CompositionHost
             "page.launch" or "page.library" or "page.instance" or "page.ai" or "page.multiplayer" or
             "page.tasks" or "page.download" or "slot.launch.news" or "slot.download.sources" =>
                 typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
+            SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
+                implementation is SettingsSearchPlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
             "service.download.search" => typeof(T) == typeof(IDownloadSearchPolicy) &&
                 implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
@@ -340,7 +349,12 @@ public sealed class CompositionHost
         if (target != null && (next.Pending.Contains(target) || next.Pending.Except(_graph.Pending).Any()))
             throw new InvalidOperationException("Unavailable provider or incompatible dependencies: " + target);
         var changed = next.ChangesFrom(_graph);
-        if (!revoke && changed.Any(_busy.ContainsKey))
+        // Clearing an unresolved selection changes the effective policy even when the
+        // same default stays mounted. Notify consumers once; don't remount its effects.
+        var pendingChanges = new HashSet<string>(next.Pending, StringComparer.Ordinal);
+        pendingChanges.SymmetricExceptWith(_graph.Pending);
+        pendingChanges.ExceptWith(changed);
+        if (!revoke && (changed.Any(_busy.ContainsKey) || pendingChanges.Any(_busy.ContainsKey)))
             throw new InvalidOperationException("An affected composition service is busy.");
         var removed = _graph.Order.AsEnumerable().Reverse().Where(changed.Contains).ToList();
         var added = next.Order.Where(changed.Contains).ToList();
@@ -387,7 +401,7 @@ public sealed class CompositionHost
             // Observer failures are diagnostics, not rollback after durable commit.
             var listeners = Changed?.GetInvocationList();
             if (listeners != null)
-                foreach (var key in removed.Where(k => !next.Active.ContainsKey(k)).Concat(added))
+                foreach (var key in removed.Where(k => !next.Active.ContainsKey(k)).Concat(added).Concat(pendingChanges))
                     foreach (Action<string> listener in listeners)
                         try { listener(key); }
                         catch (Exception) { _error = "A composition observer failed to refresh."; }
