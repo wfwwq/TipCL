@@ -53,6 +53,21 @@ public sealed class ScopeAiPageAcceptanceTests
     private static PagePresentation Cards() =>
         new("AI 速览", new[] { new PageCard("实例库", "打开本地实例", "library") });
 
+    // A closed headless window can release its directory handle a frame later on Windows.
+    private static void DeleteHome(string home)
+    {
+        for (int attempt = 0; ; attempt++)
+            try
+            {
+                Directory.Delete(home, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
+            {
+                Thread.Sleep(25);
+            }
+    }
+
     [Fact]
     public void DeclarativeReplacementRestoresTheSameAiPageWithItsUnsentDraft() => TestApp.Run(() =>
     {
@@ -109,7 +124,7 @@ public sealed class ScopeAiPageAcceptanceTests
             Utils.SetRoot(originalRoot);
             Config.Reset();
             SynchronizationContext.SetSynchronizationContext(previous);
-            Directory.Delete(home, true);
+            DeleteHome(home);
         }
     });
 
@@ -157,7 +172,7 @@ public sealed class ScopeAiPageAcceptanceTests
         }
         finally
         {
-            Directory.Delete(home, true);
+            DeleteHome(home);
         }
     }
 
