@@ -1,0 +1,19 @@
+{
+  "id": "rule-language",
+  "name": "English first and regional locale support",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.language"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.language",
+        "order": ["en", "zh_CN"],
+        "default": "en",
+        "fallback": "zh_CN",
+        "aliases": { "en_GB": "en", "en_US": "en", "zh_Hans": "zh_CN", "zh_SG": "zh_CN" },
+        "preview": ["实例库", "下载", "模组", "设置"]
+      }
+    ]
+  }
+}

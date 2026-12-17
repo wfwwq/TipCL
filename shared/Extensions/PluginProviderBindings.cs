@@ -37,9 +37,15 @@ internal sealed class PluginProviderBindings
             {
                 case PagePresentation page: Offer<IPageProvider>(page); break;
                 case DownloadSearchPolicy search: Offer<IDownloadSearchPolicy>(search); break;
+                case FirstRunPlan firstRun: Offer(firstRun); break;
+                case LanguagePlan language: Offer(language); break;
                 case StartupUpdatePlan notice: Offer(notice); break;
                 case LaunchWorkflow workflow: Offer(workflow); break;
                 case SettingsSearchPlan settings: Offer(settings); break;
+                case CatalogFavoritesPlan favorites: Offer(favorites); break;
+                case CatalogFilesPlan files: Offer(files); break;
+                case CatalogExportPlan exports: Offer(exports); break;
+                case LoaderChoicePlan loaders: Offer(loaders); break;
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
                 case InstanceIndex instances: Offer(instances); break;
                 case SaveIndex saves: Offer(saves); break;

@@ -1,0 +1,10 @@
+{
+  "rules": [
+    { "loader": "fabric", "recommend": "stable-first" },
+    { "loader": "quilt", "recommend": "stable-first" },
+    { "loader": "forge", "sources": 3, "recommend": "stable-first" },
+    { "loader": "neoforge", "preview": 80, "recommend": "stable-first" },
+    { "loader": "optifine", "recommend": "first" },
+    { "loader": "liteloader", "sources": 2, "recommend": "first" }
+  ]
+}

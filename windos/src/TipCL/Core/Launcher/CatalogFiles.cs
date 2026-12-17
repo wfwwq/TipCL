@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Modules = TipCL.Core.Plugins.BusinessServices;
+using CatalogFilesPlan = TipCL.Core.Plugins.CatalogFilesPlan;
 
 namespace TipCL.Core.Launcher;
 
@@ -134,7 +135,9 @@ public static class CatalogFiles
 
 	public static string _game_version(PyDict extra)
 	{
-		string text = Py.Strip(Py.Str(Py.Or(extra["game_version"], extra["mc_version"], Py.Or(extra["version"], ""))));
+		// The UI sends an explicit empty filter alongside the installed instance's version ID.
+		object fallback = extra.ContainsKey("game_version") ? "" : extra["version"];
+		string text = Py.Strip(Py.Str(Py.Or(extra["game_version"], extra["mc_version"], Py.Or(fallback, ""))));
 		string text2 = Py.Lower(text);
 		if (text.Length == 0 || text2.StartsWith("全部", StringComparison.Ordinal) || text2.StartsWith("all", StringComparison.Ordinal))
 		{
@@ -169,27 +172,28 @@ public static class CatalogFiles
 	public static List<object> ListProjectFiles(DownloadManager dm, PyDict extra)
 	{
 		using var serviceLease = Modules.Hold(Modules.Catalog);
+		using var filesLease = Modules.Hold(CatalogFilesPlan.Capability);
+		var plan = CatalogFilesPlan.Require();
 		extra = new PyDict(extra ?? new PyDict());
-		dm = dm ?? new DownloadManager(2L);
-		if (_source_of(extra) == "curseforge")
-		{
-			return _list_cf(dm, extra);
-		}
-		return _list_mr(dm, extra);
+		dm ??= new DownloadManager(2L);
+		string game = _game_version(extra);
+		string loader = _loader(extra);
+		var rows = _source_of(extra) == "curseforge"
+			? _list_cf(dm, extra, game, loader)
+			: _list_mr(dm, extra, game, loader, plan.RetryUnfiltered);
+		return plan.Apply(rows, game, loader);
 	}
 
-	private static List<object> _list_mr(DownloadManager dm, PyDict extra)
+	private static List<object> _list_mr(DownloadManager dm, PyDict extra, string game, string loader, bool retry)
 	{
 		object obj = Py.Or(extra["slug"], extra["name"]);
 		if (!Py.Truthy(obj))
 		{
 			return new List<object>();
 		}
-		string text = _game_version(extra);
-		string text2 = _loader(extra);
-		List<object> list = ((text2 != null) ? Py.L(text2) : null);
-		List<object> list2 = Mods.ListVersions(dm, obj, text, list);
-		if (list2.Count == 0 && (text != null || list != null))
+		List<object> list = loader != null ? Py.L(loader) : null;
+		List<object> list2 = Mods.ListVersions(dm, obj, game, list);
+		if (retry && list2.Count == 0 && (game != null || list != null))
 		{
 			list2 = Mods.ListVersions(dm, obj);
 		}
@@ -202,7 +206,7 @@ public static class CatalogFiles
 		return list3;
 	}
 
-	private static List<object> _list_cf(DownloadManager dm, PyDict extra)
+	private static List<object> _list_cf(DownloadManager dm, PyDict extra, string game, string loader)
 	{
 		object obj = extra["id"];
 		string api_key = (Py.Truthy(extra["api_key"]) ? Py.Str(extra["api_key"]) : null);
@@ -216,16 +220,15 @@ public static class CatalogFiles
 		{
 			return new List<object>();
 		}
-		List<object> list = Mods.CfFiles(dm, obj, api_key, _game_version(extra), null, 50L);
+		List<object> list = Mods.CfFiles(dm, obj, api_key, game, null, 50L);
 		List<object> list2 = new List<object>();
-		string text = _loader(extra);
 		foreach (object item in list)
 		{
 			object obj3 = Py.Or(Mods.Gt(item, "gameVersions"), new List<object>());
 			List<object>[] array = SplitCfGameVersions(obj3);
 			List<object> list3 = array[0];
 			List<object> list4 = array[1];
-			if (text == null || list4.Contains(text) || list4.Count <= 0)
+			if (loader == null || list4.Contains(loader) || list4.Count <= 0)
 			{
 				PyDict pyDict = (PyDict)item;
 				object obj4 = pyDict["id"];
@@ -259,7 +262,7 @@ public static class CatalogFiles
 			}
 			try
 			{
-				foreach (string key in I18nCore.AvailableLanguages().Keys)
+				foreach (string key in I18nCore.CatalogLanguages())
 				{
 					tYPE_ALIASES = _TYPE_ALIASES;
 					foreach (string[] array2 in tYPE_ALIASES)
@@ -291,7 +294,7 @@ public static class CatalogFiles
 			HashSet<string> hashSet = new HashSet<string> { "全部", "all", "any" };
 			try
 			{
-				foreach (string key in I18nCore.AvailableLanguages().Keys)
+				foreach (string key in I18nCore.CatalogLanguages())
 				{
 					string text = Py.Lower(Py.Strip(Py.S(I18nCore.Tr("全部", key))));
 					if (text.Length > 0)

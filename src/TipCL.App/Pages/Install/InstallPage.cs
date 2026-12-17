@@ -17,6 +17,7 @@ using TipCL.App.Ui;
 using UiClass = TipCL.App.Ui.Ui; // 命名空间 TipCL.App.Pages.* 下 `Ui` 会被解析成命名空间而非类（B0/B2 同款约定）
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Pages.Install;
 
@@ -78,6 +79,14 @@ public sealed class InstallPage : UserControl
     private int _sel;
 
     private readonly TextBlock _liteName = UiClass.Txt("LiteLoader", 13.5);
+
+    private readonly ComboBox _ofVersion = UiClass.Combo(null, null, 190);
+
+    private readonly ComboBox _liteVersion = UiClass.Combo(null, null, 190);
+
+    private LoaderChoicePlan? _choice;
+
+    private bool _installing;
 
     private string _ofStatus = "…";
 
@@ -166,8 +175,13 @@ public sealed class InstallPage : UserControl
         why.VerticalAlignment = VerticalAlignment.Center;
         why.Margin = new Thickness(8, 0, 0, 0);
         ((Grid)ofGrid).Add(why, 0, 1);
+        ((Grid)ofGrid).Add(_ofVersion, 0, 1);
+        _ofVersion.SelectionChanged += (_, _) => Sync();
+        _liteVersion.SelectionChanged += (_, _) => Sync();
         _lite.IsEnabled = false;
-        _liteRow = SepRow(Row(_liteName, I18nCore.Tr("仅老版本可用"), _lite));
+        var liteGrid = Row(_liteName, null, _lite);
+        ((Grid)liteGrid).Add(_liteVersion, 0, 1);
+        _liteRow = SepRow(liteGrid);
         _liteRow.IsVisible = false;
         var vbox = UiClass.Card(UiClass.V(0, _verRow, _apiRow, SepRow(ofGrid), _liteRow), 0);
         vbox.Padding = new Thickness(0, 4, 0, 4);
@@ -310,6 +324,7 @@ public sealed class InstallPage : UserControl
         if (ct.IsCancellationRequested) return;
         SyncName();
         // 加载器版本探测：6 请求并发（fabric/forge/neoforge/quilt/optifine/liteloader × 当前 MC 版本）
+        _choice = LoaderChoicePlan.Current(CompositionHost.Current);
         var res = await Task.WhenAll(LoaderKeys.Select(k => ProbeAsync(k, ct)));
         if (ct.IsCancellationRequested) return;
         _loaded = true;
@@ -317,10 +332,12 @@ public sealed class InstallPage : UserControl
         {
             var rows = _vers[i] = res[i - 1];
             _subs[i].Text = rows == null ? I18nCore.Tr("加载失败")
-                : rows.Count == 0 ? I18nCore.Tr("不支持此版本") : Best(rows).Id;
+                : rows.Count == 0 ? I18nCore.Tr("不支持此版本") : rows.FirstOrDefault(v => v.Recommended)?.Id ?? I18nCore.Tr("手动选择");
             _cards[i].IsEnabled = rows is { Count: > 0 };
             _cards[i].Opacity = _cards[i].IsEnabled ? 1.0 : 0.45;
         }
+        SetAddonVersions(_ofVersion, res[4]);
+        SetAddonVersions(_liteVersion, res[5]);
         _ofStatus = res[4] == null ? I18nCore.Tr("加载失败")
             : res[4] is { Count: 0 } ? I18nCore.Tr("此版本没有可用的 OptiFine") : "";
         _lite.IsEnabled = res[5] is { Count: > 0 };
@@ -372,14 +389,14 @@ public sealed class InstallPage : UserControl
         try
         {
             var data = await InProcessApi.Instance.CallAsync<List<object>>("list_loader_versions",
-                new { mc_version = _ver, loader = key }, ct);
+                new { mc_version = _ver, loader = key, include_recommendation = true }, ct);
             if (data == null) return null;
             var rows = new List<LoaderRow>();
             foreach (var item in data)
             {
-                if (item is not PyDict d || d.Get("id") is not string { Length: > 0 } id || d.Get("stable") is not bool stable)
+                if (item is not PyDict d || d.Get("id") is not string { Length: > 0 } id || d.Get("recommended") is not bool recommended)
                     return null;
-                rows.Add(new LoaderRow(id, stable));
+                rows.Add(new LoaderRow(id, recommended));
             }
             return rows;
         }
@@ -389,9 +406,12 @@ public sealed class InstallPage : UserControl
         }
     }
 
-    private static LoaderRow Best(List<LoaderRow> l) => l.FirstOrDefault(v => v.Stable) ?? l[0];
-
-    // ───────────────────────────── 选择联动 ─────────────────────────────
+    private static void SetAddonVersions(ComboBox picker, List<LoaderRow>? rows)
+    {
+        if (rows == null) return;
+        picker.ItemsSource = rows.Select(r => r.Id).ToArray();
+        picker.SelectedIndex = rows.FindIndex(r => r.Recommended);
+    }
 
     private void Select(int k)
     {
@@ -410,10 +430,10 @@ public sealed class InstallPage : UserControl
         _verLabel.Text = $"{Names[k]} 版本";
         if (k > 0 && l != null)
         {
-            var best = Best(l);
+            int recommended = l.FindIndex(v => v.Recommended);
             _loaderVer.Items.Clear();
-            foreach (var v in l) _loaderVer.Items.Add(v == best ? $"{v.Id} · 推荐" : v.Id);
-            _loaderVer.SelectedIndex = l.IndexOf(best);
+            foreach (var v in l) _loaderVer.Items.Add(v.Recommended ? $"{v.Id} · 推荐" : v.Id);
+            _loaderVer.SelectedIndex = recommended;
         }
         bool fab = k == 1 || k == 4;
         _apiRow.IsVisible = fab;
@@ -464,6 +484,11 @@ public sealed class InstallPage : UserControl
             parts.Add("LiteLoader");
             mb += 1;
         }
+        _ofVersion.IsVisible = _of.IsChecked == true;
+        _liteVersion.IsVisible = _lite.IsChecked == true;
+        _go.IsEnabled = !_installing && (_sel == 0 || LoaderVersion().Length > 0)
+            && (_of.IsChecked != true || _ofVersion.SelectedItem is string)
+            && (_lite.IsChecked != true || _liteVersion.SelectedItem is string);
         _sum.Text = string.Join(" + ", parts);
         _size.Text = $"· 约 {mb} MB";
     }
@@ -478,18 +503,27 @@ public sealed class InstallPage : UserControl
 
     private async Task InstallAsync()
     {
-        if (_sel > 0 && LoaderVersion().Length == 0) return;
+        if (!_go.IsEnabled) return;
+        if ((_sel > 0 || _of.IsChecked == true || _lite.IsChecked == true)
+            && _choice != LoaderChoicePlan.Current(CompositionHost.Current))
+        {
+            ToastHost.Show(I18nCore.Tr("加载器规则已变化，请重新打开安装页。"), "", ToastKind.Warning);
+            return;
+        }
         string name = _name.Text?.Trim() ?? "";
         if (name.Length == 0)
         {
             ToastHost.Show(I18nCore.Tr("请填写实例名称"), "", ToastKind.Warning);
             return;
         }
-_go.IsEnabled = false;
+        _installing = true;
+        _go.IsEnabled = false;
         // 任务体跑在线程池:控件状态必须先在 UI 线程取出再进任务,
         // 否则 _of.IsChecked / IsVisible 会触发 Avalonia VerifyAccess("Call from invalid thread")。
         bool optifine = _of.IsChecked == true;
         bool liteloader = _lite.IsChecked == true && _liteRow.IsVisible;
+        string? ofVersion = optifine ? _ofVersion.SelectedItem as string : null;
+        string? liteVersion = liteloader ? _liteVersion.SelectedItem as string : null;
         bool installFabricApi = _api.IsChecked == true;
         int sel = _sel;
         string ver = _ver;
@@ -520,6 +554,8 @@ _go.IsEnabled = false;
                     var extra = PyDict.Of(
                         "optifine", optifine,
                         "liteloader", liteloader);
+                    if (ofVersion != null) extra["optifine_version"] = ofVersion;
+                    if (liteVersion != null) extra["liteloader_version"] = liteVersion;
                     await api.CallAsync<object?>("install_game", new
                     {
                         version = ver,
@@ -555,7 +591,8 @@ _go.IsEnabled = false;
         }
         finally
         {
-            _go.IsEnabled = true;
+            _installing = false;
+            Sync();
         }
     }
 
@@ -569,5 +606,5 @@ _go.IsEnabled = false;
         return I18nCore.Tr("安装游戏 ") + string.Join(" + ", list);
     }
 
-    private sealed record LoaderRow(string Id, bool Stable);
+    private sealed record LoaderRow(string Id, bool Recommended);
 }

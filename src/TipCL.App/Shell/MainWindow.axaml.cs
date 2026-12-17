@@ -274,7 +274,7 @@ public partial class MainWindow : Window
 
     private async Task RunPromptsAsync()
     {
-        await TipCL.App.Pages.Feedback.FirstRunWizard.MaybeShowAsync();
+        await TipCL.App.Pages.Feedback.FirstRunWizard.MaybeShowAsync(InitialProviders);
         await TipCL.App.Common.FeedbackConsent.MaybeAskAsync(this);
         await AutoCheckUpdateAsync();
     }

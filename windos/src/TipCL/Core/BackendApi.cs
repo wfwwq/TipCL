@@ -3710,48 +3710,9 @@ public partial class BackendApi
 		return GlobalMods.SetEnabled(filename, enabled);
 	}
 
-	public object catalog_favorites()
-	{
-		return Py.ListCtor(Py.Or(Config.CONFIG.Get("catalog_favorites"), new List<object>()));
-	}
+	public object catalog_favorites() => CatalogFavorites.List();
 
-	private static List<object> FavKey(object r)
-	{
-		PyDict pyDict = (r as PyDict) ?? throw new AttributeError("'" + Py.TypeName(r) + "' object has no attribute 'get'");
-		return new List<object>
-		{
-			Py.S(pyDict["source"]),
-			Py.Str(Py.Or(Py.Or(pyDict["slug"], pyDict["id"], pyDict["name"]), ""))
-		};
-	}
-
-	public object toggle_favorite(object item)
-	{
-		List<object> list = Py.ListCtor(Py.Or(Config.CONFIG.Get("catalog_favorites"), new List<object>()));
-		List<object> list2 = FavKey(item);
-		List<object> list3 = new List<object>();
-		bool flag = false;
-		foreach (object item2 in list)
-		{
-			List<object> list4 = FavKey(item2);
-			if (Py.Eq(list4[0], list2[0]) && Py.Eq(list4[1], list2[1]))
-			{
-				flag = true;
-			}
-			else
-			{
-				list3.Add(item2);
-			}
-		}
-		if (!flag)
-		{
-			PyDict pyDict = (PyDict)item;
-			list3.Add(PyDict.Of("name", pyDict["name"], "source", pyDict["source"], "slug", pyDict["slug"], "id", pyDict["id"]));
-		}
-		Config.CONFIG.Set("catalog_favorites", list3);
-		Config.CONFIG.Save();
-		return list3;
-	}
+	public object toggle_favorite(object item) => CatalogFavorites.Toggle(item);
 
 	public object help_articles([Def("")] object query = null)
 	{
@@ -4111,9 +4072,9 @@ public partial class BackendApi
 		return _version_rows(Manifest.ListRemoteVersions(new DownloadManager(2L)) ?? new PyDict());
 	}
 
-	public object list_loader_versions(object mc_version, object loader)
+	public object list_loader_versions(object mc_version, object loader, [Def(false)] object include_recommendation = null)
 	{
-		return LoaderMeta.ListLoaderVersions(new DownloadManager(2L), mc_version, loader);
+		return LoaderMeta.ListLoaderVersions(new DownloadManager(2L), mc_version, loader, include_recommendation is true);
 	}
 
 	public object backup_save(object instance, object name, [Def("")] object version = null)

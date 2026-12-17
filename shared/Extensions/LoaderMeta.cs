@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
@@ -29,43 +30,138 @@ public static class LoaderMeta
             : PyDict.Of("id", Id, "label", Type + " " + Patch, "stable", Stable, "type", Type, "patch", Patch);
     }
 
-    // Do not reflect raw upstream bodies, URLs or transport exception text across the launcher bridge.
-    public static List<object> ListLoaderVersions(DownloadManager dm, object mc_version, object loader)
+    // Keep the established bridge payload; only the native picker requests the extra recommendation bit.
+    public static List<object> ListLoaderVersions(DownloadManager dm, object mc_version, object loader,
+        bool includeRecommendation = false)
     {
-        var (status, rows) = Read(dm, mc_version, loader);
+        string family = loader == null ? "" : (loader as string)?.Trim().ToLowerInvariant();
+        if (family is "" or "none" or "无") return new List<object>();
+        if (family == null) throw new InstallError("无效的 Minecraft 版本或加载器");
+        string mc = (mc_version as string)?.Trim();
+        var plan = LoaderChoicePlan.Current(CompositionHost.Current);
+        var (rows, recommended) = Catalog(dm, mc, family, plan, preview: true);
+        return rows.Select(e =>
+        {
+            var row = e.Row();
+            if (includeRecommendation) row["recommended"] = e.Id == recommended;
+            return (object)row;
+        }).ToList();
+    }
+
+    // Host admission precedes the selected rule; the rule never gets a URL or an unchecked artifact.
+    private static (List<Entry> Rows, string Recommended) Catalog(DownloadManager dm, string mc,
+        string family, LoaderChoicePlan plan, bool preview)
+    {
+        var rule = plan.For(family, mc);
+        var (status, inventory) = Read(dm, mc, family, rule.Sources);
+        plan.RequireCurrent();
         switch (status)
         {
-            case Status.Unsupported: return new List<object>();
+            case Status.Unsupported: return (inventory, null);
             case Status.InvalidQuery: throw new InstallError("无效的 Minecraft 版本或加载器");
             case Status.Malformed: throw new InstallError("加载器版本列表格式错误");
             case Status.Unavailable: throw new InstallError("无法读取加载器版本列表");
         }
-        // The bridge historically shows only the newest 80; a pinned install needs the full inventory.
-        if (string.Equals((loader as string)?.Trim(), "neoforge", StringComparison.OrdinalIgnoreCase))
-            rows = rows.Take(80).ToList();
-        return rows.Select(e => (object)e.Row()).ToList();
+        var admitted = rule.Project(inventory);
+        if (admitted.Count == 0) throw new InstallError("当前加载器规则没有匹配的构件，请调整规则。");
+        int limit = family == "neoforge" ? Math.Min(rule.Preview, 80) : rule.Preview;
+        var shown = admitted.Count > limit ? admitted.Take(limit).ToList() : admitted;
+        return (preview ? shown : admitted, rule.Suggest(shown));
+    }
+
+    internal readonly struct Selection
+    {
+        private readonly CompositionHost host;
+        private readonly long epoch;
+        internal readonly LoaderChoicePlan Plan;
+        internal readonly string Mc, Family;
+        internal readonly Entry Build;
+
+        internal Selection(CompositionHost host, long epoch, LoaderChoicePlan plan, string mc, string family, Entry build)
+        {
+            this.host = host;
+            this.epoch = epoch;
+            (Plan, Mc, Family, Build) = (plan, mc, family, build);
+        }
+
+        internal void Check(DownloadManager dm)
+        {
+            if (dm.Token.IsCancellationRequested || dm.cancel()) throw new TaskCancelled();
+            if (host != CompositionHost.Current || host.LoaderEpoch != epoch)
+                throw new InstallError("加载器规则已变化，请重新确认版本。");
+            Plan.RequireCurrent();
+        }
+
+        internal void Commit(DownloadManager dm, string staged, string destination)
+        {
+            Check(dm);
+            host.CommitIfCurrent(Plan, epoch, dm.Token, staged, destination);
+        }
+    }
+
+    // Locks are matched against the full admitted set, never the preview. A short Forge version
+    // is meaningful only if it has a single branch for this exact Minecraft version.
+    internal static Selection Choose(DownloadManager dm, string mc, string family, string requested = null,
+        string type = null, string patch = null, LoaderChoicePlan plan = null)
+    {
+        var host = CompositionHost.Current;
+        long epoch = host.LoaderEpoch;
+        plan ??= LoaderChoicePlan.Current(host);
+        mc = mc?.Trim();
+        requested = requested?.Trim();
+        var (rows, recommendation) = Catalog(dm, mc, family, plan, preview: false);
+        if (rows.Count == 0) throw new InstallError("此 Minecraft 版本没有可用的加载器构件。");
+        if (string.IsNullOrEmpty(requested) && string.IsNullOrEmpty(type) && string.IsNullOrEmpty(patch))
+            requested = recommendation ?? throw new InstallError("请手动选择加载器版本。");
+
+        bool Matches(Entry row)
+        {
+            if (family == "optifine")
+                return (string.IsNullOrEmpty(type) || type == row.Type) &&
+                    (string.IsNullOrEmpty(patch) || patch == row.Patch) &&
+                    (string.IsNullOrEmpty(requested) || requested == row.Id || requested == row.Type + " " + row.Patch);
+            if (row.Id == requested) return true;
+            string full = mc + "-" + requested;
+            return family switch
+            {
+                "forge" => row.Id == full || row.Id.StartsWith(full + "-", StringComparison.Ordinal),
+                "neoforge" => row.Id == full,
+                _ => false
+            };
+        }
+
+        var matches = rows.Where(Matches).Take(2).ToList();
+        if (matches.Count != 1) throw new InstallError("加载器版本不存在或匹配不唯一，请重新选择。");
+        var selection = new Selection(host, epoch, plan, mc, family, matches[0]);
+        selection.Check(dm);
+        return selection;
     }
 
     private const int MaxRows = 16384;
 
-    private static bool Atom(string value) => value is { Length: > 0 and <= 128 }
+    internal static bool IsFamily(string family) =>
+        family is "fabric" or "quilt" or "forge" or "neoforge" or "optifine" or "liteloader";
+
+    internal static int SourceCount(string family) => family switch { "forge" => 3, "liteloader" => 2, _ => 1 };
+
+    internal static bool Atom(string value) => value is { Length: > 0 and <= 128 }
         && value[0] is not ('.' or '-' or '+') && value[value.Length - 1] != '.' && !value.Contains("..")
         && value.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-' or '+');
 
     private static string Required(object field) => field is string text && Atom(text)
         ? text : throw new InvalidDataException();
 
-    internal static (Status State, List<Entry> Rows) Read(DownloadManager dm, object mcVersion, object loader)
+    internal static (Status State, List<Entry> Rows) Read(DownloadManager dm, object mcVersion, object loader, int budget = 3)
     {
         string family = loader == null ? "" : (loader as string)?.Trim().ToLowerInvariant();
         if (family is "" or "none" or "无") return (Status.Unsupported, new List<Entry>());
         string mc = (mcVersion as string)?.Trim();
-        if (!Atom(mc) || family is not ("fabric" or "quilt" or "forge" or "neoforge" or "optifine" or "liteloader"))
+        if (!Atom(mc) || !IsFamily(family))
             return (Status.InvalidQuery, new List<Entry>());
 
         dm ??= new DownloadManager(2L);
         string segment = Uri.EscapeDataString(mc);
-        int sources = family switch { "forge" => 3, "liteloader" => 2, _ => 1 };
+        int sources = Math.Min(budget, SourceCount(family));
         var failure = Status.Unavailable;
         for (int source = 0; source < sources; source++)
         {

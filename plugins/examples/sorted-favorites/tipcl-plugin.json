@@ -1,0 +1,23 @@
+{
+  "id": "sorted-favorites",
+  "name": "收藏整理",
+  "version": "1.0.0",
+  "description": "按来源和名称整理收藏，旧版未记录类型的收藏单独放在末尾。新收藏优先保存，不重排原有记录。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.catalog.favorites"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.catalog.favorites",
+        "order": [
+          "source",
+          "name"
+        ],
+        "legacy": "last",
+        "insert": "first"
+      }
+    ]
+  }
+}

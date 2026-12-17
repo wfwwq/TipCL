@@ -25,6 +25,7 @@ using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 using UiClass = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Pages.Download;
@@ -65,9 +66,10 @@ public sealed class CatalogPage : PageBase
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(320) };
 
     private List<(string Name, int Versions)> _instances = new();
-    private HashSet<string> _favKeys = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<(string Kind, string Source, string Project)> _favKeys = new();
     private List<string> _installedVerValues = new();
-    private List<string> _installedNames = new();
+    private readonly Button _exportAll;
+    private (string Instance, string Version, List<string> Names)? _exports;
 
     private bool _sync;
     private Mode _mode = Mode.Search;
@@ -135,14 +137,14 @@ public sealed class CatalogPage : PageBase
         var resetBtn = U.Btn(I18nCore.Tr("重置条件"), BtnKind.Chip, (_, _) => ResetFilters(), "Refresh");
         var updateBtn = U.Btn(I18nCore.Tr("检查更新"), BtnKind.Chip, (_, _) => Run(CheckUpdatesAsync, I18nCore.Tr("检查更新失败")), "Refresh");
         updateBtn.IsVisible = kind.Key == "mod";
-        var exportAllBtn = U.Btn(I18nCore.Tr("全部导出"), BtnKind.Chip, (_, _) => Run(() => ExportAllInstalledAsync(_installedNames), I18nCore.Tr("导出失败")), "Export");
-        exportAllBtn.IsVisible = ExportKind().Length > 0;
+        _exportAll = U.Btn(I18nCore.Tr("全部导出"), BtnKind.Chip, (_, _) => Run(ExportAllInstalledAsync, I18nCore.Tr("导出失败")), "Export");
+        _exportAll.IsVisible = false;
         var linkBtn = U.Btn(I18nCore.Tr("链接安装"), BtnKind.Chip, (_, _) => Run(InstallFromLinkAsync, I18nCore.Tr("链接安装失败")), "Open");
         var localBtn = U.Btn(I18nCore.Tr("导入本地文件"), BtnKind.Chip, (_, _) => _ = ImportLocalAsync(), "Import");
         var refreshBtn = U.IconBtn("Refresh", I18nCore.Tr("刷新"), (_, _) => Run(ReloadCurrentAsync, I18nCore.Tr("搜索失败")));
 
         var filters = new WrapPanel();
-        filters.Children.Add(UiClass.H(7, resetBtn, linkBtn, localBtn, updateBtn, exportAllBtn, refreshBtn).Mk(0, 0, 0, 8));
+        filters.Children.Add(UiClass.H(7, resetBtn, linkBtn, localBtn, updateBtn, _exportAll, refreshBtn).Mk(0, 0, 0, 8));
         Labeled(I18nCore.Tr("来源"), _source);
         Labeled(I18nCore.Tr("类型"), _type);
         Labeled(I18nCore.Tr("游戏版本"), _version);
@@ -390,7 +392,7 @@ public sealed class CatalogPage : PageBase
     private async Task ReloadFavoritesAsync()
     {
         var rows = await Api.TryCallAsync<List<CatalogItem>>("catalog_favorites", null) ?? new();
-        _favKeys = rows.Select(x => x.FavKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _favKeys = rows.Select(x => x.FavoriteIdentity).ToHashSet();
     }
 
     private async Task SearchAsync()
@@ -409,6 +411,7 @@ public sealed class CatalogPage : PageBase
                 extra = new { game_version = GameVersionFilter(), category = CategoryParam() },
             }, ct) ?? new();
             if (token != _searchToken) return;
+            foreach (var item in rows) item.Kind = _kind.Key;
             if (rows.Count == 0)
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, _kind.Empty, "换个关键词,或切换来源 / 游戏版本试试"));
             else
@@ -434,9 +437,15 @@ public sealed class CatalogPage : PageBase
         int token = ++_searchToken;
         CancelSearch();
         ShowPlaceholder(Skeleton(56));
-        var rows = await Api.TryCallAsync<List<CatalogItem>>("catalog_favorites", null) ?? new();
+        var rows = await Api.TryCallAsync<List<CatalogItem>>("catalog_favorites", null);
         if (token != _searchToken) return;
-        _favKeys = rows.Select(x => x.FavKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (rows == null)
+        {
+            ShowPlaceholder(UiClass.Empty("Warning", I18nCore.Tr("无法读取收藏"), I18nCore.Tr("请检查收藏扩展或重试。")));
+            return;
+        }
+        rows.RemoveAll(item => !string.IsNullOrEmpty(item.Kind) && item.Kind != _kind.Key);
+        _favKeys = rows.Select(x => x.FavoriteIdentity).ToHashSet();
         if (rows.Count == 0)
             ShowPlaceholder(UiClass.Empty("Star", I18nCore.Tr("还没有收藏"), I18nCore.Tr("在搜索结果里点右边的星星就能收藏")));
         else
@@ -466,7 +475,10 @@ public sealed class CatalogPage : PageBase
                 if (mods.Count == 0)
                     ShowPlaceholder(UiClass.Empty(_kind.Icon, I18nCore.Tr("这个实例还没有 Mod"), I18nCore.Tr("切回「搜索下载」装一个")));
                 else
+                {
+                    _exports = (inst, version, mods.Select(m => m.Filename).ToList());
                     ShowRows(mods.Select(m => (object)(m, inst, version)).ToList());
+                }
                 return;
             }
             if (_kind.InstalledMethod.Length == 0)
@@ -481,7 +493,7 @@ public sealed class CatalogPage : PageBase
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, $"这个实例还没有{_kind.Title}", I18nCore.Tr("切回「搜索下载」装一个")));
             else
             {
-                _installedNames = files;
+                if (ExportKind().Length > 0) _exports = (inst, version, files);
                 ShowRows(files.Select(file => (object)(file, inst, version)).ToList());
             }
         }
@@ -518,6 +530,8 @@ public sealed class CatalogPage : PageBase
 
     private void ShowPlaceholder(params Control[] kids)
     {
+        _exports = null;
+        _exportAll.IsVisible = false;
         _placeholder.Children.Clear();
         foreach (var k in kids) _placeholder.Children.Add(k);
         _resultsScroll.IsVisible = false;
@@ -526,6 +540,7 @@ public sealed class CatalogPage : PageBase
 
     private void ShowRows(List<object> rows)
     {
+        _exportAll.IsVisible = _exports.HasValue;
         _results.Children.Clear();
         foreach (var row in rows) _results.Children.Add(BuildRow(row));
         _placeholder.Children.Clear();
@@ -567,6 +582,7 @@ public sealed class CatalogPage : PageBase
             UiClass.Muted("·").VCenter(),
             UiClass.Muted(CatalogFmt.Downloads(item.Downloads) + I18nCore.Tr(" 次下载")).VCenter(),
             string.IsNullOrEmpty(item.Source) ? null : UiClass.Tag(item.Source, "B.AccentText", "B.AccentSoft"));
+        if (string.IsNullOrEmpty(item.Kind)) meta.Children.Add(UiClass.Tag(I18nCore.Tr("旧收藏 · 类型未记录")));
         var col = UiClass.V(3, UiClass.Txt(item.Name, 13.5, bold: true), meta);
         if (!string.IsNullOrWhiteSpace(item.Description))
             col.Children.Add(UiClass.Muted(item.Description));
@@ -578,7 +594,7 @@ public sealed class CatalogPage : PageBase
         }
         col.VerticalAlignment = VerticalAlignment.Center;
 
-        bool fav = _favKeys.Contains(item.FavKey);
+        bool fav = _favKeys.Contains(item.FavoriteIdentity);
         var star = new ToggleButton
         {
             Theme = UiClass.Theme("Btn.Icon"),
@@ -649,7 +665,7 @@ public sealed class CatalogPage : PageBase
             UiClass.Small(string.Join(" · ", new[] { file, m.Version, m.Size }.Where(x => !string.IsNullOrEmpty(x)))));
         col.VerticalAlignment = VerticalAlignment.Center;
 
-        var grid = UiClass.G(null, "Auto,*,Auto,Auto");
+        var grid = UiClass.G(null, "Auto,*,Auto,Auto,Auto");
         sw.Mk(0, 0, 10, 0);
         sw.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(sw, 0, 0);
@@ -658,9 +674,10 @@ public sealed class CatalogPage : PageBase
         state.Mk(8, 0, 0, 0);
         state.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(state, 0, 2);
+        grid.Add(ExportButton(file, inst, ver), 0, 3);
         del.Mk(8, 0, 0, 0);
         del.VerticalAlignment = VerticalAlignment.Center;
-        grid.Add(del, 0, 3);
+        grid.Add(del, 0, 4);
         return UiClass.RowCard(grid, null, 10);
     }
 
@@ -673,13 +690,7 @@ public sealed class CatalogPage : PageBase
         var name = UiClass.Txt(file, 12.5);
         name.VerticalAlignment = VerticalAlignment.Center;
         grid.Add(name, 0, 0);
-        if (ExportKind().Length > 0)
-        {
-            var exp = U.Btn(I18nCore.Tr("导出"), BtnKind.Chip, (_, _) => Run(() => ExportInstalledAsync(file), I18nCore.Tr("导出失败")), "Export");
-            exp.Mk(0, 0, 6, 0);
-            exp.VerticalAlignment = VerticalAlignment.Center;
-            grid.Add(exp, 0, 1);
-        }
+        if (ExportKind().Length > 0) grid.Add(ExportButton(file, inst, ver), 0, 1);
         grid.Add(del, 0, 2);
         return UiClass.RowCard(grid, null, 10);
     }
@@ -698,12 +709,13 @@ public sealed class CatalogPage : PageBase
 
     private async Task ToggleFavAsync(CatalogItem item, ToggleButton star)
     {
+        star.IsChecked = _favKeys.Contains(item.FavoriteIdentity);
         var rows = await Api.CallAsync<List<CatalogItem>>("toggle_favorite", new
         {
-            item = new { name = item.Name, source = item.Source, slug = item.Slug, id = item.IdValue },
+            item = new { kind = item.Kind, name = item.Name, source = item.Source, slug = item.Slug, id = item.IdValue },
         }) ?? new();
-        _favKeys = rows.Select(x => x.FavKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        bool fav = _favKeys.Contains(item.FavKey);
+        _favKeys = rows.Select(x => x.FavoriteIdentity).ToHashSet();
+        bool fav = _favKeys.Contains(item.FavoriteIdentity);
         star.IsChecked = fav;
         star.Content = IconLib.Make("Star", fav ? "B.Accent" : "B.InkMuted", 13);
         Toast(fav ? I18nCore.Tr("已收藏") : I18nCore.Tr("已取消收藏"), item.Name);
@@ -723,6 +735,9 @@ public sealed class CatalogPage : PageBase
     private async Task InstallAsync(CatalogItem item)
     {
         var extra = BaseExtra(item.Name);
+        if (string.IsNullOrEmpty(item.Kind) && !await Dlg.Confirm(I18nCore.Tr("确认收藏类型"),
+            $"旧收藏「{item.Name}」未记录类型，按当前分类「{_kind.Title}」安装吗？",
+            I18nCore.Tr("继续"), I18nCore.Tr("取消"))) return;
         extra["source"] = string.IsNullOrEmpty(item.Source) ? SourceParam() : item.Source;
         extra["slug"] = item.Slug;
         extra["id"] = item.IdValue;
@@ -734,52 +749,59 @@ public sealed class CatalogPage : PageBase
         }
         if (_kind.Key == "datapack")
         {
-            extra = await PickSaveAsync(extra);
+            var target = await PickSaveAsync(extra);
+            if (target == null) return;
+            extra = target;
         }
         else if (_kind.Key == "world")
         {
-            var saves = await Api.TryCallAsync<List<SaveRow>>("list_saves", null,
-                new { instance = CurrentInstance(), version = "" }) ?? new();
-            if (saves.Count > 0)
-            {
-                var names = new[] { "装进实例存档目录" }.Concat(saves.Select(s => s.Name)).ToArray();
-                var pick = UiClass.Combo(names, names[0], 260);
-                bool go = await Dlg.Ask($"装进哪里 · {item.Name}", UiClass.V(8,
-                    UiClass.Muted("世界会解压到该实例的 saves 目录。"), pick), I18nCore.Tr("继续"));
-                if (!go) return;
-                extra["version"] = "";
-            }
+            string? target = await TipCL.App.Pages.Version.SavesDialog.PickSaveTargetAsync((string)extra["instance"]!, $"装进哪里 · {item.Name}");
+            if (target == null) return;
+            extra["version"] = target;
         }
         await DoInstallAsync(extra);
     }
 
-    private async Task<Dictionary<string, object?>> PickSaveAsync(Dictionary<string, object?> extra)
+    internal static async Task<Dictionary<string, object?>?> PickSaveAsync(Dictionary<string, object?> extra)
     {
-        string inst = CurrentInstance();
+        string inst = (string)extra["instance"]!;
         if (inst.Length == 0) return extra;
         // 「已装于版本」选了隔离版本时,数据包会装进 <实例>/versions/<版本>/datapacks,存档也挂在那个
         // 版本下 → 列表必须按同一个 version 取;否则选中「装进存档」会指到一个那个版本里并不存在的存档。
-        string version = InstalledVersion();
-        var saves = await Api.TryCallAsync<List<SaveRow>>("list_saves", null, new { instance = inst, version }) ?? new();
+        string version = (string)extra["version"]!;
+        var saves = await Api.CallAsync<List<SaveRow>>("list_saves", new { instance = inst, version })
+            ?? throw new InvalidOperationException(I18nCore.Tr("存档列表格式错误"));
         if (saves.Count == 0) return extra;
         var names = new[] { I18nCore.Tr("不装进存档") }.Concat(saves.Select(s => s.Name)).ToArray();
         var pick = UiClass.Combo(names, names[0], 260);
         bool ok = await Dlg.Ask(I18nCore.Tr("装进存档"), UiClass.V(8,
             UiClass.Muted("可选:把数据包直接装进某个世界,或只放到 datapacks 文件夹。"), pick), I18nCore.Tr("继续"));
-        if (!ok || pick.SelectedIndex <= 0) return extra;
+        if (!ok) return null;
+        if (pick.SelectedIndex <= 0) return extra;
         return new Dictionary<string, object?>(extra) { ["save"] = pick.SelectedItem as string ?? "" };
     }
 
     private async Task<Dictionary<string, object?>?> PickVersionFileAsync(CatalogItem item, Dictionary<string, object?> extra)
     {
-        var files = await Api.TryCallAsync<List<CatalogFile>>("list_catalog_files", null, new { extra }) ?? new();
+        using var lease = CompositionHost.Current.Acquire(CatalogFilesPlan.Capability);
+        var plan = CatalogFilesPlan.Require();
+        var files = await Api.CallAsync<List<CatalogFile>>("list_catalog_files", new { extra })
+            ?? throw new InvalidOperationException(I18nCore.Tr("版本列表格式错误"));
+        return await ChooseVersionFileAsync(item, extra, files, plan);
+    }
+
+    internal static async Task<Dictionary<string, object?>?> ChooseVersionFileAsync(
+        CatalogItem item, Dictionary<string, object?> extra, List<CatalogFile> files, CatalogFilesPlan plan)
+    {
+        plan.CheckCurrent();
         if (files.Count == 0)
         {
             bool go = await Dlg.Confirm(I18nCore.Tr("没有找到版本文件"), "在线列表为空,要直接尝试安装最新版吗?", I18nCore.Tr("安装最新"), I18nCore.Tr("取消"));
+            if (go) plan.CheckCurrent();
             return go ? extra : null;
         }
 
-        var chosen = files[0];
+        CatalogFile? chosen = null;
         var listHost = UiClass.V(6);
         var gvBox = UiClass.Combo(new[] { I18nCore.Tr("全部") }.Concat(files.SelectMany(f => f.GameVersions ?? new()).Distinct()), I18nCore.Tr("全部"), 130);
         var loaderBox = UiClass.Combo(new[] { I18nCore.Tr("全部") }.Concat(files.SelectMany(f => f.Loaders ?? new()).Distinct()), I18nCore.Tr("全部"), 130);
@@ -791,17 +813,20 @@ public sealed class CatalogPage : PageBase
             MaxHeight = 260,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        gvBox.SelectionChanged += (_, _) => Refill();
-        loaderBox.SelectionChanged += (_, _) => Refill();
-        Refill();
         var bar = UiClass.H(8,
             UiClass.Txt(I18nCore.Tr("游戏版本"), 12, fg: "B.InkMuted").VCenter(), gvBox,
             UiClass.Txt(I18nCore.Tr("加载器"), 12, fg: "B.InkMuted").VCenter(), loaderBox, count.VCenter());
 
         int choice = await Dlg.Choose($"选择版本文件 · {item.Name}", UiClass.V(10, bar, scroll),
-            new[] { I18nCore.Tr("取消"), I18nCore.Tr("安装最新"), I18nCore.Tr("安装所选") }, 700);
+            new[] { I18nCore.Tr("取消"), I18nCore.Tr("安装最新"), I18nCore.Tr("安装所选") }, install =>
+            {
+                gvBox.SelectionChanged += (_, _) => Refill(install);
+                loaderBox.SelectionChanged += (_, _) => Refill(install);
+                Refill(install);
+            }, 700);
+        if (choice is 1 or 2) plan.CheckCurrent();
         if (choice == 1) return extra;
-        if (choice != 2) return null;
+        if (choice != 2 || chosen == null) return null;
         var picked = new Dictionary<string, object?>(extra)
         {
             ["version_id"] = chosen.IdValue,
@@ -821,21 +846,17 @@ public sealed class CatalogPage : PageBase
             }
         }
 
-        void Refill()
+        void Refill(Button install)
         {
-            string gv = gvBox.SelectedItem as string ?? I18nCore.Tr("全部");
-            string ld = loaderBox.SelectedItem as string ?? I18nCore.Tr("全部");
-            bool anyGv = gvBox.SelectedIndex <= 0;
-            bool anyLd = loaderBox.SelectedIndex <= 0;
-            var filtered = files.Where(f =>
-            {
-                if (!anyGv && f.GameVersions is { Count: > 0 } && !f.GameVersions.Contains(gv)) return false;
-                if (!anyLd && f.Loaders is { Count: > 0 } && !f.Loaders.Any(l => string.Equals(l, ld, StringComparison.OrdinalIgnoreCase))) return false;
-                return true;
-            }).ToList();
-            if (filtered.Count > 0 && !filtered.Contains(chosen)) chosen = filtered[0];
+            string? gv = gvBox.SelectedIndex > 0 ? gvBox.SelectedItem as string : null;
+            string? ld = loaderBox.SelectedIndex > 0 ? loaderBox.SelectedItem as string : null;
+            var filtered = files.Where(f => f.IdValue is { } id && Py.Truthy(id) &&
+                plan.Matches(f.GameVersions, f.Loaders, gv, ld)).ToList();
+            var visible = filtered.Take(plan.VisibleRows).ToList();
+            if (chosen == null || !visible.Contains(chosen)) chosen = visible.FirstOrDefault();
+            install.IsEnabled = chosen != null;
             listHost.Children.Clear();
-            foreach (var f in filtered.Take(80)) listHost.Children.Add(FileRow(f));
+            foreach (var f in visible) listHost.Children.Add(FileRow(f));
             count.Text = $"{filtered.Count} 个匹配 / 共 {files.Count} 个文件";
             MarkSelected();
         }
@@ -870,7 +891,7 @@ public sealed class CatalogPage : PageBase
                 source = extra.TryGetValue("source", out var s) && s?.ToString() is { Length: > 0 } ss ? ss : "Modrinth",
                 extra,
             }
-            : new { name, instance = CurrentInstance(), extra };
+            : new { name, instance = extra["instance"], extra };
         string taskId = await Api.CallAsync<string>(method, payload) ?? "";
         Toast(I18nCore.Tr("已加入队列"), name, ToastKind.Success);
         if (this.GetVisualRoot() is MainWindow win) win.Navigate("tasks");
@@ -969,45 +990,53 @@ public sealed class CatalogPage : PageBase
         if (_mode == Mode.Installed) await LoadInstalledAsync();
     }
 
-    private async Task ExportInstalledAsync(string name)
+    private Button ExportButton(string file, string instance, string version)
+    {
+        var button = U.Btn(I18nCore.Tr("导出"), BtnKind.Chip,
+            (_, _) => Run(() => ExportInstalledAsync(file, instance, version), I18nCore.Tr("导出失败")), "Export");
+        button.Mk(0, 0, 6, 0);
+        button.VerticalAlignment = VerticalAlignment.Center;
+        return button;
+    }
+
+    private async Task ExportInstalledAsync(string name, string instance, string version)
     {
         string kind = ExportKind();
         if (kind.Length == 0) return;
-        string last = await Api.TryCallAsync<string>("default_export_dir", null) ?? "";
+        using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
+        string last = await Api.CallAsync<string>("default_export_dir") ?? "";
         string? folder = await Dlg.PickFolder(last.Length == 0 ? I18nCore.Tr("选择导出位置") : $"选择导出位置(上次:{last})");
         if (folder == null) return;
-        await Api.TryCallAsync<string>("remember_export_dir", folder, new { path = folder });
+        await Api.CallAsync<string>("remember_export_dir", new { path = folder });
         string? dest = await Api.CallAsync<string>("export_content", new
         {
             kind,
             name,
             dest_dir = folder,
-            version = InstalledVersion(),
-            instance = CurrentInstance(),
+            version,
+            instance,
         });
         Toast(I18nCore.Tr("已导出"), dest ?? folder, ToastKind.Success);
     }
 
-    private async Task ExportAllInstalledAsync(List<string> names)
+    private async Task ExportAllInstalledAsync()
     {
+        if (_exports is not { } snapshot) return;
         string kind = ExportKind();
-        if (kind.Length == 0 || names.Count == 0) return;
-        string last = await Api.TryCallAsync<string>("default_export_dir", null) ?? "";
+        using var lease = CompositionHost.Current.Acquire(CatalogExportPlan.Capability);
+        string last = await Api.CallAsync<string>("default_export_dir") ?? "";
         string? folder = await Dlg.PickFolder(last.Length == 0 ? I18nCore.Tr("选择导出位置") : $"选择导出位置(上次:{last})");
         if (folder == null) return;
-        await Api.TryCallAsync<string>("remember_export_dir", folder, new { path = folder });
-        // ContentExport.ExportMany 返回 {dir, exported[], failed[{name,error}]}:
-        // 按 PyDict 直接读(Windows 侧按 ExportResult POCO 取,failed 元素是字典 → 反序列化失败,
-        // 结果是「全部导出」静默什么都不显示;这里按实际结构呈现,见 DECISIONS D-18)。
+        await Api.CallAsync<string>("remember_export_dir", new { path = folder });
         var res = await Api.CallAsync<PyDict>("export_contents", new
         {
             kind,
-            names,
+            names = snapshot.Names,
             dest_dir = folder,
-            version = InstalledVersion(),
-            instance = CurrentInstance(),
+            version = snapshot.Version,
+            instance = snapshot.Instance,
         });
-        if (res == null) return;
+        if (res == null) throw new InvalidOperationException(I18nCore.Tr("导出结果格式错误"));
         var exported = Py.ListOr(res.Get("exported"));
         var failed = Py.ListOr(res.Get("failed"));
         string dest = Py.S(Py.Or(res.Get("dir"), folder));

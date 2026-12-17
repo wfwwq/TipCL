@@ -213,6 +213,12 @@ public class CatalogApiTests : IDisposable
         IsolatedDir(folder, "A"); // 新版本排在 V 前面，刷新不能把旧下标当作版本。
         await (Task)load.Invoke(page, null)!;
         var row = Assert.Single(Field<StackPanel>("_results").Children);
+        Assert.True(Field<Button>("_exportAll").IsVisible);
+        var snapshot = Field<(string Instance, string Version, List<string> Names)>("_exports");
+        Assert.Equal((_inst, isolated ? "V" : ""), (snapshot.Instance, snapshot.Version));
+        Assert.Equal(file, Assert.Single(snapshot.Names));
+        Assert.Contains(row.GetLogicalDescendants().OfType<Button>(), b =>
+            Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("导出"));
         var delete = Assert.Single(row.GetLogicalDescendants().OfType<Button>(),
             b => b.Content is TextBlock t && t.Text == I18nCore.Tr("删除"));
 
@@ -235,6 +241,116 @@ public class CatalogApiTests : IDisposable
             while (File.Exists(target) && File.Exists(other)) await Task.Delay(10, timeout.Token);
             Assert.False(File.Exists(target));
             Assert.Equal(isolated ? "shared" : "local", File.ReadAllText(other));
+            instance.SelectedIndex = 0;
+            versions.SelectedIndex = isolated ? 2 : 0;
+            await (Task)load.Invoke(page, null)!;
+            Assert.False(Field<Button>("_exportAll").IsVisible);
+            Assert.Null(Field<object?>("_exports"));
+        }
+        finally
+        {
+            owner.Close();
+            Dlg.Owner = previous;
+        }
+    });
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("widen")]
+    [InlineData("choose")]
+    [InlineData("latest")]
+    public Task VersionDialogOnlyInstallsAVisibleChoice(string action) => TestApp.RunAsync(async () =>
+    {
+        var files = Enumerable.Range(1, 81).Select(n => new CatalogFile
+        {
+            Id = System.Text.Json.JsonSerializer.SerializeToElement(n),
+            Filename = n + ".jar",
+            GameVersions = new() { n == 81 ? "1.18.2" : "1.21.1" },
+            Loaders = new() { n == 81 ? "quilt" : "fabric" },
+            Source = "curseforge",
+        }).Prepend(new CatalogFile { Filename = "no-id.jar" }).ToList();
+        var original = new Dictionary<string, object?> { ["instance"] = _inst, ["version"] = "V" };
+        var previous = Dlg.Owner;
+        var owner = new Window();
+        try
+        {
+            owner.Show();
+            Dlg.Owner = owner;
+            var task = CatalogPage.ChooseVersionFileAsync(new CatalogItem { Name = "demo" }, original, files,
+                TipCL.Core.Plugins.CatalogFilesPlan.Require());
+            var dialog = Assert.Single(owner.OwnedWindows);
+            var filters = dialog.GetLogicalDescendants().OfType<ComboBox>().ToArray();
+            var buttons = dialog.GetLogicalDescendants().OfType<Button>().ToList();
+            var install = Assert.Single(buttons, b => b.IsDefault);
+            var version = Assert.Single(filters, b => b.Items.Contains("1.18.2"));
+            var loader = Assert.Single(filters, b => b.Items.Contains("fabric"));
+            int Visible() => dialog.GetLogicalDescendants().OfType<Border>().Count(row => row.Tag is CatalogFile);
+
+            Assert.Equal(80, Visible());
+            version.SelectedItem = "1.18.2";
+            Assert.Equal(1, Visible());
+            if (action == "widen")
+            {
+                version.SelectedIndex = 0;
+                Assert.Equal(80, Visible());
+            }
+            if (action is "empty" or "latest")
+            {
+                loader.SelectedItem = "fabric";
+                Assert.Equal(0, Visible());
+                Assert.False(install.IsEnabled);
+                var button = Assert.Single(buttons, b => b.Content as string ==
+                    I18nCore.Tr(action == "latest" ? "安装最新" : "取消"));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (action == "latest") Assert.Same(original, result);
+                else Assert.Null(result);
+                return;
+            }
+            Assert.True(install.IsEnabled);
+            install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var selected = await task.WaitAsync(TimeSpan.FromSeconds(5));
+            long expected = action == "choose" ? 81L : 1L;
+            Assert.Equal(expected, selected!["version_id"]);
+            Assert.Equal(expected, selected["file_id"]);
+            Assert.Equal(expected + ".jar", selected["filename"]);
+            Assert.Equal(_inst, selected["instance"]);
+            Assert.Equal("V", selected["version"]);
+        }
+        finally
+        {
+            owner.Close();
+            Dlg.Owner = previous;
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DatapackPickerUsesCapturedScopeAndHonorsCancel(bool cancel) => TestApp.RunAsync(async () =>
+    {
+        File.WriteAllText(Path.Combine(Dir("saves/Shared"), "level.dat"), "shared");
+        File.WriteAllText(Path.Combine(IsolatedDir("saves/Local"), "level.dat"), "isolated");
+        var previous = Dlg.Owner;
+        var owner = new Window();
+        try
+        {
+            owner.Show();
+            Dlg.Owner = owner;
+            var task = CatalogPage.PickSaveAsync(new() { ["instance"] = _inst, ["version"] = "V" });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!task.IsCompleted && owner.OwnedWindows.Count == 0) await Task.Delay(10, timeout.Token);
+            var dialog = Assert.Single(owner.OwnedWindows);
+            var pick = Assert.Single(dialog.GetLogicalDescendants().OfType<ComboBox>());
+            Assert.Contains("Local", pick.Items.Cast<string>());
+            Assert.DoesNotContain("Shared", pick.Items.Cast<string>());
+            pick.SelectedItem = "Local";
+            var button = Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(),
+                b => cancel ? b.IsCancel : b.IsDefault);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var result = await task.WaitAsync(timeout.Token);
+            if (cancel) Assert.Null(result);
+            else Assert.Equal("Local", result!["save"]);
         }
         finally
         {
@@ -259,6 +375,50 @@ public class CatalogApiTests : IDisposable
     });
 
     // ───────────────────────────── 收藏 ─────────────────────────────
+
+    [Fact]
+    public Task FavoritesShowOnlyMatchingKindsAndRequireConfirmationForLegacyEntries() => TestApp.RunAsync(async () =>
+    {
+        var before = Config.CONFIG.Get("catalog_favorites");
+        var previous = Dlg.Owner;
+        var owner = new Window();
+        try
+        {
+            Config.CONFIG.Set("catalog_favorites", new List<object>
+            {
+                PyDict.Of("name", "old", "source", "modrinth", "slug", "old"),
+                PyDict.Of("name", "world-only", "source", "curseforge", "kind", "world", "id", 77L),
+                PyDict.Of("name", "mod-only", "source", "modrinth", "kind", "mod", "slug", "demo")
+            });
+            var page = new CatalogPage(CatalogKind.Mod);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var load = typeof(CatalogPage).GetMethod("LoadFavoritesAsync", flags)!;
+            await (Task)load.Invoke(page, null)!;
+            var panel = (StackPanel)typeof(CatalogPage).GetField("_results", flags)!.GetValue(page)!;
+            Assert.Equal(2, panel.Children.Count);
+            var labels = panel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains("mod-only", labels);
+            Assert.DoesNotContain("world-only", labels);
+            var legacy = Assert.Single(panel.Children, row =>
+                row.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "old"));
+            var install = Assert.Single(legacy.GetLogicalDescendants().OfType<Button>(), b =>
+                Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("安装"));
+            owner.Show();
+            Dlg.Owner = owner;
+            install.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var dialog = Assert.Single(owner.OwnedWindows);
+            Assert.Equal(I18nCore.Tr("确认收藏类型"), dialog.Title);
+            Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), b => b.IsCancel)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(Dlg.AnyOpen);
+        }
+        finally
+        {
+            owner.Close();
+            Dlg.Owner = previous;
+            Config.CONFIG.Set("catalog_favorites", before);
+        }
+    });
 
     [Fact]
     public void Favorites_Toggle_RoundTrip() => TestApp.RunAsync(async () =>

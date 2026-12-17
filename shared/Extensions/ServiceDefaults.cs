@@ -26,13 +26,19 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search", DownloadSearchPolicy.Standard);
             Offer<IDownloadSearchPolicy>(BusinessServices.Search, "tipcl.search.modrinth",
                 new DownloadSearchPolicy(DownloadSourceChoice.Modrinth));
+            Bind(FirstRunPlan.Capability, "tipcl.first.run", FirstRunPlan.Default);
+            Bind(LanguagePlan.Capability, "tipcl.language", LanguagePlan.Default);
             Bind(StartupUpdatePlan.Capability, "tipcl.update.notice", StartupUpdatePlan.Default);
             Bind(SettingsSearchPlan.Capability, "tipcl.settings.search", SettingsSearchPlan.Default);
             Bind<INewsPolicy>(BusinessServices.News, "tipcl.news", NewsPolicy.Standard);
             Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));
+            Bind(LoaderChoicePlan.Capability, "tipcl.loader.choice", LoaderChoicePlan.Default);
             Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);
             Offer(BusinessServices.Transfer, "tipcl.download.serial", new TransferPlan(serial: true));
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
+            Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
+            Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
+            Bind(CatalogExportPlan.Capability, "tipcl.catalog.export", CatalogExportPlan.Default);
             Bind(BusinessServices.Auth, "tipcl.auth", AccountStatus.Standard);
             Bind(BusinessServices.Instances, "tipcl.instances", InstanceIndex.Standard);
             Offer(BusinessServices.Instances, "tipcl.instances.sorted", InstanceIndex.Sorted);

@@ -114,19 +114,8 @@ public sealed class BridgeHost : IDisposable
 			Utils.SetRoot(root);
 			Config.Reset();
 			Guard.Install(PPath.Join(root, "tipcl-error.log"));
-			string text = Py.Strip(Environment.GetEnvironmentVariable("TIPCL_LANG") ?? "").Replace("-", "_");
-			if (text.Length == 0)
-			{
-				I18nCore.InitLanguage();
-			}
-			else
-			{
-				if (!I18nCore.AvailableLanguages().ContainsKey(text))
-				{
-					text = I18nCore.CurrentLanguage();
-				}
-				I18nCore.CurrentLang = text;
-			}
+			string? language = I18n.RequestedLanguage ?? Environment.GetEnvironmentVariable("TIPCL_LANG");
+			I18nCore.InitLanguage(string.IsNullOrWhiteSpace(language) ? null : language);
 			CoreState.Bus = new EventBus();
 			CoreState.Api = new BackendApi(CoreState.Bus);
 			CoreState.Root = root;

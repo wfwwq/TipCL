@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using TipCL.Models;
+using TipCL.Core.Plugins;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -77,6 +78,14 @@ public sealed class InstallPage : UserControl
 	private int _sel;
 
 	private readonly TextBlock _liteName = Ui.Txt("LiteLoader", 13.5);
+
+	private readonly ComboBox _ofVersion = Ui.Combo(null, null, 190);
+
+	private readonly ComboBox _liteVersion = Ui.Combo(null, null, 190);
+
+	private LoaderChoicePlan? _choice;
+
+	private bool _installing;
 
 	private string _ofStatus = "…";
 
@@ -177,8 +186,13 @@ public sealed class InstallPage : UserControl
 #endif
 		FrameworkElement ofGrid = Row(_ofName, null, _of);
 		((Grid)ofGrid).Add(_ofWhy.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 1);
+		((Grid)ofGrid).Add(_ofVersion, 0, 1);
+		_ofVersion.SelectionChanged += (_, _) => Sync();
+		_liteVersion.SelectionChanged += (_, _) => Sync();
 		_lite.IsEnabled = false;
-		_liteRow = SepRow(Row(_liteName, I18n.L("仅老版本可用"), _lite));
+		var liteGrid = Row(_liteName, null, _lite);
+		((Grid)liteGrid).Add(_liteVersion, 0, 1);
+		_liteRow = SepRow(liteGrid);
 		_liteRow.Visibility = Visibility.Collapsed;
 		Border vbox = Ui.Card(Ui.V(0.0, _verRow, _apiRow, SepRow(ofGrid), _liteRow), 0.0);
 		vbox.Padding = new Thickness(0.0, 4.0, 0.0, 4.0);
@@ -318,6 +332,7 @@ public sealed class InstallPage : UserControl
 		if (ct.IsCancellationRequested) return;
 		SyncName();
 		string[] keys = new string[6] { "fabric", "forge", "neoforge", "quilt", "optifine", "liteloader" };
+		_choice = LoaderChoicePlan.Current(CompositionHost.Current);
 		var res = await Task.WhenAll(keys.Select(k => ProbeAsync(k, ct)));
 		if (ct.IsCancellationRequested) return;
 		_loaded = true;
@@ -325,10 +340,12 @@ public sealed class InstallPage : UserControl
 		{
 			var rows = _vers[i] = res[i - 1];
 			_subs[i].Text = rows == null ? I18n.L("加载失败")
-				: rows.Count == 0 ? I18n.L("不支持此版本") : Best(rows).Id;
+				: rows.Count == 0 ? I18n.L("不支持此版本") : rows.FirstOrDefault(v => v.Recommended)?.Id ?? I18n.L("手动选择");
 			_cards[i].IsEnabled = rows is { Count: > 0 };
 			_cards[i].Opacity = _cards[i].IsEnabled ? 1.0 : 0.45;
 		}
+		SetAddonVersions(_ofVersion, res[4]);
+		SetAddonVersions(_liteVersion, res[5]);
 		_ofStatus = res[4] == null ? I18n.L("加载失败")
 			: res[4].Count == 0 ? I18n.L("此版本没有可用的 OptiFine") : "";
 		_lite.IsEnabled = res[5] is { Count: > 0 };
@@ -367,7 +384,7 @@ public sealed class InstallPage : UserControl
 		try
 		{
 			var rows = await AppServices.Client.CallAsync<List<LoaderVer>>("list_loader_versions",
-				new { mc_version = _ver, loader = key }, ct);
+				new { mc_version = _ver, loader = key, include_recommendation = true }, ct);
 			return rows != null && rows.All(r => !string.IsNullOrWhiteSpace(r?.Id)) ? rows : null;
 		}
 		catch (Exception ex) when (ex is BridgeCallException or System.Net.Http.HttpRequestException
@@ -377,9 +394,11 @@ public sealed class InstallPage : UserControl
 		}
 	}
 
-	private static LoaderVer Best(List<LoaderVer> l)
+	private static void SetAddonVersions(ComboBox picker, List<LoaderVer>? rows)
 	{
-		return l.FirstOrDefault((LoaderVer v) => v.Stable) ?? l[0];
+		if (rows == null) return;
+		picker.ItemsSource = rows.Select(r => r.Id).ToArray();
+		picker.SelectedIndex = rows.FindIndex(r => r.Recommended);
 	}
 
 	private void Select(int k)
@@ -404,10 +423,9 @@ public sealed class InstallPage : UserControl
 		_verLabel.Text = I18n.L("{0} 版本", Names[k]);
 		if (k > 0 && l != null)
 		{
-			var best = Best(l);
-			var items = l.Select(v => v == best ? v.Id + " · " + I18n.L("推荐") : v.Id).ToList();
-			_loaderVer.Fill(items, items[0]);
-			_loaderVer.SelectedIndex = l.IndexOf(best);
+			int recommended = l.FindIndex(v => v.Recommended);
+			_loaderVer.ItemsSource = l.Select(v => v.Recommended ? v.Id + " · " + I18n.L("推荐") : v.Id).ToList();
+			_loaderVer.SelectedIndex = recommended;
 		}
 		bool fab = k == 1 || k == 4;
 		_apiRow.Visibility = fab ? Visibility.Visible : Visibility.Collapsed;
@@ -461,6 +479,11 @@ public sealed class InstallPage : UserControl
 			parts.Add("LiteLoader");
 			mb += 1;
 		}
+		_ofVersion.Visibility = _of.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+		_liteVersion.Visibility = _lite.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+		_go.IsEnabled = !_installing && (_sel == 0 || LoaderVersion().Length > 0)
+			&& (_of.IsChecked != true || _ofVersion.SelectedItem is string)
+			&& (_lite.IsChecked != true || _liteVersion.SelectedItem is string);
 		_sum.Text = string.Join(" + ", parts);
 		_size.Text = I18n.L("· 约 {0} MB", mb);
 	}
@@ -519,13 +542,30 @@ public sealed class InstallPage : UserControl
 
 	private async Task InstallAsync()
 	{
-		if (_sel > 0 && LoaderVersion().Length == 0) return;
+		if (!_go.IsEnabled) return;
+		if ((_sel > 0 || _of.IsChecked == true || _lite.IsChecked == true)
+			&& _choice != LoaderChoicePlan.Current(CompositionHost.Current))
+		{
+			AppServices.Window?.Toast(I18n.L("加载器规则已变化，请重新打开安装页。"), "", ToastKind.Warning);
+			return;
+		}
 		string name = _name.Text.Trim();
 		if (name.Length == 0)
 		{
 			AppServices.Window?.Toast(I18n.L("请填写实例名称"), "", ToastKind.Warning);
 			return;
 		}
+		var loader = _sel == 0 ? "" : Names[_sel];
+		var loaderVersion = LoaderVersion();
+		bool installApi = (_sel == 1 || _sel == 4) && _api.IsChecked == true;
+		var extra = new Dictionary<string, object>
+		{
+			["optifine"] = _of.IsChecked == true,
+			["liteloader"] = _lite.IsChecked == true
+		};
+		if (_of.IsChecked == true) extra["optifine_version"] = _ofVersion.SelectedItem;
+		if (_lite.IsChecked == true) extra["liteloader_version"] = _liteVersion.SelectedItem;
+		_installing = true;
 		_go.IsEnabled = false;
 		try
 		{
@@ -534,20 +574,15 @@ public sealed class InstallPage : UserControl
 			{
 				await api.CallAsync("create_instance", new { name });
 			}
-			Dictionary<string, object> extra = new Dictionary<string, object>
-			{
-				["optifine"] = _of.IsChecked == true,
-				["liteloader"] = _lite.IsChecked == true && _liteRow.Visibility == Visibility.Visible
-			};
 			string tid = await api.StartTaskAsync("install_game", new
 			{
 				version = _ver,
-				loader = (_sel == 0) ? "" : Names[_sel],
-				loader_version = LoaderVersion(),
+				loader,
+				loader_version = loaderVersion,
 				instance = name,
 				extra = extra
 			});
-			if ((_sel == 1 || _sel == 4) && _api.IsChecked == true)
+			if (installApi)
 			{
 				string mc = _ver;
 				Action<TaskRow> h = null;
@@ -584,7 +619,8 @@ public sealed class InstallPage : UserControl
 		}
 		finally
 		{
-			_go.IsEnabled = true;
+			_installing = false;
+			Sync();
 		}
 	}
 }

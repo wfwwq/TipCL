@@ -1,0 +1,22 @@
+{
+  "rememberDestination": true,
+  "duplicates": "keep",
+  "collision": " ({n})",
+  "files": {
+    "mod": {
+      "as": "copy"
+    },
+    "datapack": {
+      "as": "copy"
+    },
+    "resourcepack": {
+      "as": "copy"
+    },
+    "shader": {
+      "as": "copy"
+    },
+    "world": {
+      "as": "zip"
+    }
+  }
+}

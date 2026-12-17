@@ -5,14 +5,56 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 using Xunit;
+#if WPF_CLIENT_TESTS
+using Manager = TipCL.Core.Plugins.PluginManager;
+#else
+using Manager = TipCL.Core.Plugins.PluginHost;
+#endif
 
 namespace TipCL.Tests.Core;
 
 internal static class ReviewedPlan
 {
+    internal static async Task WithManager(CompositionHost host, string root, Func<Manager, Task> run)
+    {
+#if WPF_CLIENT_TESTS
+        using var scope = ReviewedPlan.Scope(host);
+        using var bundle = new DefaultServiceBundle(host);
+        var previous = PluginAttachments.Dirs;
+        var hook = PluginHooks.OnError;
+        var manager = new PluginManager(null, null, new PluginDirs(root));
+        try { await run(manager); }
+        finally
+        {
+            manager.Shutdown(TimeSpan.FromSeconds(1));
+            PluginAttachments.Dirs = previous;
+            PluginHooks.OnError = hook;
+        }
+#else
+        using var scope = CompositionHost.UseForTests(host);
+        using var bundle = new DefaultServiceBundle(host);
+        using var manager = new PluginHost(new PluginDirs(root));
+        await run(manager);
+#endif
+    }
+
+    internal static T ReadDto<T>(string json)
+    {
+#if WPF_CLIENT_TESTS
+        // WPF uses STJ 8.0.0.5 and net8 tests 8.0.0.0. Both the options and JsonElement must use the host's assembly.
+        var options = typeof(TipCL.Services.BridgeClient).GetField("JsonOpt")!.GetValue(null)!;
+        var serializer = options.GetType().Assembly.GetType("System.Text.Json.JsonSerializer", true)!;
+        var read = serializer.GetMethod("Deserialize", new[] { typeof(string), typeof(Type), options.GetType() })!;
+        return Assert.IsType<T>(read.Invoke(null, new[] { json, typeof(T), options }));
+#else
+        return Assert.IsType<T>(System.Text.Json.JsonSerializer.Deserialize<T>(json));
+#endif
+    }
+
     internal static string Sample(string id)
     {
         for (var root = new DirectoryInfo(AppContext.BaseDirectory); root != null; root = root.Parent)

@@ -1,0 +1,20 @@
+{
+  "id": "rule-first-run",
+  "name": "Quick setup with optional memory profiles",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.first.run"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.first.run",
+        "initial": ["runtime", "tips"],
+        "revisit": ["runtime", "directory", "import"],
+        "presets": [
+          { "memory": 2048, "isolation": "all" },
+          { "memory": 6144, "isolation": "mods" }
+        ]
+      }
+    ]
+  }
+}

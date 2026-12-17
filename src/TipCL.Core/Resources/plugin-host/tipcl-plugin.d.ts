@@ -257,11 +257,39 @@ export type ProviderDeclaration = { requires?: ProviderRequirement[] } & (
   | { capability: PresentationCapability; title: string; cards: PresentationCard[] }
   | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
   | { capability: 'service.news'; policy: 'cacheOnly' });
+export interface CatalogFavoritesProvider {
+  capability: 'service.catalog.favorites';
+  requires?: ProviderRequirement[];
+  /** Most significant first. Exact ties keep the saved order. */
+  order: ('source' | 'name' | 'kind')[];
+  legacy: 'inline' | 'last';
+  insert: 'first' | 'last';
+}
+export interface CatalogFilesProvider {
+  capability: 'service.catalog.files';
+  requires?: ProviderRequirement[];
+  /** Most significant first; no duplicates. Empty preserves source ordering. */
+  order: ('release' | 'downloads' | 'date')[];
+  unknownLabels: 'include' | 'exclude';
+  retryUnfiltered: boolean;
+  /** Integer, 1–200. Does not truncate API results. */
+  visibleRows: number;
+}
+export interface CatalogExportProvider {
+  capability: 'service.catalog.export';
+  requires?: ProviderRequirement[];
+  rememberDestination: boolean;
+  duplicates: 'once' | 'keep';
+  /** One {n} placeholder and only space, hyphen, underscore or parenthesis delimiters. */
+  collision: string;
+  files: Record<'mod' | 'shader' | 'resourcepack' | 'datapack', { as: 'copy' | 'zip'; prefix?: string }>
+    & { world: { as: 'zip'; prefix?: string } };
+}
 export interface DeclarativeManifest {
   runtime: 'declarative'; id: string; name?: string; description?: string; author?: string; version: string;
-  engines?: { tipcl: string }; permissions: ProviderCapability[];
+  engines?: { tipcl: string }; permissions: (ProviderCapability | CatalogFavoritesProvider['capability'] | CatalogFilesProvider['capability'] | CatalogExportProvider['capability'])[];
   config?: Record<string, { type: 'boolean'; label: string; description?: string; default: boolean }>;
-  contributes: { providers: ProviderDeclaration[] };
+  contributes: { providers: (ProviderDeclaration | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider)[] };
 }
 export interface ProviderStatus {
   readonly capability: ProviderCapability;

@@ -228,6 +228,26 @@ public class Instance
 		return Utils.ReadJson(PPath.Join(VersionsDir(), version_id, version_id + ".json"));
 	}
 
+	// Older builds published the JSON before the client JAR. Follow inherited clients,
+	// but never accept a missing payload or loop as an installed parent.
+	public bool IsVersionComplete(string version_id)
+	{
+		var pending = new Queue<string>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		pending.Enqueue(version_id);
+		while (pending.Count > 0)
+		{
+			string id = pending.Dequeue();
+			if (string.IsNullOrEmpty(id) || !seen.Add(id)) continue;
+			Utils.SafeVersionId(id);
+			if (VersionJson(id) is not PyDict json) continue;
+			if (LocalFs.IsFile(PPath.Join(VersionsDir(), id, id + ".jar"))) return true;
+			if (json.Get("jar") is string jar) pending.Enqueue(jar);
+			if (json.Get("inheritsFrom") is string parent) pending.Enqueue(parent);
+		}
+		return false;
+	}
+
 	public bool HasVersion(string version_id)
 	{
 		return LocalFs.IsFile(PPath.Join(VersionsDir(), version_id, version_id + ".json"));

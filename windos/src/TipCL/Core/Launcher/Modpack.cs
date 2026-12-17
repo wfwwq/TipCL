@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace TipCL.Core.Launcher;
 
-public static class Modpack
+public static partial class Modpack
 {
 	private enum PackKind
 	{
@@ -52,6 +52,7 @@ public static class Modpack
 
 	public static bool PackRetryWorthwhile(object err)
 	{
+		if (err is LoaderPinError) return false;
 		string msg = ((err is Exception e) ? Py.ExcStr(e) : Py.Str(err));
 		return !new string[8] { "Forge 没有支持 Minecraft", "NeoForge 没有支持 Minecraft", "无法获取 Forge 版本列表", "Forge 处理器失败", "Forge 处理器运行失败", "缺少原版客户端", "已取消", "用户取消" }.Any((string s) => msg.Contains(s));
 	}
@@ -212,17 +213,19 @@ public static class Modpack
 				}
 				if (text3.Contains("neoforge") || text4.Contains("neoforge"))
 				{
-					Match match2 = Regex.Match(text3, "-neoforge-?(.+)$");
+					Match match2 = Regex.Match(text3, "(?:^|-)neoforge-?(.+)$");
 					return PyDict.Of("mc", obj, "loader", "neoforge", "loader_version", match2.Success ? match2.Groups[1].Value : "");
 				}
 				if (text3.StartsWith("fabric-loader-", StringComparison.Ordinal))
 				{
-					Match match3 = Regex.Match(text3, "^fabric-loader-([^-]+)-(.+)$");
+					Match match3 = Regex.Match(text3, text5.Length > 0
+						? "^fabric-loader-(.+)-(" + Regex.Escape(text5) + ")$" : "^fabric-loader-([^-]+)-(.+)$");
 					return PyDict.Of("mc", match3.Success ? match3.Groups[2].Value : obj, "loader", "fabric-loader", "loader_version", match3.Success ? match3.Groups[1].Value : "");
 				}
 				if (text3.StartsWith("quilt-loader-", StringComparison.Ordinal))
 				{
-					Match match4 = Regex.Match(text3, "^quilt-loader-([^-]+)-(.+)$");
+					Match match4 = Regex.Match(text3, text5.Length > 0
+						? "^quilt-loader-(.+)-(" + Regex.Escape(text5) + ")$" : "^quilt-loader-([^-]+)-(.+)$");
 					return PyDict.Of("mc", match4.Success ? match4.Groups[2].Value : obj, "loader", "quilt-loader", "loader_version", match4.Success ? match4.Groups[1].Value : "");
 				}
 				if (pyDict == null && Manifest.LooksLikeMinecraftVersion(text3))
@@ -320,7 +323,7 @@ public static class Modpack
 		return PPath.Norm(text);
 	}
 
-	private static void _copy_tree_over(string src, string dest)
+	private static void _copy_tree_over(string src, string dest, bool preserveVersions)
 	{
 		Walk(src);
 		void Walk(string d)
@@ -341,6 +344,7 @@ public static class Modpack
 			}
 			foreach (string item2 in LocalFs.Children(d))
 			{
+				if (preserveVersions && d == src && string.Equals(new PPath(item2).Name, "versions", StringComparison.OrdinalIgnoreCase)) continue;
 				if (LocalFs.IsDir(item2) && !SingleRoot.IsSymlink(item2))
 				{
 					Walk(item2);
@@ -710,16 +714,21 @@ public static class Modpack
 			_emit(on_progress, "解析整合包 " + Py.Str(o) + " 版本 " + Py.Str(o2));
 			_emit(on_progress, "声明依赖: " + Py.Str(pyDict2));
 			_emit(on_progress, "索引文件 " + list.Count + " 个");
+			var (text9, choice) = MrpackChoice(dm, pyDict2);
 			EnsureInstance(instance);
 			_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
 			Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
-			List<string> list2 = _copy_embedded_versions(text4, instance);
+			List<string> list2 = choice.HasValue ? new List<string>() : _copy_embedded_versions(text4, instance);
 			if (list2.Count > 0)
 			{
 				_emit(on_progress, "发现整合包自带版本: " + string.Join(", ", list2));
 			}
 			string text8;
-			if (Py.Or(pyDict2["minecraft"], pyDict["versionId"]) is string text7 && list2.Contains(text7))
+			if (choice.HasValue)
+			{
+				text8 = choice.Value.Mc;
+			}
+			else if (Py.Or(pyDict2["minecraft"], pyDict["versionId"]) is string text7 && list2.Contains(text7))
 			{
 				text8 = text7;
 				_emit(on_progress, "使用整合包自带 Minecraft " + text8);
@@ -736,29 +745,16 @@ public static class Modpack
 			{
 				throw new ModpackError("整合包没有声明可用的 Minecraft 版本");
 			}
-			_emit(on_progress, "安装 Minecraft " + text8);
-			installer.InstallVersion(text8, force, java);
-			string text9 = null;
 			string text10 = null;
-			string[] array = new string[4] { "fabric-loader", "quilt-loader", "forge", "neoforge" };
-			foreach (string text11 in array)
+			if (choice.HasValue)
 			{
-				if (Py.Truthy(pyDict2[text11]))
-				{
-					text9 = text11;
-					break;
-				}
-			}
-			if (text9 != null)
-			{
-				object obj = pyDict2[text9];
-				_emit(on_progress, "安装加载器 " + text9 + " " + Py.Str(obj) + " (Minecraft " + text8 + ")");
-				text10 = InstallLoader(installer, text9, obj, text8, force);
+				text10 = InstallPinned(installer, choice.Value, force, java);
 				_emit(on_progress, "加载器安装完成: " + text10);
 			}
 			else
 			{
-				_emit(on_progress, "整合包未声明 Forge/Fabric/Quilt/NeoForge，仅安装原版");
+				_emit(on_progress, "安装 Minecraft " + text8);
+				installer.InstallVersion(text8, force, java);
 			}
 			List<object> list3 = _prepare_target_version(instance, Py.Or(text10, text8), version_name, isolate, on_progress);
 			string text12 = (string)list3[0];
@@ -778,7 +774,8 @@ public static class Modpack
 				if (Py.Truthy(o3) && list6.Count != 0)
 				{
 					string text15 = new PPath(PPath.Join(text13, Py.Str(o3))).Resolve().ToString();
-					if (!text15.StartsWith(text14 + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+					if (!text15.StartsWith(text14 + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+						|| (choice.HasValue && text15.StartsWith(Path.Combine(text14, "versions") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
 					{
 						throw new ModpackError("整合包文件路径非法: " + Py.Str(o3));
 					}
@@ -815,14 +812,14 @@ public static class Modpack
 			{
 				_emit(on_progress, "索引中没有客户端文件需要下载");
 			}
-			array = new string[2] { "overrides", "client-overrides" };
+			string[] array = { "overrides", "client-overrides" };
 			foreach (string text16 in array)
 			{
 				string text17 = PPath.Join(text4, text16);
 				if (LocalFs.IsDir(text17))
 				{
 					_emit(on_progress, "复制 " + text16);
-					_copy_tree_over(text17, text13);
+					_copy_tree_over(text17, text13, choice.HasValue);
 					break;
 				}
 			}
@@ -899,39 +896,12 @@ public static class Modpack
 			}
 			string stem = new PPath(text2).Stem;
 			_emit(on_progress, "解析 CurseForge 整合包 " + Py.Str(Py.Or(pyDict["name"], stem)) + " 版本 " + Py.Str(pyDict.ContainsKey("version") ? pyDict["version"] : "?"));
+			var (text9, choice) = CurseChoice(dm, pyDict);
 			EnsureInstance(instance);
 			_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
 			Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
-			List<string> list = _copy_embedded_versions(text5, instance);
-			if (list.Count > 0)
-			{
-				_emit(on_progress, "发现整合包自带版本: " + string.Join(", ", list));
-			}
-			object obj = Py.DictOr(Py.Or(pyDict["minecraft"], new PyDict()))["version"];
-			string text7 = ((obj is string text8 && list.Contains(text8)) ? text8 : _resolve_pack_minecraft(dm, obj, on_progress));
-			if (!Py.Truthy(text7))
-			{
-				throw new ModpackError("整合包没有声明可用的 Minecraft 版本");
-			}
-			_emit(on_progress, "安装 Minecraft " + text7);
-			installer.InstallVersion(text7, force, java);
-			List<object> list2 = CfManifestLoaders(pyDict);
-			PyDict pyDict2 = list2.OfType<PyDict>().FirstOrDefault((PyDict l) => Py.Truthy(l["primary"])) ?? ((list2.Count > 0) ? (list2[0] as PyDict) : null);
-			if (pyDict2 == null || !Py.Truthy(pyDict2["id"]))
-			{
-				throw new ModpackError("整合包没有声明 Forge/Fabric 加载器（manifest.json 的 minecraft.modLoaders）。只装原版的话，游戏不会加载 mods 文件夹。");
-			}
-			string text9 = Py.Str(pyDict2.ContainsKey("id") ? pyDict2["id"] : "");
-			Match match = Regex.Match(text9, "^([a-zA-Z]+)-(.+)$", RegexOptions.Singleline);
-			if (!match.Success)
-			{
-				throw new ModpackError("无法解析加载器 id: " + text9);
-			}
-			string value = match.Groups[1].Value;
-			string value2 = match.Groups[2].Value;
-			value = ((value == "fabric") ? "fabric-loader" : ((value == "quilt") ? "quilt-loader" : value));
-			_emit(on_progress, "安装加载器 " + value + " " + value2 + " (Minecraft " + text7 + ")");
-			string text10 = InstallLoader(installer, value, value2, text7, force);
+			string text7 = choice.Mc;
+			string text10 = InstallPinned(installer, choice, force, java);
 			_emit(on_progress, "加载器安装完成: " + text10);
 			List<object> list3 = _prepare_target_version(instance, Py.Or(text10, text7), version_name, isolate, on_progress);
 			string text11 = (string)list3[0];
@@ -987,7 +957,7 @@ public static class Modpack
 				string text14 = PPath.Join(text5, Py.Str(o));
 				if (LocalFs.IsDir(text14))
 				{
-					_copy_tree_over(text14, text12);
+					_copy_tree_over(text14, text12, true);
 				}
 			}
 			PyDict pyDict4 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict.ContainsKey("version") ? pyDict["version"] : "?", "mc_version", text7, "version_id", text11, "loader", text9, "source", "curseforge", "instance", instance.name);
@@ -1016,48 +986,32 @@ public static class Modpack
 		string text3 = new PPath(text).RelativeTo(tmpdir).ToString();
 		string text4 = ((text3 != ".") ? ("（位于 " + text3 + " 子目录）") : "");
 		_emit(on_progress, "识别为 .minecraft 目录压缩包" + text4 + "，开始安装");
-		EnsureInstance(instance);
-		_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
-		Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
 		PyDict obj = _plain_pack_version(text) ?? new PyDict();
 		string text5 = Py.Str(Py.Or(obj["mc"], ""));
 		string text6 = obj["loader"] as string;
 		string text7 = Py.Str(Py.Or(obj["loader_version"], ""));
-		List<string> list2 = _copy_embedded_versions(text, instance, plain: true);
-		if (list2.Count > 0)
-		{
-			_emit(on_progress, "发现自带版本: " + string.Join(", ", list2));
-		}
+		LoaderMeta.Selection? choice = !string.IsNullOrEmpty(text6) ? PackChoice(dm, text6, text7, text5) : null;
+		EnsureInstance(instance);
+		_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
+		Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
 		string a = null;
-		if (text5.Length == 0)
+		if (choice.HasValue)
 		{
-			_emit(on_progress, "包里没有可识别的版本信息，未安装游戏版本，稍后请在版本页选择");
+			a = InstallPinned(installer, choice.Value, force, java);
 		}
 		else
 		{
-			string text8 = _resolve_pack_minecraft(dm, text5, on_progress) ?? text5;
-			if (text8.Length == 0)
+			List<string> list2 = _copy_embedded_versions(text, instance, plain: true);
+			if (list2.Count > 0) _emit(on_progress, "发现自带版本: " + string.Join(", ", list2));
+			if (text5.Length == 0)
 			{
-				text8 = text5;
-			}
-			_emit(on_progress, "安装 Minecraft " + text8);
-			installer.InstallVersion(text8, force, java);
-			if (Py.Truthy(text6))
-			{
-				_emit(on_progress, "安装加载器 " + text6 + " " + text7 + " (Minecraft " + text8 + ")");
-				try
-				{
-					a = InstallLoader(installer, text6, text7, text8, force);
-				}
-				catch (InstallError e)
-				{
-					a = null;
-					_emit(on_progress, "加载器安装失败（" + Py.ExcStr(e) + "），已仅装原版；mods 可能无法加载");
-				}
+				_emit(on_progress, "包里没有可识别的版本信息，未安装游戏版本，稍后请在版本页选择");
 			}
 			else
 			{
-				_emit(on_progress, "未识别到 Forge/Fabric 加载器，按原版安装（mods 不会被加载）");
+				text5 = _resolve_pack_minecraft(dm, text5, on_progress) ?? text5;
+				_emit(on_progress, "安装 Minecraft " + text5);
+				installer.InstallVersion(text5, force, java);
 			}
 		}
 		List<object> list3 = _prepare_target_version(instance, Py.Or(a, text5), version_name, isolate, on_progress);
@@ -1069,74 +1023,6 @@ public static class Modpack
 		instance.SetMeta("mc_version", Py.Or(text9, ""));
 		_emit(on_progress, "整合包 " + Py.Str(pyDict["name"]) + " 安装完成 -> 实例 " + instance.name);
 		return pyDict;
-	}
-
-	public static string InstallLoader(Installer installer, object loader0, object version0, string mc_version, bool force = false)
-	{
-		string text = Py.Lower(Py.S(loader0));
-		string text2 = ((version0 == null) ? null : Py.Str(version0));
-		switch (text)
-		{
-		case "fabric-loader":
-			try
-			{
-				return installer.InstallFabric(mc_version, text2, force);
-			}
-			catch (InstallError e5)
-			{
-				installer._note("Fabric Loader " + Py.Str(version0) + " 不可用: " + Py.ExcStr(e5) + "，尝试最新稳定版", 0L, 1L);
-				try
-				{
-					return installer.InstallFabric(mc_version, null, force);
-				}
-				catch (InstallError e6)
-				{
-					throw new InstallError(Py.ExcStr(e5) + "；回退最新版也失败: " + Py.ExcStr(e6));
-				}
-			}
-		case "quilt-loader":
-			try
-			{
-				return installer.InstallQuilt(mc_version, text2, force);
-			}
-			catch (InstallError e3)
-			{
-				installer._note("Quilt Loader " + Py.Str(version0) + " 不可用: " + Py.ExcStr(e3) + "，尝试最新版", 0L, 1L);
-				try
-				{
-					return installer.InstallQuilt(mc_version, null, force);
-				}
-				catch (InstallError e4)
-				{
-					throw new InstallError(Py.ExcStr(e3) + "；回退最新版也失败: " + Py.ExcStr(e4));
-				}
-			}
-		case "forge":
-			return installer.InstallForge(mc_version, text2, force);
-		case "neoforge":
-			try
-			{
-				return installer.InstallNeoforge(mc_version, text2, force);
-			}
-			catch (InstallError e)
-			{
-				if (!Py.Truthy(version0))
-				{
-					throw;
-				}
-				installer._note("NeoForge " + Py.Str(version0) + " 安装失败: " + Py.ExcStr(e) + "，尝试该 MC 最新 NeoForge", 0L, 1L);
-				try
-				{
-					return installer.InstallNeoforge(mc_version, null, force);
-				}
-				catch (InstallError e2)
-				{
-					throw new InstallError(Py.ExcStr(e) + "；回退最新版也失败: " + Py.ExcStr(e2));
-				}
-			}
-		default:
-			throw new ModpackError("不支持的加载器: " + text);
-		}
 	}
 
 	private static object Gt(object o, string k)
@@ -1797,10 +1683,8 @@ public static class Modpack
 		if (Py.Truthy(version_id))
 		{
 			List<object> list2 = list.Where((object v) => Py.Str(Gt(v, "id")) == Py.Str(version_id)).ToList();
-			if (list2.Count > 0)
-			{
-				list = list2;
-			}
+			if (list2.Count == 0) throw new ModpackError("找不到指定的整合包版本 " + Py.Str(version_id));
+			list = list2;
 		}
 		if (list.Count == 0)
 		{

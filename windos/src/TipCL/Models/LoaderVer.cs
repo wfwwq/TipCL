@@ -6,7 +6,10 @@ public sealed class LoaderVer
 
 	public string Id { get; set; } = "";
 
+	[System.Text.Json.Serialization.JsonRequired]
 	public bool Stable { get; set; }
+
+	public bool Recommended { get; set; }
 
 	public override string ToString()
 	{

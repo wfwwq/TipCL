@@ -1,4 +1,3 @@
-// 来源: Windows 版参考仓库 src/TipCL/Core/Launcher/Optifine.cs（M1-A4 搬运，仅改跨平台适配；Win32/DPAPI 分支由 Utils.IS_WINDOWS 运行时守卫）
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -16,42 +15,11 @@ public static class Optifine
 
 	public static List<object> ListBuilds(DownloadManager dm, string mc_version)
 	{
-		mc_version = Py.Strip(mc_version ?? "");
-		if (mc_version.Length == 0)
-		{
-			return new List<object>();
-		}
-		object obj;
-		try
-		{
-			obj = dm.FetchJson("https://bmclapi2.bangbang93.com/optifine/" + mc_version, 30L);
-		}
-		catch (Exception ex) when (!(ex is TaskCancelled))
-		{
-			throw new InstallError("无法获取 OptiFine 列表 (" + mc_version + "): " + Py.ExcStr(ex));
-		}
-		List<object> obj2 = (obj as List<object>) ?? new List<object>();
-		List<object> list = new List<object>();
-		foreach (object item in obj2)
-		{
-			if (item is PyDict pyDict)
-			{
-				object obj3 = Py.Or(pyDict.Get("type"), "HD_U");
-				object obj4 = Py.Or(pyDict.Get("patch"), "");
-				object obj5 = Py.Or(pyDict.Get("filename"), "OptiFine_" + mc_version + "_" + Py.Str(obj3) + "_" + Py.Str(obj4) + ".jar");
-				list.Add(PyDict.Of("mc", Py.Or(pyDict.Get("mcversion"), mc_version), "type", obj3, "patch", obj4, "filename", obj5, "id", Py.RStrip(mc_version + "-OptiFine_" + Py.Str(obj3) + "_" + Py.Str(obj4), "_")));
-			}
-		}
-		return list;
-	}
-
-	private static PyDict _latest(List<object> rows)
-	{
-		if (rows == null || rows.Count == 0)
-		{
-			throw new InstallError("该 Minecraft 版本没有 OptiFine");
-		}
-		return (PyDict)rows[0];
+		string mc = mc_version?.Trim();
+		return LoaderMeta.ListLoaderVersions(dm, mc, "optifine").Cast<PyDict>().Select(row =>
+			(object)PyDict.Of("mc", mc, "type", row["type"], "patch", row["patch"],
+				"filename", "OptiFine_" + mc + "_" + row["id"] + ".jar",
+				"id", mc + "-OptiFine_" + row["id"])).ToList();
 	}
 
 	private static string _extract_launchwrapper(string opti_jar, string libs_dir)
@@ -247,53 +215,37 @@ public static class Optifine
 		return false;
 	}
 
-	private static PyDict Choose(Installer installer, List<object> rows, string typ, string patch, bool noteMismatch)
-	{
-		if (!string.IsNullOrEmpty(typ) || !string.IsNullOrEmpty(patch))
-		{
-			PyDict pyDict = rows.Cast<PyDict>().FirstOrDefault((PyDict r) => (string.IsNullOrEmpty(typ) || Py.Eq(r.Req("type"), typ)) && (string.IsNullOrEmpty(patch) || Py.Eq(r.Req("patch"), patch)));
-			if (pyDict == null)
-			{
-				pyDict = _latest(rows);
-				if (noteMismatch)
-				{
-					installer._note("未精确匹配 OptiFine " + typ + " " + patch + "，改用 " + Py.Str(pyDict.Req("type")) + " " + Py.Str(pyDict.Req("patch")), 0L, 1L);
-				}
-			}
-			return pyDict;
-		}
-		return _latest(rows);
-	}
+	public static string InstallAsMod(Installer installer, string mc_version, string dest_dir, string typ = "", string patch = "") =>
+		InstallAsMod(installer, LoaderMeta.Choose(installer.dm, mc_version, "optifine", type: typ, patch: patch), dest_dir);
 
-	public static string InstallAsMod(Installer installer, string mc_version, string dest_dir, string typ = "", string patch = "")
+	internal static string InstallAsMod(Installer installer, LoaderMeta.Selection choice, string dest_dir)
 	{
+		choice.Check(installer.dm);
+		string name = "OptiFine_" + choice.Mc + "_" + choice.Build.Id + ".jar";
+		string url = BMCL + "/optifine/" + choice.Mc + "/" + choice.Build.Type + "/" + choice.Build.Patch;
+		string path = PPath.Join(dest_dir, name);
+		installer._note("下载 OptiFine " + choice.Build.Id + " 到 mods", 0L, 1L);
 		Directory.CreateDirectory(Utils.AbsPath(dest_dir));
-		DownloadManager dm = installer.dm;
-		List<object> rows = ListBuilds(dm, mc_version);
-		PyDict pyDict = Choose(installer, rows, typ, patch, noteMismatch: false);
-		typ = Py.Str(pyDict.Req("type"));
-		patch = Py.Str(pyDict.Req("patch"));
-		string url = "https://bmclapi2.bangbang93.com/optifine/" + mc_version + "/" + typ + "/" + patch;
-		string text = PPath.Join(dest_dir, Py.Str(pyDict.Req("filename")));
-		installer._note("下载 OptiFine " + typ + "_" + patch + " 到 mods", 0L, 1L);
-		dm.Download(url, text);
-		if (!new PPath(text).IsFile() || new FileInfo(Utils.AbsPath(text)).Length < 1024)
+		string staged = Utils.MkStemp(".optifine-", ".tmp", dest_dir);
+		try
 		{
-			throw new InstallError("OptiFine 下载失败或文件过小");
+			installer.dm.Download(url, staged, force: true);
+			if (new FileInfo(staged).Length < 1024) throw new InstallError("OptiFine 下载失败或文件过小");
+			choice.Commit(installer.dm, staged, Utils.AbsPath(path));
+			return name;
 		}
-		return new PPath(text).Name;
+		finally { File.Delete(staged); }
 	}
 
-	public static string Install(Installer installer, string mc_version, string typ = "", string patch = "", bool force = false)
+	public static string Install(Installer installer, string mc_version, string typ = "", string patch = "", bool force = false) =>
+		installer.InstallLoader(LoaderMeta.Choose(installer.dm, mc_version, "optifine", type: typ, patch: patch), force);
+
+	internal static string Install(Installer installer, LoaderMeta.Selection choice, bool force)
 	{
-		DownloadManager dm = installer.dm;
-		mc_version = Py.Strip(mc_version ?? "");
-		List<object> rows = ListBuilds(dm, mc_version);
-		PyDict pyDict = Choose(installer, rows, typ, patch, noteMismatch: true);
-		typ = Py.Str(pyDict.Req("type"));
-		patch = Py.Str(pyDict.Req("patch"));
-		string text = Py.Str(pyDict.Req("id"));
-		if (installer.instance.HasVersion(text) && !force)
+		var dm = installer.dm;
+		string mc_version = choice.Mc, typ = choice.Build.Type, patch = choice.Build.Patch;
+		string text = mc_version + "-OptiFine_" + choice.Build.Id;
+		if (installer.instance.IsVersionComplete(text) && !force)
 		{
 			installer._note("已安装 " + text, 0L, 1L);
 			return text;
@@ -311,6 +263,7 @@ public static class Optifine
 		{
 			throw new InstallError("OptiFine 下载失败或文件过小");
 		}
+		choice.Check(dm);
 		if (!_has_tweaker(text4))
 		{
 			if (_run_patcher(installer, text4, mc_version, text))

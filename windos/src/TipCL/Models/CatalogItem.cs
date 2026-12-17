@@ -6,6 +6,12 @@ namespace TipCL.Models;
 
 public sealed class CatalogItem
 {
+	public string Kind { get; set; } = "";
+
+	[JsonIgnore]
+	public (string Kind, string Source, string Project) FavoriteIdentity =>
+		TipCL.Core.Launcher.CatalogFavorites.Key(Kind, Source, Slug, IdValue, Name);
+
 	public string Name { get; set; } = "";
 
 	public string Author { get; set; } = "";
@@ -66,5 +72,5 @@ public sealed class CatalogItem
 	}
 
 	[JsonIgnore]
-	public string Key => Source + ":" + (Slug ?? IdValue?.ToString() ?? Name);
+	public string Key => Source + ":" + FavoriteIdentity.Project;
 }

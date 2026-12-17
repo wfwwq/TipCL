@@ -95,7 +95,11 @@ public static class Dlg
     /// 多选一对话框(照 Windows 版 Dlg.Choose):buttons 依次排列,返回被点按钮的下标;
     /// 直接关窗返回 -1。用于「取消 / 安装最新 / 安装所选」这类三分支确认。
     /// </summary>
-    public static async Task<int> Choose(string title, Control body, string[] buttons, double width = 560, Window? owner = null)
+    public static Task<int> Choose(string title, Control body, string[] buttons, double width = 560, Window? owner = null)
+        => Choose(title, body, buttons, null, width, owner);
+
+    internal static async Task<int> Choose(string title, Control body, string[] buttons,
+        Action<Button>? configurePrimary, double width, Window? owner = null)
     {
         var host = Resolve(owner);
         if (host == null) return -1;
@@ -108,6 +112,7 @@ public static class Dlg
             var b = new Button { Content = buttons[i] };
             if (primary)
             {
+                configurePrimary?.Invoke(b);
                 b[!Button.BackgroundProperty] = Res.Bind("B.AccentStrong");
                 b[!Button.ForegroundProperty] = Res.Bind("B.OnAccentStrong");
             }

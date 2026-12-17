@@ -10,7 +10,7 @@ using System.Xml;
 
 namespace TipCL.Core.Launcher;
 
-public class Installer
+public partial class Installer
 {
 	public static readonly string[] FORGE_MAVEN_MIRRORS = new string[2] { "https://maven.minecraftforge.net/net/minecraftforge/forge", "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge" };
 
@@ -561,6 +561,7 @@ public class Installer
 			PyDict pyDict = instance.VersionJson(version_id) as PyDict;
 			if (!Py.Truthy(pyDict))
 			{
+				if (_loaderSelection.HasValue) throw;
 				string text = Manifest.ResolvePlayableVersion(dm, version_id);
 				if (!string.IsNullOrEmpty(text) && text != version_id)
 				{
@@ -589,11 +590,10 @@ public class Installer
 				pyDict[item.Key] = item.Value;
 			}
 		}
-		Utils.WriteJson(PPath.Join(text, version_id + ".json"), pyDict);
 		if (Py.Truthy(vjson.Get("inheritsFrom")))
 		{
 			string text2 = Py.Str(vjson["inheritsFrom"]);
-			if (!instance.HasVersion(text2))
+			if (!instance.IsVersionComplete(text2))
 			{
 				on_progress?.Invoke("安装依赖版本 " + text2, 0L, 1L);
 				PyDict vjson2 = _load_parent_json(text2);
@@ -634,6 +634,7 @@ public class Installer
 			_install_assets(pyDict2, force);
 		}
 		_install_logging(pyDict2);
+		PublishVersion(PPath.Join(text, version_id + ".json"), pyDict);
 		instance.SetMeta("mc_version", version_id);
 		Utils.log.Info("版本 %s 安装完成 -> %s", version_id, text);
 	}
@@ -1035,246 +1036,6 @@ public class Installer
 		}
 	}
 
-	private static PyDict LoaderOf(object d)
-	{
-		return (PyDict)((PyDict)d).Req("loader");
-	}
-
-	public string InstallFabric(string mc_version, string loader_version = null, bool force = false)
-	{
-		return InstallKnot("Fabric", "https://meta.fabricmc.net/v2", mc_version, loader_version, force, preferStable: true);
-	}
-
-	public string InstallQuilt(string mc_version, string loader_version = null, bool force = false)
-	{
-		return InstallKnot("Quilt", "https://meta.quiltmc.org/v3", mc_version, loader_version, force, preferStable: false);
-	}
-
-	private string InstallKnot(string label, string meta, string mc_version, string loader_version, bool force, bool preferStable)
-	{
-		string url = meta + "/versions/loader/" + mc_version;
-		object obj = dm.FetchJson(url);
-		if (!Py.Truthy(obj))
-		{
-			throw new InstallError(label + " 不支持 Minecraft " + mc_version);
-		}
-		List<object> list = (List<object>)obj;
-		object obj2;
-		if (string.IsNullOrEmpty(loader_version))
-		{
-			obj2 = ((!preferStable) ? list[0] : (list.FirstOrDefault((object d) => Py.Truthy(LoaderOf(d).Get("stable"))) ?? list[0]));
-		}
-		else
-		{
-			obj2 = list.FirstOrDefault((object d) => Py.Eq(LoaderOf(d).Req("version"), loader_version));
-			if (obj2 == null)
-			{
-				throw new InstallError("找不到 " + label + " Loader " + loader_version + " (MC " + mc_version + ")");
-			}
-		}
-		string text = Py.Str(LoaderOf(obj2).Req("version"));
-		on_progress?.Invoke("下载 " + label + " Loader " + text + " 版本 JSON", 0L, 1L);
-		PyDict pyDict = (PyDict)dm.FetchJson(meta + "/versions/loader/" + mc_version + "/" + text + "/profile/json");
-		string text2 = Py.Str(pyDict.Req("id"));
-		_install_json(text2, pyDict, force);
-		return text2;
-	}
-
-	public string InstallForge(string mc_version, string forge_version = null, bool force = false)
-	{
-		mc_version = Py.Strip(mc_version ?? "");
-		forge_version = Py.Strip(forge_version ?? "");
-		if (forge_version.Length == 0)
-		{
-			forge_version = null;
-		}
-		if (mc_version.Length == 0)
-		{
-			throw new InstallError("安装 Forge 时缺少 Minecraft 版本");
-		}
-		string text = PPath.Join(Utils.ROOT, "cache");
-		Utils.EnsureDir(text);
-		List<string> list = ((forge_version != null) ? ForgeArtifactGuesses(mc_version, forge_version) : new List<string>());
-		string text2 = null;
-		string text3 = null;
-		Exception ex = null;
-		string text4 = _find_installed_forge(mc_version, forge_version);
-		if (text4 != null && !force)
-		{
-			_note("实例已安装 " + text4 + "，跳过 Forge 安装", 0L, 1L);
-			return text4;
-		}
-		if (list.Count > 0)
-		{
-			_note("按整合包声明直装 Forge " + forge_version + " (Minecraft " + mc_version + ")，不查残缺版本列表", 0L, 1L);
-			_note("尝试构件: " + string.Join(", ", list), 0L, 1L);
-		}
-		foreach (string item in list)
-		{
-			string text5 = PPath.Join(text, "forge-" + item + "-installer.jar");
-			if (!force && IsForgeInstallerJar(text5))
-			{
-				_note("使用缓存的 Forge 安装器 " + item + " (" + new PPath(text5).Name + ")", 0L, 1L);
-				text2 = item;
-				text3 = text5;
-			}
-			else
-			{
-				try
-				{
-					_note("下载 Forge 安装器 " + item, 0L, 1L);
-					_download_forge_installer(item, mc_version, text5, force);
-					text2 = item;
-					text3 = text5;
-				}
-				catch (Exception ex2) when (ex2 is DownloadError || ex2 is InstallError)
-				{
-					ex = ex2;
-					_note("Forge 安装器 " + item + " 不可用: " + Py.ExcStr(ex2), 0L, 1L);
-					continue;
-				}
-			}
-			break;
-		}
-		List<string> pool;
-		if (text3 == null)
-		{
-			List<string> list2 = _list_forge_artifacts(mc_version);
-			List<string> list3 = list2.Where((string v) => !Py.Lower(v).Contains("-pre")).ToList();
-			pool = ((list3.Count > 0) ? list3 : list2);
-			if (pool.Count == 0)
-			{
-				if (ex != null)
-				{
-					throw new InstallError("无法安装 Forge " + forge_version + " (Minecraft " + mc_version + "): " + Py.ExcStr(ex));
-				}
-				if (list.Count > 0)
-				{
-					throw new InstallError("无法下载 Forge " + forge_version + " 安装器（Minecraft " + mc_version + "，已尝试 " + string.Join(", ", list) + "）");
-				}
-				throw new InstallError("Forge 没有支持 Minecraft " + mc_version + " 的版本");
-			}
-			if (forge_version != null)
-			{
-				text2 = MatchForgeArtifact(pool, mc_version, forge_version);
-				if (text2 == null)
-				{
-					string text6 = latestOf();
-					_note("列表中没有 Forge " + forge_version + "，改用最新版 " + text6, 0L, 1L);
-					text2 = text6;
-				}
-				else
-				{
-					_note("版本列表命中 Forge " + text2, 0L, 1L);
-				}
-			}
-			else
-			{
-				text2 = latestOf();
-				_note("使用 Minecraft " + mc_version + " 最新 Forge " + text2, 0L, 1L);
-			}
-			text3 = PPath.Join(text, "forge-" + text2 + "-installer.jar");
-			if (force || !IsForgeInstallerJar(text3))
-			{
-				_note("下载 Forge 安装器 " + text2, 0L, 1L);
-				_download_forge_installer(text2, mc_version, text3, force);
-			}
-			else
-			{
-				_note("使用缓存的 Forge 安装器 " + text2, 0L, 1L);
-			}
-		}
-		return _run_forge_installer(text3, mc_version, text2, force);
-		string latestOf()
-		{
-			string text7 = pool[0];
-			foreach (string item2 in pool)
-			{
-				if (Py.Cmp(ForgeSortKey(item2, mc_version), ForgeSortKey(text7, mc_version)) > 0)
-				{
-					text7 = item2;
-				}
-			}
-			return text7;
-		}
-	}
-
-	private string _find_installed_forge(string mc_version, string forge_version)
-	{
-		string text = instance.VersionsDir();
-		if (!new PPath(text).IsDir())
-		{
-			return null;
-		}
-		string text2 = Py.Strip(forge_version ?? "");
-		if (Py.Lower(text2).StartsWith("forge-"))
-		{
-			text2 = text2.Substring(6);
-		}
-		List<string> list = new List<string>();
-		if (text2.Length > 0)
-		{
-			if (text2.StartsWith(mc_version + "-"))
-			{
-				list.Add(mc_version + "-forge-" + text2.Substring(mc_version.Length + 1));
-			}
-			list.Add(mc_version + "-forge-" + text2);
-		}
-		foreach (string item in list)
-		{
-			if (!string.IsNullOrEmpty(item) && instance.HasVersion(item))
-			{
-				return item;
-			}
-		}
-		if (text2.Length == 0)
-		{
-			return null;
-		}
-		string value = (text2.StartsWith(mc_version + "-") ? text2.Substring(mc_version.Length + 1) : text2);
-		foreach (string item2 in Directory.EnumerateFileSystemEntries(Utils.AbsPath(text)))
-		{
-			string fileName = Path.GetFileName(item2);
-			if (Directory.Exists(item2) && Py.Lower(fileName).Contains("forge") && fileName.Contains(mc_version) && fileName.Contains(value) && instance.HasVersion(fileName))
-			{
-				return fileName;
-			}
-		}
-		return null;
-	}
-
-	private void _download_forge_installer(string full, string mc_version, string dest, bool force = false)
-	{
-		if (new PPath(dest).IsFile() && !IsForgeInstallerJar(dest))
-		{
-			try
-			{
-				File.Delete(Utils.AbsPath(dest));
-			}
-			catch (FileNotFoundException)
-			{
-			}
-			force = true;
-		}
-		List<string> list = _forge_installer_urls(full, mc_version);
-		DownloadManager downloadManager = dm;
-		string url = list[0];
-		bool force2 = force;
-		object urls = list;
-		downloadManager.Download(url, dest, null, null, force2, null, null, null, urls);
-		if (!IsForgeInstallerJar(dest))
-		{
-			try
-			{
-				File.Delete(Utils.AbsPath(dest));
-			}
-			catch (Exception)
-			{
-			}
-			throw new InstallError("下载的 Forge 安装器无效: " + full);
-		}
-	}
-
 	private List<string> _forge_installer_urls(string full, string mc_version)
 	{
 		List<string> list = FORGE_MAVEN_MIRRORS.Select((string b) => b + "/" + full + "/forge-" + full + "-installer.jar").ToList();
@@ -1292,82 +1053,6 @@ public class Installer
 			list.Add("https://bmclapi2.bangbang93.com/forge/download?" + text4);
 		}
 		return list;
-	}
-
-	private List<string> _list_forge_artifacts(string mc_version)
-	{
-		List<string> found = new List<string>();
-		HashSet<string> seen = new HashSet<string>();
-		_note("查询 Forge 版本列表 (Minecraft " + mc_version + ")", 0L, 1L);
-		try
-		{
-			object data = dm.FetchJson("https://bmclapi2.bangbang93.com/forge/minecraft/" + mc_version, 60L);
-			addMany(BmclForgeArtifacts(data, mc_version), "BMCLAPI");
-		}
-		catch (Exception e)
-		{
-			_note("BMCLAPI Forge 列表失败: " + Py.ExcStr(e), 0L, 1L);
-		}
-		if (found.Count > 0)
-		{
-			found = sortFound();
-			_note("可用 Forge 共 " + found.Count + " 个，最新 " + found[found.Count - 1], 0L, 1L);
-			return found;
-		}
-		(string, bool, string)[] array = new(string, bool, string)[2]
-		{
-			("https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/maven-metadata.xml", true, "BMCLAPI maven-metadata"),
-			("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml", false, "Forge 官方 maven-metadata")
-		};
-		for (int i = 0; i < array.Length; i++)
-		{
-			var (url, expand, text) = array[i];
-			string xml;
-			try
-			{
-				xml = dm.FetchText(url, 90L, expand);
-			}
-			catch (Exception e2)
-			{
-				_note(text + " 失败: " + Py.ExcStr(e2), 0L, 1L);
-				continue;
-			}
-			List<string> list = ParseMavenVersions(xml);
-			_note(text + ": 解析到 " + list.Count + " 条版本", 0L, 1L);
-			if (addMany(list.Cast<object>(), text) > 0)
-			{
-				break;
-			}
-		}
-		found = sortFound();
-		if (found.Count > 0)
-		{
-			_note("可用 Forge 共 " + found.Count + " 个，最新 " + found[found.Count - 1], 0L, 1L);
-		}
-		return found;
-		int addMany(IEnumerable<object> items, string source)
-		{
-			int num = 0;
-			foreach (object item in items ?? new List<object>())
-			{
-				string text2 = Py.Strip(Py.S(item));
-				if (text2.Length != 0 && !seen.Contains(text2) && (!(text2 != mc_version) || text2.StartsWith(mc_version + "-")))
-				{
-					seen.Add(text2);
-					found.Add(text2);
-					num++;
-				}
-			}
-			if (num > 0)
-			{
-				_note(source + ": 匹配到 " + num + " 个 Forge 版本", 0L, 1L);
-			}
-			return num;
-		}
-		List<string> sortFound()
-		{
-			return Py.Sorted(found, (string v) => ForgeSortKey(v, mc_version));
-		}
 	}
 
 	/// <summary>Forge / NeoForge 安装处理器需要的最低 Java：26.x 起 25，1.20.5 起 21，其余 17。</summary>
@@ -1451,8 +1136,9 @@ public class Installer
 		}
 		string text = Py.Str(o);
 		string text2 = Py.Str(Py.Or(profile.Get("minecraft"), pyDict.Get("inheritsFrom"), mc_version));
+		CheckForgeOutput(text, text2, pyDict);
 		_note("Forge 版本 id=" + text + "，依赖原版 " + text2, 0L, 1L);
-		if (!instance.HasVersion(text2))
+		if (!instance.IsVersionComplete(text2))
 		{
 			_note("安装 Minecraft " + text2, 0L, 1L);
 			InstallVersion(text2, force);
@@ -1491,7 +1177,7 @@ public class Installer
 		}
 		string text5 = PPath.Join(instance.VersionsDir(), text);
 		Utils.EnsureDir(text5);
-		Utils.WriteJson(PPath.Join(text5, text + ".json"), pyDict);
+		PublishVersion(PPath.Join(text5, text + ".json"), pyDict);
 		instance.SetMeta("mc_version", text);
 		_note("Forge/NeoForge " + text + " 安装完成", 0L, 1L);
 		return text;
@@ -1682,6 +1368,7 @@ public class Installer
 			}
 			on_progress?.Invoke("运行 " + label + " 安装器 " + full, 0L, 1L);
 			List<string> lines = new List<string>();
+			_loaderSelection.Value.Check(dm);
 			int num = Utils.RunProcess(new List<string> { java_exe, "-jar", installer_jar, "--installClient", text }, text, delegate(string line)
 			{
 				lines.Add(line);
@@ -1693,14 +1380,7 @@ public class Installer
 				throw new InstallError(label + " 安装器退出码 " + num + ((text3.Length > 0) ? (": " + text3) : ""));
 			}
 			string path = Path.Combine(text, "versions");
-			if (Directory.Exists(path))
-			{
-				string[] directories = Directory.GetDirectories(path);
-				foreach (string text4 in directories)
-				{
-					CopyTree(text4, PPath.Join(instance.VersionsDir(), Path.GetFileName(text4)));
-				}
-			}
+			var (installedId, installedProfile) = CheckCliOutput(path, mc_version);
 			string text5 = Path.Combine(text, "libraries");
 			if (Directory.Exists(text5))
 			{
@@ -1718,12 +1398,15 @@ public class Installer
 				}
 			}
 			_merge_libraries_to_shared();
-			List<string> list = (from i in instance.InstalledIds().Select(Py.Str)
-				where Py.Lower(i).Contains("forge") || Py.Lower(i).Contains("neoforge")
-				select i).ToList();
-			string text10 = ((list.Count > 0) ? list[list.Count - 1] : (mc_version + "-forge-" + full));
-			instance.SetMeta("mc_version", text10);
-			return text10;
+			_loaderSelection.Value.Check(dm);
+			string generated = Path.Combine(path, installedId);
+			string output = PPath.Join(instance.VersionsDir(), installedId);
+			// The JSON is the installed marker. Copy the other generated artifacts first.
+			File.Delete(Path.Combine(generated, installedId + ".json"));
+			CopyTree(generated, output);
+			PublishVersion(PPath.Join(output, installedId + ".json"), installedProfile);
+			instance.SetMeta("mc_version", installedId);
+			return installedId;
 		}
 		finally
 		{
@@ -1748,14 +1431,14 @@ public class Installer
 		}
 		string text = Py.Str(o);
 		string text2 = Py.Str(Py.Or(pyDict.Get("minecraft"), mc_version));
-		if (!instance.HasVersion(text2))
+		CheckForgeOutput(text, text2, pyDict2);
+		if (!instance.IsVersionComplete(text2))
 		{
 			on_progress?.Invoke("安装 Minecraft " + text2, 0L, 1L);
 			InstallVersion(text2, force);
 		}
 		string text3 = PPath.Join(instance.VersionsDir(), text);
 		Utils.EnsureDir(text3);
-		Utils.WriteJson(PPath.Join(text3, text + ".json"), pyDict2);
 		string text4 = PPath.Join(instance.VersionsDir(), text2, text2 + ".jar");
 		string text5 = PPath.Join(text3, text + ".jar");
 		if (!new PPath(text4).IsFile())
@@ -1786,69 +1469,10 @@ public class Installer
 		on_progress?.Invoke("安装 Forge 依赖库 " + text, 0L, 1L);
 		PyDict resolved = Manifest.ResolveInherits(pyDict2, _load_parent_json);
 		_install_libraries(resolved, text, force);
+		PublishVersion(PPath.Join(text3, text + ".json"), pyDict2);
 		instance.SetMeta("mc_version", text);
 		Utils.log.Info("旧版 Forge %s 安装完成", text);
 		return text;
-	}
-
-	public string InstallNeoforge(string mc_version, string version = null, bool force = false)
-	{
-		List<string> list = ParseMavenVersions(dm.FetchText("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml"));
-		string text = null;
-		if (!string.IsNullOrEmpty(version))
-		{
-			if (list.Contains(version))
-			{
-				text = version;
-			}
-			else if (list.Contains(mc_version + "-" + version))
-			{
-				text = mc_version + "-" + version;
-			}
-			else
-			{
-				Utils.log.Warning("NeoForge %s 不存在 (MC %s)，改用该版本最新 NeoForge", version, mc_version);
-				on_progress?.Invoke("NeoForge " + version + " 不可用，改用最新版", 0L, 1L);
-				version = null;
-			}
-		}
-		if (string.IsNullOrEmpty(version))
-		{
-			List<string> list2;
-			if (!TupleLess(_mc_tuple(mc_version), 1L, 20L, 2L))
-			{
-				string prefix = NeoforgeCalverPrefix(mc_version) ?? string.Join(".", mc_version.Split('.').Skip(1));
-				list2 = list.Where((string v) => v.StartsWith(prefix + ".")).ToList();
-			}
-			else
-			{
-				list2 = list.Where((string v) => v.StartsWith(mc_version + "-")).ToList();
-				if (list2.Count == 0)
-				{
-					string prefix2 = NEOFORGE_MC_MAP.Get(mc_version) as string;
-					list2 = list.Where((string v) => !string.IsNullOrEmpty(prefix2) && v.StartsWith(prefix2 + ".")).ToList();
-				}
-			}
-			if (list2.Count == 0)
-			{
-				throw new InstallError("NeoForge 没有支持 Minecraft " + mc_version + " 的版本");
-			}
-			text = list2[list2.Count - 1];
-		}
-		string url = "https://maven.neoforged.net/releases/net/neoforged/neoforge/" + text + "/neoforge-" + text + "-installer.jar";
-		string text2 = PPath.Join(Utils.ROOT, "cache", "neoforge-" + text + "-installer.jar");
-		on_progress?.Invoke("下载 NeoForge 安装器 " + text, 0L, 1L);
-		DownloadManager downloadManager = dm;
-		bool force2 = force;
-		downloadManager.Download(url, text2, null, null, force2);
-		PyDict pyDict = _read_forge_install_profile(text2);
-		if (Py.Truthy(pyDict) && (Py.Truthy(pyDict.Get("processors")) || Py.Truthy(pyDict.Get("json"))))
-		{
-			on_progress?.Invoke("离线安装 NeoForge " + text, 0L, 1L);
-			return _install_forge_modern(text2, pyDict, mc_version, force);
-		}
-		string java_exe = Java.JavaForInstaller("neoforge", dm, on_progress, InstallerJavaMajor(mc_version));
-		return _install_forge_cli(text2, mc_version, text, java_exe, "NeoForge");
 	}
 
 	private void _merge_libraries_to_shared()

@@ -4,9 +4,13 @@ namespace TipCL.Models;
 
 public sealed class ExportResult
 {
-	public List<string> Ok { get; set; } = new List<string>();
+	public List<string> Exported { get; set; } = new();
+	public List<Failure> Failed { get; set; } = new();
+	public string Dir { get; set; } = "";
 
-	public List<string> Failed { get; set; } = new List<string>();
-
-	public string Dest { get; set; } = "";
+	public sealed class Failure
+	{
+		public string Name { get; set; } = "";
+		public string Error { get; set; } = "";
+	}
 }

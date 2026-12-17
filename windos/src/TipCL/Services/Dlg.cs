@@ -314,6 +314,10 @@ public static class Dlg
 	}
 
 	public static Task<int> Choose(string title, UIElement body, string[] options, double width = 560.0, bool dismissable = true)
+		=> Choose(title, body, options, null, width, dismissable);
+
+	internal static Task<int> Choose(string title, UIElement body, string[] options,
+		Action<System.Windows.Controls.Button>? configurePrimary, double width, bool dismissable = true)
 	{
 		TaskCompletionSource<int> tcs = new TaskCompletionSource<int>();
 		SPanel sPanel = Ui.H(8.0).Right();
@@ -327,6 +331,7 @@ public static class Dlg
 		{
 			int idx = num;
 			System.Windows.Controls.Button button = Ui.Btn(options[num], (num != options.Length - 1) ? BtnKind.Normal : BtnKind.Primary);
+			if (num == options.Length - 1) configurePrimary?.Invoke(button);
 			button.Click += delegate
 			{
 				tcs.TrySetResult(idx);

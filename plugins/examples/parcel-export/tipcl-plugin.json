@@ -1,0 +1,42 @@
+{
+  "id": "parcel-export",
+  "name": "分装导出",
+  "version": "1.0.0",
+  "description": "把每个模组打成独立 ZIP 文件，保留原始文件名；按类型为其他内容加前缀，批量去重，不记忆目标文件夹。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.catalog.export"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.catalog.export",
+        "rememberDestination": false,
+        "duplicates": "once",
+        "collision": "-{n}",
+        "files": {
+          "mod": {
+            "as": "zip",
+            "prefix": "Mod-"
+          },
+          "datapack": {
+            "as": "copy",
+            "prefix": "Data-"
+          },
+          "resourcepack": {
+            "as": "copy",
+            "prefix": "Pack-"
+          },
+          "shader": {
+            "as": "copy",
+            "prefix": "Shader-"
+          },
+          "world": {
+            "as": "zip",
+            "prefix": "World-"
+          }
+        }
+      }
+    ]
+  }
+}

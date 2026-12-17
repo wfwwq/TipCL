@@ -17,7 +17,9 @@ public static partial class ProviderManifest
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
         .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
-            BusinessServices.Saves, LaunchWorkflow.Capability }).ToArray());
+            BusinessServices.Saves, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
+            CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
+            FirstRunPlan.Capability, LoaderChoicePlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
@@ -29,6 +31,12 @@ public static partial class ProviderManifest
         BusinessServices.Instances => I18nCore.Tr("提供实例排序和实例库筛选规则，不能读取目录或更改实例。"),
         BusinessServices.Saves => I18nCore.Tr("提供存档和备份的列表排序、筛选规则，不能读取或修改存档。"),
         LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
+        CatalogExportPlan.Capability => I18nCore.Tr("提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。"),
+        CatalogFilesPlan.Capability => I18nCore.Tr("提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。"),
+        CatalogFavoritesPlan.Capability => I18nCore.Tr("提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。"),
+        LanguagePlan.Capability => I18nCore.Tr("提供语言排序、区域别名和预览规则，不能修改界面翻译或读取输入。"),
+        FirstRunPlan.Capability => I18nCore.Tr("安排向导页面与可选内存方案；不能自动应用设置、读取目录或密钥。"),
+        LoaderChoicePlan.Capability => I18nCore.Tr("筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -219,6 +227,36 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch workflow");
                 def.Value = LaunchRules(spec, "rules");
+            }
+            else if (key == CatalogExportPlan.Capability)
+            {
+                if (!inert) throw Error("catalog export requires a data-only package");
+                def.Value = ExportRules(spec, "rules");
+            }
+            else if (key == CatalogFilesPlan.Capability)
+            {
+                if (!inert) throw Error("catalog files require a data-only package");
+                def.Value = FileRules(spec, "rules");
+            }
+            else if (key == CatalogFavoritesPlan.Capability)
+            {
+                if (!inert) throw Error("catalog favorites require a data-only package");
+                def.Value = FavoriteRules(spec, "rules");
+            }
+            else if (key == LanguagePlan.Capability)
+            {
+                if (!inert) throw Error("language rules require a data-only package");
+                def.Value = LanguageRules(spec, "rules");
+            }
+            else if (key == FirstRunPlan.Capability)
+            {
+                if (!inert) throw Error("first-run rules require a data-only package");
+                def.Value = FirstRunRules(spec, "rules");
+            }
+            else if (key == LoaderChoicePlan.Capability)
+            {
+                if (!inert) throw Error("loader rules require a data-only package");
+                def.Value = LoaderRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

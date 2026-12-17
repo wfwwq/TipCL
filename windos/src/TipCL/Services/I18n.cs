@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Services;
 
@@ -14,8 +15,6 @@ public static class I18n
 	private static readonly Dictionary<string, Dictionary<string, string>> _tables = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
 	private static Dictionary<string, string> _current = new Dictionary<string, string>(StringComparer.Ordinal);
-
-	private static Dictionary<string, string> _en = new Dictionary<string, string>(StringComparer.Ordinal);
 
 	private static readonly HashSet<string> _missing = new HashSet<string>(StringComparer.Ordinal);
 
@@ -57,33 +56,30 @@ public static class I18n
 			EnsureTables();
 			lock (_gate)
 			{
-				return _tables.Keys.OrderBy<string, string>((string k) => k, StringComparer.Ordinal).ToArray();
+				return LanguagePlan.Current(CompositionHost.Current).Order(_tables.Keys).ToArray();
 			}
 		}
 	}
 
+	internal static string? RequestedLanguage { get; private set; }
+
 	public static void Init(string[]? args = null)
 	{
-		Load(ArgValue(args, "--lang") ?? Environment.GetEnvironmentVariable("TIPCL_LANG") ?? ReadConfigLanguage());
+		RequestedLanguage = ArgValue(args, "--lang") ?? Environment.GetEnvironmentVariable("TIPCL_LANG");
+		if (string.IsNullOrWhiteSpace(RequestedLanguage)) RequestedLanguage = null;
+		Load(RequestedLanguage ?? ReadConfigLanguage());
 	}
 
 	public static void Load(string? lang)
 	{
 		EnsureTables();
-		lang = (lang ?? "").Trim().Replace('-', '_');
-		if (lang.Length == 0)
-		{
-			lang = "zh_CN";
-		}
+		var plan = LanguagePlan.Current(CompositionHost.Current);
 		lock (_gate)
 		{
-			if (!_tables.ContainsKey(lang))
-			{
-				lang = "zh_CN";
-			}
+			lang = plan.Resolve(lang ?? "", _tables.ContainsKey);
+			if (lang.Length == 0) lang = DefaultLang;
 			Current = lang;
 			_current = _tables[lang];
-			_en = (_tables.TryGetValue("en", out Dictionary<string, string> value) ? value : new Dictionary<string, string>(StringComparer.Ordinal));
 			_missing.Clear();
 		}
 		CultureInfo.CurrentUICulture = ((!(lang == "en")) ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.GetCultureInfo("en-US"));
@@ -95,16 +91,10 @@ public static class I18n
 		{
 			return zh;
 		}
-		if (_current.TryGetValue(zh, out string value) && value.Length > 0)
+		string? text = Peek(zh);
+		if (text != null) return text;
+		if (Current != DefaultLang)
 		{
-			return value;
-		}
-		if (Current != "zh_CN")
-		{
-			if (Current != "en" && _en.TryGetValue(zh, out string value2) && value2.Length > 0)
-			{
-				return value2;
-			}
 			if (I18nCheck.HasCjk(zh))
 			{
 				lock (_gate)
@@ -126,10 +116,11 @@ public static class I18n
 		{
 			return value;
 		}
-		if (Current != "zh_CN" && Current != "en" && _en.TryGetValue(zh, out string value2) && value2.Length > 0)
-		{
-			return value2;
-		}
+		if (Current == DefaultLang || Current == "en") return null;
+		string? fallback = LanguagePlan.Current(CompositionHost.Current).Fallback(Current);
+		if (fallback != null && _tables.TryGetValue(fallback, out var table) &&
+			table.TryGetValue(zh, out string translated) && translated.Length > 0)
+			return translated;
 		return null;
 	}
 

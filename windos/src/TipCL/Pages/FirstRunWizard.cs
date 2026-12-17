@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using TipCL.Services;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages;
 
@@ -35,34 +36,39 @@ public static class FirstRunWizard
 		("none", I18n.L("不隔离"))
 	};
 
-	private static readonly string[] Hints = new string[5]
-	{
-		I18n.L("先把游戏目录和下载源定下来。"),
-		I18n.L("版本都会装在这个目录里；下载源决定从哪儿拉文件。"),
-		I18n.L("这两项只影响以后新建的版本，已经装好的不受影响。"),
-		I18n.L("想用自己的 AI 就填这两格；不想弄就留空，不影响后面的步骤。"),
-		I18n.L("最后几句，都是容易错过的地方。")
-	};
-
 	public static async Task MaybeShowAsync()
 	{
-		if (await AppServices.Client.TryCallAsync("get_setting", new
-		{
-			key = "first_run",
-			@default = false
-		}, fallback: false))
-		{
-			await ShowAsync();
-		}
+		if (CompositionHost.Current.Pending.Contains(FirstRunPlan.Capability))
+			await (PluginManager.Instance?.InitialProviders ?? Task.CompletedTask);
+		if (await AppServices.Client.TryCallAsync("get_setting", new { key = "first_run", @default = false }, fallback: false))
+			await ShowAsync(initial: true);
 	}
 
-	public static async Task ShowAsync()
+	public static Task ShowAsync() => ShowAsync(initial: false);
+
+	private static async Task ShowAsync(bool initial)
 	{
+		var registry = CompositionHost.Current;
+		var plan = FirstRunPlan.Current(registry);
+		if (!plan.Available)
+		{
+			if (!initial) AppServices.Toast(I18n.L("向导没能打开"), I18n.L("区块不可用"), ToastKind.Warning);
+			return;
+		}
+		var steps = plan.Steps(initial, supportsImport: false);
+		bool Active() => ReferenceEquals(plan, FirstRunPlan.Current(registry));
 		BridgeClient api = AppServices.Client;
-		Dictionary<string, JsonElement> settings = (await api.TryCallAsync("get_settings", null, new Dictionary<string, JsonElement>())) ?? new Dictionary<string, JsonElement>();
+		var settings = await api.TryCallAsync<Dictionary<string, JsonElement>>("get_settings");
+		if (!Active()) return;
+		if (settings == null)
+		{
+			AppServices.Toast(I18n.L("向导没能打开"), I18n.L("区块不可用"), ToastKind.Warning);
+			return;
+		}
 		TextBox gameDir = Ui.Input(I18n.L("游戏目录"), (Str("game_dir").Length > 0) ? Str("game_dir") : Str("root"));
 		Button el = Ui.Btn(I18n.L("浏览…"), BtnKind.Chip, delegate
 		{
+			if (!Active()) return;
 			string text4 = Dlg.PickFolder(I18n.L("选择游戏目录"));
 			if (text4 != null)
 			{
@@ -95,10 +101,20 @@ public static class FirstRunWizard
 			string text4 = Str("default_isolation");
 			return item == ((text4 != null && text4.Length > 0) ? text4 : "all");
 		}));
-		SPanel sPanel = Ui.V(6.0, Ui.Txt(I18n.L("四步就能开始玩"), 14.0, bold: true), Ui.Muted(I18n.L("1. 选游戏目录和下载源")), Ui.Muted(I18n.L("2. 定默认内存和版本隔离")), Ui.Muted(I18n.L("3. 填 AI 模型和 API Key（可以先留空）")), Ui.Muted(I18n.L("4. 看一眼几个容易错过的功能")), Ui.Small(I18n.L("这些以后都能在设置里改；不想现在弄就点「跳过向导」。")).Wrap());
+		var overview = Ui.V(6.0, Ui.Txt(I18n.L("启动向导"), 14.0, bold: true));
 		SPanel sPanel2 = Ui.V(8.0, Ui.Txt(I18n.L("游戏目录（版本都装在这里）")), grid, Ui.Txt(I18n.L("文件下载源")), src, Ui.Small(I18n.L("国内网络建议保持「自动」：官方慢的时候会自己切到 BMCLAPI 镜像。")).Wrap());
 		SPanel sPanel3 = Ui.V(8.0, Ui.Txt(I18n.L("默认内存")), grid2, Ui.Txt(I18n.L("新版本默认隔离")), iso, Ui.Small(I18n.L("「完全独立」= 每个版本有自己的 mods / 配置 / 存档，换版本不会把上一个版本的模组拖进去。")).Wrap());
-		TextBox aiModel = Ui.Input("deepseek-v4-flash / gpt-4o-mini", Str("ai_model"));
+		foreach (var preset in plan.Presets)
+		{
+			int option = Array.FindIndex(IsoOpts, item => item.Key == preset.Isolation);
+			sPanel3.Children.Add(Ui.Btn($"{preset.Memory} MB · {IsoOpts[option].Label}", BtnKind.Chip, delegate
+			{
+				mem.Value = preset.Memory;
+				iso.SelectedIndex = option;
+			}));
+		}
+		string previousModel = steps.Contains("ai") ? Str("ai_model") : "";
+		TextBox aiModel = Ui.Input("deepseek-v4-flash / gpt-4o-mini", previousModel);
 		PasswordBox aiKey = Ui.Pw();
 		Button aiTest = Ui.Btn(I18n.L("测试连接"), BtnKind.Chip, null, "\ue99a");
 		SPanel sPanelAi = Ui.V(8.0, Ui.Txt(I18n.L("AI 模型与 API Key（可以先留空）"), 14.0, bold: true), Ui.Txt(I18n.L("模型名")), aiModel, Ui.Small(I18n.L("常用的有 deepseek-v4-flash / gpt-4o-mini / qwen-plus；也可以填端点支持的任意模型名。")).Wrap(), Ui.Txt("API Key"), aiKey, Ui.Small(I18n.L("留空就不改；以后随时能在「设置 → AI 助手」里填。")).Wrap(), Ui.H(8.0, aiTest.Left()), Ui.Small(I18n.L("内置 AI 不用填这两项；想换成自己的网关，还要在「设置 → AI 助手」里把接入方式切成「自定义」并填端点地址。")).Wrap());
@@ -110,7 +126,20 @@ public static class FirstRunWizard
 			sPanel4.Children.Add(Ui.Txt(text, 13.0, bold: true));
 			sPanel4.Children.Add(Ui.Small(text2).Wrap());
 		}
-		UIElement[] pages = new UIElement[5] { sPanel, sPanel2, sPanel3, sPanelAi, sPanel4 };
+		var pages = new UIElement[steps.Length + 1];
+		pages[0] = overview;
+		for (int i = 0; i < steps.Length; ++i)
+		{
+			overview.Children.Add(Ui.Muted($"{i + 1}. {FirstRunPlan.Label(steps[i])}"));
+			pages[i + 1] = steps[i] switch
+			{
+				"directory" => sPanel2,
+				"runtime" => sPanel3,
+				"ai" => sPanelAi,
+				"tips" => sPanel4,
+				_ => throw new InvalidOperationException(steps[i])
+			};
+		}
 		TextBlock hint = Ui.Muted("");
 		hint.TextWrapping = TextWrapping.Wrap;
 		TextBlock step = Ui.Small("");
@@ -161,6 +190,7 @@ public static class FirstRunWizard
 		};
 		aiTest.Click += async (object sender, RoutedEventArgs args) =>
 		{
+			if (!Active()) return;
 			aiTest.IsEnabled = false;
 			try
 			{
@@ -191,7 +221,14 @@ public static class FirstRunWizard
 			}
 		};
 		Show(0);
-		if (!(await tcs.Task))
+		bool? finished = await plan.DecisionAsync(registry, tcs.Task);
+		using var lease = registry.Acquire(FirstRunPlan.Capability);
+		if (finished == null || !Active())
+		{
+			layer.Close();
+			return;
+		}
+		if (finished == false)
 		{
 			// 向导"跳过"要记住别再问:写失败必须提示,否则下次开还会弹(用户会以为按钮没生效)
 			await api.MutateAsync("save_settings", new
@@ -205,7 +242,7 @@ public static class FirstRunWizard
 		}
 		string typed = gameDir.Text?.Trim() ?? "";
 		string text3 = ((Str("game_dir").Length > 0) ? Str("game_dir") : Str("root"));
-		if (typed.Length > 0 && typed != text3)
+		if (steps.Contains("directory") && typed.Length > 0 && typed != text3)
 		{
 			try
 			{
@@ -219,29 +256,17 @@ public static class FirstRunWizard
 				await Dlg.Alert(I18n.L("游戏目录没能设置"), I18n.L("{0}\n\n{1}\n\n已保留原来的目录，可到「设置」里重新选择。", typed, ex.Message));
 			}
 		}
-		string modelToSave = AiModelTyped();
-		string keyToSave = AiKeyTyped();
-		Dictionary<string, object> data = new Dictionary<string, object>
+		if (!Active()) return;
+		var data = plan.Settings(initial, SrcOpts[Math.Max(0, src.SelectedIndex)].Key,
+			(int)mem.Value, IsoOpts[Math.Max(0, iso.SelectedIndex)].Key);
+		if (steps.Contains("ai"))
 		{
-			["download_source"] = SrcOpts[Math.Max(0, src.SelectedIndex)].Key,
-			["default_memory_mb"] = (int)mem.Value,
-			["default_isolation"] = IsoOpts[Math.Max(0, iso.SelectedIndex)].Key,
-			["first_run"] = false
-		};
-		// 留空就整条不提交:空串会把用户已经存着的模型名 / 令牌覆盖掉(设置页对秘密项也是"非空才提交")
-		if (modelToSave.Length > 0)
-		{
-			data["ai_model"] = modelToSave;
+			string model = AiModelTyped(), key = AiKeyTyped();
+			if (model.Length > 0 && model != previousModel) data["ai_model"] = model;
+			if (key.Length > 0) data["ai_api_key"] = key;
 		}
-		if (keyToSave.Length > 0)
-		{
-			data["ai_api_key"] = keyToSave;
-		}
-		await api.CallAsync<object>("save_settings", new
-		{
-			data = data
-		});
-		AppServices.Toast(I18n.L("向导已完成"), ((modelToSave.Length > 0 || keyToSave.Length > 0) ? I18n.L("目录、下载源、内存、隔离、AI 已按你的选择写入") : I18n.L("目录、下载源、内存、隔离已按你的选择写入")), ToastKind.Success);
+		await api.CallAsync<object>("save_settings", new { data });
+		AppServices.Toast(I18n.L("向导已完成"), "", ToastKind.Success);
 		if (AppServices.Window?.GetPage("settings") is SettingsPage settingsPage)
 		{
 			await settingsPage.RefreshAsync();
@@ -261,10 +286,12 @@ public static class FirstRunWizard
 			{
 				pages[j].Visibility = ((j != index) ? Visibility.Collapsed : Visibility.Visible);
 			}
-			hint.Text = Hints[index];
-			step.Text = I18n.L("第 {0} / {1} 步", index + 1, pages.Length);
+			hint.Text = FirstRunPlan.Hint(index == 0 ? "overview" : steps[index - 1]);
+			step.Text = index == 0 ? "" : I18n.L("第 {0} / {1} 步", index, steps.Length);
 			back.IsEnabled = index > 0;
-			next.Content = ((index == pages.Length - 1) ? I18n.L("开始使用") : I18n.L("下一步"));
+			string action = index == pages.Length - 1 ? I18n.L("开始使用") : I18n.L("下一步");
+			next.Content = action;
+			System.Windows.Automation.AutomationProperties.SetName(next, action);
 			Motion.FadeIn(pages[index], 200.0, 8.0);
 		}
 		string Str(string k)

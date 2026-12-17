@@ -1,0 +1,25 @@
+{
+  "id": "stable-files",
+  "name": "稳定版本优先",
+  "version": "1.0.0",
+  "description": "目录文件优先正式版，再按下载量和日期排列；仅展示匹配所选游戏版本与加载器的文件，不放宽在线查询。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.catalog.files"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.catalog.files",
+        "order": [
+          "release",
+          "downloads",
+          "date"
+        ],
+        "unknownLabels": "exclude",
+        "retryUnfiltered": false,
+        "visibleRows": 64
+      }
+    ]
+  }
+}

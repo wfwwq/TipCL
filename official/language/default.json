@@ -1,0 +1,8 @@
+{
+  "capability": "service.language",
+  "order": ["zh_CN", "en"],
+  "default": "zh_CN",
+  "fallback": "en",
+  "aliases": {},
+  "preview": ["设置", "启动游戏", "下载任务"]
+}

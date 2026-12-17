@@ -336,4 +336,94 @@ public sealed class SettingsSearchTests
             home.Delete(true);
         }
     });
+
+    [Fact]
+    public void LanguagePlanRebindsLivePreviewAndPersistsOnlyUserSelections() => TestApp.Run(() =>
+    {
+        using var packs = ExtensionScope.Use();
+        int requests = 0;
+        using var offline = TestNetworkIsolation.Fake(_ =>
+        {
+            Interlocked.Increment(ref requests);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+        });
+        string original = Utils.ROOT, language = I18nCore.CurrentLang;
+        bool dark = Ui.IsDark;
+        string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+        var home = Directory.CreateTempSubdirectory("tipcl-language-switch-");
+        var window = new Window { Width = 980, Height = 560 };
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            Config.CONFIG.Set("language", "en");
+            Config.CONFIG.Save();
+            I18nCore.CurrentLang = "en";
+            var host = new CompositionHost(Path.Combine(home.FullName, "composition.json"));
+            using var scope = CompositionHost.UseForTests(host);
+            using var services = new DefaultServiceBundle(host);
+            using var plugins = new PluginHost(new PluginDirs(home.FullName));
+            var page = new SettingsPage();
+            T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var choices = Field<ComboBox>("_lang");
+            var preview = Field<TextBlock>("_langPreview");
+            var draft = Field<TextBox>("_cfKey");
+            window.Content = page;
+            window.Show();
+            Until(() => page.IsEnabled && Field<bool>("_loaded"));
+            bool stock = LanguagePlan.Current(host).Available;
+            Assert.Equal(stock, choices.IsEnabled);
+            if (stock)
+            {
+                Assert.Equal(1, choices.SelectedIndex);
+                Assert.Contains("Settings · Launch Game · Download Tasks", preview.Text);
+            }
+            var before = File.ReadAllBytes(Config.CONFIG_FILE);
+            draft.Text = "unsubmitted";
+            const string id = "rule-language";
+            ReviewedPlan.Install(plugins, host, id, LanguagePlan.Capability, ReviewedPlan.Package(home.FullName, id));
+            Until(() => preview.Text?.Contains("Instance library · Download · Mods · Settings") == true);
+            Assert.Equal(0, choices.SelectedIndex);
+            Assert.Equal("unsubmitted", draft.Text);
+            Assert.Equal(before, File.ReadAllBytes(Config.CONFIG_FILE));
+            draft.Text = "";
+            choices.SelectedIndex = 1;
+            Assert.True(Field<DispatcherTimer>("_saveTimer").IsEnabled);
+            Until(() => preview.Text?.Contains("实例库 · 下载 · 模组 · 设置") == true);
+            // The synchronous headless render pump does not advance dispatcher timers.
+            // Flush the queued edit through the real page-departure path.
+            page.ShellDetach();
+            Until(() => Field<string>("_lang0") == "zh_CN" && !Field<bool>("_saving"));
+            Assert.Equal("zh_CN", I18nCore.CurrentLanguage());
+            Assert.Equal("zh_CN", Config.CONFIG.Get("language"));
+            var saved = File.ReadAllBytes(Config.CONFIG_FILE);
+            plugins.SetEnabled(id, false);
+            Until(() => !choices.IsEnabled);
+            Assert.DoesNotContain("实例库 · 下载 · 模组 · 设置", preview.Text);
+            host.Select(LanguagePlan.Capability, null);
+            Tick();
+            if (stock)
+            {
+                Until(() => preview.Text?.Contains("设置 · 启动游戏 · 下载任务") == true);
+                Assert.Equal(0, choices.SelectedIndex);
+            }
+            Assert.Equal(stock, choices.IsEnabled);
+            Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
+            Assert.Equal(0, requests);
+        }
+        finally
+        {
+            window.Close();
+            Tick();
+            Utils.SetRoot(original);
+            Config.Reset();
+            I18nCore.CurrentLang = language;
+            Ui.ApplyTheme(dark);
+            ThemeService.Apply(accent, background);
+            SynchronizationContext.SetSynchronizationContext(previous);
+            home.Delete(true);
+        }
+    });
 }

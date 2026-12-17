@@ -121,7 +121,7 @@ public static class ModpackTools
         }
         else
         {
-            string dir = dest.Length > 0 ? PPath.Norm(dest) : ContentExport.DefaultExportDir();
+            string dir = dest.Length > 0 ? PPath.Norm(dest) : ContentExport.PreferredExportDir(remember: true);
             path = ModpackExport.UniquePath(dir, ModpackExport.DefaultFileName(name, version, format));
         }
         args["_out_path"] = path;

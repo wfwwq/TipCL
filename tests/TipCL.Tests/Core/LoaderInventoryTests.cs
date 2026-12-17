@@ -28,15 +28,15 @@ namespace TipCL.Tests.Core;
 #endif
 public sealed class LoaderInventoryTests
 {
-    private static async Task<List<PyDict>> Query(string family, string mc = "1.20.1")
+    internal static async Task<List<PyDict>> Query(string family, string mc = "1.20.1", bool recommend = false)
     {
 #if WPF_CLIENT_TESTS
         // list_loader_versions needs no sign-in or account startup services.
         var api = (BackendApi)RuntimeHelpers.GetUninitializedObject(typeof(BackendApi));
         var data = await Task.Run(() => new RpcDispatcher(api).Call("list_loader_versions",
-            PyDict.Of("mc_version", mc, "loader", family)));
+            PyDict.Of("mc_version", mc, "loader", family, "include_recommendation", recommend)));
 #else
-        var data = await InProcessApi.Instance.CallAsync<object>("list_loader_versions", new { mc_version = mc, loader = family });
+        var data = await InProcessApi.Instance.CallAsync<object>("list_loader_versions", new { mc_version = mc, loader = family, include_recommendation = recommend });
 #endif
         return Assert.IsType<List<object>>(data).Select(o => Assert.IsType<PyDict>(o)).ToList();
     }
@@ -216,18 +216,41 @@ public sealed class LoaderInventoryTests
     }
 #endif
 
+    [Fact]
+    public async Task AutomaticMirrorProbeRunsOnceAndNeverSubstitutesAMissingLock()
+    {
+        await using var source = new Replay(url => url == Manifest.VERSION_MANIFEST_URL
+            ? "{}" : """[{"loader":{"version":"0.17.0","stable":true}}]""");
+        Config.CONFIG.Set("download_source", "auto");
+        Source.InvalidateProbe();
+        try
+        {
+            var installer = new Installer(new Instance("unused"));
+            for (int attempt = 0; attempt < 2; attempt++)
+                Assert.ThrowsAny<InstallError>(() => Modpack.InstallLoader(installer, "fabric-loader", "0.15.11", "1.20.1"));
+            Assert.Collection(source.Requests,
+                url => Assert.Equal(Manifest.VERSION_MANIFEST_URL, url),
+                url => Assert.EndsWith("/versions/loader/1.20.1", url),
+                url => Assert.EndsWith("/versions/loader/1.20.1", url));
+        }
+        finally { Source.InvalidateProbe(); }
+    }
+
     // Exercise the real transport and parser, replacing only the remote endpoints.
-    private sealed class Replay : IAsyncDisposable
+    internal sealed class Replay : IAsyncDisposable
     {
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource stop = new();
         private readonly string? previous = Environment.GetEnvironmentVariable("TIPCL_HTTP_REPLAY");
+        private readonly string previousMode = Source.DownloadMode();
         private readonly Task loop;
         internal readonly ConcurrentQueue<string> Requests = new();
 
         internal Replay(Func<string, string?> respond)
         {
             listener.Start();
+            // Avoid ordering-dependent speed probes in tests that count exact metadata requests.
+            Config.CONFIG.Set("download_source", "official");
             Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", "http://" + listener.LocalEndpoint);
             loop = Task.Run(async () =>
             {
@@ -254,6 +277,7 @@ public sealed class LoaderInventoryTests
 
         public async ValueTask DisposeAsync()
         {
+            Config.CONFIG.Set("download_source", previousMode);
             Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", previous);
             stop.Cancel();
             try { await loop; }

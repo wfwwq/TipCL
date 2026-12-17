@@ -30,6 +30,12 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderInventoryTests.cs" Link="LoaderInventoryTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LocalWorkflowProviderTests.cs" Link="LocalWorkflowProviderTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/CatalogExportPlanTests.cs" Link="CatalogExportPlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/CatalogFilesPlanTests.cs" Link="CatalogFilesPlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/CatalogFavoritesTests.cs" Link="CatalogFavoritesTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/LanguagePlanTests.cs" Link="LanguagePlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/FirstRunPlanTests.cs" Link="FirstRunPlanTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderProviderTests.cs" Link="LoaderProviderTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>

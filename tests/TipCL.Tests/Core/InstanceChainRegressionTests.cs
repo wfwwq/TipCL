@@ -162,8 +162,10 @@ public class InstanceChainRegressionTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ModpackOverrides_BackUpOverwrittenFiles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ModpackOverrides_BackUpOverwrittenFiles(bool preserveVersions)
     {
         using var t = new NfTempInstance("override-backup");
         string src = t.PathOf("pack", "overrides");
@@ -173,14 +175,25 @@ public class InstanceChainRegressionTests : IDisposable
         Directory.CreateDirectory(t.PathOf("config"));
         File.WriteAllText(t.PathOf("config", "mod.toml"), "old = 1");
 
+        string version = Path.Combine("versions", "locked", "locked.json");
+        Directory.CreateDirectory(Path.Combine(src, "versions", "locked"));
+        Directory.CreateDirectory(t.PathOf("versions", "locked"));
+        File.WriteAllText(Path.Combine(src, version), "pack");
+        File.WriteAllText(t.PathOf(version), "verified");
+
         // _copy_tree_over 是装包写 overrides 的唯一入口(私有方法，按本仓库惯例用反射直接验证；
         // 走 InstallCfZip 会联网装游戏版本，测试里跑不了)。
         MethodInfo copy = typeof(Modpack).GetMethod("_copy_tree_over", BindingFlags.NonPublic | BindingFlags.Static)!;
-        copy.Invoke(null, new object[] { src, t.Inst.path, t.Inst });
+        copy.Invoke(null, new object[] { src, t.Inst.path, t.Inst, preserveVersions });
 
         Assert.Equal("new = 2", File.ReadAllText(t.PathOf("config", "mod.toml")));
         string backup = Assert.Single(Directory.GetDirectories(t.PathOf(".backup")));
         Assert.Equal("old = 1", File.ReadAllText(Path.Combine(backup, "config", "mod.toml")));
+        Assert.Equal(preserveVersions ? "verified" : "pack", File.ReadAllText(t.PathOf(version)));
+        string savedVersion = Path.Combine(backup, version);
+        if (preserveVersions) Assert.False(File.Exists(savedVersion));
+        else Assert.Equal("verified", File.ReadAllText(savedVersion));
+        Assert.Equal("fresh", File.ReadAllText(t.PathOf("config", "fresh.toml")));
         // 没被覆盖的新文件不备份
         Assert.False(File.Exists(Path.Combine(backup, "config", "fresh.toml")));
     }

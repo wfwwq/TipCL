@@ -134,6 +134,12 @@ public sealed class CatalogKind
 /// <summary>目录搜索结果行(照 Windows Models/CatalogItem)。</summary>
 public sealed class CatalogItem
 {
+    public string Kind { get; set; } = "";
+
+    [JsonIgnore]
+    public (string Kind, string Source, string Project) FavoriteIdentity =>
+        TipCL.Core.Launcher.CatalogFavorites.Key(Kind, Source, Slug, IdValue, Name);
+
     public string Name { get; set; } = "";
     public string Author { get; set; } = "";
     public long Downloads { get; set; }
@@ -161,7 +167,7 @@ public sealed class CatalogItem
             if (Id is not { } id) return null;
             return id.ValueKind switch
             {
-                JsonValueKind.Number => id.TryGetInt64(out long v) ? v : id.GetDouble(),
+                JsonValueKind.Number => id.TryGetInt64(out long v) ? (object)v : id.GetDouble(),
                 JsonValueKind.String => id.GetString(),
                 JsonValueKind.Undefined or JsonValueKind.Null => null,
                 _ => id.ToString(),
@@ -170,7 +176,7 @@ public sealed class CatalogItem
     }
 
     /// <summary>收藏去重键(照 Windows CatalogPage.FavKey:source + slug/id/name)。</summary>
-    public string FavKey => Source + "|" + (Slug is { Length: > 0 } s ? s : IdValue?.ToString() ?? Name);
+    public string FavKey => Source + "|" + FavoriteIdentity.Project;
 }
 
 /// <summary>项目版本文件(照 Windows Models/CatalogFile)。</summary>
@@ -204,7 +210,7 @@ public sealed class CatalogFile
             if (Id is not { } id) return null;
             return id.ValueKind switch
             {
-                JsonValueKind.Number => id.TryGetInt64(out long v) ? v : id.GetDouble(),
+                JsonValueKind.Number => id.TryGetInt64(out long v) ? (object)v : id.GetDouble(),
                 JsonValueKind.String => id.GetString(),
                 _ => null,
             };

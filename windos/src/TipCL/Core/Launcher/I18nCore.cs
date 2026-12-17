@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
@@ -82,15 +83,19 @@ public static class I18nCore
 		}
 	}
 
-	public static PyDict AvailableLanguages()
+	// Catalog parsing needs the installed resource tables independent of any selectable UI plan.
+	internal static string[] CatalogLanguages()
 	{
 		Ensure();
-		PyDict pyDict = new PyDict(LANGUAGES);
-		foreach (string item in _order)
-		{
-			pyDict.SetDefault(item, item);
-		}
-		return pyDict;
+		lock (_lock) return _order.ToArray();
+	}
+
+	public static PyDict AvailableLanguages()
+	{
+		var result = new PyDict();
+		foreach (string code in LanguagePlan.Current(CompositionHost.Current).Order(CatalogLanguages()))
+			result[code] = LANGUAGES.Get(code, code);
+		return result;
 	}
 
 	public static string CurrentLanguage()
@@ -98,37 +103,49 @@ public static class I18nCore
 		return _current_lang;
 	}
 
+	public static string NormalizeSelection(object lang)
+	{
+		Ensure();
+		var plan = LanguagePlan.Current(CompositionHost.Current);
+		if (!plan.Available) throw new ValueError("Language selection is unavailable.");
+		return plan.Resolve(Py.AsStr(Py.Or(lang, ""), "strip"), _strings.ContainsKey);
+	}
+
 	public static void SetLanguage(object lang)
 	{
-		Ensure();
-		string s = Py.AsStr(Py.Or(lang, "zh_CN"), "strip");
-		s = Py.Strip(s).Replace("-", "_");
-		if (!_strings.ContainsKey(s))
-		{
-			s = "zh_CN";
-		}
-		_current_lang = s;
-		Config.CONFIG.Set("language", s);
+		using var lease = CompositionHost.Current.Acquire(LanguagePlan.Capability);
+		string code = NormalizeSelection(lang);
+		Config.CONFIG.Set("language", code);
 		Config.CONFIG.Save();
+		_current_lang = code;
 	}
 
-	public static void InitLanguage()
-	{
-		SetLanguage(Config.CONFIG.Get("language", ""));
-	}
-
-	private static object Lookup(string key, string lang)
+	public static void InitLanguage(string requested = null)
 	{
 		Ensure();
-		if (lang != null && _strings.TryGetValue(lang, out PyDict value) && value.TryGetValue(key, out object value2))
+		var host = CompositionHost.Current;
+		using var lease = host.Acquire(LanguagePlan.Capability);
+		var plan = LanguagePlan.Current(host);
+		string code = plan.Resolve(requested ?? Py.S(Config.CONFIG.Get("language", "")), _strings.ContainsKey);
+		// Do not persist temporary overrides or replace a saved preference while its provider is pending.
+		if (requested == null && plan.Available)
 		{
-			return value2;
+			Config.CONFIG.Set("language", code);
+			Config.CONFIG.Save();
 		}
-		if (lang != "zh_CN" && lang != "en" && _strings.TryGetValue("en", out PyDict value3) && value3.TryGetValue(key, out object value4))
-		{
-			return value4;
-		}
-		return null;
+		_current_lang = code.Length == 0 ? _DEFAULT_LANG : code;
+	}
+
+	private static object Lookup(string key, string lang, LanguagePlan plan = null)
+	{
+		Ensure();
+		if (lang == null) return null;
+		if (_strings.TryGetValue(lang, out var table) && table.TryGetValue(key, out var direct)) return direct;
+		if (lang == "zh_CN" || lang == "en") return null;
+		plan ??= LanguagePlan.Current(CompositionHost.Current);
+		string fallback = (table == null ? plan.Alias(lang) : null) ?? plan.Fallback(lang);
+		return fallback != null && _strings.TryGetValue(fallback, out table) && table.TryGetValue(key, out var value)
+			? value : null;
 	}
 
 	public static string Tr(string key, string lang = null, string dflt = null)
@@ -160,7 +177,9 @@ public static class I18nCore
 		{
 			return key;
 		}
-		return Lookup(text, lang2) ?? text;
+		var plan = LanguagePlan.Current(CompositionHost.Current);
+		if (!plan.Available) throw new ValueError("Language preview is unavailable.");
+		return Lookup(text, lang2, plan) ?? text;
 	}
 
 	public static void AddTranslations(string lang, PyDict mapping)

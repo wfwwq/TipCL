@@ -39,6 +39,7 @@ public sealed class CompositionHost
     private readonly List<Binding> _bindings = new List<Binding>();
     private bool _changing;
     private long _generation;
+    private long _loaderEpoch;
     private string? _error;
 
     public bool SafeMode { get; }
@@ -94,6 +95,26 @@ public sealed class CompositionHost
     {
         lock (_gate)
             return _graph.Pending.Contains(capability) ? pending : Resolve<T>(capability) ?? fallback;
+    }
+
+    // Only the loader capability may invalidate a pending loader install. Acquiring a
+    // lease prevents profile switches, but a receipt can still be revoked mid-download.
+    internal long LoaderEpoch { get { lock (_gate) return _loaderEpoch; } }
+
+    internal void CommitIfCurrent(LoaderChoicePlan expected, long epoch, CancellationToken cancellation,
+        string staged, string destination)
+    {
+        if (Path.GetDirectoryName(staged) != Path.GetDirectoryName(destination))
+            throw new InvalidOperationException("Loader publication must be a same-directory rename.");
+        lock (_gate)
+        {
+            if (cancellation.IsCancellationRequested) throw new TaskCancelled();
+            if (_changing || epoch != _loaderEpoch || expected != LoaderChoicePlan.Current(this))
+                throw new Launcher.InstallError("加载器规则已变化，已取消写入。");
+            // No callbacks, parsing, network or wait loops under the registry lock.
+            if (File.Exists(destination)) File.Replace(staged, destination, null);
+            else File.Move(staged, destination);
+        }
     }
 
     public string ExportJson() { lock (_gate) return _profile.Export(); }
@@ -153,12 +174,24 @@ public sealed class CompositionHost
             "page.launch" or "page.library" or "page.instance" or "page.ai" or "page.multiplayer" or
             "page.tasks" or "page.download" or "slot.launch.news" or "slot.download.sources" =>
                 typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
+            FirstRunPlan.Capability => typeof(T) == typeof(FirstRunPlan) &&
+                implementation is FirstRunPlan { Kind: "rules" },
+            LanguagePlan.Capability => typeof(T) == typeof(LanguagePlan) &&
+                implementation is LanguagePlan { Kind: "rules" },
             StartupUpdatePlan.Capability => typeof(T) == typeof(StartupUpdatePlan) &&
                 implementation is StartupUpdatePlan { Kind: "rules" },
             LaunchWorkflow.Capability => typeof(T) == typeof(LaunchWorkflow) &&
                 implementation is LaunchWorkflow { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
                 implementation is SettingsSearchPlan { Kind: "rules" },
+            CatalogFavoritesPlan.Capability => typeof(T) == typeof(CatalogFavoritesPlan) &&
+                implementation is CatalogFavoritesPlan { Kind: "rules" },
+            CatalogFilesPlan.Capability => typeof(T) == typeof(CatalogFilesPlan) &&
+                implementation is CatalogFilesPlan { Kind: "rules" },
+            CatalogExportPlan.Capability => typeof(T) == typeof(CatalogExportPlan) &&
+                implementation is CatalogExportPlan { Kind: "rules" },
+            LoaderChoicePlan.Capability => typeof(T) == typeof(LoaderChoicePlan) &&
+                implementation is LoaderChoicePlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
             "service.download.search" => typeof(T) == typeof(IDownloadSearchPolicy) &&
                 implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
@@ -397,6 +430,8 @@ public sealed class CompositionHost
             _graph = next;
             if (save || reload) { _source = source; _error = null; }
             ++_generation;
+            if (changed.Contains(LoaderChoicePlan.Capability) || pendingChanges.Contains(LoaderChoicePlan.Capability))
+                ++_loaderEpoch;
             foreach (var key in removed)
                 foreach (var binding in _bindings.AsEnumerable().Reverse().Where(b => b.Capability == key))
                 {

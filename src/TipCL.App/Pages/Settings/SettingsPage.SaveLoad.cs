@@ -202,25 +202,6 @@ public sealed partial class SettingsPage
             _inst.SelectedItem = dflt;
     }
 
-    private async Task ReloadLanguagesAsync()
-    {
-        var langs = await Api.TryCallAsync<Dictionary<string, string>>("available_languages");
-        _lang.Items.Clear();
-        if (langs != null && langs.Count > 0)
-        {
-            foreach (var kv in langs)
-                _lang.Items.Add(new Opt(kv.Key, kv.Value));
-        }
-        else
-        {
-            // 后端语言服务 M3 才接：给中文兜底项
-            _lang.Items.Add(new Opt("zh-Hans", I18nCore.Tr("简体中文")));
-        }
-        _lang0 = await Api.TryCallAsync("get_language", "") ?? "";
-        SelectKey(_lang, string.IsNullOrEmpty(_lang0) ? null : _lang0);
-        Run(PreviewLanguageAsync);
-    }
-
     private async Task ReloadThemePacksAsync()
     {
         var packs = await Api.TryCallAsync<List<string>>("list_themes");
@@ -235,9 +216,10 @@ public sealed partial class SettingsPage
 
     private void WireAutoSave()
     {
+        WireLanguage();
         foreach (var c in new[] { _dark, _motion, _fly, _proxy, _shareLib, _shareAssets, _multi, _autoUpdate, _bgShuffle, _fps })
             c.IsCheckedChanged += (_, _) => QueueSave();
-        foreach (var c in new[] { _bg, _src, _comm, _inst, _iso, _gc, _win, _vis, _home, _lang, _aiMode, _aiModel })
+        foreach (var c in new[] { _bg, _src, _comm, _inst, _iso, _gc, _win, _vis, _home, _aiMode, _aiModel })
             c.SelectionChanged += (_, _) => QueueSave();
         foreach (var s in new[] { _flyDur, _threads, _segs, _mem, _bgInterval, _bgBlur, _bgDim })
             s.PropertyChanged += (_, e) => { if (e.Property.Name == nameof(Slider.Value)) QueueSave(); };
@@ -374,7 +356,7 @@ public sealed partial class SettingsPage
         }
 
         string lang = KeyOf(_lang);
-        bool langChanged = !string.IsNullOrEmpty(lang) && lang != _lang0;
+        bool langChanged = LanguageChanged(lang);
         if (langChanged)
         {
             await Api.CallAsync<object?>("set_language", new { lang });
@@ -707,22 +689,6 @@ private void SyncAiRows()
         Toast("主题包已保存", name, ToastKind.Success);
         await ReloadThemePacksAsync();
     };
-
-    private async Task PreviewLanguageAsync()
-    {
-        string lang = KeyOf(_lang);
-        if (string.IsNullOrEmpty(lang))
-        {
-            _langPreview.Text = "";
-            return;
-        }
-        var samples = new List<string>();
-        foreach (string k in new[] { I18nCore.Tr("设置"), I18nCore.Tr("启动游戏"), I18nCore.Tr("下载任务") })
-            samples.Add(await Api.TryCallAsync("translate", k, new { key = k, lang }) ?? k);
-        _langPreview.Text = lang == _lang0
-            ? I18nCore.Tr("预览：") + string.Join(" · ", samples)
-            : I18nCore.Tr("切换后界面会变成：") + string.Join(" · ", samples) + I18nCore.Tr("（重启后全量生效）");
-    }
 
     /// <summary>异步动作统一入口：异常转 Toast 不崩 UI（照 Windows 版 PageBase.Run）。</summary>
     internal static async void Run(Func<Task> work, string? failTitle = null)

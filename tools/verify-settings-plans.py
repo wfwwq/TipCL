@@ -12,10 +12,12 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-PLANS = ("settings-search", "update-notice")
+PLANS = ("settings-search", "update-notice", "language", "first-run")
 CASES = {
     "avalonia": {
         "ColdReviewedZipUsesOnlyItsOwnRulesAndFailsClosed": 5,
+        "LanguagePlanRebindsLivePreviewAndPersistsOnlyUserSelections": 1,
+        "QuickSetupRequiresAPresetClickAndRevokingAnOpenWizardDoesNotSave": 1,
         "SettingsProviderSwitchInvalidatesOldClickAndQueuedFocusAndPreservesDraft": 1,
         "RealStartupSequenceHonorsConsentAndDiscardsRevokedOrDisabledResults": 1,
     },
@@ -24,7 +26,9 @@ CASES = {
 
 
 def exercise(client, build, results):
-    cases = dict(CASES[client], ReviewedPackageChoosesQuietHoursAndNotificationsIndependentlyOfStock=1)
+    cases = dict(CASES[client], ReviewedPackageChoosesQuietHoursAndNotificationsIndependentlyOfStock=1,
+                 LanguagePackageControlsTheRealBridgeAfterRestartAndRevocation=4,
+                 ReviewedWizardChangesTheFlowWithoutImplicitOrHiddenWrites=1)
     filters = "|".join("FullyQualifiedName~" + case for case in cases)
     with tempfile.TemporaryDirectory(prefix="tipcl-plans-") as tmp:
         root = Path(tmp)

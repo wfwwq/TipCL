@@ -1,0 +1,30 @@
+{
+  "id": "rule-loader",
+  "name": "加载器兼容组",
+  "version": "1.0.0",
+  "description": "按指定版本组筛选并推荐加载器；未配置的 Minecraft 版本只允许手动选择。",
+  "runtime": "declarative",
+  "permissions": ["service.install.loader"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.install.loader",
+      "rules": [
+        {
+          "loader": "forge",
+          "mc": "1.20.1",
+          "members": ["1.20.1-47.2.5", "1.20.1-47.3.0"],
+          "sources": 2,
+          "recommend": "first"
+        },
+        {
+          "loader": "fabric",
+          "mc": "1.20.1",
+          "members": ["0.15.11", "0.16.2"],
+          "recommend": "stable"
+        },
+        { "loader": "quilt", "recommend": "stable" },
+        { "loader": "neoforge", "recommend": "manual", "preview": 20 }
+      ]
+    }]
+  }
+}

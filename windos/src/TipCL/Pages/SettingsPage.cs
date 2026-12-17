@@ -509,13 +509,7 @@ public sealed partial class SettingsPage : PageBase
 		{
 			_memLbl.Text = $"{(int)e.NewValue} MB";
 		};
-		_lang.SelectionChanged += delegate
-		{
-			if (!_sync)
-			{
-				PageBase.Run(PreviewLanguageAsync);
-			}
-		};
+		WireLanguage();
 		_aiMode.SelectionChanged += delegate
 		{
 			SyncAiRows();
@@ -1561,21 +1555,7 @@ public sealed partial class SettingsPage : PageBase
 			CheckBox multi = _multi;
 			CheckBox checkBox = multi;
 			checkBox.IsChecked = await PageBase.Api.TryCallAsync("allow_multi_instance", null, fallback: false);
-			Dictionary<string, string> dictionary2 = await PageBase.Api.TryCallAsync<Dictionary<string, string>>("available_languages");
-			if (dictionary2 != null && dictionary2.Count > 0)
-			{
-				_lang.Items.Clear();
-				foreach (KeyValuePair<string, string> item in dictionary2)
-				{
-					_lang.Items.Add(new Opt
-					{
-						Key = item.Key,
-						Label = item.Value
-					});
-				}
-			}
-			_lang0 = (await PageBase.Api.TryCallAsync("get_language", null, "")) ?? "";
-			SelectKey(_lang, _lang0);
+			await ReloadLanguagesAsync();
 			_motion.IsChecked = Motion.UserEnabled;
 			_fly.IsChecked = Extras.FlyAnimation;
 			_flyDur.Value = Clamp.Of(Extras.FlyDurationMs, 200, 1200);
@@ -1632,7 +1612,7 @@ public sealed partial class SettingsPage : PageBase
 			item.Checked += delegate { QueueSave(); };
 			item.Unchecked += delegate { QueueSave(); };
 		}
-		foreach (ComboBox item2 in new ComboBox[12] { _bg, _src, _comm, _inst, _iso, _gc, _win, _vis, _home, _lang, _aiMode, _aiModel })
+		foreach (ComboBox item2 in new ComboBox[11] { _bg, _src, _comm, _inst, _iso, _gc, _win, _vis, _home, _aiMode, _aiModel })
 		{
 			item2.SelectionChanged += delegate { QueueSave(); };
 		}
@@ -1847,12 +1827,12 @@ public sealed partial class SettingsPage : PageBase
 			allow = (_multi.IsChecked == true)
 		});
 		string lang = KeyOf(_lang);
-		bool langChanged = !string.IsNullOrEmpty(lang) && lang != _lang0;
+		bool langChanged = LanguageChanged(lang);
 		if (langChanged)
 		{
 			// 语言是写操作:失败要告诉用户(原来 TryCallAsync 吞掉 = 选了语言没反应)
-			await PageBase.Api.MutateAsync("set_language", new { lang }, I18n.L("切换语言失败"));
-			_lang0 = lang;
+			langChanged = await PageBase.Api.MutateAsync("set_language", new { lang }, I18n.L("切换语言失败"));
+			if (langChanged) _lang0 = lang;
 		}
 		Extras.ThemeColor = _color;
 		Extras.Background = KeyOf(_bg);
@@ -2175,22 +2155,6 @@ public sealed partial class SettingsPage : PageBase
 			_testAi.IsEnabled = true;
 			_testAi.Content = Ui.H(6.0, Ui.Glyph("\ue99a", 12.5), Ui.Txt(I18n.L("测试 AI 连接")));
 		}
-	}
-
-	private async Task PreviewLanguageAsync()
-	{
-		string lang = KeyOf(_lang);
-		if (string.IsNullOrEmpty(lang))
-		{
-			_langPreview.Text = "";
-			return;
-		}
-		string[] value = await Task.WhenAll(new string[3] { "设置", "启动游戏", "下载任务" }.Select((string k) => PageBase.Api.TryCallAsync("translate", new
-		{
-			key = k,
-			lang = lang
-		}, I18n.L(k))));
-		_langPreview.Text = ((lang == _lang0) ? (I18n.L("预览：") + string.Join(" · ", value)) : (I18n.L("切换后界面会变成：") + string.Join(" · ", value) + I18n.L("（重启后全量生效）")));
 	}
 
 	private static bool GetBool(Dictionary<string, JsonElement> s, string k, bool def = false)

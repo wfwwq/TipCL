@@ -72,6 +72,10 @@ internal static class BundleCommand
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
         var settings = SettingsSearchPlan.Current(host);
+        var favorites = CatalogFavoritesPlan.Current(host);
+        var files = CatalogFilesPlan.Current(host);
+        var exports = CatalogExportPlan.Current(host);
+        var loaders = LoaderChoicePlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = host.Resolve<IDownloadSearchPolicy>("service.download.search");
         var transfer = host.Resolve<TransferPlan>("service.download.transfer");
@@ -79,7 +83,8 @@ internal static class BundleCommand
         var saves = host.ResolveKeepingPending(BusinessServices.Saves, SaveIndex.Rescue, SaveIndex.Rescue);
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x)).ToArray();
         bool healthy = string.IsNullOrEmpty(host.LastError) && host.Pending.Count == 0 &&
-            missing.Length == 0 && workflow.Available && settings.Available && launch != null && news != null && search != null && transfer != null &&
+            missing.Length == 0 && workflow.Available && settings.Available && favorites.Available && files.Available && exports.Available &&
+            loaders.Kind is ("publisher" or "rules") && launch != null && news != null && search != null && transfer != null &&
             instances.Kind != "rescue" && saves.Kind != "rescue";
         output.WriteLine(JsonSerializer.Serialize(new
         {
@@ -92,7 +97,11 @@ internal static class BundleCommand
             {
                 launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
+                firstRun = FirstRunPlan.Current(host).Kind,
+                language = LanguagePlan.Current(host).Kind,
                 updateNotice = StartupUpdatePlan.Current(host).Kind,
+                catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,
+                loaderChoice = loaders.Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),

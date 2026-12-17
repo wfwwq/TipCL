@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 using TipCL.App.Common.Launch;
 
 namespace TipCL.App.Common;
@@ -339,7 +340,7 @@ public sealed class InProcessApi : IApi
             case "fetch_version_list":
                 return Manifest.ListRemoteVersions(Dm(), force: true);
             case "list_loader_versions":
-                return LoaderMeta.ListLoaderVersions(Dm(), args.Get("mc_version") ?? args.Get("mc"), args.Get("loader"));
+                return LoaderMeta.ListLoaderVersions(Dm(), args.Get("mc_version") ?? args.Get("mc"), args.Get("loader"), args.Get("include_recommendation") is true);
 
             // —— 实例 ——
             case "refresh_external_instances":
@@ -440,8 +441,14 @@ public sealed class InProcessApi : IApi
                     if (changes.Get(key + "_clear") is true) changes[key] = "";
                     changes.Remove(key + "_clear");
                 }
+                // A settings round trip may echo the current locale, even with its provider disabled.
+                if (changes.TryGetValue("language", out var language) && Equals(language, Config.CONFIG.Get("language")))
+                    changes.Remove("language");
+                using var lease = changes.ContainsKey("language") ? CompositionHost.Current.Acquire(LanguagePlan.Capability) : null;
+                if (lease != null) changes["language"] = I18nCore.NormalizeSelection(language);
                 foreach (var kv in changes) Config.CONFIG.Set(kv.Key, kv.Value);
                 Config.CONFIG.Save();
+                if (lease != null) I18nCore.CurrentLang = (string)changes["language"];
                 return PyDict.Of("ok", true);
             }
 
@@ -928,7 +935,7 @@ public sealed class InProcessApi : IApi
             case "available_languages":
                 return I18nCore.AvailableLanguages();
             case "translate":
-                return I18nCore.TrAny(args.Get("key"), (Py.Truthy(args.Get("lang")) ? args.Get("lang") : "") ?? "");
+                return I18nCore.TrAny(args.Get("key"), Py.Truthy(args.Get("lang")) ? args.Get("lang") : null);
 
             // —— 多开 / AI 连接测试 ——
             case "allow_multi_instance":
@@ -1143,27 +1150,9 @@ public sealed class InProcessApi : IApi
 
             // —— 收藏(配置里的 catalog_favorites,照 Windows 版键名)——
             case "catalog_favorites":
-                return Py.ListCtor(Py.Or(Config.CONFIG.Get("catalog_favorites"), new List<object>()));
+                return CatalogFavorites.List();
             case "toggle_favorite":
-            {
-                var favs = Py.ListCtor(Py.Or(Config.CONFIG.Get("catalog_favorites"), new List<object>()));
-                var item = Py.D(args.Get("item"));
-                string key = Py.S(item.Get("source")) + "|" + Py.S(Py.Or(Py.Or(item.Get("slug"), item.Get("id")), item.Get("name")));
-                var kept = new List<object>();
-                bool had = false;
-                foreach (object old in favs)
-                {
-                    var od = Py.D(old);
-                    string ok = Py.S(od.Get("source")) + "|" + Py.S(Py.Or(Py.Or(od.Get("slug"), od.Get("id")), od.Get("name")));
-                    if (ok == key) had = true;
-                    else kept.Add(old);
-                }
-                if (!had)
-                    kept.Add(PyDict.Of("name", item.Get("name"), "source", item.Get("source"), "slug", item.Get("slug"), "id", item.Get("id")));
-                Config.CONFIG.Set("catalog_favorites", kept);
-                Config.CONFIG.Save();
-                return kept;
-            }
+                return CatalogFavorites.Toggle(args.Get("item"));
 
             // —— 导出(内容包导出,设置页/目录页共用)——
             case "default_export_dir":

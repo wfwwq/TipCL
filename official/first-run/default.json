@@ -1,0 +1,6 @@
+{
+  "capability": "service.first.run",
+  "initial": ["directory", "runtime", "import", "ai", "tips"],
+  "revisit": ["directory", "runtime", "import", "ai", "tips"],
+  "presets": []
+}

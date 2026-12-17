@@ -36,8 +36,17 @@ ZIP 根目录只放一个 UTF-8 编码的 `tipcl-plugin.json`，最大 64 KiB；
 | --- | --- |
 | `page.launch`、`page.library`、`page.instance`、`page.download`、`page.ai`、`page.multiplayer`、`page.tasks` | 用纯文本卡片展示替代页。不能替换账户、设置、扩展管理、权限弹窗。 |
 | `slot.launch.news`、`slot.download.sources` | 只更换指定区域的卡片。 |
+| `service.catalog.favorites` | 仅声明式扩展。提供现有收藏展示排序和新增收藏插入位置规则，不接收收藏内容，不能切换所属分类或删除文件。 |
+| `service.catalog.files` | 仅声明式扩展。为各目录版本文件提供筛选、排序和展示条数规则，不允许指定下载地址、文件 ID 或安装位置。 |
+| `service.catalog.export` | 仅声明式扩展。可调整内容导出格式、命名、批量去重和目标目录记忆，不可读取源文件或指定路径。 |
 | `service.news` | `"policy": "cacheOnly"`；不提供自定义地址。 |
 | `service.download.search` | `"policy": "modrinth"` 或 `"policy": "curseforge"`，只控制自动搜索的内置来源，不向扩展传递搜索词。 |
+
+[收藏整理示例](../../plugins/examples/sorted-favorites/tipcl-plugin.json)使用 `order` 指定 `source`、`name`、`kind` 的排序优先级，各字段最多一次，空数组保留保存顺序。`legacy` 取 `inline` 或 `last`，后者让旧版未分类条目排在最后。`insert` 取 `first` 或 `last`，仅影响用户新加的收藏，不重写已有顺序。旧条目保留原样，安装前必须确认类型。
+
+[稳定版本优先示例](../../plugins/examples/stable-files/tipcl-plugin.json)为 Modrinth 和 CurseForge 的版本列表提供规则。`order` 可按优先级排列 `release`、`downloads`、`date`，字段不可重复；空数组保留来源顺序。`retryUnfiltered: false` 禁止 Modrinth 查询为空时放宽条件，并对返回结果再次匹配所选版本和加载器。`unknownLabels` 取 `include` 或 `exclude`，决定在已选筛选条件下是否保留缺少对应标签的条目。`visibleRows` 取 1 到 200 的整数，仅限制两端选择框的可见行数，不截断 API。只有可见文件能被“安装所选”提交，用户仍可明确选择“安装最新”。
+
+[分装导出示例](../../plugins/examples/parcel-export/tipcl-plugin.json)演示单件与批量导出。必须为模组、光影、资源包、数据包和世界各声明一种 `as`（原样复制 `copy` 或压缩 `zip`），世界与目录始终用 ZIP。每类可加由英文字母、数字、短横线和下划线组成的 1–24 字符前缀；同名编号 `collision` 例如 `" ({n})"`，不覆盖旧文件。设 `duplicates` 为 `once` 可合并同一批次中的重复请求；设 `rememberDestination` 为 `false` 可忽略上次的导出目录，且不更新它。实际选择的目录始终优先。
 
 页面和区域都需要 `title`、`cards`。每项 1–8 张卡片，至少一张无条件显示。标题最长 64 个字符，卡片正文 `text` 最长 320 个字符。可选的 `route` 只能是表中七个页面去掉 `page.` 后的标识。渲染和导航完全由宿主处理，纯文本不能嵌入链接操作、输入框或命令。
 
