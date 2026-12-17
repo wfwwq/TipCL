@@ -18,7 +18,13 @@ public sealed class PluginHostApi
 	private RpcDispatcher _dispatcher;
 
 	/// <summary>launcher.call 不允许调用的 BackendApi 方法（扩展不能替用户点确认、改别的扩展）。</summary>
-	private static readonly HashSet<string> LauncherDeny = new HashSet<string>(StringComparer.Ordinal) { "ai_confirm", "ai_answer", "shutdown", "start_task" };
+	private static readonly HashSet<string> LauncherDeny = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"ai_confirm", "ai_answer", "shutdown", "start_task",
+		// Generic launcher access is not permission to edit identities or initiate sign-in.
+		"add_offline_account", "remove_account", "set_active_account", "set_account_skin",
+		"start_microsoft_login", "start_authlib_login", "start_nide8_login"
+	};
 
 	public PluginHostApi(PluginManager mgr)
 	{

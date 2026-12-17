@@ -215,7 +215,9 @@ internal static class CommandLine
         {
             if (services != null)
             {
+                RestoreSelected(providers, LaunchPresentation.Capability);
                 RestoreSelected(providers, LaunchWorkflow.Capability);
+                RestoreSelected(providers, PlaytimeFormat.Capability);
                 RestoreSelected(providers, PlaytimePlan.Capability);
                 RestoreSelected(providers, CrashPlan.Capability);
                 RestoreSelected(providers, JavaRuntimePlan.Capability);

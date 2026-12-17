@@ -23,6 +23,9 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/save-catalog/default.json"
              Link="official-runtime/save-catalog.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/launch-display/default.json"
+             Link="official-runtime/launch-display.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/launch-workflow/default.json"
              Link="official-runtime/launch-workflow.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
@@ -43,6 +46,9 @@
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/loader-choice/default.json"
              Link="official-runtime/loader-choice.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/download-transfer/default.json"
+             Link="official-runtime/download-transfer.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/save-backup/default.json"
              Link="official-runtime/save-backup.json" CopyToOutputDirectory="PreserveNewest"
@@ -70,6 +76,9 @@
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/crash-diagnosis/default.json"
              Link="official-runtime/crash-diagnosis.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/playtime-format/default.json"
+             Link="official-runtime/playtime-format.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/playtime-summary/default.json"
              Link="official-runtime/playtime-summary.json" CopyToOutputDirectory="PreserveNewest"

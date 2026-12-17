@@ -247,7 +247,7 @@ public sealed class InProcessApi : IApi
     /// 以前这里是 <c>new DownloadManager()</c>(无令牌),任务被 Cancel 了下载照跑、最后还记「已完成」。
     /// </summary>
     private static DownloadManager MakeDm(CancellationToken ct, object? threads = null, Action<string, long, long>? on_progress = null)
-        => new DownloadManager(threads ?? 8L, on_progress!, () => ct.IsCancellationRequested, token: ct);
+        => new DownloadManager(threads ?? Config.CONFIG.Get("download_threads", 8L), on_progress!, () => ct.IsCancellationRequested, token: ct);
 
     public bool CancelTask(string taskId)
     {

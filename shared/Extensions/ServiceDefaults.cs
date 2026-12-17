@@ -37,7 +37,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));
             Bind(LoaderChoicePlan.Capability, "tipcl.loader.choice", LoaderChoicePlan.Default);
             Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);
-            Offer(BusinessServices.Transfer, "tipcl.download.serial", new TransferPlan(serial: true));
+            Offer(BusinessServices.Transfer, "tipcl.download.serial", TransferPlan.Standard.SerialFiles());
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
             Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
             Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
@@ -58,9 +58,9 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(PlaytimePlan.Capability, "tipcl.playtime.summary", PlaytimePlan.Default);
             Bind(WorldCopyPlan.Capability, "tipcl.saves.copy", WorldCopyPlan.Default);
             Bind(WorldRemovalPlan.Capability, "tipcl.saves.remove", WorldRemovalPlan.Default);
-            Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
-            Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
-            Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);
+            Bind(PlaytimeFormat.Capability, "tipcl.playtime", PlaytimeFormat.Standard);
+            Offer(BusinessServices.Playtime, "tipcl.playtime.clock", PlaytimeFormat.Clock);
+            Bind(LaunchPresentation.Capability, "tipcl.launch", LaunchPresentation.Standard);
             Bind(LaunchWorkflow.Capability, "tipcl.launch.workflow", LaunchWorkflow.Default);
             Bind(BusinessServices.Ai, "tipcl.ai", AiPresentation.Standard);
         }
@@ -93,8 +93,8 @@ internal static class BusinessServices
     internal const string Auth = "service.auth.status";
     internal const string Instances = "service.instances";
     internal const string Saves = "service.saves";
-    internal const string Playtime = "service.playtime";
-    internal const string Launch = "service.launch";
+    internal const string Playtime = PlaytimeFormat.Capability;
+    internal const string Launch = LaunchPresentation.Capability;
     internal const string Ai = "service.ai";
 
     private static CompositionHost Host => CompositionHost.Current;
@@ -104,13 +104,13 @@ internal static class BusinessServices
     internal static T Get<T>(string id, T fallback) where T : class =>
         Host.Resolve<T>(id) ?? fallback;
 
-    internal static TransferPlan TransferPlanner => Get(Transfer, TransferPlan.Standard);
+    internal static TransferPlan TransferPlanner => TransferPlan.Current(Host);
     internal static CatalogIndex Metadata => Get(Catalog, CatalogIndex.Standard);
     internal static AccountStatus Identity => Get(Auth, AccountStatus.Standard);
     internal static InstanceIndex Discovery => Host.ResolveKeepingPending(Instances, InstanceIndex.Standard, InstanceIndex.Rescue);
     internal static SaveIndex SaveCatalog => Host.ResolveKeepingPending(Saves, SaveIndex.Standard, SaveIndex.Rescue);
-    internal static PlaytimeFormat Duration => Get(Playtime, PlaytimeFormat.Standard);
-    internal static LaunchPresentation LaunchView => Get(Launch, LaunchPresentation.Standard);
+    internal static PlaytimeFormat Duration => PlaytimeFormat.Current(Host);
+    internal static LaunchPresentation LaunchView => LaunchPresentation.Current(Host);
     internal static AiPresentation Models => Get(Ai, AiPresentation.Standard);
 
     // Reject foreign CLR implementations without ever evaluating their getters.

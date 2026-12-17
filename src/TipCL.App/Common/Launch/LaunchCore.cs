@@ -63,6 +63,7 @@ public static class LaunchCore
     public static async Task RunAsync(TaskProgress progress, CancellationToken ct, IApi api, PyDict args)
     {
         using var serviceLease = Modules.Hold(Modules.Launch);
+        var display = Modules.LaunchView;
         void Log(string t) => progress.Log(t);
 
         string version = Py.S(args.Get("version"));
@@ -83,7 +84,7 @@ public static class LaunchCore
         Instance inst = InstancesApi.EnsureInstance(args.Get("instance"));
         PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), javaExe);
         var items = Py.ListOr(Py.Or(pre.Get("items"), new List<object>())).Cast<PyDict>().ToList();
-        foreach (string notice in Modules.LaunchView.Notices(items)) Log(notice);
+        foreach (string notice in LaunchDisplay.Notices(display, items)) Log(notice);
         if (!Py.Truthy(pre.Get("ok", true)))
         {
             var errors = items.Where((PyDict it) => Py.Eq(it.Get("level"), "error")).ToList();
@@ -153,7 +154,7 @@ public static class LaunchCore
             }
         }
 
-        object[] res = LaunchFlow.ResolveResolution(prep, width, height);
+        object[] res = LaunchDisplay.Resolution(display, prep, width, height);
         var lc = McLauncher.BuildLaunchCommand(inst, version, props, javaPath, memoryMb, res[0], res[1], extraGameArgs, prep["jvm_args"], gameDir, props.Get("authlib_api"));
         gameDir = lc.game_dir;
 
@@ -227,6 +228,7 @@ public static class LaunchCore
         try
         {
             ct.ThrowIfCancellationRequested();
+            display.CheckActive();
             workflow.CheckActive();
             accountPlan.CheckActive();
             javaPlan?.CheckActive();

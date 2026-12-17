@@ -230,7 +230,14 @@ type BackupCompression = 'optimal' | 'fast' | 'store';
 type ProviderSpec =
   | { capability: PresentationCapability; title: string; cards: PresentationCard[] }
   | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
+  /** Dedicated data-only package. Integer budgets: files 1..64, segments 1..16, splitMiB 8..1024. */
+  | { capability: 'service.download.transfer'; files: number; segments: number; splitMiB: number }
   | { capability: 'service.news'; policy: 'cacheOnly' }
+  /** Dedicated data-only package. Integers: width 320..1920, height 240..1080. Warnings and errors always appear. */
+  | { capability: 'service.launch'; schema: 1; fullscreenFloor: [number, number]; showReady: boolean }
+  /** Dedicated data-only display rule: no access to the duration ledger. */
+  | ({ capability: 'service.playtime'; schema: 1 } &
+      ({ mode: 'words'; showSecondsWithHours: boolean } | { mode: 'clock'; showSecondsWithHours: false }))
   | {
       capability: 'service.settings.search';
       focus: 'editor' | 'section';

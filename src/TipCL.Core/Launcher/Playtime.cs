@@ -89,7 +89,7 @@ public static partial class Playtime
 		}
 	}
 
-	public static string FormatDuration(object seconds) => Modules.Duration.Format(seconds);
+	public static string FormatDuration(object seconds) => Plugins.DurationText.Render(Modules.Duration, seconds);
 
 	public static void ClearPlaytime(object instance_name, object version_id)
 	{

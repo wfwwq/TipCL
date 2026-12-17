@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../../tests/TipCL.Tests/Core/TransferPlanTests.cs" Link="TransferPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/ReviewedPlan.cs" Link="ReviewedPlan.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/StartupUpdatePlanTests.cs" Link="StartupUpdatePlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
@@ -37,9 +38,11 @@
     <Compile Include="../../../tests/TipCL.Tests/Core/FirstRunPlanTests.cs" Link="FirstRunPlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\LoaderProviderTests.cs" Link="LoaderProviderTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/CatalogSearchPlanTests.cs" Link="CatalogSearchPlanTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\PlaytimeFormatTests.cs" Link="PlaytimeFormatTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\App\PlaytimeSummaryTests.cs" Link="PlaytimeSummaryTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\App\CrashDiagnosisTests.cs" Link="CrashDiagnosisTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\App\JavaRuntimePlanTests.cs" Link="JavaRuntimePlanTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\App\LaunchDisplayTests.cs" Link="LaunchDisplayTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\App\LaunchAccountPlanTests.cs" Link="LaunchAccountPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/GameLocationPlanTests.cs" Link="GameLocationPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/AppearancePlanTests.cs" Link="AppearancePlanTests.cs" />

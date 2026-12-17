@@ -2857,6 +2857,7 @@ public partial class BackendApi
 	private object _launch_game_impl(TaskContext ctx, object instance, object version, object account, object username, object memory_mb, object width, object height, object java, object extra_game_args, object force)
 	{
 		using var serviceLease = Modules.Hold(Modules.Launch);
+		var display = Modules.LaunchView;
 		Action<string> action = delegate(string t)
 		{
 			ctx.Log(t);
@@ -2886,7 +2887,7 @@ public partial class BackendApi
 		Instance inst = _instance(instance);
 		PyDict pyDict = Preflight.CheckLaunch(inst, text, Py.Int(Py.Or(memory_mb, 0L)), text2);
 		List<PyDict> list = Py.ListOr(Py.Or(pyDict.Get("items"), new List<object>())).Cast<PyDict>().ToList();
-		foreach (string notice in Modules.LaunchView.Notices(list)) action(notice);
+		foreach (string notice in LaunchDisplay.Notices(display, list)) action(notice);
 		if (!Py.Truthy(pyDict.Get("ok", true)))
 		{
 			List<PyDict> list2 = list.Where((PyDict it) => Py.Eq(it.Get("level"), "error")).ToList();
@@ -2930,7 +2931,7 @@ public partial class BackendApi
 				pyDict2["nide8_id"] = pyDict3["nide8_id"];
 			}
 		}
-		object[] array = LaunchFlow.ResolveResolution(pyDict3, width, height);
+		object[] array = LaunchDisplay.Resolution(display, pyDict3, width, height);
 		McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(inst, text, pyDict2, text6, memory_mb, array[0], array[1], extra_game_args2, pyDict3["jvm_args"], text5, pyDict2.Get("authlib_api"));
 		text5 = launchCommand.game_dir;
 		// 游戏默认中文：这个游戏目录还没选过语言时写 options.txt 的 lang（不覆盖用户的选择）
@@ -2987,6 +2988,7 @@ public partial class BackendApi
 		}
 		ctx.Progress(3L, 4L, I18nCore.Tr("游戏启动中"));
 		CheckCancelled();
+		display.CheckActive();
 		workflow.CheckActive();
 		accountPlan.CheckActive();
 		javaPlan?.CheckActive();

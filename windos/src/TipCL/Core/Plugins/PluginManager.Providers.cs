@@ -44,7 +44,9 @@ public sealed partial class PluginManager
     {
         lock (_loadLock)
         {
+            RestoreSelected(LaunchPresentation.Capability);
             RestoreSelected(LaunchWorkflow.Capability);
+            RestoreSelected(PlaytimeFormat.Capability);
             RestoreSelected(PlaytimePlan.Capability);
             RestoreSelected(CrashPlan.Capability);
             RestoreSelected(JavaRuntimePlan.Capability);

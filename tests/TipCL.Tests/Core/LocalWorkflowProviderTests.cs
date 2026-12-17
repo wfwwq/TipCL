@@ -671,7 +671,7 @@ public sealed class LocalWorkflowProviderTests : IDisposable
 
 #if WPF_CLIENT_TESTS
     private static Task RepairApi(Instance inst, string version) => AwaitTask(api => api.repair_version(inst.name, version));
-    private static async Task AwaitTask(Func<BackendApi, object> start)
+    internal static async Task AwaitTask(Func<BackendApi, object> start)
     {
         var bus = new EventBus();
         using var queue = bus.Subscribe();

@@ -32,8 +32,7 @@ public static class LaunchFlow
 
 	public static object[] ResolveResolution(PyDict prep, object width = null, object height = null)
 	{
-		return Modules.LaunchView.Resolution(Py.Or(prep.Get("window_width"), width),
-			Py.Or(prep.Get("window_height"), height), Py.Or(prep.Get("window_mode"), "window"));
+		return LaunchDisplay.Resolution(Modules.LaunchView, prep, width, height);
 	}
 
 	private static List<string> ShlexNonPosix(string s)

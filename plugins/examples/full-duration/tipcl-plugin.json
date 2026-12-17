@@ -1,0 +1,16 @@
+{
+  "id": "full-duration",
+  "name": "完整游玩时长",
+  "description": "超过一小时也显示秒数。不读取或修改游玩历史。",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": ["service.playtime"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.playtime",
+      "schema": 1,
+      "mode": "words",
+      "showSecondsWithHours": true
+    }]
+  }
+}

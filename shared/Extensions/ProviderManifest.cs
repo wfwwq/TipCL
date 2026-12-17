@@ -17,12 +17,12 @@ public static partial class ProviderManifest
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
         .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
-            BusinessServices.Saves, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
+            BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
-            FirstRunPlan.Capability, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
+            FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
             WorldCopyPlan.Capability, WorldRemovalPlan.Capability,
-            LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimePlan.Capability,
+            LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimeFormat.Capability, PlaytimePlan.Capability,
             GameLocationPlan.Capability, AppearancePlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
@@ -34,12 +34,14 @@ public static partial class ProviderManifest
         "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
         BusinessServices.Instances => I18nCore.Tr("提供实例排序和实例库筛选规则，不能读取目录或更改实例。"),
         BusinessServices.Saves => I18nCore.Tr("提供存档和备份的列表排序、筛选规则，不能读取或修改存档。"),
+        LaunchPresentation.Capability => I18nCore.Tr("设置全屏启动的最小尺寸和预检通过提示。不能读取日志、隐藏警告或启动游戏。"),
         LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
         CatalogExportPlan.Capability => I18nCore.Tr("提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。"),
         CatalogFilesPlan.Capability => I18nCore.Tr("提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。"),
         CatalogFavoritesPlan.Capability => I18nCore.Tr("提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。"),
         LanguagePlan.Capability => I18nCore.Tr("提供语言排序、区域别名和预览规则，不能修改界面翻译或读取输入。"),
         FirstRunPlan.Capability => I18nCore.Tr("安排向导页面与可选内存方案；不能自动应用设置、读取目录或密钥。"),
+        BusinessServices.Transfer => I18nCore.Tr("限制下载并发数和分段大小门槛，不读取地址或文件，也不能跳过校验。"),
         LoaderChoicePlan.Capability => I18nCore.Tr("筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。"),
         BackupPlan.Capability => I18nCore.Tr("提供存档的无损压缩规则，不能读取文件或排除备份内容。"),
         RestorePlan.Capability => I18nCore.Tr("提供还原副本命名和额外检查规则，不能指定路径、授权覆盖或关闭安全备份。"),
@@ -49,6 +51,7 @@ public static partial class ProviderManifest
         LaunchAccountPlan.Capability => I18nCore.Tr("按版本绑定、明确选择和历史选择等来源确定启动账号。只使用来源是否可用、是否一致，不读取名称、凭据或修改登录状态。"),
         JavaRuntimePlan.Capability => I18nCore.Tr("按来源和版本选择本机 Java，可关闭自动下载。不能指定可执行文件、命令或下载地址。"),
         CrashPlan.Capability => I18nCore.Tr("按固定的错误信号判读崩溃原因。不接收日志、模组名或路径，不能执行修复。"),
+        PlaytimeFormat.Capability => I18nCore.Tr("设置游玩时长如何显示，不读取、筛选或修改原始记录。"),
         PlaytimePlan.Capability => I18nCore.Tr("按会话时长与日期筛选统计结果。不读取账号、版本名或路径，不改动原始时长记录。"),
         GameLocationPlan.Capability => I18nCore.Tr("限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。"),
         AppearancePlan.Capability => I18nCore.Tr("定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。"),
@@ -240,6 +243,11 @@ public static partial class ProviderManifest
                 if (!inert) throw Error("library rules require a data-only package");
                 def.Value = key == BusinessServices.Instances ? InstanceRules(spec, "rules") : SaveRules(spec, "rules");
             }
+            else if (key == LaunchPresentation.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch display policy");
+                def.Value = LaunchDisplayRules(spec, "rules");
+            }
             else if (key == LaunchWorkflow.Capability)
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch workflow");
@@ -269,6 +277,11 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("first-run rules require a data-only package");
                 def.Value = FirstRunRules(spec, "rules");
+            }
+            else if (key == BusinessServices.Transfer)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only transfer policy");
+                def.Value = TransferRules(spec, "rules");
             }
             else if (key == LoaderChoicePlan.Capability)
             {
@@ -319,6 +332,11 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only crash diagnosis");
                 def.Value = CrashRules(spec, "rules");
+            }
+            else if (key == PlaytimeFormat.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only playtime format");
+                def.Value = PlaytimeFormatRules(spec, "rules");
             }
             else if (key == PlaytimePlan.Capability)
             {

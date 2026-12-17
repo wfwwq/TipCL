@@ -1,0 +1,6 @@
+{
+  "capability": "service.launch",
+  "schema": 1,
+  "fullscreenFloor": [1280, 720],
+  "showReady": false
+}

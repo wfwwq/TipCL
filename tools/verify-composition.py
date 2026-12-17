@@ -111,10 +111,10 @@ def exercise(host, target):
             active = {p["capability"]: p["version"] for p in status["providers"] if p["selected"]}
             check(set(active) == KEYS and set(active.values()) == {"1.0.0"}, "Provider version drift")
             runtime = status["runtime"]
-            for policy in ("firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchWorkflow",
+            for policy in ("firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
                            "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
                            "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval",
-                           "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeSummary"):
+                           "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeFormat", "playtimeSummary"):
                 check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),
                   "Actual page presentation did not switch")

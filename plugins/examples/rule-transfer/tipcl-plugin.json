@@ -1,0 +1,14 @@
+{
+  "id": "rule-transfer",
+  "name": "轻量下载",
+  "version": "1.0.0",
+  "description": "一次只下载一个文件；仅对 16 MiB 及以上的文件尝试两路分段。",
+  "runtime": "declarative",
+  "permissions": ["service.download.transfer"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.download.transfer",
+      "files": 1, "segments": 2, "splitMiB": 16
+    }]
+  }
+}

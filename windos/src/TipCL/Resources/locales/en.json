@@ -4142,6 +4142,9 @@
  "目录版本规则已变更，请重新选择。": "The catalog version rules changed. Select a version again.",
  "目录版本选择": "Catalog version selection",
  "确认收藏类型": "Confirm favorite type",
+ "下载并发与分段": "Download concurrency and file splitting",
+ "限制下载并发数和分段大小门槛，不读取地址或文件，也不能跳过校验。": "Limits parallel downloads and the minimum size for split transfers. Cannot read URLs or files or skip verification.",
+ "下载规则已变化，请重试。": "Download rules changed. Please retry.",
  "筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。": "Filters and recommends verified loader versions. It can't set download URLs or run programs.",
  "编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。": "Orders launch steps and can disable automatic Java downloads, global mod copying, automatic server connections and preset scripts. It receives no accounts, paths or commands.",
  "缺少登录组件。请先通过启动器正常启动一次，再生成启动命令。": "A sign-in component is missing. Launch the game normally once before generating a launch command.",
@@ -4246,5 +4249,10 @@
  "提供存档复制条件和自动重名规则，不能读取存档、修改用户指定的名称或替换已有存档。": "Set world copy and name conflict rules without reading worlds, changing your chosen name, or replacing an existing world.",
  "提供移到回收站前的备份保护，可阻止永久删除。不能读取存档、指定目标或发起删除。": "Require a backup before sending a world to the trash, and block permanent deletion. Cannot read worlds, select a target or start deletion.",
  "移到回收站前会先保留一份可还原的 ZIP。备份失败时不删除。": "A restorable ZIP will be saved before moving the world to the trash. If backup fails, the world will stay in place.",
- "请从左侧选择存档": "Select a world on the left."
+ "请从左侧选择存档": "Select a world on the left.",
+ "启动显示规则": "Launch display rules",
+ "设置全屏启动的最小尺寸和预检通过提示。不能读取日志、隐藏警告或启动游戏。": "Set the minimum fullscreen size and whether to show a successful preflight. Cannot read logs, hide warnings or start the game.",
+ "启动显示规则已更改，请重新启动游戏。": "The launch display rules changed. Start the game again.",
+ "时长显示格式": "Playtime display format",
+ "设置游玩时长如何显示，不读取、筛选或修改原始记录。": "Controls how durations are displayed. Cannot read, filter or change the original records."
 }

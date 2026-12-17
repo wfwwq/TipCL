@@ -90,7 +90,9 @@ internal static class BundleCommand
         var account = LaunchAccountPlan.Current(host);
         var java = JavaRuntimePlan.Current(host);
         var diagnosis = CrashPlan.Current(host);
+        var format = PlaytimeFormat.Current(host);
         var playtime = PlaytimePlan.Current(host);
+        var display = LaunchPresentation.Current(host);
         var workflow = LaunchWorkflow.Current(host);
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
@@ -101,7 +103,7 @@ internal static class BundleCommand
         var loaders = LoaderChoicePlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = DownloadSearchPolicy.Current(host);
-        var transfer = host.Resolve<TransferPlan>("service.download.transfer");
+        var transfer = TransferPlan.Current(host);
         var instances = host.ResolveKeepingPending(BusinessServices.Instances, InstanceIndex.Rescue, InstanceIndex.Rescue);
         var saves = host.ResolveKeepingPending(BusinessServices.Saves, SaveIndex.Rescue, SaveIndex.Rescue);
         var saveBackup = BackupPlan.Current(host);
@@ -132,8 +134,11 @@ internal static class BundleCommand
             LaunchAccountPlan.Capability => !account.Available,
             JavaRuntimePlan.Capability => !java.Available,
             CrashPlan.Capability => !diagnosis.Available,
+            PlaytimeFormat.Capability => format.Kind == "off",
             PlaytimePlan.Capability => !playtime.Available,
+            LaunchPresentation.Capability => display.Kind == "off",
             LaunchWorkflow.Capability => !workflow.Available,
+            BusinessServices.Transfer => transfer.Kind == "single",
             LoaderChoicePlan.Capability => loaders.Kind != "publisher",
             DownloadSearchPolicy.Capability => !search.Available,
             CatalogFavoritesPlan.Capability => !favorites.Available,
@@ -151,12 +156,12 @@ internal static class BundleCommand
             _ => false
         };
         var failed = offers.Where(x => x.Selected && !pending.Contains(x.Capability) &&
-            (x.IsDefault || x.Capability == DownloadSearchPolicy.Capability && !x.IsAdapter) &&
+            (x.IsDefault || !x.IsAdapter && (x.Capability == DownloadSearchPolicy.Capability || x.Capability == BusinessServices.Transfer)) &&
             Unavailable(x.Capability)).Select(x => x.Capability);
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x))
             .Concat(failed).ToArray();
         bool healthy = string.IsNullOrEmpty(host.LastError) && pending.Count == 0 && missing.Length == 0 &&
-            launch != null && news != null && search.Available && transfer != null;
+            launch != null && news != null && search.Available;
         output.WriteLine(JsonSerializer.Serialize(new
         {
             schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
@@ -169,7 +174,9 @@ internal static class BundleCommand
                 launchAccount = account.Kind,
                 javaRuntime = java.Kind,
                 crashDiagnosis = diagnosis.Kind,
+                playtimeFormat = format.Kind,
                 playtimeSummary = playtime.Kind,
+                launchDisplay = display.Kind,
                 launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
                 firstRun = firstRun.Kind,
@@ -181,7 +188,7 @@ internal static class BundleCommand
                 loaderChoice = loaders.Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search.Source.ToString(), searchPlan = search.Kind,
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
-                probeWorkers = transfer?.WorkerCount(4, 8),
+                transferPlan = transfer.Kind, probeWorkers = transfer.WorkerCount(4, 8),
                 instanceLibrary = instances.Kind, saveCatalog = saves.Kind,
                 saveBackup = saveBackup.Kind, saveRestore = saveRestore.Kind,
                 instanceCopy = instanceCopy.Kind, instanceRepair = instanceRepair.Kind,

@@ -178,15 +178,6 @@ public static partial class ProviderManifest
     }
 }
 
-/// <summary>Only the execution plan varies. HTTP, hashes, targets, retries and cancellation stay in DownloadManager.</summary>
-internal sealed class TransferPlan
-{
-    internal static readonly TransferPlan Standard = new(false);
-    private readonly bool _serial;
-    internal TransferPlan(bool serial) => _serial = serial;
-    internal int WorkerCount(int threads, int count) => _serial ? 1 : Math.Min(threads, Math.Max(1, count));
-}
-
 internal sealed class CatalogIndex
 {
     internal static readonly CatalogIndex Standard = new();

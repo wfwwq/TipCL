@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using TipCL.Core.Plugins;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
@@ -287,6 +288,12 @@ public class DownloadManager
 	public string Download(object url, string dest, string sha1 = null, long? size = null, bool force = false, object timeout = null, string sha512 = null, string sha256 = null, object urls = null, bool expand = true)
 	{
 		using var serviceLease = Modules.Hold(Modules.Transfer);
+		return DownloadOne(CompositionHost.Current.BeginTransfer(), url, dest, sha1, size, force, timeout, sha512, sha256, urls, expand);
+	}
+
+	private string DownloadOne(TransferRun run, object url, string dest, string sha1, long? size, bool force, object timeout, string sha512, string sha256, object urls, bool expand)
+	{
+		run.Check();
 		timeout = timeout ?? ((object)300L);
 		sha1 = (string.IsNullOrEmpty(sha1) ? null : sha1);
 		sha256 = (string.IsNullOrEmpty(sha256) ? null : sha256);
@@ -316,7 +323,15 @@ public class DownloadManager
 			bool skipped;
 			lock (Downloader.PathLock(text))
 			{
-				skipped = DownloadLocked(list, text, text2, name, sha1, size, force, timeout, sha512, sha256, key);
+				try
+				{
+					skipped = DownloadLocked(run, list, text, text2, name, sha1, size, force, timeout, sha512, sha256, key);
+				}
+				catch (TransferChanged)
+				{
+					Downloader.SafeUnlink(text2 + ".part");
+					throw;
+				}
 			}
 			long? size2 = ((size.GetValueOrDefault() != 0L) ? size : (File.Exists(text2) ? new long?(new FileInfo(text2).Length) : ((long?)null)));
 			tracker.FinishFile(key, size2, skipped);
@@ -337,8 +352,9 @@ public class DownloadManager
 		}
 	}
 
-	private bool DownloadLocked(List<string> urls, string dest, string abs, string name, string sha1, long? size, bool force, object timeout, string sha512, string sha256, string key)
+	private bool DownloadLocked(TransferRun run, List<string> urls, string dest, string abs, string name, string sha1, long? size, bool force, object timeout, string sha512, string sha256, string key)
 	{
+		run.Check();
 		if (!force)
 		{
 			if (sha1 != null || sha256 != null || size.HasValue)
@@ -397,6 +413,7 @@ public class DownloadManager
 			for (int i = 0; i < 2; i++)
 			{
 				RaiseIfCancel();
+				run.Check();
 				try
 				{
 					tracker.ResetConnect();
@@ -419,20 +436,21 @@ public class DownloadManager
 						dictionary["Range"] = "bytes=" + num + "-";
 						goto IL_03bf;
 					}
-					if (hashSet2.Contains(key2) || (size.HasValue && size.Value < 8388608))
+					if (hashSet2.Contains(key2) || (size.HasValue && size.Value < run.Plan.SplitAt))
 					{
 						goto IL_03bf;
 					}
 					string text2;
 					try
 					{
-						text2 = DownloadSegmented(key2, text, size, key, array);
+						text2 = DownloadSegmented(run, key2, text, size, key, array);
 					}
 					catch (NoSegment)
 					{
 						hashSet2.Add(key2);
 						text2 = null;
 					}
+					catch (TransferChanged) { throw; }
 					catch (DownloadError downloadError)
 					{
 						if (Downloader.IsCancel(downloadError) || Downloader.ShouldSwitchSource(downloadError))
@@ -458,7 +476,8 @@ public class DownloadManager
 						{
 							throw new DownloadError("下载内容无效: " + key2);
 						}
-						Utils.OsReplace(text, abs);
+						RaiseIfCancel();
+						run.Publish(Token, text, abs);
 						return false;
 					}
 					if (string.IsNullOrEmpty(text2))
@@ -474,9 +493,11 @@ public class DownloadManager
 					{
 						throw new DownloadError("下载内容无效: " + key2);
 					}
-					Utils.OsReplace(text, abs);
+					RaiseIfCancel();
+					run.Publish(Token, text, abs);
 					return false;
 					IL_03bf:
+					run.Check();
 					MultiHasher multiHasher2 = new MultiHasher(sha1, sha256, sha512);
 					try
 					{
@@ -564,6 +585,7 @@ public class DownloadManager
 									{
 										throw new DownloadError("用户取消");
 									}
+									run.Check();
 									fileStream.Write(array2, 0, num7);
 									multiHasher2.Update(array2, 0, num7);
 									num6 += num7;
@@ -588,6 +610,7 @@ public class DownloadManager
 					}
 					end_IL_018d:;
 				}
+				catch (TransferChanged) { throw; }
 				catch (DownloadError downloadError2)
 				{
 					ex = downloadError2;
@@ -697,9 +720,9 @@ public class DownloadManager
 		}
 	}
 
-	private string DownloadSegmented(string url, string part, long? size, string key, double[] req_timeout)
+	private string DownloadSegmented(TransferRun run, string url, string part, long? size, string key, double[] req_timeout)
 	{
-		int num = Downloader.SegmentCount();
+		int num = run.Plan.Segments(Downloader.SegmentCount());
 		if (num <= 1)
 		{
 			throw new NoSegment();
@@ -743,7 +766,7 @@ public class DownloadManager
 		{
 			throw new DownloadError("大小校验失败: " + url + " (期望 size=" + size.Value + ", 服务器 " + total + ")");
 		}
-		if (total < 8388608)
+		if (total < run.Plan.SplitAt)
 		{
 			throw new NoSegment();
 		}
@@ -845,6 +868,7 @@ public class DownloadManager
 				{
 					try
 					{
+						run.Check();
 						Dictionary<string, string> dictionary2 = ExtraHeaders(url);
 						dictionary2["Accept-Encoding"] = "identity";
 						dictionary2["Range"] = "bytes=" + num2 + "-" + end;
@@ -856,7 +880,7 @@ public class DownloadManager
 							}
 							string text = Py.Strip(netResponse2.Header("Content-Range") ?? "");
 							Match match2 = Regex.Match(text, "^bytes (\\d+)-(\\d+)/(\\d+)$", RegexOptions.IgnoreCase);
-							if (!match2.Success || long.Parse(match2.Groups[1].Value) != num2 || long.Parse(match2.Groups[3].Value) != total)
+							if (!match2.Success || long.Parse(match2.Groups[1].Value) != num2 || long.Parse(match2.Groups[2].Value) != end || long.Parse(match2.Groups[3].Value) != total)
 							{
 								throw new DownloadError("无效 Content-Range: " + url + " (" + text + ")");
 							}
@@ -870,6 +894,7 @@ public class DownloadManager
 								{
 									throw new DownloadError("用户取消");
 								}
+								run.Check();
 								if (failed.IsSet)
 								{
 									return;
@@ -894,6 +919,7 @@ public class DownloadManager
 						}
 						throw new DownloadError("下载不完整 " + url + " (分片 " + start + "-" + end + " 停在 " + num2 + ")");
 					}
+					catch (TransferChanged) { throw; }
 					catch (DownloadError downloadError)
 					{
 						ex3 = downloadError;
@@ -943,7 +969,7 @@ public class DownloadManager
 	public bool DownloadAll(IEnumerable<DownloadTask> tasksIn, string message = "下载中")
 	{
 		using var serviceLease = Modules.Hold(Modules.Transfer);
-		var transfer = Modules.TransferPlanner;
+		var run = CompositionHost.Current.BeginTransfer();
 		Dictionary<string, DownloadTask> merged = new Dictionary<string, DownloadTask>();
 		Dictionary<string, List<object>> mergedUrls = new Dictionary<string, List<object>>();
 		List<string> list = new List<string>();
@@ -1007,7 +1033,7 @@ public class DownloadManager
 			Queue<DownloadTask> queue = new Queue<DownloadTask>(list4);
 			BlockingCollection<KeyValuePair<DownloadTask, Exception>> results = new BlockingCollection<KeyValuePair<DownloadTask, Exception>>();
 			bool stop = false;
-			int num3 = transfer.WorkerCount(threads, count);
+			int num3 = run.Plan.BatchWorkers(threads, count);
 			List<Thread> list6 = new List<Thread>();
 			for (int num4 = 0; num4 < num3; num4++)
 			{
@@ -1039,7 +1065,7 @@ public class DownloadManager
 							Exception value2 = null;
 							try
 							{
-								TaskDownload(downloadTask2);
+								TaskDownload(run, downloadTask2);
 							}
 							catch (Exception ex3)
 							{
@@ -1140,15 +1166,15 @@ public class DownloadManager
 		}
 	}
 
-	private string TaskDownload(DownloadTask task)
+	private string TaskDownload(TransferRun run, DownloadTask task)
 	{
 		if (task.Url is IEnumerable && !(task.Url is string))
 		{
 			List<object> list = AsSeq(task.Url).ToList();
 			object url = ((list.Count > 0) ? list[0] : null);
-			return Download(url, task.Dest, task.Sha1, task.Size, force: false, null, task.Sha512, null, list);
+			return DownloadOne(run, url, task.Dest, task.Sha1, task.Size, false, null, task.Sha512, null, list, true);
 		}
-		return Download(task.Url, task.Dest, task.Sha1, task.Size, force: false, null, task.Sha512);
+		return DownloadOne(run, task.Url, task.Dest, task.Sha1, task.Size, false, null, task.Sha512, null, null, true);
 	}
 
 	public static void ExtractZip(string zip_path, string dest)

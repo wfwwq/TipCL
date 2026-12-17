@@ -1,0 +1,16 @@
+{
+  "id": "compact-fullscreen",
+  "name": "紧凑全屏启动",
+  "version": "1.0.0",
+  "description": "全屏启动时最小尺寸为 960×540，并显示预检通过的提示。保留更大的分辨率、警告和错误。",
+  "runtime": "declarative",
+  "permissions": ["service.launch"],
+  "contributes": {
+    "providers": [{
+      "capability": "service.launch",
+      "schema": 1,
+      "fullscreenFloor": [960, 540],
+      "showReady": true
+    }]
+  }
+}

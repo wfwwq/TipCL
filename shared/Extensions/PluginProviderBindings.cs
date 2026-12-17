@@ -45,12 +45,15 @@ internal sealed class PluginProviderBindings
                 case LaunchAccountPlan account: Offer(account); break;
                 case JavaRuntimePlan java: Offer(java); break;
                 case CrashPlan diagnosis: Offer(diagnosis); break;
+                case PlaytimeFormat format: Offer(format); break;
                 case PlaytimePlan playtime: Offer(playtime); break;
+                case LaunchPresentation display: Offer(display); break;
                 case LaunchWorkflow workflow: Offer(workflow); break;
                 case SettingsSearchPlan settings: Offer(settings); break;
                 case CatalogFavoritesPlan favorites: Offer(favorites); break;
                 case CatalogFilesPlan files: Offer(files); break;
                 case CatalogExportPlan exports: Offer(exports); break;
+                case TransferPlan transfer: Offer(transfer); break;
                 case LoaderChoicePlan loaders: Offer(loaders); break;
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
                 case InstanceIndex instances: Offer(instances); break;

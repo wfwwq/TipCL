@@ -1,0 +1,6 @@
+{
+  "capability": "service.playtime",
+  "schema": 1,
+  "mode": "words",
+  "showSecondsWithHours": false
+}

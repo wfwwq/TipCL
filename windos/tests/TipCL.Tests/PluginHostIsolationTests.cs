@@ -8,6 +8,23 @@ namespace TipCL.Tests;
 
 public sealed class PluginHostIsolationTests
 {
+    [Theory]
+    [InlineData("add_offline_account")]
+    [InlineData("remove_account")]
+    [InlineData("set_active_account")]
+    [InlineData("set_account_skin")]
+    [InlineData("start_microsoft_login")]
+    [InlineData("start_authlib_login")]
+    [InlineData("start_nide8_login")]
+    public void LauncherPermissionDoesNotAuthorizeAccountEditsOrLogin(string operation)
+    {
+        // No backend, account database, task manager or network is involved: the boundary
+        // must reject the operation before looking up a backend or even binding arguments.
+        var api = new PluginHostApi(null);
+        Assert.Equal("permission_denied",
+            Assert.Throws<PluginRpcException>(() => api.LauncherCall(operation, null, null)).Code);
+    }
+
     [Fact]
     public void SharedHomeKeepsAvaloniaConsentAndHostBoundaryAcrossUnrelatedSaves()
     {

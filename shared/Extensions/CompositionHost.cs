@@ -40,6 +40,7 @@ public sealed class CompositionHost
     private bool _changing;
     private long _generation;
     private long _loaderEpoch;
+    private long _transferEpoch;
     private string? _error;
 
     public bool SafeMode { get; }
@@ -114,6 +115,26 @@ public sealed class CompositionHost
             // No callbacks, parsing, network or wait loops under the registry lock.
             if (File.Exists(destination)) File.Replace(staged, destination, null);
             else File.Move(staged, destination);
+        }
+    }
+
+    internal long TransferEpoch => Interlocked.Read(ref _transferEpoch);
+    internal TransferRun BeginTransfer()
+    {
+        lock (_gate) return new TransferRun(this, TransferPlan.Current(this), _transferEpoch);
+    }
+
+    internal void PublishTransfer(TransferRun run, CancellationToken cancellation, string part, string destination)
+    {
+        // The host generates part as the destination's sibling. No network,
+        // hashing, progress listeners or extension code runs under this lock.
+        lock (_gate)
+        {
+            run.Check();
+            if (_changing) throw new TransferChanged();
+            if (cancellation.IsCancellationRequested) throw new Launcher.DownloadError("用户取消");
+            if (File.Exists(destination)) File.Replace(part, destination, null);
+            else File.Move(part, destination);
         }
     }
 
@@ -204,8 +225,12 @@ public sealed class CompositionHost
                 implementation is JavaRuntimePlan { Kind: "rules" },
             CrashPlan.Capability => typeof(T) == typeof(CrashPlan) &&
                 implementation is CrashPlan { Kind: "rules" },
+            PlaytimeFormat.Capability => typeof(T) == typeof(PlaytimeFormat) &&
+                implementation is PlaytimeFormat { Kind: "rules" },
             PlaytimePlan.Capability => typeof(T) == typeof(PlaytimePlan) &&
                 implementation is PlaytimePlan { Kind: "rules" },
+            LaunchPresentation.Capability => typeof(T) == typeof(LaunchPresentation) &&
+                implementation is LaunchPresentation { Kind: "rules" },
             LaunchWorkflow.Capability => typeof(T) == typeof(LaunchWorkflow) &&
                 implementation is LaunchWorkflow { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
@@ -216,6 +241,7 @@ public sealed class CompositionHost
                 implementation is CatalogFilesPlan { Kind: "rules" },
             CatalogExportPlan.Capability => typeof(T) == typeof(CatalogExportPlan) &&
                 implementation is CatalogExportPlan { Kind: "rules" },
+            BusinessServices.Transfer => typeof(T) == typeof(TransferPlan) && implementation is TransferPlan { Kind: "rules" },
             LoaderChoicePlan.Capability => typeof(T) == typeof(LoaderChoicePlan) &&
                 implementation is LoaderChoicePlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
@@ -466,6 +492,8 @@ public sealed class CompositionHost
             ++_generation;
             if (changed.Contains(LoaderChoicePlan.Capability) || pendingChanges.Contains(LoaderChoicePlan.Capability))
                 ++_loaderEpoch;
+            if (changed.Contains(BusinessServices.Transfer) || pendingChanges.Contains(BusinessServices.Transfer))
+                Interlocked.Increment(ref _transferEpoch);
             foreach (var key in removed)
                 foreach (var binding in _bindings.AsEnumerable().Reverse().Where(b => b.Capability == key))
                 {

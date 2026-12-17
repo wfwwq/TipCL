@@ -33,9 +33,10 @@ internal static class LaunchCommandPreview
         using var presentation = BusinessServices.Hold(BusinessServices.Launch);
         using var lease = BusinessServices.Hold(LaunchWorkflow.Capability);
         var workflow = LaunchWorkflow.Require();
+        var display = BusinessServices.LaunchView;
         var settings = VersionSettings.Load(instance, version);
         var options = LaunchPreparation.Workspace(workflow, instance, version, settings, extraArgs, memory, prepareFiles: false);
-        var resolution = LaunchFlow.ResolveResolution(options, width, height);
+        var resolution = LaunchDisplay.Resolution(display, options, width, height);
 
         var accountPlan = LaunchAccountPlan.Require();
         var selected = Identity(Py.S(account), accountPlan, settings.Get("login_account"), username);
@@ -55,6 +56,7 @@ internal static class LaunchCommandPreview
             preferred, options["memory_mb"], resolution[0],
             resolution[1], (List<object>)options["extra_game_args"], options["jvm_args"],
             (string)options["game_dir"], props.Get("authlib_api"), preview: true);
+        display.CheckActive();
         workflow.CheckActive();
         accountPlan.CheckActive();
         javaPlan?.CheckActive();

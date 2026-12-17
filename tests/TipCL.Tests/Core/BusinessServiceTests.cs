@@ -131,7 +131,7 @@ public sealed class BusinessServiceTests
         Assert.Equal(1, BusinessServices.TransferPlanner.WorkerCount(8, 5));
 
         // Exercise the game lifetime lease without starting Java or bypassing checks.
-        using var staged = host.Register("service.launch", "test.launch", new LaunchPresentation());
+        using var staged = host.Register("service.launch", "test.launch", LaunchPresentation.Standard);
         bool launchWasBusy = false;
         var noVersion = new EmptyVersion(() =>
         {
@@ -206,7 +206,8 @@ public sealed class BusinessServiceTests
             bundle.Dispose();
             bundle.Dispose();
             Assert.Empty(host.Describe());
-            Assert.Equal(fallback, Playtime.FormatDuration(3661L));
+            Assert.Contains("service.playtime", host.Pending);
+            Assert.Equal("3661 秒", Playtime.FormatDuration(3661L));
             using var again = new DefaultServiceBundle(host);
             Assert.Equal("01:01:01", Playtime.FormatDuration(3661L));
             Assert.Equal(bytes, File.ReadAllBytes(legacy));
