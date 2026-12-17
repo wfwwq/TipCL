@@ -103,7 +103,6 @@ for RID in "${RIDS[@]}"; do
     rm -rf "$APP"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp -R "$OUT/." "$APP/Contents/MacOS/"
-    python3 -I tools/package-runtime.py "$APP/Contents/MacOS/TipCL.App"
     write_plist "$APP/Contents/Info.plist"
     if make_icns "$APP/Contents/Resources/tipcl.icns"; then
         echo "图标: tipcl.icns"
@@ -111,6 +110,7 @@ for RID in "${RIDS[@]}"; do
         echo "图标: 跳过（缺 sips/iconutil 或源 PNG）"
     fi
     chmod +x "$APP/Contents/MacOS/TipCL.App"
+    python3 -I tools/package-runtime.py "$APP" --layout macos-app
 
     # 先 ad-hoc 签名,把包内所有 Mach-O 都覆盖到;有 Developer ID 就换成真签名
     SIGN_ID="${MACOS_SIGN_IDENTITY:--}"
@@ -120,6 +120,7 @@ for RID in "${RIDS[@]}"; do
     echo "签名: $SIGN_ID"
 
     (cd "$DIST" && rm -f "TipCL-$RID.zip" && ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "TipCL-$RID.zip")
+    python3 -I tools/package-runtime.py "$APP" --layout macos-app --verify-zip "$DIST/TipCL-$RID.zip"
     echo "zip: $DIST/TipCL-$RID.zip ($(du -h "$DIST/TipCL-$RID.zip" | cut -f1))"
 
     if command -v hdiutil >/dev/null 2>&1; then

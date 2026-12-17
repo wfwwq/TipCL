@@ -4,6 +4,7 @@
 # 用法:
 #   ./tools/package.sh                       # 发布 + dist/TipCL-linux-x64 单文件 + AppImage 结构组装
 #   ./tools/package.sh --no-appimage         # 只出单文件产物，不组装 AppImage
+#   ./tools/package.sh --appimage-only --appdir-only  # 从现有发布目录只组装并校验 AppDir，不启动 linuxdeploy
 #   ./tools/package.sh --appimage-only       # 跳过 dotnet publish，只用已有的
 #                                            # dist/TipCL-linux-x64/{TipCL.App,official-runtime/} 组装 AppImage
 #                                            # （发布在 Windows/CI 做、组装在 Linux 上做时用这条，
@@ -59,15 +60,22 @@ cd "$ROOT"
 
 NO_APPIMAGE=0
 APPIMAGE_ONLY=0
+APPDIR_ONLY=0
 MAKE_DEB=0
 for arg in "$@"; do
     case "$arg" in
         --no-appimage) NO_APPIMAGE=1 ;;
         --appimage-only) APPIMAGE_ONLY=1 ;;
+        --appdir-only) APPDIR_ONLY=1 ;;
         --deb) MAKE_DEB=1 ;;
-        *) echo "未知参数: $arg (支持: --no-appimage / --appimage-only / --deb)" >&2; exit 1 ;;
+        *) echo "未知参数: $arg (支持: --no-appimage / --appimage-only / --appdir-only / --deb)" >&2; exit 1 ;;
     esac
 done
+
+if [[ $APPDIR_ONLY -eq 1 && $NO_APPIMAGE -eq 1 ]]; then
+    echo "--appdir-only 不能与 --no-appimage 同时使用" >&2
+    exit 1
+fi
 
 PUBLISH_ARGS=(--self-contained true
     -p:PublishSingleFile=true
@@ -125,6 +133,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${0}")")" && pwd)"
 exec "$HERE/usr/bin/TipCL" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
+python3 -I tools/package-runtime.py "$APPDIR" --layout linux-appdir
 
 echo "AppDir 就绪: $APPDIR"
 echo "提示: AppImage 不打包 WebKitGTK;扩展网页内嵌要求宿主机有"
@@ -146,7 +155,9 @@ case "$LD_BIN" in
     */*) LD_BIN="$(readlink -f "$LD_BIN")" ;;
 esac
 
-if [[ -n "$LD_BIN" ]]; then
+if [[ $APPDIR_ONLY -eq 1 ]]; then
+    echo "仅组装 AppDir，按请求跳过 linuxdeploy。"
+elif [[ -n "$LD_BIN" ]]; then
     # 前置条件 1:file 包（appimagetool 靠它做 MIME 识别；缺了只有最后一步挂）
     if ! command -v file >/dev/null 2>&1; then
         echo "警告: 未检测到 file 命令，appimagetool 会在最后一步失败 —— 先 sudo apt-get install -y file" >&2
@@ -194,8 +205,10 @@ fi
 
 echo ""
 echo "打包完成。运行: chmod +x dist/TipCL-linux-x64/TipCL.App && ./dist/TipCL-linux-x64/TipCL.App"
-echo "AppImage 运行: chmod +x dist/TipCL-linux-x64.AppImage && ./dist/TipCL-linux-x64.AppImage"
-echo "  （没有 /dev/fuse 的环境: 前缀 APPIMAGE_EXTRACT_AND_RUN=1 即可）"
+if [[ $APPDIR_ONLY -eq 0 && -n "$LD_BIN" ]]; then
+    echo "AppImage 运行: chmod +x dist/TipCL-linux-x64.AppImage && ./dist/TipCL-linux-x64.AppImage"
+    echo "  （没有 /dev/fuse 的环境: 前缀 APPIMAGE_EXTRACT_AND_RUN=1 即可）"
+fi
 
 if [[ $MAKE_DEB -eq 1 ]]; then
     echo ""

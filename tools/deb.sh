@@ -115,6 +115,7 @@ exit 0
 EOF
 chmod 0755 "$PKG/DEBIAN/postinst"
 
+python3 -I tools/package-runtime.py "$PKG" --layout linux-deb
 dpkg-deb --root-owner-group --build "$PKG" "$DEB" >/dev/null
 rm -rf "$PKG"
 

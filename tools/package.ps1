@@ -43,16 +43,13 @@ function Invoke-Publish([string]$Rid, [string]$OutDir) {
     # 保留可独立移除的官方规则；pdb 调试符号不随包分发
     $name = if ($Rid -like "win-*") { "TipCL.App.exe" } else { "TipCL.App" }
     $bin = Get-Item -LiteralPath (Join-Path $OutDir $name)
-    python -I tools/package-runtime.py --single-file $bin.FullName
-    if ($LASTEXITCODE -ne 0) { throw "官方规则校验失败" }
     Get-ChildItem -LiteralPath $OutDir -File -Filter "*.pdb" | Remove-Item -Force
     Write-Host ("产物: {0} ({1:N1} MB)" -f $bin.FullName, ($bin.Length / 1MB))
 }
 
 function Compress-Product([string]$Binary, [string]$Zip) {
-    if (Test-Path $Zip) { Remove-Item $Zip -Force }
-    $runtime = Join-Path (Split-Path -Parent $Binary) "official-runtime"
-    Compress-Archive -LiteralPath @($Binary, $runtime) -DestinationPath $Zip
+    python -I tools/package-runtime.py --single-file $Binary --zip $Zip
+    if ($LASTEXITCODE -ne 0) { throw "便携压缩包校验失败" }
     Write-Host ("压缩包: {0} ({1:N1} MB)" -f $Zip, ((Get-Item $Zip).Length / 1MB))
 }
 
