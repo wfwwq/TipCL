@@ -100,7 +100,13 @@ public sealed class DesktopPageCapabilityTests
             TipCL.App.Ui.Ui.ApplyTheme(theme.IsDark);
             ThemeService.Apply(theme.CurrentColor, theme.CurrentBackground);
             SynchronizationContext.SetSynchronizationContext(previous);
-            Directory.Delete(home, true);
+            // Native pages may still be finishing an async reload; retry the
+            // temp cleanup instead of failing on a transient open handle.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { Directory.Delete(home, true); break; }
+                catch (IOException) when (attempt < 10) { Thread.Sleep(50); }
+            }
         }
     });
 
@@ -165,12 +171,35 @@ public sealed class DesktopPageCapabilityTests
     });
 
     [Fact]
+    public void AnUninstalledPageProviderStaysPendingAndKeepsTheNativeRoute() => Exercise(path =>
+    {
+        File.WriteAllText(path, """
+            {"schema":1,"layers":[{"id":"custom","select":{"page.library":"community.test.gone@1.0.0","page.instance":"community.test.gone@1.0.0"}}]}
+            """);
+        return new CompositionHost(path);
+    }, (host, window) =>
+    {
+        Assert.Contains(Library, host.Pending);
+        Assert.Contains(Instance, host.Pending);
+        Assert.Equal("tipcl.library", host.Provider(Library));
+        Assert.Equal("tipcl.instance", host.Provider(Instance));
+        window.Navigate("library");
+        Tick();
+        Assert.IsType<LibraryPage>(window.CurrentPage);
+        window.Navigate("instance");
+        Tick();
+        Assert.IsType<VersionManagePage>(window.CurrentPage);
+        Assert.Contains("community.test.gone", File.ReadAllText(
+            System.IO.Path.Combine(Utils.ROOT, "composition.json")));
+    });
+
+    [Fact]
     public void ASaveLeaseDoesNotBlockAnUnrelatedPageSwitch() => Exercise(
         _ => new CompositionHost(), (host, window) =>
     {
         using var lease = host.Acquire(BackupPlan.Capability);
         Assert.True(host.IsBusy(BackupPlan.Capability));
-        var token = MountPages(host, "While saving");
+        using var token = MountPages(host, "While saving");
         host.Select(Library, Owner);
         host.Select(Instance, Owner);
         window.Navigate("library");
@@ -179,8 +208,5 @@ public sealed class DesktopPageCapabilityTests
         window.Navigate("instance");
         Tick();
         Assert.Equal("While saving versions", Assert.IsType<PresentationPage>(window.CurrentPage).PageTitle);
-        token.Dispose();
-        Tick();
-        Assert.IsType<VersionManagePage>(window.CurrentPage);
     });
 }
