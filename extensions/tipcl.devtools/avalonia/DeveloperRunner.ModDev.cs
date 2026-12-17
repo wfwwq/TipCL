@@ -40,7 +40,7 @@ internal sealed partial class DeveloperRunner
             {
                 // 先读参数(探针值在这里就会抛,保证任何改盘动作之前)
                 _ = Py.S(args.Get("mc_version"));
-                return await Task.Run(() => ModDevOps.CreateTestInstance(args), ct).ConfigureAwait(false);
+                return await Task.Run(() => ModDevOps.CreateTestInstance(args, ct), ct).ConfigureAwait(false);
             }
             case "install_local_mod":
             {

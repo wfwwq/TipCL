@@ -1,7 +1,7 @@
 // AI2-moddev-mcp:模组开发测试环境的注入点与后台任务表。 // i18n:ignore-file(这里的中文是工具结果 / 任务步骤文字,回给模型与外部 agent)
 //
 // 注入点放在这个独立静态类里(不放页面类):测试在任意线程设置它们都不会触发 App 层页面的静态初始化。
-//   · GameInstaller:create_test_instance 装 MC 本体(默认走 Core 的 GameInstall.InstallGame;测试注入假的,不联网);
+//   · GameInstaller:create_test_instance 装 MC 本体(默认走 Core 的加载器选择与安装;测试注入假的,不联网);
 //   · DependencySources(AI3-moddev):依赖模组的来源链,默认 [Modrinth, CurseForge] —— 先查 Modrinth,找不到(或出错)
 //     回落 CurseForge(复用 Mods.SearchCurseforge + Mods.InstallCurseforgeMod,与下载页同一套函数),两边都没有就如实报错;
 //     测试注入假源,不联网。DependencyInstaller 是更早的整体替换口(设了就不走来源链),保留给老测试;
@@ -145,12 +145,8 @@ public static class ModDevHost
     public static IReadOnlyList<IDependencySource> DefaultDependencySources()
         => new IDependencySource[] { new ModrinthDependencySource(), new CurseForgeDependencySource() };
 
-    internal static string InstallGame(Instance inst, string mc, string loader, string loaderVersion, Action<string> log, CancellationToken ct)
+    internal static string InstallGame(Instance inst, string mc, LoaderMeta.Selection? choice, Action<string> log, CancellationToken ct)
     {
-        if (GameInstaller != null)
-        {
-            return GameInstaller(inst, mc, loader, loaderVersion, log, ct);
-        }
         string lastMsg = "";
         var dm = new DownloadManager(8L, (msg, cur, total) =>
         {
@@ -162,15 +158,7 @@ public static class ModDevHost
             }
         }, () => ct.IsCancellationRequested, null, ct);
         var installer = new Installer(inst, dm, dm.on_progress, () => ct.IsCancellationRequested);
-        string label = loader switch
-        {
-            "fabric" => "fabric",
-            "quilt" => "quilt",
-            "forge" => "forge",
-            "neoforge" => "neoforge",
-            _ => "无",
-        };
-        return GameInstall.InstallGame(installer, mc, label, loaderVersion.Length > 0 ? loaderVersion : null);
+        return choice.HasValue ? choice.Value.Install(installer) : GameInstall.InstallGame(installer, mc);
     }
 
     /// <summary>

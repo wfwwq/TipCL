@@ -33,7 +33,7 @@ public class Instance
 			EnsureStandardDirs();
 			if (!LocalFs.IsFile(Meta_Path))
 			{
-				Utils.WriteJson(Meta_Path, NewMeta(meta));
+				Utils.WriteJson(Meta_Path, NewMeta(name, meta));
 			}
 			return;
 		}
@@ -41,13 +41,32 @@ public class Instance
 		{
 			throw new InstanceError(Py.Fmt("实例 {0} 已存在。", name));
 		}
+		Initialize(path, name, meta);
+	}
+
+	private static void Initialize(string path, string name, PyDict meta)
+	{
 		Utils.EnsureDir(path);
-		string[] sTANDARD_DIRS = Instances._STANDARD_DIRS;
-		foreach (string text in sTANDARD_DIRS)
+		foreach (string subdir in Instances._STANDARD_DIRS)
+			Utils.EnsureDir(PPath.Join(path, subdir));
+		Utils.WriteJson(PPath.Join(path, ".instance.json"), NewMeta(name, meta));
+	}
+
+	internal static Instance CreateNamed(string name, PyDict meta = null)
+	{
+		if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name == Instances.RootName())
+			throw new InstanceError(I18nCore.Tr("请指定新的子实例名称。"));
+		string dest = Instances.GetInstancePath(name);
+		if (LocalFs.Exists(dest)) throw new InstanceError(Py.Fmt("实例 {0} 已存在。", name));
+		string staging = Path.Combine(Path.GetDirectoryName(dest), ".create-" + Guid.NewGuid().ToString("N"));
+		string content = Path.Combine(staging, "content");
+		try
 		{
-			Utils.EnsureDir(PPath.Join(path, text));
+			Initialize(content, name, meta);
+			Directory.Move(content, dest);
+			return new Instance(name);
 		}
-		Utils.WriteJson(Meta_Path, NewMeta(meta));
+		finally { Utils.RemoveTree(staging); }
 	}
 
 	public void Delete()
@@ -109,7 +128,7 @@ public class Instance
 		SetMeta("name", new_name);
 	}
 
-	private PyDict NewMeta(PyDict meta)
+	private static PyDict NewMeta(string name, PyDict meta)
 	{
 		PyDict pyDict = PyDict.Of("name", name, "mc_version", null, "modpack", null, "java", "自动选择");
 		if (meta != null)

@@ -572,8 +572,11 @@ public sealed class InstallPage : UserControl
 			BridgeClient api = AppServices.Client;
 			if (!_instances.Contains(name))
 			{
-				await api.CallAsync("create_instance", new { name });
+				var created = await api.CallAsync<string>("create_instance", new { name, unique = true });
+				if (string.IsNullOrWhiteSpace(created)) throw new InvalidDataException(I18n.L("未能确认新实例名称。"));
+				name = created;
 			}
+			var followUp = installApi ? Core.Launcher.GameInstall.InstallTarget(name) : null;
 			string tid = await api.StartTaskAsync("install_game", new
 			{
 				version = _ver,
@@ -582,9 +585,11 @@ public sealed class InstallPage : UserControl
 				instance = name,
 				extra = extra
 			});
-			if (installApi)
+			if (followUp != null)
 			{
 				string mc = _ver;
+				string family = loader.ToLowerInvariant();
+				string installedId = Core.Launcher.Installer.KnotProfileId(family, loaderVersion, mc);
 				Action<TaskRow> h = null;
 				h = delegate(TaskRow r)
 				{
@@ -597,21 +602,29 @@ public sealed class InstallPage : UserControl
 					{
 						Dispatcher.BeginInvoke((Action)delegate
 						{
-							PageBase.Run(() => api.StartTaskAsync("install_mod", new
+							PageBase.Run(() =>
 							{
-								name = "Fabric API",
-								instance = name,
-								extra = new
+								var target = Core.Launcher.GameInstall.RecheckTarget(followUp, installedId);
+								return api.StartTaskAsync("install_mod", new
 								{
-									source = "Modrinth",
-									slug = "fabric-api",
-									mc_version = mc
-								}
-							}), I18n.L("Fabric API 安装失败"));
+									name = "Fabric API",
+									instance = target.name,
+									extra = new
+									{
+										source = "Modrinth",
+										slug = "fabric-api",
+										mc_version = mc,
+										loader = family,
+										version = installedId
+									}
+								});
+							}, I18n.L("Fabric API 安装失败"));
 						});
 					}
 				};
 				TaskStore.Updated += h;
+				// The UI dispatcher may have handled completion before StartTaskAsync resumed.
+				if (TaskStore.Get(tid) is { Finished: true } finished) h(finished);
 			}
 			AppServices.Window?.FlyToTasks(_go, _ver);
 			AppServices.Window?.Toast(I18n.L("已加入队列"), _sum.Text, ToastKind.Success);

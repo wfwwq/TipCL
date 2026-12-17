@@ -517,6 +517,13 @@ public sealed partial class ToolRunner
                 return await _api.CallAsync<List<object?>>("get_java_list", new { scan_system = false }, ct).ConfigureAwait(false) ?? new List<object?>();
 
             case "search_versions":
+                if (args.ContainsKey("loader"))
+                {
+                    var (mc, family) = LoaderMeta.AiQuery(args);
+                    var rows = await _api.CallAsync<List<object?>>("list_loader_versions",
+                        new { mc_version = mc, loader = family, include_recommendation = true }, ct).ConfigureAwait(false);
+                    return LoaderMeta.AiChoices(mc, family, rows);
+                }
                 return await _api.CallAsync<List<object?>>("get_version_list",
                     new { query = Py.S(args.Get("query")), kind = Py.Or(args.Get("kind"), "release") }, ct).ConfigureAwait(false) ?? new List<object?>();
 

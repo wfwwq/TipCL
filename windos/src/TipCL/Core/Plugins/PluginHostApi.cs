@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using I18nCore = TipCL.Core.Launcher.I18nCore;
 
 namespace TipCL.Core.Plugins;
 
@@ -86,7 +87,7 @@ public sealed class PluginHostApi
 			return null;
 		case "launcher.call":
 			Need(plugin, PluginPermissions.Launcher);
-			return LauncherCall(Py.S(prm.Get("method")), prm.Get("args") as List<object>, prm.Get("kwargs") as PyDict);
+			return LauncherCall(p, Py.S(prm.Get("method")), prm.Get("args") as List<object>, prm.Get("kwargs") as PyDict);
 		case "events.subscribe":
 			_mgr.Subscribe(plugin, Topics(prm));
 			return null;
@@ -456,6 +457,27 @@ public sealed class PluginHostApi
 	/// 不允许调用 plugins_* 等管理方法。
 	/// </summary>
 	public object LauncherCall(string method, List<object> args, PyDict kwargs)
+        => LauncherCall(null, method, args, kwargs);
+
+    // Validate the caller before inspecting a proposed write. A worker can use the
+    // returned predicate to check the same identity and grant again before publishing.
+    private Func<bool> ConfirmLauncherWrite(PluginInstance caller, string method, Func<string> describe)
+    {
+        if (caller == null) throw new PluginRpcException("permission_denied", "写操作需要已启用的扩展。");
+        string version = caller.Manifest.Version;
+        bool Authorized() => _mgr.Get(caller.Id) == caller && caller.State == "running"
+            && caller.Manifest.Version == version && _mgr.State.Get(caller.Id)?.Enabled == true
+            && _mgr.HasPermission(caller.Id, PluginPermissions.Launcher);
+        if (!Authorized()) throw PluginRpcException.Denied(caller.Id, "stopped");
+        var prompt = PyDict.Of("title", I18nCore.Tr("写操作确认"),
+            "text", caller.Id + " · " + method + "\n" + describe());
+        if (_mgr.UiRequest(caller.Id, "confirm", prompt, wait: true, false) is not true)
+            throw PluginRpcException.Denied(caller.Id, "user_confirmation");
+        if (!Authorized()) throw PluginRpcException.Denied(caller.Id, "stopped");
+        return Authorized;
+    }
+
+    private object LauncherCall(PluginInstance caller, string method, List<object> args, PyDict kwargs)
 	{
 		if (string.IsNullOrEmpty(method))
 		{
@@ -465,7 +487,27 @@ public sealed class PluginHostApi
 		{
 			throw new PluginRpcException("permission_denied", "扩展不能调用 " + method);
 		}
-		BackendApi b = _mgr.Backend ?? throw new PluginRpcException("unavailable", "启动器内核未就绪");
+        BackendApi b = _mgr.Backend ?? throw new PluginRpcException("unavailable", "启动器内核未就绪");
+        if (method is "install_game" or "install_modpack")
+        {
+            PluginGameInstall game = null;
+            PluginPackInstall pack = null;
+            var authorized = ConfirmLauncherWrite(caller, method, () =>
+            {
+                var input = MergeArgs(method, args ?? new List<object>(), kwargs ?? new PyDict());
+                if (method == "install_game")
+                {
+                    game = new PluginGameInstall(caller.Manifest, input);
+                    return PyJson.Dumps(game.Args);
+                }
+                pack = new PluginPackInstall(_mgr.Dirs, caller.Id, input);
+                return pack.Prompt;
+            });
+            if (pack != null) return pack.Start(b, authorized);
+            game.Check(caller.Manifest);
+            args = null;
+            kwargs = game.Args;
+        }
 		if (_dispatcher == null)
 		{
 			_dispatcher = new RpcDispatcher(b);

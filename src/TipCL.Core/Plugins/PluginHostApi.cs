@@ -531,7 +531,7 @@ public sealed class PluginHostApi
 
 	private object LauncherCall(string plugin, PyDict prm)
 	{
-		RequirePlugin(plugin, PluginPermissions.Launcher);
+		PluginManifest caller = RequirePlugin(plugin, PluginPermissions.Launcher);
 		string method = Py.Strip(Py.S(prm.Get("method")));
 		if (method.Length == 0)
 		{
@@ -548,6 +548,8 @@ public sealed class PluginHostApi
 		}
 		PyDict args = MergeArgs(method, prm);
 		PluginLauncherCatalog.Validate(method, args);
+        PluginGameInstall install = method == "install_game" ? new PluginGameInstall(caller, args) : null;
+        if (install != null) args = install.Args;
         if (method is "cancel_task" or "wait_task")
         {
             lock (_ownedTasks)
@@ -557,6 +559,11 @@ public sealed class PluginHostApi
         if (PluginLauncherCatalog.Writes(method) && Ui?.Confirm(plugin,
             PyDict.Of("title", I18nCore.Tr("写操作确认"), "text", plugin + " · " + method + "\n" + PyJson.Dumps(args))) != true)
             throw PluginRpcException.Denied(plugin, "user_confirmation");
+        if (install != null)
+        {
+            if (!_host.IsRunning(plugin)) throw PluginRpcException.Denied(plugin, "stopped");
+            install.Check(RequirePlugin(plugin, PluginPermissions.Launcher));
+        }
         object result = backend.Call(method, args);
         if (PluginLauncherCatalog.IsTaskSource(method) && result is string taskId && taskId.Length > 0)
         {

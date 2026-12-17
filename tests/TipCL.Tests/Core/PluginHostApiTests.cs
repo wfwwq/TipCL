@@ -191,7 +191,13 @@ public class PluginHostApiTests
 		public Action<string, string> OnOpenPage;
 
 		public void Toast(string plugin, string text, string kind) => Toasts.Add((plugin, text, kind));
-		public bool Confirm(string plugin, PyDict payload) { Confirms.Add((plugin, payload)); return ConfirmAnswer; }
+		public Action OnConfirm;
+        public bool Confirm(string plugin, PyDict payload)
+        {
+            Confirms.Add((plugin, payload));
+            OnConfirm?.Invoke();
+            return ConfirmAnswer;
+        }
 		public string Prompt(string plugin, PyDict payload) { Prompts.Add((plugin, payload)); return PromptAnswer; }
 		public void OpenExternal(string plugin, string url) => Opened.Add((plugin, url));
 		public void OpenPage(string plugin, string page) { Pages.Add((plugin, page)); OnOpenPage?.Invoke(plugin, page); }
@@ -322,6 +328,43 @@ public class PluginHostApiTests
         rig.Api.Handle(rig.Plugin, "launcher.call", PyDict.Of("method", "cancel_task", "args", Py.L("own-task")));
         Assert.Equal(2, rig.Launcher.Calls.Count);
         Assert.Equal(3, rig.Ui.Confirms.Count);
+    }
+
+    [Fact]
+    public void LoaderInstallRequiresAnExplicitTargetAndFreezesConfirmedArguments()
+    {
+        using var rig = new Rig(PluginPermissions.Launcher);
+        var config = TipCL.Core.Launcher.Config.CONFIG;
+        var previous = config.data.Copy();
+        try
+        {
+            config.Set("instances_dir", rig.Env.Home);
+            string target = TipCL.Core.Launcher.Instances.RootName();
+            var args = PyDict.Of("version", "1.20.1", "instance", target, "loader", "Fabric");
+            object Install() => rig.Api.Handle(rig.Plugin, "launcher.call",
+                PyDict.Of("method", "install_game", "kwargs", args));
+            Assert.Throws<PluginRpcException>(() => Install());
+            args["loader_version"] = "0.15.11";
+            args["instance"] = "missing";
+            Assert.Throws<PluginRpcException>(() => Install());
+            Assert.Empty(rig.Ui.Confirms);
+            args["instance"] = target;
+            rig.Ui.ConfirmAnswer = false;
+            Assert.Throws<PluginRpcException>(() => Install());
+            rig.Ui.ConfirmAnswer = true;
+            rig.Ui.OnConfirm = () => rig.Host.Running = false;
+            Assert.Throws<PluginRpcException>(() => Install());
+            Assert.Empty(rig.Launcher.Calls);
+            rig.Host.Running = true;
+            rig.Ui.OnConfirm = () => args["loader_version"] = "0.17.0";
+            Install();
+            Assert.Contains("0.15.11", Py.S(rig.Ui.Confirms[^1].Payload["text"]));
+            var dispatched = Assert.Single(rig.Launcher.Calls).Args;
+            Assert.Equal(target, dispatched["instance"]);
+            Assert.Equal("fabric", dispatched["loader"]);
+            Assert.Equal("0.15.11", dispatched["loader_version"]);
+        }
+        finally { config.Update(previous); }
     }
 
 	[Fact]

@@ -1308,21 +1308,21 @@ public partial class BackendApi
 	public object install_modpack(object name, [Def("Modrinth")] object source = null, object extra = null)
 	{
 		string title = "安装整合包 " + new PPath(Py.Str(name)).Name;
-		PyDict ex = Py.DictOr(Py.Or(extra, new PyDict()));
-		return StartTask(title, (TaskContext ctx) => _install_modpack_impl(ctx, name, source, ex));
+		var ex = new PyDict(Py.DictOr(Py.Or(extra, new PyDict())));
+		var target = Modpack.CaptureTarget(Py.Or(ex["instance"], Instances.EffectiveDefault()), ex["client_member"]);
+		return StartTask(title, (TaskContext ctx) => _install_modpack_impl(ctx, name, source, ex, GameInstall.RecheckTarget(target)));
 	}
 
-	private object _install_modpack_impl(TaskContext ctx, object name, object source, PyDict extra)
+	private object _install_modpack_impl(TaskContext ctx, object name, object source, PyDict extra, Instance instance)
 	{
 		string? member = extra["client_member"] as string;
-		Instance instance = string.IsNullOrEmpty(member) ? _instance(extra["instance"]) : new Instance();
 		DownloadManager downloadManager = _dm(ctx);
 		object o = Py.Or(extra["path"], name);
 		Action<string, long, long> on_progress = downloadManager.on_progress;
 		string text = Py.Lower(Py.S(source));
 		if (string.IsNullOrEmpty(member)) ctx.Log(I18nCore.Tr("整合包安装引擎：按声明的 Forge/Fabric 版本直装（不依赖残缺的 Maven 列表）"));
 		PyDict pyDict;
-		if (text.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(o)))
+		if (!string.IsNullOrEmpty(member) || text.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(o)))
 		{
 			string text2 = PPath.Norm(Py.Str(o));
 			ctx.Log("从本地文件安装: " + text2);
@@ -1671,7 +1671,7 @@ public partial class BackendApi
 			{
 				object o2 = Py.Or(pyDict2["slug"], name);
 				ctx.Log("从 Modrinth 安装模组 " + Py.Str(o2));
-				Mods.InstallModFromSource(downloadManager, Py.Str(o2), instance2, mc_version, null, on_progress, version_id, modsDir);
+				Mods.InstallModFromSource(downloadManager, Py.Str(o2), instance2, mc_version, pyDict["loader"] as string, on_progress, version_id, modsDir);
 			}
 		}
 		if (list.Count > 0)
@@ -1713,7 +1713,7 @@ public partial class BackendApi
 		return Py.Fmt(I18nCore.Tr("已安装世界 {0}"), (text.Length > 0) ? text : Py.Str(name));
 	}
 
-	private PyDict _install_modpack_online(TaskContext ctx, DownloadManager dm, Instance inst, object name, object source, PyDict extra, string srcL)
+	internal PyDict _install_modpack_online(TaskContext ctx, DownloadManager dm, Instance inst, object name, object source, PyDict extra, string srcL)
 	{
 		Action<string, long, long> on_progress = dm.on_progress;
 		if (srcL.StartsWith("curse", StringComparison.Ordinal))
@@ -2297,11 +2297,11 @@ public partial class BackendApi
 		return I18nCore.TrAny(key, Py.Truthy(lang) ? lang : null);
 	}
 
-	public object create_instance(object name)
+	public object create_instance(object name, [Def(false)] object unique = null)
 	{
-		new Instance(name).Create();
+		var created = unique is true ? Instances.CreateUniqueInstance(name) : Instance.CreateNamed(Py.S(name));
 		Emit("ui_changed", new PyDict());
-		return null;
+		return unique is true ? created.name : null;
 	}
 
 	public object delete_instance(object name)
@@ -2672,7 +2672,7 @@ public partial class BackendApi
 
 	public object install_game(object version, [Def("无")] object loader = null, [Def("")] object loader_version = null, [Def("")] object instance = null, object extra = null)
 	{
-		object inst = Py.Or(instance, Instances.EffectiveDefault());
+		var inst = GameInstall.InstallTarget(Py.Or(instance, Instances.EffectiveDefault()));
 		object ex = (Py.Truthy(extra) ? extra : new PyDict());
 		PyDict pyDict = Py.DictOr(ex);
 		List<string> list = new List<string> { Py.Str(version) };
@@ -2692,11 +2692,12 @@ public partial class BackendApi
 		return StartTask(title, (TaskContext ctx) => _install_game_impl(ctx, version, loader, loader_version, inst, ex));
 	}
 
-	private object _install_game_impl(TaskContext ctx, object version, object loader, object loader_version, object instance, object extra0)
+	private object _install_game_impl(TaskContext ctx, object version, object loader, object loader_version, Instance target, object extra0)
 	{
 		PyDict pyDict = Py.DictCtor(Py.Or(extra0, new PyDict()));
 		pyDict.SetDefault("skip_assets", Py.Truthy(Config.CONFIG.Get("skip_assets")));
-		Instance instance2 = _instance(instance);
+		var instance2 = GameInstall.RecheckTarget(target);
+		instance2.EnsureStandardDirs();
 		DownloadManager downloadManager = _dm(ctx);
 		Installer installer = new Installer(instance2, downloadManager, downloadManager.on_progress, downloadManager.cancel);
 		ctx.Log("安装到实例 " + instance2.name);

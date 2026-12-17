@@ -393,11 +393,11 @@ public sealed class InProcessApi : IApi
             // —— 下载/安装（长任务，页面应经 StartTask 路径使用同名方法）——
             case "install_game":
             {
-                var installer = new Installer(Inst(), Dm(), (msg, cur, total) =>
+                var installer = new Installer(GameInstall.InstallTarget(args.Get("instance")), Dm(), (msg, cur, total) =>
                     RaiseEvent(new ApiEvent { Event = "progress", Message = msg, Current = cur, Total = total }),
                     () => ct.IsCancellationRequested);
-                GameInstall.InstallGame(installer, args.Get("version"), args.Get("loader"), args.Get("loader_version"), args.Get("extra"));
-                return PyDict.Of("ok", true);
+                string installedId = GameInstall.InstallGame(installer, args.Get("version"), args.Get("loader"), args.Get("loader_version"), args.Get("extra"));
+                return PyDict.Of("ok", true, "version_id", installedId);
             }
             case "install_mod_direct":
             {
@@ -1095,15 +1095,18 @@ public sealed class InProcessApi : IApi
                 }).Id;
             }
             case "install_modpack":
+            {
+                var extra = CatalogExtra(args);
+                extra.SetDefault("name", args.Get("name"));
+                extra.SetDefault("instance", args.Get("instance"));
+                extra.SetDefault("source", Py.Or(args.Get("source"), "Modrinth"));
+                var target = Modpack.CaptureTarget(extra.Get("instance"), extra.Get("client_member"));
                 return StartDetached(CatalogTitle(I18nCore.Tr("安装整合包"), args.Get("name")), (prog, ct) =>
                 {
-                    var extra = CatalogExtra(args);
-                    extra.SetDefault("name", args.Get("name"));
-                    extra.SetDefault("instance", args.Get("instance"));
-                    extra.SetDefault("source", Py.Or(args.Get("source"), "Modrinth"));
-                    InstallModpackSync(prog, extra, ct);
+                    InstallModpackSync(prog, extra, GameInstall.RecheckTarget(target), ct);
                     return Task.CompletedTask;
                 }).Id;
+            }
 
             // —— 已装内容(按实例 / 版本定位到 mods、shaderpacks、resourcepacks、datapacks、saves)——
             case "get_installed_mods":
@@ -1714,9 +1717,8 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_modpack 的实现(照 Windows BackendApi._install_modpack_impl)。</summary>
-    private static void InstallModpackSync(TaskProgress prog, PyDict extra, CancellationToken ct)
+    private static void InstallModpackSync(TaskProgress prog, PyDict extra, Instance inst, CancellationToken ct)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
         var dm = CatalogDm(prog, ct);
         object name = extra.Get("name");
         object source = Py.Or(extra.Get("source"), "Modrinth");
@@ -1725,7 +1727,7 @@ public sealed class InProcessApi : IApi
         string? member = extra.Get("client_member") as string;
         if (string.IsNullOrEmpty(member)) prog.Log("整合包安装引擎:按声明的 Forge/Fabric 版本直装(不依赖残缺的 Maven 列表)");
         PyDict? res = null;
-        if (src.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(target)))
+        if (!string.IsNullOrEmpty(member) || src.StartsWith("本地", StringComparison.Ordinal) || LocalFs.IsFile(Py.Str(target)))
         {
             string path = PPath.Norm(Py.Str(target));
             prog.Log("从本地文件安装: " + path);

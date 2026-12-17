@@ -217,8 +217,8 @@ public static class Instances
 
 	public static Instance CreateUniqueInstance(object raw, string fallback = "游戏", PyDict meta = null)
 	{
-		Instance instance = new Instance(UniqueInstanceName(raw, fallback));
-		instance.Create(meta);
-		return instance;
+		// ResolveName is for existing instances: on a single-root profile an unknown
+		// name resolves to the game root. Initialize the child before looking it up.
+		return Instance.CreateCopy(UniqueInstanceName(raw, fallback), meta, static _ => { });
 	}
 }

@@ -80,6 +80,7 @@ internal sealed class NfFakeApi : ToolRunner.IBackend
 {
     public readonly List<(string Method, object? Args)> Calls = new();
     public List<object> Shaders = new();
+    public object? InstallResult = PyDict.Of("ok", true);
 
     public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)
     {
@@ -87,7 +88,7 @@ internal sealed class NfFakeApi : ToolRunner.IBackend
         object? result = method switch
         {
             "search_shaders" or "search_resourcepacks" => Shaders,
-            "install_game" => PyDict.Of("ok", true),
+            "install_game" => InstallResult,
             _ => new List<object>(),
         };
         if (result is T typed) return Task.FromResult<T?>(typed);
@@ -795,6 +796,84 @@ public class InstanceUpgradeTests
         Assert.Equal(2, Py.ListOr(r.Get("mods_skipped")).Count);
     }
 
+    [Theory]
+    [InlineData("throw")]
+    [InlineData("reported")]
+    [InlineData("pending")]
+    [InlineData("unconfirmed")]
+    public void Apply_UnconfirmedLoaderInstallDoesNotMutateMods(string outcome)
+    {
+        using var t = Pack();
+        var src = new FakeSource();
+        var args = PyDict.Of("instance", t.Name, "target_version", "1.21.1", "in_place", true);
+        var original = Directory.GetFiles(t.PathOf("mods")).ToDictionary(path => path, File.ReadAllBytes);
+        var result = InstanceUpgrade.Apply(t.Inst, args, (_, _, _) => outcome switch
+        {
+            "throw" => throw new InstallError("locked build unavailable"),
+            "reported" => PyDict.Of("ok", false, "error", "locked build unavailable"),
+            "pending" => PyDict.Of("ok", true, "task_id", "pending"),
+            _ => null
+        }, source: src);
+        Assert.False(Py.Truthy(result.Get("ok")));
+        Assert.Empty(src.Downloads);
+        Assert.Equal(original.Count, Directory.GetFiles(t.PathOf("mods")).Length);
+        foreach (var file in original) Assert.Equal(file.Value, File.ReadAllBytes(file.Key));
+    }
+
+    [Fact]
+    public async Task ApplyTool_NoInstallReceiptFailsWithoutChangingAnyMod()
+    {
+        using var dirs = new AiServiceDirs();
+        using var t = Pack();
+        var original = Directory.GetFiles(t.PathOf("mods")).ToDictionary(path => path, File.ReadAllBytes);
+        var source = new FakeSource();
+        InstanceUpgrade.SourceFactory = () => source;
+        try
+        {
+            var runner = new ToolRunner(new NfFakeApi { InstallResult = null })
+            {
+                Instance = t.Name, PermissionMode = "default",
+                Confirm = (_, _, _, _) => Task.FromResult((true, false)),
+            };
+            var call = new ToolCall("missing-receipt", "apply_instance_upgrade",
+                PyDict.Of("instance", t.Name, "target_version", "1.21.1", "in_place", true));
+            var result = Assert.IsType<PyDict>(PyJson.Loads(await runner.RunAsync(call)));
+            Assert.Equal(ToolCallStatus.FAILED, call.status);
+            Assert.Equal("install_unconfirmed", call.code);
+            Assert.Equal("install_unconfirmed", Py.D(result["install_game"])["error"]);
+            Assert.Empty(source.Downloads);
+            Assert.Equal(original.Count, Directory.GetFiles(t.PathOf("mods")).Length);
+            foreach (var file in original) Assert.Equal(file.Value, File.ReadAllBytes(file.Key));
+        }
+        finally { InstanceUpgrade.SourceFactory = null; }
+    }
+
+    [Fact]
+    public void Apply_UnknownLoaderCannotBecomeVanilla()
+    {
+        using var t = Pack();
+        var args = PyDict.Of("instance", t.Name, "target_version", "1.21.1", "loader", "not-supported");
+        Assert.Throws<ValueError>(() => InstanceUpgrade.Apply(t.Inst, args, (_, _, _) =>
+            throw new InvalidOperationException("unexpected install"), source: new FakeSource()));
+    }
+
+    [Fact]
+    public void Apply_IsolatedKnotProfileKeepsSharedMods()
+    {
+        using var t = Pack();
+        const string id = "fabric-loader-0.16.2-1.21.1";
+        VersionSettings.SetIsolation(t.Inst, id, "all");
+        var args = PyDict.Of("instance", t.Name, "target_version", "1.21.1", "in_place", true);
+        var result = InstanceUpgrade.Apply(t.Inst, args, (_, _, _) => PyDict.Of("ok", true, "version_id", id),
+            source: new FakeSource());
+        Assert.True(Py.Truthy(result.Get("ok")));
+        Assert.True(File.Exists(t.PathOf("versions", id, "mods", "alpha-2.0.jar")));
+        Assert.True(File.Exists(t.PathOf("versions", id, "mods", "beta-2.0.jar")));
+        Assert.False(File.Exists(t.PathOf("mods", "alpha-2.0.jar")));
+        Assert.True(File.Exists(t.PathOf("mods", "alpha-1.0.jar")));
+        Assert.True(File.Exists(t.PathOf("mods", "gamma-1.0.jar")));
+    }
+
     [Fact]
     public void Apply_InPlace_ReplacesUpgradedAndDisablesMissing()
     {
@@ -809,8 +888,10 @@ public class InstanceUpgradeTests
         Assert.Contains(paths, p => p.EndsWith("mods", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task ApplyTool_ConfirmPlanCardAndCheckpointRollbackRemovesNewInstance()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0.16.2")]
+    public async Task ApplyTool_ConfirmPlanCardAndCheckpointRollbackRemovesNewInstance(string? pin)
     {
         using var dirs = new AiServiceDirs();
         using var t = Pack();
@@ -828,6 +909,14 @@ public class InstanceUpgradeTests
                 return Task.FromResult((true, true));
             };
             var call = new ToolCall("u1", "apply_instance_upgrade", PyDict.Of("instance", t.Name, "target_version", "1.21.1"));
+            if (pin != null)
+            {
+                call.args["loader_version"] = pin;
+                Assert.Throws<ValueError>(() => InstanceUpgrade.PinnedLoader(call.args));
+                call.args["loader"] = "fabric";
+                var preview = NewFeatureEffects.Preview(call.name, call.args, t.Name)!;
+                Assert.Contains("Fabric " + pin, PyJson.Dumps(preview));
+            }
             // AiAgent 的顺序:先按受影响路径做检查点,再执行
             List<string> affected = Tools.AffectedPaths(call.name, call.args, t.Name);
             string newRoot = affected.Single();
@@ -842,7 +931,9 @@ public class InstanceUpgradeTests
             Assert.False(runner.IsAllowedAlways("apply_instance_upgrade"));
             PyDict r = Py.D(PyJson.Loads(text));
             Assert.Equal(Instances.GetInstancePath(Py.S(r.Get("target_instance"))), newRoot);
-            Assert.Contains(api.Calls, c => c.Method == "install_game");
+            var install = Assert.Single(api.Calls, c => c.Method == "install_game");
+            var sent = System.Text.Json.JsonSerializer.SerializeToElement(install.Args);
+            Assert.Equal(pin, sent.GetProperty("loader_version").GetString());
             Assert.True(Directory.Exists(newRoot));
             // 计划卡:4 步,最后一次全部完成
             Assert.Equal(4, plans.Last().Count);

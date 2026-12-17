@@ -181,6 +181,7 @@ public sealed partial class ToolRunner
         {
             throw new ValueError("缺少目标 MC 版本(target_version)");
         }
+        string? build = InstanceUpgrade.PinnedLoader(args);
         bool inPlace = Py.Truthy(args.Get("in_place"));
         // AI2-i18n-ux:计划卡标题是用户看的,走词表
         string[] titles =
@@ -207,11 +208,15 @@ public sealed partial class ToolRunner
             {
                 version = mc,
                 loader = loaderLabel,
-                loader_version = (object?)null,
+                loader_version = build,
                 instance,
             }, ct).ConfigureAwait(false).GetAwaiter().GetResult();
-            PyDict row = Py.D(res);
-            string taskId = Py.S(Py.Or(row.Get("task_id"), row.Get("id")));
+            string taskId = res switch
+            {
+                string id => id,
+                PyDict row => Py.S(Py.Or(row.Get("task_id"), row.Get("id"))),
+                _ => "",
+            };
             if (taskId.Length > 0)
             {
                 TaskStarted?.Invoke(taskId, I18nCore.Tr("安装 {mc} → {instance}").Replace("{mc}", mc).Replace("{instance}", instance), "install_game");
@@ -219,6 +224,11 @@ public sealed partial class ToolRunner
             return res;
         }
         PyDict result = await Task.Run(() => InstanceUpgrade.Apply(inst, args, InstallGame, step => Show(step + 1)), ct).ConfigureAwait(false);
+        if (!Py.Truthy(result.Get("ok")))
+        {
+            _lastUpgradeStage = -1;
+            return result;
+        }
         Show(titles.Length);
         return await AfterUpgradePreflightAsync(result, ct).ConfigureAwait(false); // AI2-i18n-ux:最后一段「预检」
     }

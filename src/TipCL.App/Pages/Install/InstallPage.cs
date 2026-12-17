@@ -524,17 +524,21 @@ public sealed class InstallPage : UserControl
         bool liteloader = _lite.IsChecked == true && _liteRow.IsVisible;
         string? ofVersion = optifine ? _ofVersion.SelectedItem as string : null;
         string? liteVersion = liteloader ? _liteVersion.SelectedItem as string : null;
-        bool installFabricApi = _api.IsChecked == true;
         int sel = _sel;
+        bool installFabricApi = (sel == 1 || sel == 4) && _api.IsChecked == true;
+        string title = ComposeTaskTitle();
         string ver = _ver;
         string loader = sel == 0 ? "" : Names[sel];
         string? loaderVersion = LoaderVersion();
         try
         {
             if (!_instances.Contains(name))
-                await InProcessApi.Instance.CallAsync<object?>("create_instance", new { name });
+            {
+                var created = await InProcessApi.Instance.CallAsync<PyDict>("create_instance", new { name });
+                name = (string)created!.Req("name");
+            }
 
-            string title = ComposeTaskTitle(name);
+            var followUp = installFabricApi ? GameInstall.InstallTarget(name) : null;
             var mainRow = await InProcessApi.Instance.StartTaskAsync(title, async (progress, ct) =>
             {
                 void Pump(ApiEvent ev)
@@ -556,7 +560,7 @@ public sealed class InstallPage : UserControl
                         "liteloader", liteloader);
                     if (ofVersion != null) extra["optifine_version"] = ofVersion;
                     if (liteVersion != null) extra["liteloader_version"] = liteVersion;
-                    await api.CallAsync<object?>("install_game", new
+                    var installed = await api.CallAsync<PyDict>("install_game", new
                     {
                         version = ver,
                         loader,
@@ -565,12 +569,15 @@ public sealed class InstallPage : UserControl
                         extra,
                     }, ct);
                     // Fabric API:主任务成功后追加(对齐 Windows 版 install_mod 链)
-                    if ((sel == 1 || sel == 4) && installFabricApi)
+                    if (followUp != null)
                     {
+                        string installedId = (string)installed!.Req("version_id");
                         await api.StartTaskAsync("安装模组 Fabric API", (p2, ct2) => Task.Run(() =>
                         {
-                            var dm = new DownloadManager(2, (msg, cur, total) => p2.Report(msg, cur, total));
-                            Mods.InstallModrinthMod(dm, "fabric-api", new Instance(name), ver, loader: loader == "Quilt" ? "quilt" : "fabric");
+                            var dm = new DownloadManager(2, (msg, cur, total) => p2.Report(msg, cur, total), token: ct2);
+                            var target = GameInstall.RecheckTarget(followUp, installedId);
+                            Mods.InstallModrinthMod(dm, "fabric-api", target, ver, loader: loader.ToLowerInvariant(),
+                                mods_dir: VersionSettings.ModsDir(target, installedId));
                         }, ct2));
                     }
                 }
@@ -597,7 +604,7 @@ public sealed class InstallPage : UserControl
     }
 
     /// <summary>任务标题（对齐 Windows 版 install_game 后端的拼接文案）。</summary>
-    private string ComposeTaskTitle(string name)
+    private string ComposeTaskTitle()
     {
         var list = new List<string> { _ver };
         if (_sel > 0) list.Add(Names[_sel]);

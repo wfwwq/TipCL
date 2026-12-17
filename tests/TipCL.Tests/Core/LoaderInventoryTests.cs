@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 #if WPF_CLIENT_TESTS
 using System.Runtime.CompilerServices;
@@ -41,7 +42,56 @@ public sealed class LoaderInventoryTests
         return Assert.IsType<List<object>>(data).Select(o => Assert.IsType<PyDict>(o)).ToList();
     }
 
-    private static string Maven(params string[] versions) => "<metadata><versioning><versions>" +
+#if WPF_CLIENT_TESTS
+    internal static Task<PyDict> AiVersions(string loader)
+    {
+        var api = (BackendApi)RuntimeHelpers.GetUninitializedObject(typeof(BackendApi));
+        return Task.Run(() => Assert.IsType<PyDict>(Tools.ExecuteTool(api, "search_versions",
+            PyDict.Of("query", "1.20.1", "loader", loader))));
+    }
+#else
+    private sealed class InstalledApi : ToolRunner.IBackend
+    {
+        public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default)
+            => InProcessApi.Instance.CallAsync<T>(method, args, ct);
+    }
+
+    internal static async Task<PyDict> AiVersions(string loader)
+    {
+        var call = new ToolCall("choice", "search_versions", PyDict.Of("query", "1.20.1", "loader", loader));
+        string text = await new ToolRunner(new InstalledApi()).RunAsync(call);
+        return Assert.IsType<PyDict>(PyJson.Loads(text));
+    }
+#endif
+
+    [Fact]
+    public async Task AiVersionToolAdvertisesLoaderSearchAndDistinguishesUnsupportedFromBadInput()
+    {
+#if WPF_CLIENT_TESTS
+        var schemas = Tools.TOOL_SCHEMAS;
+#else
+        var schemas = Tools.Schemas;
+#endif
+        var search = Assert.Single(schemas, row => Tools.SchemaName(row) == "search_versions");
+        var parameters = Py.D(Py.D(Py.D(search)["function"])["parameters"]);
+        Assert.True(Py.D(parameters["properties"]).ContainsKey("loader"));
+        Assert.Equal(new[] { "query" }, Py.ListOr(parameters["required"]).Cast<string>());
+        await using var source = new Replay(_ => "[]");
+#if WPF_CLIENT_TESTS
+        await Assert.ThrowsAsync<ValueError>(() => AiVersions("not-forge"));
+#else
+        Assert.Equal(false, (await AiVersions("not-forge"))["ok"]);
+#endif
+        Assert.Empty(source.Requests);
+        var answer = await AiVersions("Fabric");
+        Assert.Equal("unsupported", answer.Get("status"));
+        Assert.Equal("fabric", answer.Get("loader"));
+        Assert.Null(answer.Get("recommended"));
+        Assert.Empty(Py.ListOr(answer.Get("versions")));
+        Assert.Single(source.Requests);
+    }
+
+    internal static string Maven(params string[] versions) => "<metadata><versioning><versions>" +
         string.Concat(versions.Select(v => $"<version>{v}</version>")) + "</versions></versioning></metadata>";
 
     [Fact]
@@ -181,7 +231,7 @@ public sealed class LoaderInventoryTests
         var cancelled = new DownloadManager(token: new CancellationToken(true));
         Assert.Throws<TaskCancelled>(() => LoaderMeta.ListLoaderVersions(cancelled, "1.20.1", "forge"));
         Assert.Empty(source.Requests);
-        var during = new DownloadManager(cancel: () => !source.Requests.IsEmpty);
+        var during = new DownloadManager(cancel: () => !source.Calls.IsEmpty);
         Assert.Throws<TaskCancelled>(() => LoaderMeta.ListLoaderVersions(during, "1.20.1", "forge"));
         Assert.Single(source.Requests);
     }
@@ -244,13 +294,16 @@ public sealed class LoaderInventoryTests
         private readonly string? previous = Environment.GetEnvironmentVariable("TIPCL_HTTP_REPLAY");
         private readonly string previousMode = Source.DownloadMode();
         private readonly Task loop;
-        internal readonly ConcurrentQueue<string> Requests = new();
+        private readonly object previousSegments = Config.CONFIG.Get("download_segments", 4L);
+        internal readonly ConcurrentQueue<(string Url, string Range)> Calls = new();
+        internal IReadOnlyList<string> Requests => Calls.Select(call => call.Url).ToArray();
 
-        internal Replay(Func<string, string?> respond)
+        internal Replay(Func<string, string?> respond, Func<string, byte[]?>? binary = null)
         {
             listener.Start();
             // Avoid ordering-dependent speed probes in tests that count exact metadata requests.
             Config.CONFIG.Set("download_source", "official");
+            Config.CONFIG.Set("download_segments", 2L);
             Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", "http://" + listener.LocalEndpoint);
             loop = Task.Run(async () =>
             {
@@ -259,16 +312,17 @@ public sealed class LoaderInventoryTests
                     using var client = await listener.AcceptTcpClientAsync(stop.Token);
                     using var stream = client.GetStream();
                     using var reader = new StreamReader(stream, Encoding.ASCII);
-                    string url = "";
+                    string url = "", range = "";
                     while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 } line)
                     {
                         const string key = "X-TipCL-Replay-Url:";
                         if (line.StartsWith(key, StringComparison.OrdinalIgnoreCase)) url = line.Substring(key.Length).Trim();
+                        if (line.StartsWith("Range:", StringComparison.OrdinalIgnoreCase)) range = line.Substring(6).Trim();
                     }
-                    Requests.Enqueue(url);
-                    string? body = respond(url);
-                    byte[] bytes = Encoding.UTF8.GetBytes(body ?? "unavailable");
-                    string code = body == null ? "404 Not Found" : "200 OK";
+                    Calls.Enqueue((url, range));
+                    byte[]? bytes = binary?.Invoke(url) ?? (respond(url) is string body ? Encoding.UTF8.GetBytes(body) : null);
+                    string code = bytes == null ? "404 Not Found" : "200 OK";
+                    bytes ??= Encoding.UTF8.GetBytes("unavailable");
                     await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code}\r\nConnection: close\r\nContent-Length: {bytes.Length}\r\n\r\n"));
                     await stream.WriteAsync(bytes);
                 }
@@ -278,6 +332,7 @@ public sealed class LoaderInventoryTests
         public async ValueTask DisposeAsync()
         {
             Config.CONFIG.Set("download_source", previousMode);
+            Config.CONFIG.Set("download_segments", previousSegments);
             Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", previous);
             stop.Cancel();
             try { await loop; }

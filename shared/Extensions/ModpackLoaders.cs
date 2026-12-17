@@ -5,6 +5,14 @@ namespace TipCL.Core.Launcher;
 
 public static partial class Modpack
 {
+    // Full-client archives choose a new instance inside TryImport. Never let a stale
+    // archive member silently fall through to an online install into the default game.
+    public static Instance CaptureTarget(object requested, object member)
+    {
+        if (member is not (null or string)) throw new ModpackError(FullClientArchive.Changed);
+        return member is string { Length: > 0 } ? new Instance("") : GameInstall.InstallTarget(requested);
+    }
+
     // A locked pack is a request for an exact combination, not permission to install
     // another pack release, a different loader or an unmodded Minecraft version.
     private sealed class LoaderPinError : InstallError
@@ -22,7 +30,7 @@ public static partial class Modpack
             "neoforge" => "neoforge",
             _ => throw new LoaderPinError("整合包未声明受支持的加载器。")
         };
-        if (minecraft is not string mc || !LoaderMeta.Atom(mc) || pin is not string version || !LoaderMeta.Atom(version))
+        if (minecraft is not string mc || !LoaderMeta.IsVersionToken(mc) || pin is not string version || !LoaderMeta.IsVersionToken(version))
             throw new LoaderPinError("整合包必须声明确切的 Minecraft 和加载器版本。");
         try { return LoaderMeta.Choose(dm, mc, family, version); }
         catch (InstallError ex)

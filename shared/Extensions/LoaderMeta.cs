@@ -48,6 +48,24 @@ public static class LoaderMeta
         }).ToList();
     }
 
+    internal static (string Mc, string Family) AiQuery(PyDict args)
+    {
+        string mc = (args.Get("query") as string)?.Trim();
+        string family = (args.Get("loader") as string)?.Trim().ToLowerInvariant();
+        if (!IsVersionToken(mc) || !IsFamily(family))
+            throw new ValueError("查加载器时需指定完整的 Minecraft 版本和已知的加载器。");
+        return (mc, family);
+    }
+
+    internal static PyDict AiChoices(string mc, string family, object rows)
+    {
+        if (rows is not List<object> items) throw new InstallError("启动器未返回加载器版本列表。");
+        var builds = items.Cast<PyDict>().ToList();
+        return PyDict.Of("mc_version", mc, "loader", family, "status", builds.Count == 0 ? "unsupported" : "available",
+            "recommended", builds.SingleOrDefault(row => row.Get("recommended") is true)?.Get("id"),
+            "versions", builds.Select(row => row["id"]).ToList());
+    }
+
     // Host admission precedes the selected rule; the rule never gets a URL or an unchecked artifact.
     private static (List<Entry> Rows, string Recommended) Catalog(DownloadManager dm, string mc,
         string family, LoaderChoicePlan plan, bool preview)
@@ -69,8 +87,16 @@ public static class LoaderMeta
         return (preview ? shown : admitted, rule.Suggest(shown));
     }
 
-    internal readonly struct Selection
+    // The DevTools extension preflights before creating a test instance. This opaque ticket
+    // carries the exact admitted row into the real installer, even beyond the preview limit.
+    public static Selection Resolve(DownloadManager dm, string mc, string family, string requested = null)
+        => Choose(dm ?? new DownloadManager(2L), mc, family?.Trim().ToLowerInvariant(), requested);
+
+    public readonly struct Selection
     {
+        public string Id => Build.Id;
+        public string Install(Installer installer) => installer.InstallLoader(this);
+
         private readonly CompositionHost host;
         private readonly long epoch;
         internal readonly LoaderChoicePlan Plan;
@@ -144,11 +170,11 @@ public static class LoaderMeta
 
     internal static int SourceCount(string family) => family switch { "forge" => 3, "liteloader" => 2, _ => 1 };
 
-    internal static bool Atom(string value) => value is { Length: > 0 and <= 128 }
+    public static bool IsVersionToken(string value) => value is { Length: > 0 and <= 128 }
         && value[0] is not ('.' or '-' or '+') && value[value.Length - 1] != '.' && !value.Contains("..")
         && value.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-' or '+');
 
-    private static string Required(object field) => field is string text && Atom(text)
+    private static string Required(object field) => field is string text && IsVersionToken(text)
         ? text : throw new InvalidDataException();
 
     internal static (Status State, List<Entry> Rows) Read(DownloadManager dm, object mcVersion, object loader, int budget = 3)
@@ -156,7 +182,7 @@ public static class LoaderMeta
         string family = loader == null ? "" : (loader as string)?.Trim().ToLowerInvariant();
         if (family is "" or "none" or "无") return (Status.Unsupported, new List<Entry>());
         string mc = (mcVersion as string)?.Trim();
-        if (!Atom(mc) || !IsFamily(family))
+        if (!IsVersionToken(mc) || !IsFamily(family))
             return (Status.InvalidQuery, new List<Entry>());
 
         dm ??= new DownloadManager(2L);
@@ -238,7 +264,7 @@ public static class LoaderMeta
             if (data is not PyDict root) throw new InvalidDataException();
             var versions = root.ContainsKey("versions") || source == 1 ? root.Get("versions") as PyDict : root;
             if (versions == null || versions.Count > MaxRows) throw new InvalidDataException();
-            if (versions.Any(pair => !Atom(pair.Key) || pair.Value is not PyDict)) throw new InvalidDataException();
+            if (versions.Any(pair => !IsVersionToken(pair.Key) || pair.Value is not PyDict)) throw new InvalidDataException();
             if (!versions.ContainsKey(mc)) return rows;
             if (versions.Get(mc) is not PyDict builds) throw new InvalidDataException();
             foreach (string key in new[] { "repo", "artefacts", "snapshots" })

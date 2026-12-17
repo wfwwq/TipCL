@@ -63,6 +63,45 @@ public partial class Installer
         finally { File.Delete(staged); }
     }
 
+    internal static string KnotProfileId(string family, string loader, string mc) => family + "-loader-" + loader + "-" + mc;
+
+    // The legacy listings don't provide authenticated digests. Require the expected JAR
+    // structure before replacing a working copy; this is not a publisher signature.
+    internal static string RequireLoaderClass(string jar, params string[] entries)
+    {
+        try
+        {
+            using var zip = Utils.OpenZip(jar);
+            foreach (string name in entries)
+                if (zip.GetEntry(name) is { Length: > 0 }) return name;
+        }
+        catch (InvalidDataException ex) { throw new InstallError("加载器文件损坏：" + ex.Message); }
+        throw new InstallError("加载器文件缺少入口类。");
+    }
+
+    internal string DownloadLoaderJar(LoaderMeta.Selection choice, string url, string destination, bool force,
+        params string[] entries)
+    {
+        choice.Check(dm);
+        string target = Utils.AbsPath(destination);
+        if (!force && File.Exists(target)) return RequireLoaderClass(target, entries);
+        string dir = Path.GetDirectoryName(target);
+        Directory.CreateDirectory(dir);
+        string staged = Utils.MkStemp(".loader-", ".jar", dir);
+        try
+        {
+            dm.Download(url, staged, force: true);
+            string entry = RequireLoaderClass(staged, entries);
+            choice.Commit(dm, staged, target);
+            return entry;
+        }
+        finally
+        {
+            File.Delete(staged);
+            File.Delete(staged + ".part");
+        }
+    }
+
     private string InstallKnot(LoaderMeta.Selection choice, bool force)
     {
         bool fabric = choice.Family == "fabric";
@@ -72,7 +111,7 @@ public partial class Installer
             Uri.EscapeDataString(loader) + "/profile/json";
         _note("下载 " + choice.Family + " Loader " + loader + " 版本 JSON", 0L, 1L);
         var profile = dm.FetchJson(url) as PyDict;
-        string id = choice.Family + "-loader-" + loader + "-" + choice.Mc;
+        string id = KnotProfileId(choice.Family, loader, choice.Mc);
         string coordinate = fabric ? "net.fabricmc:fabric-loader:" : "org.quiltmc:quilt-loader:";
         if (profile?.Get("id") as string != id || profile.Get("inheritsFrom") as string != choice.Mc
             || profile.Get("libraries") is not List<object> libs ||
@@ -143,7 +182,7 @@ public partial class Installer
         if (candidates.Length != 1) throw new InstallError("安装器未生成唯一的加载器版本。");
         string id = candidates[0];
         string path = Path.Combine(versions, id, id + ".json");
-        if (!LoaderMeta.Atom(id) || !File.Exists(path) || PyJson.Loads(File.ReadAllText(path)) is not PyDict profile ||
+        if (!LoaderMeta.IsVersionToken(id) || !File.Exists(path) || PyJson.Loads(File.ReadAllText(path)) is not PyDict profile ||
             profile.Get("id") as string != id)
             throw new InstallError("安装器没有生成匹配的版本描述。");
         CheckForgeOutput(id, mc, profile);

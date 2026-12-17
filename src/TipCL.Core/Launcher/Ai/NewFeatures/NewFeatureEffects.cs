@@ -194,7 +194,9 @@ public static class NewFeatureEffects
                         ("new", InstanceUpgrade.NewInstanceName(args, instName)), ("instance", instName)));
                     lines.Add(Tr("复制：") + string.Join(" ", InstanceUpgrade.CopySelection(new Instance(instName), args, review: true)));
                 }
-                lines.Add(Tr("安装 Minecraft {mc} + {loader}", ("mc", mc), ("loader", InstanceUpgrade.LoaderLabel(toLoader))));
+                string label = InstanceUpgrade.LoaderLabel(toLoader);
+                if (InstanceUpgrade.PinnedLoader(args) is string pin) label += " " + pin;
+                lines.Add(Tr("安装 Minecraft {mc} + {loader}", ("mc", mc), ("loader", label)));
                 PyDict? plan = InstanceUpgrade.CachedPlan(instName, mc, toLoader);
                 if (plan == null)
                 {

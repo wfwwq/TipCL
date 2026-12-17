@@ -399,6 +399,9 @@ public class ModDevOpsTests : IDisposable
         using var env = new ModDevEnv();
         Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("loader", "fabric")));
         Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("mc_version", "1.20.1", "loader", "liteloaderx")));
+        Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("mc_version", "1.20.1", "loader", "not-forge", "install", false)));
+        Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("mc_version", "1.20.1", "loader", "vanilla", "loader_version", "0.15.11")));
+        Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("mc_version", "1.20.1", "loader", "fabric", "loader_version", "../0.15.11")));
         Assert.Throws<ValueError>(() => ModDevOps.CreateTestInstance(PyDict.Of("mc_version", "1.20.1", "loader", "vanilla", "dependencies", new List<object> { "fabric-api" })));
     }
 

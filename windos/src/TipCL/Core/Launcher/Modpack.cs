@@ -384,8 +384,9 @@ public static partial class Modpack
 		}
 	}
 
-	private static void EnsureInstance(Instance instance)
+	private static void EnsureInstance(Instance instance, Func<bool> cancel)
 	{
+		if (cancel?.Invoke() == true) throw new TaskCancelled();
 		if (LocalFs.IsDir(instance.path))
 		{
 			instance.EnsureStandardDirs();
@@ -715,7 +716,7 @@ public static partial class Modpack
 			_emit(on_progress, "声明依赖: " + Py.Str(pyDict2));
 			_emit(on_progress, "索引文件 " + list.Count + " 个");
 			var (text9, choice) = MrpackChoice(dm, pyDict2);
-			EnsureInstance(instance);
+			EnsureInstance(instance, cancel);
 			_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
 			Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
 			List<string> list2 = choice.HasValue ? new List<string>() : _copy_embedded_versions(text4, instance);
@@ -819,6 +820,7 @@ public static partial class Modpack
 				if (LocalFs.IsDir(text17))
 				{
 					_emit(on_progress, "复制 " + text16);
+					if (cancel?.Invoke() == true) throw new TaskCancelled();
 					_copy_tree_over(text17, text13, choice.HasValue);
 					break;
 				}
@@ -897,7 +899,7 @@ public static partial class Modpack
 			string stem = new PPath(text2).Stem;
 			_emit(on_progress, "解析 CurseForge 整合包 " + Py.Str(Py.Or(pyDict["name"], stem)) + " 版本 " + Py.Str(pyDict.ContainsKey("version") ? pyDict["version"] : "?"));
 			var (text9, choice) = CurseChoice(dm, pyDict);
-			EnsureInstance(instance);
+			EnsureInstance(instance, cancel);
 			_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
 			Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
 			string text7 = choice.Mc;
@@ -957,6 +959,7 @@ public static partial class Modpack
 				string text14 = PPath.Join(text5, Py.Str(o));
 				if (LocalFs.IsDir(text14))
 				{
+					if (cancel?.Invoke() == true) throw new TaskCancelled();
 					_copy_tree_over(text14, text12, true);
 				}
 			}
@@ -991,7 +994,7 @@ public static partial class Modpack
 		string text6 = obj["loader"] as string;
 		string text7 = Py.Str(Py.Or(obj["loader_version"], ""));
 		LoaderMeta.Selection? choice = !string.IsNullOrEmpty(text6) ? PackChoice(dm, text6, text7, text5) : null;
-		EnsureInstance(instance);
+		EnsureInstance(instance, cancel);
 		_emit(on_progress, "安装到实例 " + instance.name + " (" + instance.path + ")");
 		Installer installer = new Installer(instance, dm, on_progress ?? dm.on_progress, cancel);
 		string a = null;

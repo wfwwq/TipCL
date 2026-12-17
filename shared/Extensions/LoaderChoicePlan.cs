@@ -72,7 +72,7 @@ public static partial class ProviderManifest
             Fields(row, "loader", "mc", "members", "sources", "preview", "recommend");
             string family = Text(row.Get("loader"), 16);
             string mc = row.ContainsKey("mc") ? Text(row.Get("mc"), 128) : "";
-            if (!LoaderMeta.IsFamily(family) || (row.ContainsKey("mc") && !LoaderMeta.Atom(mc)) ||
+            if (!LoaderMeta.IsFamily(family) || (row.ContainsKey("mc") && !LoaderMeta.IsVersionToken(mc)) ||
                 rules.ContainsKey((family, mc))) throw Error("invalid or duplicate loader family and version");
             var rule = new LoaderChoicePlan.Rule { Recommend = Text(row.Get("recommend"), 16) };
             if (rule.Recommend is not ("stable" or "stable-first" or "first" or "manual"))
@@ -92,7 +92,7 @@ public static partial class ProviderManifest
             if (row.ContainsKey("members"))
             {
                 var members = Items(row.Get("members"), 128).Select(id => Text(id, 128)).ToArray();
-                if (mc.Length == 0 || members.Length == 0 || members.Any(id => !LoaderMeta.Atom(id)) ||
+                if (mc.Length == 0 || members.Length == 0 || members.Any(id => !LoaderMeta.IsVersionToken(id)) ||
                     members.Distinct(StringComparer.Ordinal).Count() != members.Length)
                     throw Error("expected unique loader members for a specific Minecraft version");
                 rule.Members = members;

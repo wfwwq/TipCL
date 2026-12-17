@@ -4226,5 +4226,7 @@
  "界面外观": "Appearance",
  "请使用绝对路径": "Use an absolute path",
  "请选择其他位置": "Choose a different location",
- "限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。": "Limits which folders you can choose and what the confirmation preview shows. It can't select a path, read folders, or confirm a choice for you."
+ "限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。": "Limits which folders you can choose and what the confirmation preview shows. It can't select a path, read folders, or confirm a choice for you.",
+ "未能确认新实例名称。": "Can't confirm the new instance name.",
+ "请指定新的子实例名称。": "Enter a name for the new child instance."
 }

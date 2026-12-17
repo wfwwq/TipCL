@@ -111,8 +111,11 @@ public static class ModDevOps
     /// 建测试实例(同步)+ 可选地起一个后台任务装 MC 本体 / 加载器 / 依赖模组。
     /// 返回 {ok, instance, path, dev, task_id?, ...}。
     /// </summary>
-    public static PyDict CreateTestInstance(PyDict args)
+    public static PyDict CreateTestInstance(PyDict args, CancellationToken cancellation = default)
     {
+        if (args.Get("mc_version") is not string || args.Get("loader") is not (null or string) ||
+            args.Get("loader_version") is not (null or string))
+            throw new ValueError("mc_version、loader 与 loader_version 必须为字符串");
         string mc = Py.S(args.Get("mc_version")).Trim();
         string loaderRaw = Py.S(args.Get("loader")).Trim();
         string loaderVersion = Py.S(args.Get("loader_version")).Trim();
@@ -120,21 +123,30 @@ public static class ModDevOps
         {
             throw new ValueError("缺少 mc_version(如 1.20.1)");
         }
-        if (mc.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|' }) >= 0 || mc.Length > 40)
-        {
+        if (mc.Length > 40 || !LoaderMeta.IsVersionToken(mc))
             throw new ValueError("mc_version 不像版本号: " + mc);
-        }
-        string loader = ModJarInfo.NormLoader(loaderRaw.Length > 0 ? loaderRaw : "vanilla");
-        if (loader.Length == 0)
+        string loader = loaderRaw.ToLowerInvariant() switch
         {
-            throw new ValueError("不认识的加载器: " + loaderRaw + "(可选 fabric / forge / neoforge / quilt / vanilla)");
-        }
+            "" or "无" or "none" or "vanilla" or "原版" => "vanilla",
+            "fabric" or "forge" or "neoforge" or "quilt" => loaderRaw.ToLowerInvariant(),
+            _ => throw new ValueError("不认识的加载器: " + loaderRaw + "(可选 fabric / forge / neoforge / quilt / vanilla)")
+        };
+        if (loaderVersion.Length > 0 && (loader == "vanilla" || !LoaderMeta.IsVersionToken(loaderVersion)))
+            throw new ValueError("loader_version 与加载器不匹配");
         List<string> deps = Dependencies(args);
         if (loader == "vanilla" && deps.Count > 0)
         {
             throw new ValueError("原版(vanilla)实例装不了依赖模组;请指定 loader");
         }
         bool install = args.Get("install") is not false;
+        var custom = ModDevHost.GameInstaller;
+        LoaderMeta.Selection? choice = null;
+        if (install && loader != "vanilla" && custom == null)
+        {
+            choice = LoaderMeta.Resolve(new DownloadManager(2L, token: cancellation), mc, loader, loaderVersion);
+            loaderVersion = choice.Value.Id;
+        }
+        cancellation.ThrowIfCancellationRequested();
         var meta = PyDict.Of(
             "dev", true,
             "mc_version", mc,
@@ -151,14 +163,17 @@ public static class ModDevOps
             "dev", true,
             "mc_version", mc,
             "loader", loader,
+            "loader_version", loaderVersion,
             "dependencies", deps.Cast<object>().ToList());
         if (!install)
         {
             result["message"] = "测试实例已创建(没装游戏本体;install=false)。之后可用 install_game 装版本,再 install_local_mod 装你的 jar";
             return result;
         }
+        string Install(Action<string> log, CancellationToken ct) => custom != null
+            ? custom(inst, mc, loader, loaderVersion, log, ct) : ModDevHost.InstallGame(inst, mc, choice, log, ct);
         ModDevTask task = ModDevTasks.Start("create_test_instance", "准备测试实例 " + inst.name,
-            (t, ct) => Task.Run(() => PrepareInstance(inst, mc, loader, loaderVersion, deps, t, ct), ct));
+            (t, ct) => Task.Run(() => PrepareInstance(inst, mc, loader, Install, deps, t, ct), ct));
         result["task_id"] = task.Id;
         result["message"] = "测试实例已创建,正在后台安装 Minecraft " + mc + (loader != "vanilla" ? " + " + loader : "")
             + (deps.Count > 0 ? " 与依赖 " + string.Join(", ", deps) : "")
@@ -166,11 +181,12 @@ public static class ModDevOps
         return result;
     }
 
-    private static PyDict PrepareInstance(Instance inst, string mc, string loader, string loaderVersion, List<string> deps, ModDevTask t, CancellationToken ct)
+    private static PyDict PrepareInstance(Instance inst, string mc, string loader,
+        Func<Action<string>, CancellationToken, string> install, List<string> deps, ModDevTask t, CancellationToken ct)
     {
         int steps = 1 + deps.Count;
         t.SetStep("安装 Minecraft " + mc + (loader != "vanilla" ? " + " + loader : ""), 5);
-        string versionId = ModDevHost.InstallGame(inst, mc, loader, loaderVersion, line => t.Log(line), ct);
+        string versionId = install(line => t.Log(line), ct);
         ct.ThrowIfCancellationRequested();
         if (versionId.Length > 0)
         {

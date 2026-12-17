@@ -228,8 +228,19 @@ public static class InstanceUpgrade
         "forge" => "Forge",
         "quilt" => "Quilt",
         "neoforge" => "NeoForge",
-        _ => "无",
+        "" => "无",
+        _ => throw new ValueError("无法识别的目标加载器: " + loader),
     };
+
+    internal static string? PinnedLoader(PyDict args)
+    {
+        object raw = args.Get("loader_version");
+        if (raw is null or "") return null;
+        if (raw is not string pin || !LoaderMeta.IsVersionToken(pin) ||
+            NormalizeLoader(args.Get("loader") as string) is not ("forge" or "neoforge" or "fabric" or "quilt"))
+            throw new ValueError("锁定加载器时，请明确指定加载器和构件版本。");
+        return pin;
+    }
 
     private static string CacheKey(string inst, string mc, string loader) => inst + "\0" + mc + "\0" + loader;
 
@@ -258,11 +269,8 @@ public static class InstanceUpgrade
         source ??= Source();
         string fromMc = Mods.DetectMcVersion(inst) ?? "";
         string fromLoader = Mods.DetectLoader(inst) ?? "";
-        string toLoader = NormalizeLoader(loader);
-        if (toLoader.Length == 0)
-        {
-            toLoader = fromLoader;
-        }
+        string toLoader = NormalizeLoader(string.IsNullOrWhiteSpace(loader) ? fromLoader : loader);
+        _ = LoaderLabel(toLoader);
         string modsDir = PPath.Join(inst.path, "mods");
         var entries = Mods.ListInstanceModEntries(inst).Select(e => Py.D(e)).ToList();
         bool truncated = entries.Count > MAX_MODS;
@@ -496,21 +504,39 @@ public static class InstanceUpgrade
         progress?.Invoke(1);
 
         // 3. 装目标版本 + 加载器
-        object? install = null;
-        string installError = "";
+        PyDict install;
         try
         {
-            install = installGame(targetMc, LoaderLabel(toLoader), target.name);
+            object? response = installGame(targetMc, LoaderLabel(toLoader), target.name);
+            install = response switch
+            {
+                string { Length: > 0 } task => PyDict.Of("task_id", task),
+                PyDict receipt => receipt,
+                _ => PyDict.Of("ok", false, "error", "install_unconfirmed", "message", "未收到游戏安装结果，未改动模组。"),
+            };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not (TaskCancelled or OperationCanceledException))
         {
-            installError = Py.ExcStr(ex);
+            install = PyDict.Of("ok", false, "error", Py.ExcStr(ex));
+        }
+        bool pending = Py.Truthy(Py.Or(install.Get("task_id"), install.Get("id")));
+        if (pending || install.Get("ok") is not true)
+        {
+            return PyDict.Of("ok", false, "mode", inPlace ? "in_place" : "copy",
+                "error", pending ? "install_pending" : install.Get("error") is "install_unconfirmed" ? "install_unconfirmed" : "install_failed",
+                "source_instance", inst.name, "target_instance", target.name, "target_version", targetMc,
+                "loader", toLoader, "carried_over", carried, "install_game", install,
+                "mods_upgraded", new List<object>(), "mods_kept", new List<object>(),
+                "mods_skipped", new List<object>(), "mods_failed", new List<object>(),
+                "next_steps", pending ? "游戏版本仍在安装，未改动模组。" : "游戏版本安装失败，未改动模组。");
         }
         progress?.Invoke(2);
 
-        // 4. 模组:升级的下新文件,兼容的原样带过去,缺失 / 认不出的跳过(原地模式下禁用)
+        // 4. 只有安装成功且落在原目录时，才替换或禁用原模组。
         string oldMods = PPath.Join(inst.path, "mods");
-        string newMods = PPath.Join(target.path, "mods");
+        string newMods = install.Get("version_id") is string id
+            ? VersionSettings.ModsDir(target, id) : PPath.Join(target.path, "mods");
+        bool replaceOriginals = inPlace && new PPath(oldMods).Resolve().Equals(new PPath(newMods).Resolve());
         Utils.EnsureDir(newMods);
         var installed = new List<object>();
         var kept = new List<object>();
@@ -540,7 +566,7 @@ public static class InstanceUpgrade
                         {
                             throw new RuntimeError("下载后文件不存在");
                         }
-                        if (inPlace && !string.Equals(newFile, file, StringComparison.OrdinalIgnoreCase) && LocalFs.IsFile(PPath.Join(oldMods, file)))
+                        if (replaceOriginals && !string.Equals(newFile, file, StringComparison.OrdinalIgnoreCase) && LocalFs.IsFile(PPath.Join(oldMods, file)))
                         {
                             File.Delete(PPath.Abs(PPath.Join(oldMods, file)));
                         }
@@ -548,14 +574,14 @@ public static class InstanceUpgrade
                         break;
                     }
                     case "compatible":
-                        if (!inPlace)
+                        if (!replaceOriginals)
                         {
                             LocalFs.Copy2(PPath.Join(oldMods, file), PPath.Join(newMods, file));
                         }
                         kept.Add(file);
                         break;
                     default:
-                        if (inPlace && Py.Truthy(row.Get("enabled")))
+                        if (replaceOriginals && Py.Truthy(row.Get("enabled")))
                         {
                             Mods.SetModEnabled(inst, file, false);
                             skipped.Add(PyDict.Of("filename", file, "reason", (status == "missing" ? "目标版本没有" : "认不出来源") + ",已禁用(可 enable_mod 恢复)"));
@@ -574,7 +600,7 @@ public static class InstanceUpgrade
         }
         progress?.Invoke(3);
 
-        bool ok = installError.Length == 0 && failed.Count == 0;
+        bool ok = failed.Count == 0;
         return PyDict.Of(
             "ok", ok,
             "mode", inPlace ? "in_place" : "copy",
@@ -583,7 +609,7 @@ public static class InstanceUpgrade
             "target_version", targetMc,
             "loader", toLoader,
             "carried_over", carried,
-            "install_game", installError.Length > 0 ? PyDict.Of("ok", false, "error", installError) : Py.Or(install, PyDict.Of("ok", true)),
+            "install_game", install,
             "mods_upgraded", installed,
             "mods_kept", kept,
             "mods_skipped", skipped,

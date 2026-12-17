@@ -28,12 +28,31 @@ public static class GameInstall
         return selected;
     }
 
+    public static Instance InstallTarget(object requested)
+    {
+        if (requested is not (null or string)) throw new InstanceError("实例名无效。");
+        string name = requested as string ?? "";
+        var target = new Instance(name);
+        if (name.Length > 0 && (target.name != name || (!target.is_root && !Instances.ListInstances().Contains(name))))
+            throw new InstanceError("安装目标已移除或名称无效。");
+        return target;
+    }
+
+    public static Instance RecheckTarget(Instance target, string installedVersion = null)
+    {
+        var current = InstallTarget(target.name);
+        if (current.path != target.path) throw new InstanceError("安装目标已变化，请重新确认。");
+        if (installedVersion != null && !current.IsVersionComplete(installedVersion))
+            throw new InstanceError("刚安装的版本已移除或不完整，已停止追加模组。");
+        return current;
+    }
+
     public static string InstallGame(Installer installer, object version, object loader = null,
         object loader_version = null, object extra0 = null)
     {
         var extra = Py.DictCtor(Py.Or(extra0, new PyDict()));
         var mc = (version as string)?.Trim();
-        if (!LoaderMeta.Atom(mc)) throw new InstallError("无效的 Minecraft 版本。");
+        if (!LoaderMeta.IsVersionToken(mc)) throw new InstallError("无效的 Minecraft 版本。");
         string family = (Lock(loader, extra.Get("loader")) ?? "").Trim().ToLowerInvariant();
         if (family is "none" or "无") family = "";
         if (family.Length > 0 && !LoaderMeta.IsFamily(family)) throw new InstallError("未知加载器。");
