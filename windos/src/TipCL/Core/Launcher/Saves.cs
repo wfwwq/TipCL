@@ -39,22 +39,6 @@ public static partial class Saves
 		return Modules.SaveCatalog.Worlds(list);
 	}
 
-	public static string InstallDatapackIntoSave(Instance instance, object filename, object save_name, object version_id = null)
-	{
-		PPath pPath = new PPath(PPath.Join(instance.path, "datapacks", Py.Str(filename))).Resolve();
-		PPath other = new PPath(PPath.Join(instance.path, "datapacks")).Resolve();
-		if (!pPath.Parent.Equals(other) || !pPath.IsFile())
-		{
-			throw new SaveError(Py.Fmt("数据包不存在: {0}", filename));
-		}
-		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), save_name);
-		string text2 = PPath.Join(text, "datapacks");
-		Utils.EnsureDir(text2);
-		string text3 = PPath.Join(text2, pPath.Name);
-		LocalFs.Copy2(pPath.ToString(), text3);
-		return text3;
-	}
-
 	public static List<object> ListMedia(Instance instance, object kind, object version_id = null)
 	{
 		string text;

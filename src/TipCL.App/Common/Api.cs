@@ -422,20 +422,23 @@ public sealed class InProcessApi : IApi
             case "get_installed_mod_entries":
             {
                 // 目录页的“共享”是明确目标；未指定目标的调用仍自动解析实例的实际游戏目录。
-                var modsInst = Inst();
-                object modsVer = args.Get("version");
-                return Py.Truthy(modsVer) || args.Get("shared") is true
-                    ? Mods.ListModEntriesAt(ModsFolder(modsInst, modsVer))
-                    : (object)Mods.ListInstanceModEntries(modsInst);
+                return Mods.InstalledEntries(Inst(), args.Get("version"), args.Get("shared") is true);
             }
             case "enable_mod":
-                return PyDict.Of("ok", true, "file", Mods.SetModEnabled(Inst(), args.Get("filename"), true, ModsFolder(Inst(), args.Get("version"))));
             case "disable_mod":
-                return PyDict.Of("ok", true, "file", Mods.SetModEnabled(Inst(), args.Get("filename"), false, ModsFolder(Inst(), args.Get("version"))));
+            {
+                var inst = Inst();
+                string file = Mods.SetModEnabled(inst, args.Get("filename"), method == "enable_mod",
+                    Mods.ManagedFolder(inst, args.Get("version")));
+                return PyDict.Of("ok", true, "file", file);
+            }
             case "delete_mod":
-                Mods.DeleteMod(Inst(), args.Get("filename"), ModsFolder(Inst(), args.Get("version")));
+            {
+                var inst = Inst();
+                Mods.DeleteMod(inst, args.Get("filename"), Mods.ManagedFolder(inst, args.Get("version")));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
+            }
 
             // —— 设置 ——
             case "get_setting":
@@ -522,9 +525,9 @@ public sealed class InProcessApi : IApi
                     "message", Py.Fmt(I18nCore.Tr("已导入 {0} 个版本"), (long)imported.Count));
             }
             case "get_installed_resourcepacks":
-                return ContentNames(Inst(), "resourcepacks", args.Get("version"));
+                return Mods.InstalledContent(Inst(), "resourcepacks", args.Get("version"));
             case "get_installed_shaders":
-                return ContentNames(Inst(), "shaderpacks", args.Get("version"));
+                return Mods.InstalledContent(Inst(), "shaderpacks", args.Get("version"));
             case "delete_resourcepack":
                 Mods.DeleteContentFile(Inst(), "resourcepacks", args.Get("filename"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
@@ -1073,12 +1076,16 @@ public sealed class InProcessApi : IApi
             {
                 string kind = method.Substring("install_".Length);
                 string verb = kind switch { "shader" => I18nCore.Tr("安装光影"), "resourcepack" => I18nCore.Tr("安装资源包"), _ => I18nCore.Tr("安装数据包") };
+                var extra = CatalogExtra(args);
+                extra.SetDefault("name", args.Get("name"));
+                extra.SetDefault("instance", args.Get("instance"));
+                if (kind == "datapack" && Py.Truthy(extra.Get("save")) && args.Get("extra") is PyDict details && details.TryGetValue("version", out var chosen))
+                    extra["version"] = chosen;
+                var target = kind == "datapack" && Py.Truthy(extra.Get("save")) ? new Saves.DatapackTarget(
+                    Saves.SelectedInstance(extra.Get("instance")), extra.Get("save"), extra.Get("version")) : null;
                 return StartDetached(CatalogTitle(verb, args.Get("name")), (prog, ct) =>
                 {
-                    var extra = CatalogExtra(args);
-                    extra.SetDefault("name", args.Get("name"));
-                    extra.SetDefault("instance", args.Get("instance"));
-                    InstallContentSync(prog, kind, extra, ct);
+                    InstallContentSync(prog, kind, extra, ct, target);
                     return Task.CompletedTask;
                 }).Id;
             }
@@ -1110,31 +1117,13 @@ public sealed class InProcessApi : IApi
 
             // —— 已装内容(按实例 / 版本定位到 mods、shaderpacks、resourcepacks、datapacks、saves)——
             case "get_installed_mods":
-            {
-                var rows = Mods.ListModEntriesAt(ModsFolder(Inst(), args.Get("version")));
-                return rows.OfType<PyDict>().Where((PyDict r) => Py.Truthy(r.Get("enabled"))).Select((PyDict r) => r.Get("filename")).ToList<object>();
-            }
+                return Mods.EnabledNames(Inst(), args.Get("version"));
             case "get_installed_modpacks":
-            {
-                PyDict meta = Inst().Meta();
-                if (meta.Get("modpack") is PyDict mp && Py.Truthy(mp.Get("name")))
-                    return new List<object> { Py.Truthy(mp.Get("version")) ? Py.Str(mp.Get("name")) + " " + Py.Str(mp.Get("version")) : mp.Get("name") };
-                return new List<object>();
-            }
+                return Mods.InstalledModpacks(Inst());
             case "get_installed_datapacks":
-                return ContentNames(Inst(), "datapacks", args.Get("version"));
+                return Mods.InstalledContent(Inst(), "datapacks", args.Get("version"));
             case "get_mods_targets":
-            {
-                var inst = Inst();
-                var rows = new List<object> { PyDict.Of("label", I18nCore.Tr("实例共享 mods 目录"), "value", "") };
-                foreach (string ver in inst.InstalledIds())
-                {
-                    object iso = VersionSettings.Load(inst, ver).Get("isolation");
-                    if (Py.Eq(iso, "mods") || Py.Eq(iso, "all"))
-                        rows.Add(PyDict.Of("label", ver + " · 独立 mods", "value", ver));
-                }
-                return rows;
-            }
+                return Mods.InstalledTargets(Inst(), args.Get("datapacks") is true);
             case "get_saves_targets":
             {
                 var inst = Inst();
@@ -1143,19 +1132,9 @@ public sealed class InProcessApi : IApi
                         ? "大锅饭(所有版本共用)" : group.Label, "value", group.VersionId)).ToList();
             }
             case "open_mods_folder":
-            {
-                string dir = ModsFolder(Inst(), args.Get("version"));
-                Directory.CreateDirectory(dir);
-                Crash.ShellOpen(dir);
-                return dir;
-            }
+                return Mods.OpenFolder(Inst(), args.Get("version"));
             case "open_global_mods":
-            {
-                string dir = GlobalMods.Root();
-                Directory.CreateDirectory(dir);
-                Crash.ShellOpen(dir);
-                return dir;
-            }
+                return GlobalMods.OpenFolder();
 
             // —— 删除类 ——
             case "delete_datapack":
@@ -1164,12 +1143,7 @@ public sealed class InProcessApi : IApi
                 return PyDict.Of("ok", true);
             case "delete_modpack":
             {
-                var inst = Inst();
-                PyDict meta = inst.Meta();
-                if (meta.Get("modpack") is not PyDict)
-                    throw new InstanceError(I18nCore.Tr("该实例没有已安装整合包"));
-                if (Py.Truthy(args.Get("purge_instance"))) inst.Delete();
-                else inst.SetMeta("modpack", null!);
+                Mods.RemoveModpack(Inst(), args.Get("filename"), args.Get("purge_instance"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
             }
@@ -1425,7 +1399,8 @@ public sealed class InProcessApi : IApi
             case "export_save":
                 return Saves.ExportSave(Saves.SelectedInstance(args.Get("instance")), args.Get("name"), args.Get("dest"), args.Get("version"));
             case "install_datapack_into_save":
-                return Saves.InstallDatapackIntoSave(Inst(), args.Get("filename"), args.Get("save_name"), args.Get("version"));
+                return Saves.InstallDatapackIntoSave(Saves.SelectedInstance(args.Get("instance")), args.Get("filename"), args.Get("save_name"),
+                    args.Get("version"), args.Get("explicit_source") is true);
             case "list_media":
                 return Saves.ListMedia(Inst(), args.Get("kind"), args.Get("version"));
             case "backup_save":
@@ -1545,10 +1520,7 @@ public sealed class InProcessApi : IApi
 
     /// <summary>实例 + 版本 → mods 目录(照 Windows BackendApi._mods_folder)。</summary>
     private static string ModsFolder(Instance inst, object version = null!)
-        => Py.Truthy(version) ? VersionSettings.ModsDir(inst, version) : PPath.Join(inst.GameDataPath, "mods");
-
-    private static List<object> ContentNames(Instance inst, string subdir, object version = null!)
-        => Mods.ListContentFiles(inst, subdir, version).Select((string p) => (object)new PPath(p).Name).ToList();
+        => Mods.ManagedFolder(inst, version);
 
     private static List<object> SearchCatalog(string kind, PyDict args)
     {
@@ -1668,9 +1640,10 @@ public sealed class InProcessApi : IApi
     }
 
     /// <summary>install_shader / install_resourcepack / install_datapack 的实现。</summary>
-    private static void InstallContentSync(TaskProgress prog, string kind, PyDict extra, CancellationToken ct)
+    private static void InstallContentSync(TaskProgress prog, string kind, PyDict extra, CancellationToken ct, Saves.DatapackTarget? target)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
+        target?.RequireWorld();
+        var inst = target?.Instance ?? new Instance(Py.S(extra.Get("instance")));
         var dm = CatalogDm(prog, ct);
         PyDict spec = Mods.CONTENT_KINDS[kind];
         string subdir = Py.S(spec.Get("subdir"));
@@ -1681,23 +1654,12 @@ public sealed class InProcessApi : IApi
         prog.Log("完成: " + (files.Count > 0 ? string.Join(", ", files.Select(Py.Str)) : Py.Str(extra.Get("name"))));
         if (kind == "datapack")
         {
-            // 下载页问的「装进存档」= extra["save"]:选中了哪个存档,装完就地复制进它的 datapacks。
-            // Windows 侧这个键传下去后没人读(参考版缺陷,见 _cmp/r18-report.md 任务 B),
-            // Linux 侧按 Progress 里写明的意图落地:能进就进,进不去只记一条带原因的日志(数据包本身已装好)。
-            string save = Py.S(extra.Get("save"));
-            if (save.Length > 0 && files.Count > 0)
+            if (target != null)
             {
-                foreach (object f in files)
+                foreach (object file in files)
                 {
-                    try
-                    {
-                        string target = Saves.InstallDatapackIntoSave(inst, f, save, version);
-                        prog.Log("已装进存档 " + save + ": " + target);
-                    }
-                    catch (Exception ex)
-                    {
-                        prog.Log($"没能装进存档 {save}({Py.Str(f)}):{ex.Message}");
-                    }
+                    ct.ThrowIfCancellationRequested();
+                    prog.Log(target.Install(file, exactVersionSource: true));
                 }
             }
             else
@@ -1976,9 +1938,7 @@ public sealed class InProcessApi : IApi
             case "open_mods_folder":
             {
                 var inst = new Instance(Py.S(instance));
-                string dir = ModsFolder(inst, Py.Truthy(version) ? version : null!);
-                Directory.CreateDirectory(dir);
-                Crash.OpenPath(dir);
+                Mods.OpenFolder(inst, version);
                 return PyDict.Of("ok", true, "message", I18nCore.Tr("已打开 Mods 文件夹"));
             }
             case "open_crash_file":

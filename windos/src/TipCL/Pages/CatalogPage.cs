@@ -1018,11 +1018,8 @@ public sealed class CatalogPage : PageBase
 		{
 			if (_kind.Key == "mod")
 			{
-				List<ModEntry> list = (await PageBase.Api.TryCallAsync("get_installed_mod_entries", new
-				{
-					instance = inst,
-					version = version
-				}, new List<ModEntry>())) ?? new List<ModEntry>();
+				var list = await PageBase.Api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
+					new { instance = inst, version }) ?? new List<ModEntry>();
 				if (token == _searchToken)
 				{
 					if (list.Count == 0)
@@ -1038,7 +1035,7 @@ public sealed class CatalogPage : PageBase
 				return;
 			}
 			object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
-			List<string> list2 = (await PageBase.Api.TryCallAsync(_kind.InstalledMethod, target, new List<string>())) ?? new List<string>();
+			List<string> list2 = await PageBase.Api.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new List<string>();
 			if (token == _searchToken)
 			{
 				if (list2.Count == 0)
@@ -1063,7 +1060,8 @@ public sealed class CatalogPage : PageBase
 
 	private async Task<bool> FillInstalledVersionsAsync(string instance, int token)
 	{
-		List<ModsTarget> list = (await PageBase.Api.TryCallAsync("get_mods_targets", new { instance }, new List<ModsTarget>())) ?? new List<ModsTarget>();
+		List<ModsTarget> list = (await PageBase.Api.TryCallAsync("get_mods_targets",
+			new { instance, datapacks = _kind.Key == "datapack" }, new List<ModsTarget>())) ?? new List<ModsTarget>();
 		if (token != _searchToken) return false;
 		if (list.Count == 0)
 		{
@@ -1095,6 +1093,7 @@ public sealed class CatalogPage : PageBase
 		void Toggle(object sender, RoutedEventArgs args)
 		{
 			bool enable = checkBox.IsChecked == true;
+			checkBox.IsEnabled = false;
 			PageBase.Run(async () =>
 			{
 				await PageBase.Api.MutateAsync(enable ? "enable_mod" : "disable_mod",

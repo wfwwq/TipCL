@@ -67,7 +67,7 @@ public static class SavesDialog
 			foreach (SaveRow item in obj)
 			{
 				string name = item.Name;
-				SPanel el = Ui.V(2.0, Ui.Txt(name, 13.0, bold: true).Trim(), Ui.Small(string.Join(" · ", new string[3] { item.Size, item.LastPlayed, item.Mode }.Where((string x) => !string.IsNullOrWhiteSpace(x)))));
+				SPanel el = Ui.V(2.0, Ui.Txt(name, 13.0, bold: true).Trim(), Ui.Small(string.Join(" · ", new string[3] { Fmt.Size(item.Bytes), item.LastPlayed, item.Mode }.Where((string x) => !string.IsNullOrWhiteSpace(x)))));
 				// PLUGIN-UI-EXT：世界行挂载点（saves.world.row）
 				SPanel el2 = Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.SavesWorldRow, () => new Dictionary<string, object?> { ["instance"] = instance, ["version"] = version ?? "", ["world"] = name }), Ui.Btn(I18n.L("备份"), BtnKind.Chip, delegate
 				{
@@ -226,7 +226,7 @@ public static class SavesDialog
 	internal static async Task InstallDatapackAsync(string instance, string version, string save)
 	{
 		BridgeClient api = AppServices.Client;
-		List<string> list = (await api.TryCallAsync("get_installed_datapacks", new { instance }, new List<string>())) ?? new List<string>();
+		List<string> list = await api.CallAsync<List<string>>("get_installed_datapacks", new { instance, version }) ?? new List<string>();
 		if (list.Count == 0)
 		{
 			await Dlg.Alert(I18n.L("没有数据包"), I18n.L("先到「数据包」页装一个，再回来装进存档。"));
@@ -239,6 +239,7 @@ public static class SavesDialog
 			{
 				instance = instance,
 				filename = pick.Str(),
+				explicit_source = true,
 				save_name = save,
 				version = version
 			});

@@ -511,7 +511,7 @@ public sealed partial class ToolRunner
                 return await _api.CallAsync<List<object?>>("get_installed_versions", new { instance = InstName(args) }, ct).ConfigureAwait(false) ?? new List<object?>();
 
             case "list_mods":
-                return await _api.CallAsync<List<object?>>("get_installed_mod_entries", new { instance = InstName(args) }, ct).ConfigureAwait(false) ?? new List<object?>();
+                return await _api.CallAsync<List<object?>>("get_installed_mod_entries", new { instance = InstName(args), version = Py.S(args.Get("version")), shared = true }, ct).ConfigureAwait(false) ?? new List<object?>();
 
             case "get_java_list":
                 return await _api.CallAsync<List<object?>>("get_java_list", new { scan_system = false }, ct).ConfigureAwait(false) ?? new List<object?>();
@@ -626,15 +626,15 @@ public sealed partial class ToolRunner
             }
 
             case "delete_mod":
-                await _api.CallAsync<object>("delete_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")) }, ct).ConfigureAwait(false);
+                await _api.CallAsync<object>("delete_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")), version = Py.S(args.Get("version")) }, ct).ConfigureAwait(false);
                 return PyDict.Of("ok", true, "filename", Py.S(args.Get("filename")));
 
             case "disable_mod":
-                await _api.CallAsync<object>("disable_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")) }, ct).ConfigureAwait(false);
+                await _api.CallAsync<object>("disable_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")), version = Py.S(args.Get("version")) }, ct).ConfigureAwait(false);
                 return PyDict.Of("ok", true, "filename", Py.S(args.Get("filename")), "enabled", false);
 
             case "enable_mod":
-                await _api.CallAsync<object>("enable_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")) }, ct).ConfigureAwait(false);
+                await _api.CallAsync<object>("enable_mod", new { instance = InstName(args), filename = Py.S(args.Get("filename")), version = Py.S(args.Get("version")) }, ct).ConfigureAwait(false);
                 return PyDict.Of("ok", true, "filename", Py.S(args.Get("filename")), "enabled", true);
 
             case "download_java":

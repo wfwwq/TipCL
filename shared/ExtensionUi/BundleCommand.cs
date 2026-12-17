@@ -97,6 +97,8 @@ internal static class BundleCommand
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
         var settings = SettingsSearchPlan.Current(host);
+        var management = CatalogManagementPlan.Current(host);
+        var globalMods = GlobalModPlan.Current(host);
         var favorites = CatalogFavoritesPlan.Current(host);
         var files = CatalogFilesPlan.Current(host);
         var exports = CatalogExportPlan.Current(host);
@@ -113,6 +115,7 @@ internal static class BundleCommand
         var worldImport = WorldImportPlan.Current(host);
         var worldCopy = WorldCopyPlan.Current(host);
         var worldRemoval = WorldRemovalPlan.Current(host);
+        var worldDatapack = WorldDatapackPlan.Current(host);
         var firstRun = FirstRunPlan.Current(host);
         var location = GameLocationPlan.Current(host);
         var appearance = AppearancePlan.Current(host);
@@ -141,6 +144,8 @@ internal static class BundleCommand
             BusinessServices.Transfer => transfer.Kind == "single",
             LoaderChoicePlan.Capability => loaders.Kind != "publisher",
             DownloadSearchPolicy.Capability => !search.Available,
+            CatalogManagementPlan.Capability => !management.Available,
+            GlobalModPlan.Capability => !globalMods.Available,
             CatalogFavoritesPlan.Capability => !favorites.Available,
             CatalogFilesPlan.Capability => !files.Available,
             CatalogExportPlan.Capability => !exports.Available,
@@ -153,6 +158,7 @@ internal static class BundleCommand
             WorldImportPlan.Capability => worldImport.Kind == "rescue",
             WorldCopyPlan.Capability => worldCopy.Kind == "rescue",
             WorldRemovalPlan.Capability => worldRemoval.Kind == "rescue",
+            WorldDatapackPlan.Capability => worldDatapack.Kind == "rescue",
             _ => false
         };
         var failed = offers.Where(x => x.Selected && !pending.Contains(x.Capability) &&
@@ -184,6 +190,8 @@ internal static class BundleCommand
                 appearance = appearance.Kind,
                 language = language.Kind,
                 updateNotice = notice.Kind,
+                catalogManagement = management.Kind,
+                globalMods = globalMods.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind,
                 loaderChoice = loaders.Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search.Source.ToString(), searchPlan = search.Kind,
@@ -195,6 +203,7 @@ internal static class BundleCommand
                 worldImport = worldImport.Kind,
                 worldCopy = worldCopy.Kind,
                 worldRemoval = worldRemoval.Kind,
+                worldDatapack = worldDatapack.Kind,
                 probeOrder = instances.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
             },
             providers = offers.Select(x => new

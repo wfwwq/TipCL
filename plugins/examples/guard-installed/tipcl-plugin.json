@@ -1,0 +1,23 @@
+{
+  "id": "guard-installed",
+  "name": "已装保护",
+  "version": "1.0.0",
+  "description": "已停用的模组排在前面，按文件名倒序。只允许启停模组，不允许从管理界面删除内容、移除整合包标记或打开模组目录。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.catalog.manage"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.catalog.manage",
+        "order": "reverse",
+        "disabledFirst": true,
+        "actions": [
+          "enable",
+          "disable"
+        ]
+      }
+    ]
+  }
+}

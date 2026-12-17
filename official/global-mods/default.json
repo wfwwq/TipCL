@@ -1,0 +1,6 @@
+{
+  "order": "native",
+  "inject": "enabled",
+  "excludePrefixes": [],
+  "actions": ["enable", "disable", "open"]
+}

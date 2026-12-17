@@ -30,12 +30,15 @@ public sealed class InstanceDetailPage : PageBase
 
 	private VersionManagePage? _settings;
 
-	private int _seg;
+	private int _seg, _loadToken;
 
 	// 版本选择器：共享（大锅饭）模式下隐藏自有资源分段（2026-11-07）
 	private readonly ComboBox _verBox = new ComboBox();
 
 	private readonly List<VersionRowDto> _vers = new List<VersionRowDto>();
+
+	private string CurrentVersion => _verBox.SelectedIndex >= 0 && _verBox.SelectedIndex < _vers.Count
+		? _vers[_verBox.SelectedIndex].Id : "";
 
 	private readonly TextBlock _sharedNote;
 
@@ -68,7 +71,7 @@ public sealed class InstanceDetailPage : PageBase
 		head.Add(backBtn.VCenter().M(0.0, 0.0, 8.0), 0);
 		head.Add(Ui.V(2.0, title, meta.Length == 0 ? null : Ui.Txt(meta, 12.0, bold: false, "B.InkMuted").Trim()).VCenter(), 0, 1);
 		// PLUGIN-UI-EXT：实例详情工具栏挂载点（instance.toolbar，与版本管理页的老 where=instance 同一处），在「启动」左边
-		head.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.InstanceToolbar, () => new Dictionary<string, object?> { ["instance"] = _inst, ["version"] = _verBox.SelectedItem?.ToString() ?? "" }), launch).VCenter(), 0, 2);
+		head.Add(Ui.H(6.0, new TipCL.Pages.Plugins.PluginSlotHost(TipCL.Pages.Plugins.PluginSlotHost.InstanceToolbar, () => new Dictionary<string, object?> { ["instance"] = _inst, ["version"] = CurrentVersion }), launch).VCenter(), 0, 2);
 
 		_sharedNote = Ui.Txt(I18n.L("该版本为共享（大锅饭）模式，模组/存档使用实例共享目录；开启独立隔离请见版本管理页"), 12.5, bold: false, "B.InkMuted");
 		_sharedNote.TextWrapping = TextWrapping.Wrap;
@@ -84,6 +87,7 @@ public sealed class InstanceDetailPage : PageBase
 		_verBox.SelectionChanged += delegate
 		{
 			ApplyVersionSegs();
+			if (_seg < 4) Run(LoadSegAsync, I18n.L("读取失败"));
 		};
 
 		SPanel rail = Ui.H(0.0);
@@ -105,7 +109,7 @@ public sealed class InstanceDetailPage : PageBase
 		// 右侧：打开既有完整管理对话框（导入/检查更新/备份等不在本页重做）
 		_more = Ui.Btn(I18n.L("更多管理"), BtnKind.Chip, delegate
 		{
-			Run(() => (_seg == 0) ? ModsDialog.ShowAsync(_inst) : SavesDialog.ShowAsync(_inst, ""));
+			Run(() => (_seg == 0) ? ModsDialog.ShowAsync(_inst, CurrentVersion) : SavesDialog.ShowAsync(_inst, CurrentVersion));
 		});
 		Grid bar = Ui.G(null, "Auto,*,Auto,Auto");
 		bar.Add(new Border
@@ -136,11 +140,11 @@ public sealed class InstanceDetailPage : PageBase
 		Run(LoadVersionsAsync);
 	}
 
-	// get_version_rows 返回当前（默认）实例的版本；详情页由实例库「管理」进入，目标实例即默认实例
 	private async Task LoadVersionsAsync()
 	{
+		string keep = CurrentVersion;
 		_vers.Clear();
-		foreach (VersionRowDto r in (await Api.TryCallAsync("get_version_rows", new { include_hidden = false }, new List<VersionRowDto>())) ?? new List<VersionRowDto>())
+		foreach (VersionRowDto r in (await Api.TryCallAsync("get_version_rows", new { instance = _inst, include_hidden = false }, new List<VersionRowDto>())) ?? new List<VersionRowDto>())
 		{
 			_vers.Add(r);
 		}
@@ -150,7 +154,6 @@ public sealed class InstanceDetailPage : PageBase
 			ApplyVersionSegs();
 			return;
 		}
-		string keep = _verBox.SelectedItem as string;
 		_verBox.Items.Clear();
 		foreach (VersionRowDto r in _vers)
 		{
@@ -202,25 +205,32 @@ public sealed class InstanceDetailPage : PageBase
 
 	private async Task LoadSegAsync()
 	{
-		int seg = _seg;
+		int seg = _seg, token = ++_loadToken;
+		string ver = CurrentVersion;
+		_rows.Children.Clear();
 		List<UIElement> rows = new List<UIElement>();
 		if (seg == 0)
 		{
-			// 与 ModsDialog 默认目标一致：优先实例共享目录（Value 为空），否则第一个
-			List<ModsTarget> ts = (await Api.TryCallAsync("get_mods_targets", new { instance = _inst }, new List<ModsTarget>())) ?? new List<ModsTarget>();
-			string ver = ts.Any((ModsTarget t) => t.Value == "") ? "" : (ts.FirstOrDefault()?.Value ?? "");
-			foreach (ModEntry m in (await Api.TryCallAsync("get_installed_mod_entries", new { instance = _inst, version = ver }, new List<ModEntry>())) ?? new List<ModEntry>())
+			var mods = await Api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
+				new { instance = _inst, version = ver }) ?? new List<ModEntry>();
+			foreach (ModEntry m in mods)
 			{
 				string file = m.Filename;
 				CheckBox sw = Ui.Switch(m.Enabled);
-				sw.Checked += delegate
+				sw.Checked += Toggle;
+				sw.Unchecked += Toggle;
+				void Toggle(object sender, RoutedEventArgs args)
 				{
-					Run(() => Api.MutateAsync("enable_mod", new { instance = _inst, filename = file, version = ver }, I18n.L("启用模组失败")));
-				};
-				sw.Unchecked += delegate
-				{
-					Run(() => Api.MutateAsync("disable_mod", new { instance = _inst, filename = file, version = ver }, I18n.L("停用模组失败")));
-				};
+					bool enable = sw.IsChecked == true;
+					sw.IsEnabled = false;
+					Run(async () =>
+					{
+						await Api.MutateAsync(enable ? "enable_mod" : "disable_mod",
+							new { instance = _inst, filename = file, version = ver },
+							I18n.L(enable ? "启用模组失败" : "停用模组失败"));
+						if (_seg == 0 && ver == CurrentVersion) await LoadSegAsync();
+					}, I18n.L("读取失败"));
+				}
 #if PREMIUM
 				// premium：副行显示版本号（后端 ModEntry 无作者字段，作者无法显示）；compact 保持文件名
 				string sub = string.Join(" · ", new[] { m.Version, file }.Where((string x) => !string.IsNullOrWhiteSpace(x)).Distinct());
@@ -232,19 +242,20 @@ public sealed class InstanceDetailPage : PageBase
 		}
 		else if (seg == 1)
 		{
-			foreach (SaveRow s in (await Api.TryCallAsync("list_saves", new { instance = _inst, version = "" }, new List<SaveRow>())) ?? new List<SaveRow>())
+			foreach (SaveRow s in (await Api.TryCallAsync("list_saves", new { instance = _inst, version = ver }, new List<SaveRow>())) ?? new List<SaveRow>())
 			{
 				string name = s.Name;
-				rows.Add(Row(name, string.Join(" · ", new string[2] { s.Size, s.LastPlayed }.Where((string x) => !string.IsNullOrWhiteSpace(x))), Ui.Btn(I18n.L("打开"), BtnKind.Chip, delegate
+				rows.Add(Row(name, string.Join(" · ", new string[2] { Fmt.Size(s.Bytes), s.LastPlayed }.Where((string x) => !string.IsNullOrWhiteSpace(x))), Ui.Btn(I18n.L("打开"), BtnKind.Chip, delegate
 				{
-					Run(() => Api.CallAsync("open_save", new { instance = _inst, name, version = "" }));
+					Run(() => Api.CallAsync("open_save", new { instance = _inst, name, version = ver }));
 				})));
 			}
 		}
 		else
 		{
 			string kind = (seg == 2) ? "resourcepack" : "shader";
-			foreach (string f in (await Api.TryCallAsync((seg == 2) ? "get_installed_resourcepacks" : "get_installed_shaders", new { instance = _inst }, new List<string>())) ?? new List<string>())
+			foreach (string f in await Api.CallAsync<List<string>>("get_installed_" + kind + "s",
+				new { instance = _inst, version = ver }) ?? new List<string>())
 			{
 				string file = f;
 				rows.Add(Row(file, null, Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
@@ -253,18 +264,14 @@ public sealed class InstanceDetailPage : PageBase
 					{
 						if (await Dlg.Confirm(I18n.L("删除"), file, I18n.L("删除"), I18n.L("取消"), danger: true))
 						{
-							await Api.CallAsync("delete_" + kind, new { instance = _inst, filename = file });
+							await Api.CallAsync("delete_" + kind, new { instance = _inst, filename = file, version = ver });
 							await LoadSegAsync();
 						}
 					}, I18n.L("删除失败"));
 				})));
 			}
 		}
-		if (seg != _seg)
-		{
-			return;
-		}
-		_rows.Children.Clear();
+		if (seg != _seg || token != _loadToken || ver != CurrentVersion) return;
 		if (rows.Count == 0)
 		{
 			_rows.Children.Add(Ui.Empty("\ue80a", I18n.L("这里还是空的"), I18n.L("到「下载」页搜索安装")).M(0.0, 18.0, 0.0, 18.0));

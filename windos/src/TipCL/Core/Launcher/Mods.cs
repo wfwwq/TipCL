@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace TipCL.Core.Launcher;
 
-public static class Mods
+public static partial class Mods
 {
 	public const string MODRINTH_API = "https://api.modrinth.com/v2";
 
@@ -524,59 +524,6 @@ public static class Mods
 		return _mod_file_at(folder, text);
 	}
 
-	public static void DeleteMod(Instance instance, object filename, string mods_dir = null)
-	{
-		string text = _mod_file_at(Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.path, "mods"), filename);
-		if (!LocalFs.IsFile(text))
-		{
-			throw new ModError(Py.Fmt("模组文件不存在: {0}", filename));
-		}
-		File.Delete(PPath.Abs(text));
-	}
-
-	public static string SetModEnabled(Instance instance, object filename, bool enabled, string mods_dir = null)
-	{
-		string mods_dir2 = (Py.Truthy(mods_dir) ? mods_dir : PPath.Join(instance.path, "mods"));
-		PPath pPath = new PPath(_mod_file_at(mods_dir2, filename));
-		if (!pPath.IsFile())
-		{
-			string text = Py.AsStr(filename, "lower");
-			string filename2 = text + (Py.Lower(text).EndsWith(".disabled") ? "" : ".disabled");
-			PPath pPath2 = new PPath(_mod_file_at(mods_dir2, filename2));
-			if (!enabled || !pPath2.IsFile())
-			{
-				throw new ModError(Py.Fmt("模组文件不存在: {0}", filename));
-			}
-			pPath = pPath2;
-		}
-		string name = pPath.Name;
-		if (enabled)
-		{
-			if (Py.Lower(name).EndsWith(".jar.disabled") || Py.Lower(name).EndsWith(".disabled"))
-			{
-				PPath pPath3 = pPath.WithName(name.Substring(0, name.Length - ".disabled".Length));
-				if (pPath3.Exists())
-				{
-					throw new ModError(Py.Fmt("启用失败，已存在: {0}", pPath3.Name));
-				}
-				File.Move(pPath.Abs(), pPath3.Abs());
-				return pPath3.Name;
-			}
-			return name;
-		}
-		if (Py.Lower(name).EndsWith(".disabled"))
-		{
-			return name;
-		}
-		PPath pPath4 = pPath.WithName(name + ".disabled");
-		if (pPath4.Exists())
-		{
-			throw new ModError(Py.Fmt("禁用失败，已存在: {0}", pPath4.Name));
-		}
-		File.Move(pPath.Abs(), pPath4.Abs());
-		return pPath4.Name;
-	}
-
 	// 内容目录（resourcepacks/shaderpacks/datapacks）：版本开启隔离时游戏实际读写
 	// versions\<版本>\ 下的同名目录，这里与 --gameDir 保持一致
 	public static string ContentDir(Instance instance, string subdir, object version_id = null)
@@ -598,20 +545,6 @@ public static class Mods
 		return (from p in LocalFs.Children(text)
 			where LocalFs.IsFile(p) && (Py.Lower(new PPath(p).Suffix) == ".zip" || Py.Lower(new PPath(p).Suffix) == ".jar")
 			select p).OrderBy<string, string>((string p) => Py.Lower(new PPath(p).Name), StringComparer.Ordinal).ToList();
-	}
-
-	public static void DeleteContentFile(Instance instance, string subdir, object filename, object version_id = null)
-	{
-		PPath pPath = new PPath(ContentDir(instance, subdir, version_id)).Resolve();
-		PPath pPath2 = (pPath / Py.AsStr(filename, "__fspath__")).Resolve();
-		if (!pPath2.Parent.Equals(pPath))
-		{
-			throw new ModError(Py.Fmt("非法路径: {0}", filename));
-		}
-		if (pPath2.IsFile())
-		{
-			File.Delete(pPath2.Abs());
-		}
 	}
 
 	public static string DetectLoader(Instance instance)

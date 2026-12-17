@@ -331,7 +331,7 @@ public static class SavesDialog
     internal static async Task InstallDatapackAsync(string instance, string version, string save)
     {
         var api = InProcessApi.Instance;
-        var files = await api.TryCallAsync<List<string>>("get_installed_datapacks", null, new { instance, version }) ?? new();
+        var files = await api.CallAsync<List<string>>("get_installed_datapacks", new { instance, version }) ?? new();
         if (files.Count == 0)
         {
             await Dlg.Alert(I18nCore.Tr("没有数据包"), I18nCore.Tr("先到「下载 → 数据包」装一个,再回来装进存档。"));
@@ -344,6 +344,7 @@ public static class SavesDialog
         {
             instance,
             filename = file,
+            explicit_source = true,
             save_name = save,
             version,
         }) ?? "";

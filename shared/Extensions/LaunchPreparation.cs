@@ -95,18 +95,18 @@ internal static class LaunchPreparation
         workflow.CheckActive();
         string gameDir = prepareFiles ? VersionSettings.ApplyIsolation(instance, version, settings)
             : VersionSettings.GameDir(instance, version, settings);
-        bool copyMods = prepareFiles && workflow.GlobalMods;
+        bool manageMods = prepareFiles;
 #if NETFRAMEWORK
         memory = Py.Or(settings.Get("memory_mb"), memory);
         object gc = Py.Or(settings.Get("gc"), Config.CONFIG.Get("gc_preset"), "auto");
 #else
-        copyMods &= !instance.IsExternal;
+        manageMods &= !instance.IsExternal;
         // Keep the same precedence as preflight, including per-instance JVM tuning.
         PyDict effective = EffectiveJvm.Resolve(instance, version, memory, settings);
         memory = effective["memory_mb"];
         object gc = effective["gc_preset"];
 #endif
-        long globalMods = copyMods ? GlobalMods.Apply(PPath.Join(gameDir, "mods")) : 0L;
+        long globalMods = manageMods ? GlobalMods.Apply(PPath.Join(gameDir, "mods"), workflow.GlobalMods) : 0L;
         var args = new List<object>();
         foreach (object entry in gameArgs ?? Array.Empty<object>())
             if (entry != null && entry is not "") args.Add(Py.Str(entry));

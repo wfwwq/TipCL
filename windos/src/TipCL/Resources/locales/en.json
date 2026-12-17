@@ -4254,5 +4254,20 @@
  "设置全屏启动的最小尺寸和预检通过提示。不能读取日志、隐藏警告或启动游戏。": "Set the minimum fullscreen size and whether to show a successful preflight. Cannot read logs, hide warnings or start the game.",
  "启动显示规则已更改，请重新启动游戏。": "The launch display rules changed. Start the game again.",
  "时长显示格式": "Playtime display format",
- "设置游玩时长如何显示，不读取、筛选或修改原始记录。": "Controls how durations are displayed. Cannot read, filter or change the original records."
+ "设置游玩时长如何显示，不读取、筛选或修改原始记录。": "Controls how durations are displayed. Cannot read, filter or change the original records.",
+ "已装内容管理": "Installed content management",
+ "已装内容管理扩展不可用，请在扩展系统中恢复或重新选择。": "The installed content management extension is unavailable. Restore it or choose another in Extensions.",
+ "当前已装内容管理规则不允许此操作。": "The current content management rules don't allow this action.",
+ "提供已装内容排序并限制可用操作。不读取文件或路径，不能代替用户启停或删除内容。": "Sorts installed content and limits the available actions. It can't read files or paths, or enable, disable, or delete content on your behalf.",
+ "整合包已变更，请刷新后重试。": "The modpack changed. Refresh and try again.",
+ "当前存档数据包规则不可用，请在扩展管理中恢复或重新选择。": "World datapack rules are unavailable. Restore them or select another provider in Extensions.",
+ "存档数据包规则已变更，请重新确认。": "The world datapack rules changed. Please confirm again.",
+ "存档中已有同名数据包，已保留原文件。": "The world already has a datapack with this name. The existing file was kept.",
+ "决定是否使用共享数据包，拒绝覆盖同名文件。不能读取存档、指定路径或发起安装。": "Choose whether to use shared datapacks, and reject name conflicts. Cannot read worlds, specify paths or start an installation.",
+ "存档数据包安装": "Install datapacks into worlds",
+ "全局模组扩展不可用，请在扩展系统中恢复或重新选择。": "The global mods extension is unavailable. Restore it or choose another in Extensions.",
+ "只允许缩减全局模组注入范围和管理操作，不读取文件、设置目录或启用模组。": "Can only narrow which global mods are loaded and which actions are allowed. It can't read files, choose folders, or enable mods.",
+ "启动时按全局模组规则加载已启用的 JAR": "Load enabled JARs according to global mod rules at launch",
+ "当前全局模组规则不允许此操作。": "The current global mod rules don't allow this action.",
+ "独立数据包": "Isolated data packs"
 }

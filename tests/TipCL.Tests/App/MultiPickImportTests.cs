@@ -261,6 +261,23 @@ public class MultiPickImportTests : IDisposable
         await WaitForAsync(() => ModJars().Length == 2, "两个 jar 都要落进实例 mods 目录");
     });
 
+    [Fact]
+    public void ModsDialog_Import_IsolatedTarget_DoesNotTouchShared() => TestApp.RunAsync(async () =>
+    {
+        string version = Path.Combine(InstDir(), "versions", "V");
+        Directory.CreateDirectory(Path.Combine(version, "mods"));
+        File.WriteAllText(Path.Combine(version, "V.json"), "{}");
+        File.WriteAllText(Path.Combine(version, "tipcl.json"), "{\"isolation\":\"all\"}");
+        string source = SrcFile("mp-isolated.jar", "jarA");
+        using (new Pick(new[] { source }))
+        {
+            var batch = await ModsDialog.ImportJarsFromPickerAsync(_api, _inst, "V");
+            Assert.Equal(1, batch.OkCount);
+        }
+        await WaitForAsync(() => File.Exists(Path.Combine(version, "mods", "mp-isolated.jar")), "应导入当前版本");
+        Assert.Empty(ModJars());
+    });
+
     /// <summary>单选一个 jar:与改动前一致(一个任务、一个文件、名字正确)。</summary>
     [Fact]
     public void ModsDialog_Import_SingleFile_QueuesOne() => TestApp.RunAsync(async () =>

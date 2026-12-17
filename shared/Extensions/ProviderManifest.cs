@@ -21,9 +21,10 @@ public static partial class ProviderManifest
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
-            WorldCopyPlan.Capability, WorldRemovalPlan.Capability,
+            WorldCopyPlan.Capability, WorldRemovalPlan.Capability, WorldDatapackPlan.Capability,
             LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimeFormat.Capability, PlaytimePlan.Capability,
-            GameLocationPlan.Capability, AppearancePlan.Capability }).ToArray());
+            GameLocationPlan.Capability, AppearancePlan.Capability, CatalogManagementPlan.Capability,
+            GlobalModPlan.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
@@ -56,7 +57,10 @@ public static partial class ProviderManifest
         GameLocationPlan.Capability => I18nCore.Tr("限定可选目录类型与确认预览；不能指定路径、读取目录内容或代替你确认。"),
         AppearancePlan.Capability => I18nCore.Tr("定义背景配色、减弱动效、帧率采样间隔和主题包字段；不读取配置或文件。"),
         WorldCopyPlan.Capability => I18nCore.Tr("提供存档复制条件和自动重名规则，不能读取存档、修改用户指定的名称或替换已有存档。"),
+        WorldDatapackPlan.Capability => I18nCore.Tr("决定是否使用共享数据包，拒绝覆盖同名文件。不能读取存档、指定路径或发起安装。"),
         WorldRemovalPlan.Capability => I18nCore.Tr("提供移到回收站前的备份保护，可阻止永久删除。不能读取存档、指定目标或发起删除。"),
+        CatalogManagementPlan.Capability => I18nCore.Tr("提供已装内容排序并限制可用操作。不读取文件或路径，不能代替用户启停或删除内容。"),
+        GlobalModPlan.Capability => I18nCore.Tr("只允许缩减全局模组注入范围和管理操作，不读取文件、设置目录或启用模组。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -358,10 +362,25 @@ public static partial class ProviderManifest
                 if (!inert) throw Error("saves.copy requires a data-only package");
                 def.Value = WorldCopyRules(spec, "rules");
             }
+            else if (key == WorldDatapackPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only world datapack package");
+                def.Value = WorldDatapackRules(spec, "rules");
+            }
             else if (key == WorldRemovalPlan.Capability)
             {
                 if (!inert) throw Error("saves.remove requires a data-only package");
                 def.Value = WorldRemovalRules(spec, "rules");
+            }
+            else if (key == CatalogManagementPlan.Capability)
+            {
+                if (!inert) throw Error("installed content management requires a data-only package");
+                def.Value = ManagementRules(spec, "rules");
+            }
+            else if (key == GlobalModPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only global mod package");
+                def.Value = GlobalModRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

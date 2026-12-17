@@ -10,7 +10,7 @@ public sealed class SaveRow
 
 	public string Folder { get; set; } = "";
 
-	public string Size { get; set; } = "";
+	public long Bytes { get; set; }
 
 	public long Mtime { get; set; }
 

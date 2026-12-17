@@ -71,3 +71,6 @@ official/game-location/default.json text eol=lf
 official/appearance/default.json text eol=lf
 official/world-copy/default.json text eol=lf
 official/world-removal/default.json text eol=lf
+official/catalog-manage/default.json text eol=lf
+official/world-datapack/default.json text eol=lf
+official/global-mods/default.json text eol=lf

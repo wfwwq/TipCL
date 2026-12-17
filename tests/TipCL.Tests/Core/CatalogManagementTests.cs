@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using TipCL.Core;
+using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
+using TipCL.Core.Plugins;
+using Xunit;
+
+namespace TipCL.Tests.Core;
+
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
+public sealed class CatalogManagementTests : IDisposable
+{
+    private const string Id = "guard-installed", Cap = CatalogManagementPlan.Capability;
+    private readonly string _home = Directory.CreateTempSubdirectory("tipcl-installed-").FullName;
+    private readonly string _previousRoot = Utils.ROOT;
+    private readonly PyDict _original = Config.CONFIG.data.Copy();
+    private readonly Instance _instance;
+    private readonly string _version;
+    private readonly string _mods;
+    private string Profile => Path.Combine(_home, "composition.json");
+
+    public CatalogManagementTests()
+    {
+        Utils.SetRoot(_home);
+        Config.CONFIG.Set("instances_dir", "game");
+        _instance = new Instance(Instances.RootName());
+        _instance.Create();
+        _instance.SetMeta("modpack", PyDict.Of("name", "Pack", "version", "3"));
+        _version = Path.Combine(_instance.path, "versions", "V");
+        _mods = Directory.CreateDirectory(Path.Combine(_version, "mods")).FullName;
+        File.WriteAllText(Path.Combine(_version, "V.json"), "{}");
+        File.WriteAllText(Path.Combine(_version, "tipcl.json"), "{\"isolation\":\"all\"}");
+        foreach (string root in new[] { _instance.path, _version })
+        {
+            foreach (string sub in new[] { "datapacks", "shaderpacks", "resourcepacks", "mods" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(root, sub));
+                string ext = sub == "mods" ? ".jar" : ".zip";
+                foreach (string file in new[] { "a" + ext, "z" + ext, "keep.txt" })
+                    File.WriteAllText(Path.Combine(dir.FullName, file), root);
+            }
+        }
+        File.WriteAllText(Path.Combine(_mods, "b.jar.disabled"), "disabled");
+    }
+
+    public void Dispose()
+    {
+        Utils.SetRoot(_previousRoot);
+        Config.CONFIG.data = _original;
+        Directory.Delete(_home, true);
+    }
+
+    private PyDict Target => PyDict.Of("instance", _instance.name, "version", "V");
+    private PyDict Request(string file = "a.jar") => PyDict.Of("instance", _instance.name, "version", "V", "filename", file);
+    private PyDict Pack(string name) => PyDict.Of("instance", _instance.name, "filename", name);
+
+#if WPF_CLIENT_TESTS
+    private readonly BackendApi _backend = new(new EventBus());
+    private Task<object> Call(string method, PyDict args) =>
+        Task.FromResult(new RpcDispatcher(_backend).Call(method, args));
+#else
+    private async Task<object> Call(string method, PyDict args) =>
+        (await TipCL.App.Common.InProcessApi.Instance.CallAsync<object>(method, args))!;
+#endif
+
+    private async Task<string[]> Entries(string method)
+    {
+        var rows = Assert.IsType<List<object>>(await Call(method, method == "get_installed_modpacks" ? PyDict.Of("instance", _instance.name) : Target));
+        return rows.Select(row => row is PyDict d ? Py.S(d["filename"]) : Py.S(row)).ToArray();
+    }
+
+    private const string SavesOnly = "SavesOnly";
+
+    private void SeedSavesOnlyDatapack()
+    {
+        string folder = Path.Combine(_instance.VersionsDir(), SavesOnly);
+        Directory.CreateDirectory(Path.Combine(folder, "datapacks"));
+        File.WriteAllText(Path.Combine(folder, SavesOnly + ".json"), "{}");
+        VersionSettings.Save(_instance, SavesOnly, PyDict.Of("isolation", "saves"));
+        File.WriteAllText(Path.Combine(folder, "datapacks", "local.zip"), "version-only");
+    }
+
+    [Fact]
+    public async Task DatapackTargetsIncludeSavesOnlyWithoutChangingModTargets()
+    {
+        SeedSavesOnlyDatapack();
+        var host = new CompositionHost();
+        await ReviewedPlan.WithManager(host, _home, async _ =>
+        {
+            async Task<string[]> Targets(PyDict args) =>
+                Assert.IsType<List<object>>(await Call("get_mods_targets", args)).Cast<PyDict>()
+                    .Select(row => Py.S(row["value"])).ToArray();
+            Assert.Equal(new[] { "", "V" }, await Targets(PyDict.Of("instance", _instance.name)));
+            var datapacks = await Targets(PyDict.Of("instance", _instance.name, "datapacks", true));
+            Assert.Equal(new[] { "", SavesOnly, "V" }, datapacks);
+
+            var shared = Assert.IsType<List<object>>(await Call("get_installed_datapacks",
+                PyDict.Of("instance", _instance.name, "version", "")));
+            Assert.Equal(new[] { "a.zip", "z.zip" }, shared.Select(Py.S));
+            var local = Assert.IsType<List<object>>(await Call("get_installed_datapacks",
+                PyDict.Of("instance", _instance.name, "version", datapacks[1])));
+            Assert.Equal("local.zip", Assert.Single(local));
+        });
+    }
+
+    [Fact]
+    public async Task PublisherUsesOnlyTheSelectedVersionAndRejectsUnlistedTargets()
+    {
+        var host = new CompositionHost();
+        await ReviewedPlan.WithManager(host, _home, async _ =>
+        {
+            var plan = CatalogManagementPlan.Current(host);
+            Assert.Equal(ReviewedPlan.Expected("catalog-manage", "3188548B514DE9411E41A6491A6BE20A093B8FBAE7801F9483C471AF2F02FFD9"), plan.Kind);
+            if (!plan.Available)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("get_installed_mod_entries", Target));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("disable_mod", Request()));
+                Assert.True(File.Exists(Path.Combine(_mods, "a.jar")));
+                return;
+            }
+            Assert.Equal(new[] { "a.jar", "b.jar.disabled", "z.jar" }, await Entries("get_installed_mod_entries"));
+            Assert.Equal(new[] { "a.jar", "z.jar" }, await Entries("get_installed_mods"));
+            await Call("disable_mod", Request());
+            Assert.True(File.Exists(Path.Combine(_mods, "a.jar.disabled")));
+            await Call("enable_mod", Request("a.jar.disabled"));
+            await Call("delete_mod", Request());
+            Assert.False(File.Exists(Path.Combine(_mods, "a.jar")));
+            Assert.True(File.Exists(Path.Combine(_instance.path, "mods", "a.jar")));
+            await Assert.ThrowsAsync<ModError>(() => Call("delete_mod", Request("keep.txt")));
+            await Assert.ThrowsAsync<ModError>(() => Call("disable_mod", Request("keep.txt")));
+            foreach (string kind in new[] { "resourcepack", "shader", "datapack" })
+            {
+                string sub = kind == "shader" ? "shaderpacks" : kind + "s";
+                Assert.Equal(new[] { "a.zip", "z.zip" }, await Entries("get_installed_" + kind + "s"));
+                await Call("delete_" + kind, Request("a.zip"));
+                Assert.False(File.Exists(Path.Combine(_version, sub, "a.zip")));
+                Assert.True(File.Exists(Path.Combine(_instance.path, sub, "a.zip")));
+                await Assert.ThrowsAsync<ModError>(() => Call("delete_" + kind, Request("keep.txt")));
+                Assert.True(File.Exists(Path.Combine(_version, sub, "keep.txt")));
+            }
+            Assert.Equal(new[] { "Pack 3" }, await Entries("get_installed_modpacks"));
+            await Assert.ThrowsAsync<InstanceError>(() => Call("delete_modpack", Pack("Pack 2")));
+            Assert.Equal(new[] { "Pack 3" }, await Entries("get_installed_modpacks"));
+            await Call("delete_modpack", Pack("Pack 3"));
+            Assert.Empty(await Entries("get_installed_modpacks"));
+            Assert.True(File.Exists(Path.Combine(_mods, "z.jar")));
+        });
+    }
+
+    [Fact]
+    public async Task SelectedWorldPackCannotFallBackToASharedNamesake()
+    {
+        var host = new CompositionHost(Profile);
+        await ReviewedPlan.WithManager(host, _home, async manager =>
+        {
+            ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
+            var world = Directory.CreateDirectory(Path.Combine(_version, "saves", "Home")).FullName;
+            File.WriteAllText(Path.Combine(world, "level.dat"), "world");
+            var args = Request("a.zip");
+            args["save_name"] = "Home";
+            args["explicit_source"] = true;
+            var target = Assert.IsType<string>(await Call("install_datapack_into_save", args));
+            Assert.Equal(Path.Combine(world, "datapacks", "a.zip"), target);
+            Assert.Equal(_version, File.ReadAllText(target));
+            File.Delete(Path.Combine(_version, "datapacks", "a.zip"));
+            await Assert.ThrowsAsync<SaveError>(() => Call("install_datapack_into_save", args));
+            Assert.Equal(_version, File.ReadAllText(target));
+        });
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("safe")]
+    [InlineData("payload")]
+    [InlineData("permission")]
+    public async Task ReviewedManagementOrdersRowsAndOnlyNarrowsTheHostsActions(string state)
+    {
+        var first = new CompositionHost(Profile);
+        await ReviewedPlan.WithManager(first, _home, manager =>
+        {
+            ReviewedPlan.Install(manager, first, Id, Cap, ReviewedPlan.Package(_home, Id));
+            if (state == "payload")
+                File.AppendAllText(Path.Combine(new PluginDirs(_home).PluginDir(Id), PluginManifest.FileName), " ");
+            if (state == "permission")
+#if WPF_CLIENT_TESTS
+                manager.State.Update(Id, r => r.GrantedPermissions.Clear());
+#else
+                manager.StateStore.Update(Id, r => r.GrantedPermissions.Clear());
+#endif
+            return Task.CompletedTask;
+        });
+
+        var host = new CompositionHost(Profile, safeMode: state == "safe");
+        byte[] profile = File.ReadAllBytes(Profile);
+        await ReviewedPlan.WithManager(host, _home, async manager =>
+        {
+#if WPF_CLIENT_TESTS
+            manager.Discover();
+#endif
+            manager.LoadEnabled();
+            Assert.Equal(profile, File.ReadAllBytes(Profile));
+            if (state == "safe")
+            {
+                Assert.DoesNotContain(host.Describe(), entry => entry.IsAdapter);
+                Assert.NotEqual("rules", CatalogManagementPlan.Current(host).Kind);
+                return;
+            }
+            if (state == "valid")
+            {
+                Assert.Equal("community." + Id, host.Provider(Cap));
+                Assert.Equal(new[] { "b.jar.disabled", "z.jar", "a.jar" }, await Entries("get_installed_mod_entries"));
+                Assert.Equal(new[] { "z.jar", "a.jar" }, await Entries("get_installed_mods"));
+                foreach (string kind in new[] { "resourcepack", "shader", "datapack" })
+                {
+                    Assert.Equal(new[] { "z.zip", "a.zip" }, await Entries("get_installed_" + kind + "s"));
+                    await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_" + kind, Request("a.zip")));
+                }
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_modpack", Pack("Pack 3")));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_mod", Request()));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Call("open_mods_folder", Target));
+                await Call("disable_mod", Request());
+                Assert.True(File.Exists(Path.Combine(_mods, "a.jar.disabled")));
+                await Call("enable_mod", Request("a.jar.disabled"));
+                Assert.Equal(new[] { "Pack 3" }, await Entries("get_installed_modpacks"));
+                manager.SetEnabled(Id, false);
+            }
+            Assert.Contains(Cap, host.Pending);
+            Assert.False(CatalogManagementPlan.Current(host).Available);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Call("delete_mod", Request()));
+            Assert.True(File.Exists(Path.Combine(_mods, "a.jar")));
+            Assert.Equal(profile, File.ReadAllBytes(Profile));
+            host.Select(Cap, null);
+            if (CatalogManagementPlan.Current(host).Available)
+                Assert.Equal(new[] { "a.jar", "z.jar" }, await Entries("get_installed_mods"));
+        });
+    }
+
+#if !WPF_CLIENT_TESTS
+    [Fact]
+    public async Task StaleMediaFileNeverBecomesARecursiveDelete()
+    {
+        var host = new CompositionHost();
+        await ReviewedPlan.WithManager(host, _home, _ =>
+        {
+            if (!CatalogManagementPlan.Current(host).Available) return Task.CompletedTask;
+            const string kind = "resourcepacks";
+            string file = Path.Combine(_version, kind, "a.zip");
+            File.Delete(file);
+            string dir = Directory.CreateDirectory(file).FullName;
+            File.WriteAllText(Path.Combine(dir, "keep.txt"), "kept");
+            void Delete(string version, bool directory) =>
+                TipCL.App.Pages.Library.InstanceDetailPage.DeleteMedia(_instance.name, kind, version, file, directory);
+            Assert.Throws<ModError>(() => Delete("V", false));
+            Assert.Throws<ModError>(() => Delete("", true));
+            Assert.True(File.Exists(Path.Combine(dir, "keep.txt")));
+            Delete("V", true);
+            Assert.False(Directory.Exists(dir));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task NativeInstalledListUsesTheProviderAndClearsStaleRowsWhenRevoked() =>
+        TipCL.Tests.App.TestApp.RunAsync(async () =>
+    {
+        var host = new CompositionHost(Profile);
+        await ReviewedPlan.WithManager(host, _home, async manager =>
+        {
+            ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
+            var page = new TipCL.App.Pages.Download.CatalogPage(TipCL.App.Pages.Download.CatalogKind.Mod);
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
+            var load = page.GetType().GetMethod("LoadInstalledAsync", flags)!;
+            var instance = Field<Avalonia.Controls.ComboBox>("_inst");
+            page.GetType().GetField("_sync", flags)!.SetValue(page, true);
+            instance.Items.Add(_instance.name);
+            instance.SelectedIndex = 0;
+            await (Task)load.Invoke(page, null)!;
+            Field<Avalonia.Controls.ComboBox>("_installedVer").SelectedIndex = 1;
+            await (Task)load.Invoke(page, null)!;
+            var snapshot = Field<(string Instance, string Version, List<string> Names)>("_exports");
+            Assert.Equal("V", snapshot.Version);
+            Assert.Equal(new[] { "b.jar.disabled", "z.jar", "a.jar" }, snapshot.Names);
+            Assert.Equal(3, Field<Avalonia.Controls.StackPanel>("_results").Children.Count);
+            manager.SetEnabled(Id, false);
+            await (Task)load.Invoke(page, null)!;
+            Assert.Null(Field<object?>("_exports"));
+            Assert.False(Field<Avalonia.Controls.ScrollViewer>("_resultsScroll").IsVisible);
+        });
+    });
+
+    [Fact]
+    public Task InstalledDatapackPickerReadsTheSavesOnlyVersionNotTheSharedFolder() =>
+        TipCL.Tests.App.TestApp.RunAsync(async () =>
+        {
+            SeedSavesOnlyDatapack();
+            var host = new CompositionHost();
+            await ReviewedPlan.WithManager(host, _home, async _ =>
+            {
+                var page = new TipCL.App.Pages.Download.CatalogPage(TipCL.App.Pages.Download.CatalogKind.Datapack);
+                const System.Reflection.BindingFlags flags =
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                T Field<T>(string name) => (T)page.GetType().GetField(name, flags)!.GetValue(page)!;
+                var load = page.GetType().GetMethod("LoadInstalledAsync", flags)!;
+                var instance = Field<Avalonia.Controls.ComboBox>("_inst");
+                page.GetType().GetField("_sync", flags)!.SetValue(page, true);
+                instance.Items.Add(_instance.name);
+                instance.SelectedIndex = 0;
+
+                await (Task)load.Invoke(page, null)!;
+                Assert.Equal(new[] { "a.zip", "z.zip" },
+                    Field<(string Instance, string Version, List<string> Names)>("_exports").Names);
+                var picker = Field<Avalonia.Controls.ComboBox>("_installedVer");
+                Assert.StartsWith(SavesOnly + " · ", Assert.IsType<string>(picker.Items[1]));
+                picker.SelectedIndex = 1;
+                await (Task)load.Invoke(page, null)!;
+                var shown = Field<(string Instance, string Version, List<string> Names)>("_exports");
+                Assert.Equal(SavesOnly, shown.Version);
+                Assert.Equal("local.zip", Assert.Single(shown.Names));
+            });
+        });
+
+    private sealed class ApiBackend : ToolRunner.IBackend
+    {
+        public Task<T?> CallAsync<T>(string method, object? args = null, System.Threading.CancellationToken ct = default)
+            => TipCL.App.Common.InProcessApi.Instance.CallAsync<T>(method, args, ct);
+    }
+#endif
+
+    [Fact]
+    public async Task AgentInventoryActionsAndUndoUseTheSameVersion()
+    {
+        var host = new CompositionHost(Profile);
+        await ReviewedPlan.WithManager(host, _home, async manager =>
+        {
+            ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(_home, Id));
+            var request = Request("b.jar.disabled");
+            Assert.Equal(new[] { Path.Combine(_mods, "b.jar"), Path.Combine(_mods, "b.jar.disabled") },
+                Tools.AffectedPaths("enable_mod", request, _instance.name));
+            var args = PyDict.Of("instance", _instance.name, "version", "V");
+#if WPF_CLIENT_TESTS
+            var rows = Assert.IsType<List<object>>(Tools.ExecuteTool(_backend, "list_mods", args));
+            Assert.Equal("b.jar.disabled", ((PyDict)rows[0])["filename"]);
+            Tools.ExecuteTool(_backend, "enable_mod", request);
+            Assert.True(File.Exists(Path.Combine(_mods, "b.jar")));
+            Tools.ExecuteTool(_backend, "disable_mod", Request("b.jar"));
+            Assert.Throws<InvalidOperationException>(() => Tools.ExecuteTool(_backend, "delete_mod", Request()));
+#else
+            var runner = new ToolRunner(new ApiBackend())
+            {
+                PermissionMode = "default",
+                Confirm = (_, _, _, _) => Task.FromResult((true, false))
+            };
+            var listed = new ToolCall("read", "list_mods", args);
+            var rows = Assert.IsType<List<object>>(PyJson.Loads(await runner.RunAsync(listed)));
+            Assert.Equal("b.jar.disabled", ((PyDict)rows[0])["filename"]);
+            var on = new ToolCall("on", "enable_mod", request);
+            await runner.RunAsync(on);
+            Assert.Equal(ToolCallStatus.COMPLETED, on.status);
+            Assert.True(File.Exists(Path.Combine(_mods, "b.jar")));
+            var off = new ToolCall("off", "disable_mod", Request("b.jar"));
+            await runner.RunAsync(off);
+            Assert.Equal(ToolCallStatus.COMPLETED, off.status);
+            var delete = new ToolCall("remove", "delete_mod", Request());
+            await runner.RunAsync(delete);
+            Assert.Equal(ToolCallStatus.FAILED, delete.status);
+#endif
+            Assert.True(File.Exists(Path.Combine(_mods, "b.jar.disabled")));
+            Assert.True(File.Exists(Path.Combine(_mods, "a.jar")));
+            Assert.False(File.Exists(Path.Combine(_instance.path, "mods", "b.jar")));
+            Assert.Equal(new[] { "b.jar.disabled", "z.jar", "a.jar" }, await Entries("get_installed_mod_entries"));
+        });
+    }
+
+    [Theory]
+    [InlineData("\"reverse\"", "\"path\"")]
+    [InlineData("\"disable\"", "\"enable\"")]
+    [InlineData("\"disable\"", "\"run\"")]
+    [InlineData("\"disabledFirst\": true", "\"disabledFirst\": 1")]
+    [InlineData("\"order\"", "\"directory\"")]
+    [InlineData("\"runtime\": \"declarative\"", "\"runtime\": \"node\", \"main\": \"a.js\"")]
+    public void InvalidRulesCannotSupplyOperationsOrDirectories(string before, string after)
+    {
+        string sample = File.ReadAllText(ReviewedPlan.Sample(Id));
+        Assert.Contains(before, sample);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(sample.Replace(before, after)));
+    }
+}

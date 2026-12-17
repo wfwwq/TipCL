@@ -469,7 +469,7 @@ public sealed class CatalogPage : PageBase
         {
             if (_kind.Key == "mod")
             {
-                var mods = await Api.TryCallAsync<List<ModEntry>>("get_installed_mod_entries", null,
+                var mods = await Api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
                     new { instance = inst, version, shared = version.Length == 0 }) ?? new();
                 if (token != _searchToken) return;
                 if (mods.Count == 0)
@@ -487,7 +487,7 @@ public sealed class CatalogPage : PageBase
                 return;
             }
             object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
-            var files = await Api.TryCallAsync<List<string>>(_kind.InstalledMethod, null, target) ?? new();
+            var files = await Api.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new();
             if (token != _searchToken) return;
             if (files.Count == 0)
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, $"这个实例还没有{_kind.Title}", I18nCore.Tr("切回「搜索下载」装一个")));
@@ -505,7 +505,8 @@ public sealed class CatalogPage : PageBase
 
     private async Task<bool> FillInstalledVersionsAsync(string instance, int token)
     {
-        var targets = await Api.TryCallAsync<List<ModsTarget>>("get_mods_targets", null, new { instance }) ?? new();
+        var targets = await Api.TryCallAsync<List<ModsTarget>>("get_mods_targets", null,
+            new { instance, datapacks = _kind.Key == "datapack" }) ?? new();
         if (token != _searchToken) return false;
         if (targets.Count == 0) targets.Add(new ModsTarget { Label = I18nCore.Tr("实例共享目录"), Value = "" });
         string previous = InstalledVersion();
@@ -649,14 +650,16 @@ public sealed class CatalogPage : PageBase
         sw.IsCheckedChanged += (_, _) =>
         {
             bool on = sw.IsChecked == true;
-            // 启停会改名(启用态别 jar / 禁用态 *.disabled),成功后重新列一遍,
-            // 否则连续点两次会拿着旧文件名去改(Windows 版这里不刷新,第二次点会报「文件不存在」)。
+            sw.IsEnabled = false;
             Run(async () =>
             {
-                await Api.TryCallAsync<object>(on ? "enable_mod" : "disable_mod", null,
-                    new { instance = inst, filename = file, version = ver });
-                if (_mode == Mode.Installed) await LoadInstalledAsync();
-            });
+                try
+                {
+                    await Api.CallAsync<object>(on ? "enable_mod" : "disable_mod",
+                        new { instance = inst, filename = file, version = ver });
+                }
+                finally { if (_mode == Mode.Installed) await LoadInstalledAsync(); }
+            }, I18nCore.Tr("切换模组状态失败"));
         };
         var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver), I18nCore.Tr("删除失败")));
 
@@ -736,7 +739,7 @@ public sealed class CatalogPage : PageBase
     {
         var extra = BaseExtra(item.Name);
         if (string.IsNullOrEmpty(item.Kind) && !await Dlg.Confirm(I18nCore.Tr("确认收藏类型"),
-            $"旧收藏「{item.Name}」未记录类型，按当前分类「{_kind.Title}」安装吗？",
+            string.Format(I18nCore.Tr("旧收藏「{0}」未记录类型，按当前分类「{1}」安装吗？"), item.Name, _kind.Title),
             I18nCore.Tr("继续"), I18nCore.Tr("取消"))) return;
         extra["source"] = string.IsNullOrEmpty(item.Source) ? SourceParam() : item.Source;
         extra["slug"] = item.Slug;

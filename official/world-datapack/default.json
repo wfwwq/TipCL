@@ -1,0 +1,5 @@
+{
+  "capability": "service.saves.datapack",
+  "sharedFallback": true,
+  "existing": "replace"
+}

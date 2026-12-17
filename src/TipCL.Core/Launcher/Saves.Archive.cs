@@ -53,6 +53,90 @@ public static partial class Saves
         return instance;
     }
 
+    public static string InstallDatapackIntoSave(Instance instance, object filename, object save_name,
+        object version_id = null, bool explicitSource = false)
+    {
+        using var catalog = explicitSource ? Modules.Hold(CatalogManagementPlan.Capability) : null;
+        if (explicitSource) CatalogManagementPlan.Require();
+        return new DatapackTarget(instance, save_name, version_id).Install(filename, explicitSource);
+    }
+
+    // The chooser selects an existing world, not merely a folder name that can
+    // be resolved against a different instance or isolation mode after download.
+    public sealed class DatapackTarget
+    {
+        public Instance Instance { get; }
+        private readonly string _version, _save, _world, _versionSource, _sharedSource;
+        private readonly WorldDatapackPlan _plan;
+
+        public DatapackTarget(Instance instance, object save, object version)
+        {
+            _plan = WorldDatapackPlan.Current(CompositionHost.Current);
+            Instance = instance;
+            _version = Py.S(version);
+            _save = Py.Str(save);
+            _world = SaveSafety.Child(Worlds.SavesRoot(instance, _version), _save);
+            _versionSource = Mods.ContentDir(instance, "datapacks", _version);
+            _sharedSource = Mods.ContentDir(instance, "datapacks");
+            RequireWorld();
+        }
+
+        public void RequireWorld()
+        {
+            _plan.RequireAvailable();
+            if (!ReferenceEquals(_plan, WorldDatapackPlan.Current(CompositionHost.Current)))
+                throw new SaveError(I18nCore.Tr("存档数据包规则已变更，请重新确认。"));
+            var current = SelectedInstance(Instance.name);
+            if (!string.Equals(_world, SaveSafety.Child(Worlds.SavesRoot(current, _version), _save), SaveSafety.PathComparison) ||
+                !string.Equals(_versionSource, Mods.ContentDir(current, "datapacks", _version), SaveSafety.PathComparison) ||
+                !string.Equals(_sharedSource, Mods.ContentDir(current, "datapacks"), SaveSafety.PathComparison))
+                throw new SaveError(I18nCore.Tr("存档目录已变更，请刷新后重试。"));
+            if (!Directory.Exists(_world)) throw new SaveError(Py.Fmt("存档不存在: {0}", _save));
+        }
+
+        public string Install(object filename, bool exactVersionSource = false)
+        {
+            using var lease = Modules.Hold(WorldDatapackPlan.Capability);
+            using var held = SaveSafety.Lock(I18nCore.Tr("安装数据包"), _world);
+            RequireWorld();
+            SaveManager.EnsureNotLocked(_world);
+            string name = Py.Str(filename);
+            string? Find(string directory)
+            {
+                SaveSafety.RejectLink(directory);
+                string path = SaveSafety.Child(directory, name);
+                return File.Exists(path) ? path : null;
+            }
+            // D13 confirmed picker rows and catalogue downloads are bound to
+            // their version source. Only a legacy inferred call may use shared.
+#if NETFRAMEWORK
+            string? source = exactVersionSource || !_plan.SharedFallback
+                ? Find(_versionSource) : Find(_sharedSource);
+#else
+            string? source = Find(_versionSource);
+            if (source == null && !exactVersionSource && _plan.SharedFallback &&
+                !string.Equals(_versionSource, _sharedSource, SaveSafety.PathComparison))
+                source = Find(_sharedSource);
+#endif
+            if (source == null) throw new SaveError(Py.Fmt("数据包不存在: {0}", filename));
+            string packs = SaveSafety.Child(_world, "datapacks");
+            Directory.CreateDirectory(packs);
+            string target = SaveSafety.Child(packs, name);
+            string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            if (!_plan.ReplaceExisting && File.Exists(target))
+                throw new SaveError(I18nCore.Tr("存档中已有同名数据包，已保留原文件。"));
+            try
+            {
+                File.Copy(source, temp);
+                RequireWorld();
+                if (_plan.ReplaceExisting) SaveSafety.Publish(temp, target);
+                else File.Move(temp, target);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+            return target;
+        }
+    }
+
     public static void DeleteSave(Instance instance, object name, object version_id = null)
     {
         string world = _safe_child(Worlds.SavesRoot(instance, version_id), name);

@@ -2,12 +2,12 @@ using System;
 using System.IO;
 using System.Linq;
 using TipCL.Core;
+using TipCL.Core.Plugins;
 using Xunit;
 
 namespace TipCL.Tests;
 
-// 漂移守卫(D-38):Resources/{locales,ai,plugin-host} 下的源文件被 gzip 后内嵌(见
-// tools/pack-core-resources.ps1)。任何人改了源却没重新生成 .gz,内嵌的就是旧内容 —— 本用例当场红。
+// 漂移守卫(D-38)：源文件无论经离线打包还是构建期生成，内嵌后都必须逐字节一致。
 // 它同时验证 TipCL.csproj 里 EmbeddedResource / LogicalName 的映射:某个源文件读不到(null),
 // 说明那条 EmbeddedResource 没覆盖到它,或 LogicalName 写错了。
 // 未压缩的树(例如 mac/linux 端口尚未跟进改造)同样通过:ReadBytes 对没有 gzip 魔数的资源原样返回。
@@ -62,6 +62,33 @@ public class CoreResourcesPackTests
 			"内嵌资源读不到:" + rel + " —— TipCL.csproj 的 EmbeddedResource/LogicalName 没有覆盖它");
 		Assert.Equal(expected.Length, actual!.Length);
 		Assert.True(expected.SequenceEqual(actual),
-			"内嵌资源与源文件不一致:" + rel + " —— 改了源却没重跑 tools/pack-core-resources.ps1");
+			"内嵌资源与源文件不一致:" + rel);
+	}
+
+	[Fact]
+	public void NodeSdkDeclarationExtractsUnchangedFromCompressedBuildResource()
+	{
+		const string file = "tipcl-plugin.d.ts";
+		using Stream? packed = typeof(CoreResources).Assembly.GetManifestResourceStream(NodeRuntime.HostResourcePrefix + file);
+		Assert.NotNull(packed);
+		Assert.Equal(0x1f, packed!.ReadByte());
+		Assert.Equal(0x8b, packed.ReadByte());
+		Assert.Equal(0x08, packed.ReadByte());
+
+		using var home = new TestHome();
+		var dirs = new PluginDirs(home.Dir);
+		const string overrideName = "TIPCL_PLUGIN_HOST_DIR";
+		string? previous = Environment.GetEnvironmentVariable(overrideName);
+		try
+		{
+			Environment.SetEnvironmentVariable(overrideName, null);
+			Assert.Equal(Path.Combine(dirs.HostDir, "host.mjs"), NodeRuntime.ExtractHost(dirs));
+			byte[] expected = File.ReadAllBytes(Path.Combine(RepoRoot().FullName, "src", "TipCL", "Resources", "plugin-host", file));
+			Assert.Equal(expected, File.ReadAllBytes(Path.Combine(dirs.HostDir, file)));
+		}
+		finally
+		{
+			Environment.SetEnvironmentVariable(overrideName, previous);
+		}
 	}
 }

@@ -30,6 +30,7 @@ public static class ModsDialog
         var target = UiClass.Combo(null, null, 230);
         var targets = new List<ModsTarget>();
         bool syncTarget = false;
+        int request = 0;
         string status = "";
 
         var importBtn = U.Btn(I18nCore.Tr("导入 jar"), BtnKind.Soft, null, "Import");
@@ -45,7 +46,7 @@ public static class ModsDialog
         {
             string dir = await api.CallAsync<string>("open_mods_folder", new { instance, version = CurrentVersion() }) ?? "";
             ToastHost.Show(I18nCore.Tr("已打开"), dir, ToastKind.Success);
-        });
+        }, I18nCore.Tr("打开失败"));
         var globalBtn = U.Btn(I18nCore.Tr("全局模组"), BtnKind.Chip, null, "Box");
         globalBtn.Click += (_, _) => _ = GlobalModsDialog.ShowAsync();
         var refreshBtn = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, null, "Refresh");
@@ -65,9 +66,12 @@ public static class ModsDialog
             new ScrollViewer { Content = list, MaxHeight = 300, MinWidth = 560, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
         api.BridgeEvent += OnEvent;
-        await ReloadTargets();
-        await Dlg.Panel($"模组管理 · {instance}", body, 800);
-        api.BridgeEvent -= OnEvent;
+        try
+        {
+            await ReloadTargets();
+            await Dlg.Panel($"模组管理 · {instance}", body, 800);
+        }
+        finally { api.BridgeEvent -= OnEvent; }
 
         string CurrentVersion()
         {
@@ -82,10 +86,13 @@ public static class ModsDialog
 
         async Task Reload()
         {
+            int token = ++request;
             string ver = CurrentVersion();
             list.Children.Clear();
-            var rows = await api.TryCallAsync<List<object?>>("get_installed_mod_entries", null,
-                new { instance, version = ver }) ?? new();
+            count.Text = "";
+            var rows = await api.CallAsync<List<object?>>("get_installed_mod_entries",
+                new { instance, version = ver, shared = ver.Length == 0 }) ?? new();
+            if (request != token) return;
             count.Text = $"共 {rows.Count} 个模组" + (status.Length > 0 ? " · " + status : "");
             if (rows.Count == 0)
                 list.Children.Add(UiClass.Empty("Puzzle", I18nCore.Tr("还没有模组"), "到「下载 → Mod」搜索安装,或直接导入 jar"));
@@ -97,10 +104,14 @@ public static class ModsDialog
                 sw.IsCheckedChanged += (_, _) => _ = Run(async () =>
                 {
                     bool on = sw.IsChecked == true;
-                    await api.TryCallAsync<object>(on ? "enable_mod" : "disable_mod", null,
-                        new { instance, filename = file, version = ver });
-                    await Reload();
-                });
+                    sw.IsEnabled = false;
+                    try
+                    {
+                        await api.CallAsync<object>(on ? "enable_mod" : "disable_mod",
+                            new { instance, filename = file, version = ver });
+                    }
+                    finally { await Reload(); }
+                }, I18nCore.Tr("切换模组状态失败"));
                 var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, null);
                 del.Click += (_, _) => _ = Run(async () =>
                 {
@@ -142,7 +153,7 @@ public static class ModsDialog
 
         async Task ImportAsync()
         {
-            var batch = await ImportJarsFromPickerAsync(api, instance);
+            var batch = await ImportJarsFromPickerAsync(api, instance, CurrentVersion());
             if (batch.Canceled) return;
             if (batch.Total == 1)
             {
@@ -171,17 +182,17 @@ public static class ModsDialog
     /// 「导入 jar」入口:多选后逐个排队(对齐 Windows `ModsDialog` 的 foreach:一个 jar 一个
     /// install_mod 任务)。取消(空数组)什么都不做、也不报错 —— 返回的 batch 里 Canceled 为真。
     /// </summary>
-    public static async Task<ImportBatch> ImportJarsFromPickerAsync(IApi api, string instance)
+    public static async Task<ImportBatch> ImportJarsFromPickerAsync(IApi api, string instance, string version = "")
     {
         var files = await Dlg.PickFiles(I18nCore.Tr("导入模组"), "*.jar");
-        return await ImportJarsAsync(api, instance, files);
+        return await ImportJarsAsync(api, instance, files, version);
     }
 
     /// <summary>
     /// 逐个导入 jar(测试直接喂真实临时文件)。只做安装、不碰界面:文案/状态/重载归调用方,
     /// 单个文件时的提示沿用改动前的逐字行为。
     /// </summary>
-    public static async Task<ImportBatch> ImportJarsAsync(IApi api, string instance, IReadOnlyList<string> files)
+    public static async Task<ImportBatch> ImportJarsAsync(IApi api, string instance, IReadOnlyList<string> files, string version = "")
     {
         var batch = new ImportBatch(files.Count);
         foreach (string path in files)
@@ -194,7 +205,7 @@ public static class ModsDialog
                 {
                     name,
                     instance,
-                    extra = new { path, instance, name },
+                    extra = new { path, instance, name, version },
                 });
                 batch.Success(name);
             }

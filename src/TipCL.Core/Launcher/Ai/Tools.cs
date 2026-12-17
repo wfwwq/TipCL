@@ -36,7 +36,7 @@ public static class Tools
         {"type":"function","function":{"name":"search_modpacks","description":"搜索整合包(支持中文名)。同一轮只调用一次,搜完 ask_user,禁止换词再搜。","parameters":{"type":"object","properties":{"query":{"type":"string"},"source":{"type":"string","description":"全部 / Modrinth / CurseForge"}},"required":["query"]}}},
         {"type":"function","function":{"name":"search_content","description":"搜索光影 / 资源包 / 数据包(支持中文名)。装之前先用它拿 slug 或 id。","parameters":{"type":"object","properties":{"kind":{"type":"string","description":"shader / resourcepack / datapack"},"query":{"type":"string"},"source":{"type":"string","description":"全部 / Modrinth / CurseForge"}},"required":["kind","query"]}}},
         {"type":"function","function":{"name":"search_worlds","description":"搜索地图存档(CurseForge 世界)","parameters":{"type":"object","properties":{"query":{"type":"string"},"source":{"type":"string"}},"required":["query"]}}},
-        {"type":"function","function":{"name":"list_mods","description":"列出实例已装模组(含禁用)","parameters":{"type":"object","properties":{"instance":{"type":"string"}}}}},
+        {"type":"function","function":{"name":"list_mods","description":"列出实例已装模组(含禁用)","parameters":{"type":"object","properties":{"instance":{"type":"string"},"version":{"type":"string","description":"隔离版本用实际版本 ID；留空操作共享 mods 目录。"}}}}},
         {"type":"function","function":{"name":"get_java_list","description":"列出已安装 Java","parameters":{"type":"object","properties":{}}}},
         """,
         """
@@ -51,9 +51,9 @@ public static class Tools
         """
         {"type":"function","function":{"name":"create_instance","description":"新建隔离实例,装整合包前建议先建","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}}},
         {"type":"function","function":{"name":"delete_instance","description":"删除整个实例(危险)","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}}},
-        {"type":"function","function":{"name":"delete_mod","description":"删除模组文件","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"}},"required":["filename"]}}},
-        {"type":"function","function":{"name":"disable_mod","description":"禁用模组(改名为 .disabled,可恢复)","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"}},"required":["filename"]}}},
-        {"type":"function","function":{"name":"enable_mod","description":"重新启用已禁用模组","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"}},"required":["filename"]}}},
+        {"type":"function","function":{"name":"delete_mod","description":"删除模组文件","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"},"version":{"type":"string","description":"隔离版本用实际版本 ID；留空操作共享 mods 目录。"}},"required":["filename"]}}},
+        {"type":"function","function":{"name":"disable_mod","description":"禁用模组(改名为 .disabled,可恢复)","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"},"version":{"type":"string","description":"隔离版本用实际版本 ID；留空操作共享 mods 目录。"}},"required":["filename"]}}},
+        {"type":"function","function":{"name":"enable_mod","description":"重新启用已禁用模组","parameters":{"type":"object","properties":{"filename":{"type":"string"},"instance":{"type":"string"},"version":{"type":"string","description":"隔离版本用实际版本 ID；留空操作共享 mods 目录。"}},"required":["filename"]}}},
         {"type":"function","function":{"name":"download_java","description":"下载 Adoptium Java","parameters":{"type":"object","properties":{"major":{"type":"string","description":"8 / 11 / 17 / 21"}},"required":["major"]}}},
         {"type":"function","function":{"name":"launch_game","description":"启动游戏。不填则用默认实例和已装版本","parameters":{"type":"object","properties":{"instance":{"type":"string"},"version":{"type":"string"},"username":{"type":"string"},"memory_mb":{"type":"integer"}}}}},
         """,
@@ -834,9 +834,8 @@ public static class Tools
             case "enable_mod":
             case "disable_mod":
             {
-                string file = Py.S(args.Get("filename"));
-                // 启停会把文件名加/去 .disabled:两个名字都要能还原
-                return new List<string> { PPath.Join(mods, file), PPath.Join(mods, file + ".disabled") };
+                var inst = new Instance(instName.Length > 0 ? instName : Py.Or(Instances.EffectiveDefault(), "default"));
+                return Mods.AffectedModPaths(inst, args.Get("version"), args.Get("filename"));
             }
             case "delete_instance":
                 return new List<string> { root };

@@ -235,6 +235,10 @@ public sealed class CompositionHost
                 implementation is LaunchWorkflow { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
                 implementation is SettingsSearchPlan { Kind: "rules" },
+            CatalogManagementPlan.Capability => typeof(T) == typeof(CatalogManagementPlan) &&
+                implementation is CatalogManagementPlan { Kind: "rules" },
+            GlobalModPlan.Capability => typeof(T) == typeof(GlobalModPlan) &&
+                implementation is GlobalModPlan { Kind: "rules" },
             CatalogFavoritesPlan.Capability => typeof(T) == typeof(CatalogFavoritesPlan) &&
                 implementation is CatalogFavoritesPlan { Kind: "rules" },
             CatalogFilesPlan.Capability => typeof(T) == typeof(CatalogFilesPlan) &&
@@ -257,6 +261,7 @@ public sealed class CompositionHost
             WorldImportPlan.Capability => typeof(T) == typeof(WorldImportPlan) && implementation is WorldImportPlan { Kind: "rules" },
             WorldCopyPlan.Capability => typeof(T) == typeof(WorldCopyPlan) && implementation is WorldCopyPlan { Kind: "rules" },
             WorldRemovalPlan.Capability => typeof(T) == typeof(WorldRemovalPlan) && implementation is WorldRemovalPlan { Kind: "rules" },
+            WorldDatapackPlan.Capability => typeof(T) == typeof(WorldDatapackPlan) && implementation is WorldDatapackPlan { Kind: "rules" },
             _ => false
         };
         if (!dataOnly || grants == null || !grants.Contains(capability, StringComparer.Ordinal))

@@ -15,6 +15,7 @@ using TipCL.App.Ui;
 // 命名空间 TipCL.App.Pages.* 下 `Ui` 会被解析成命名空间而非类，用别名指到类（B0 同款约定）
 using UiClass = TipCL.App.Ui.Ui;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Pages.Library;
 
@@ -48,7 +49,7 @@ public sealed class InstanceDetailPage : PageBase
     private readonly TextBlock _meta = UiClass.Txt("", 12, fg: "B.InkMuted");
 
     private readonly List<string> _vers = new();
-    private int _seg;
+    private int _seg, _loadToken;
     private bool _loadingVersions;
     private string _focusVer = "";
 
@@ -73,7 +74,7 @@ public sealed class InstanceDetailPage : PageBase
         titleCol.VerticalAlignment = VerticalAlignment.Center;
         head.Add(titleCol, 0, 1);
         // PLUGIN-UI-EXT：instance.toolbar 挂载点放在「启动」左边
-        head.Add(UiClass.H(6, new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.InstanceToolbar, () => TipCL.Core.PyDict.Of("instance", _inst, "version", _focusVer)), launch), 0, 2).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
+        head.Add(UiClass.H(6, new TipCL.App.Pages.Plugins.PluginSlotHost(TipCL.Core.Plugins.PluginSlots.InstanceToolbar, () => TipCL.Core.PyDict.Of("instance", _inst, "version", CurrentVersion)), launch), 0, 2).Children.OfType<Control>().Last().VerticalAlignment = VerticalAlignment.Center;
 
         _note.TextWrapping = TextWrapping.Wrap;
         _note.MaxWidth = 420;
@@ -89,7 +90,12 @@ public sealed class InstanceDetailPage : PageBase
             _segBtns[i] = t;
             rail.Children.Add(t);
         }
-        _verBox.SelectionChanged += (_, _) => ApplyVersionSegs();
+        _verBox.SelectionChanged += (_, _) =>
+        {
+            if (_loadingVersions) return;
+            ApplyVersionSegs();
+            if (_seg < 4) Run(LoadSegAsync, I18nCore.Tr("读取失败"));
+        };
 
         var bar = UiClass.G(null, "Auto,*,Auto");
         bar.Margin = new Thickness(22, 0, 22, 12);
@@ -115,6 +121,7 @@ public sealed class InstanceDetailPage : PageBase
         {
             await LoadVersionsAsync();
             ApplyVersionSegs();
+            if (_seg < 4) await LoadSegAsync();
         });
     }
 
@@ -227,52 +234,57 @@ public sealed class InstanceDetailPage : PageBase
 
     private async Task LoadSegAsync()
     {
-        int seg = _seg;
+        int seg = _seg, token = ++_loadToken;
+        _rows.Children.Clear();
         var rows = new List<Control>();
         string ver = CurrentVersion;
 
         if (seg == 0)
         {
-            foreach (var m in await FetchModsAsync())
+            foreach (var m in await FetchModsAsync(ver))
             {
                 string file = m.Filename;
                 var sw = UiClass.Switch(m.Enabled);
                 sw.IsCheckedChanged += (_, _) =>
                 {
                     bool on = sw.IsChecked == true;
-                    Run(() => Api.TryCallAsync<object>(on ? "enable_mod" : "disable_mod", null,
-                        new { instance = _inst, filename = file }), I18nCore.Tr("切换模组状态失败"));
+                    sw.IsEnabled = false;
+                    Run(async () =>
+                    {
+                        try
+                        {
+                            await Api.CallAsync<object>(on ? "enable_mod" : "disable_mod",
+                                new { instance = _inst, filename = file, version = ver });
+                        }
+                        finally { if (_seg == 0 && ver == CurrentVersion) await LoadSegAsync(); }
+                    }, I18nCore.Tr("切换模组状态失败"));
                 };
                 rows.Add(Row(string.IsNullOrWhiteSpace(m.Name) ? file : m.Name, file, sw));
             }
         }
         else if (seg == 1)
         {
-            foreach (var s in await FetchSavesAsync())
+            foreach (var s in await FetchSavesAsync(ver))
             {
                 var open = UiClass.Btn(I18nCore.Tr("打开"), BtnKind.Chip, (_, _) =>
                     LibraryPage.OpenInFileManager(s.Path, I18nCore.Tr("打开失败")));
-                // 进全局「存档管理」并定位到这个世界（共享存档目录）
+                // 打开与当前行相同版本的存档。
                 string world = s.Name;
                 var manage = UiClass.Btn(I18nCore.Tr("管理"), BtnKind.Chip, (_, _) =>
-                    Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_inst, "", world), I18nCore.Tr("打开失败")));
+                    Run(() => TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(_inst, ver, world), I18nCore.Tr("打开失败")));
                 rows.Add(Row(s.Name, s.SizeText, UiClass.H(6, manage, open)));
             }
         }
         else if (seg == 2 || seg == 3)
         {
             string kind = seg == 2 ? "resourcepacks" : "shaderpacks";
-            foreach (var f in await FetchMediaAsync(kind))
+            foreach (var (f, directory) in await FetchMediaAsync(kind, ver))
             {
                 var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(async () =>
                 {
                     if (await Dlg.Confirm(I18nCore.Tr("删除"), f, I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true))
                     {
-                        await Task.Run(() =>
-                        {
-                            if (Directory.Exists(f)) Directory.Delete(f, true);
-                            else if (File.Exists(f)) File.Delete(f);
-                        });
+                        await Task.Run(() => DeleteMedia(_inst, kind, ver, f, directory));
                         await LoadSegAsync();
                     }
                 }, I18nCore.Tr("删除失败")));
@@ -299,8 +311,7 @@ public sealed class InstanceDetailPage : PageBase
             }
         }
 
-        if (seg != _seg) return; // 已切走
-        _rows.Children.Clear();
+        if (token != _loadToken || seg != _seg || ver != CurrentVersion) return;
         if (rows.Count == 0)
         {
             var empty = UiClass.Empty("○", I18nCore.Tr("这里还是空的"), I18nCore.Tr("到「下载」页搜索安装"));
@@ -332,45 +343,21 @@ public sealed class InstanceDetailPage : PageBase
         public string SizeText = "";
     }
 
-    private async Task<List<ModRow>> FetchModsAsync()
+    private async Task<List<ModRow>> FetchModsAsync(string version)
     {
-        var list = new List<ModRow>();
-        var raw = await Api.TryCallAsync<List<object?>>("get_installed_mod_entries", null, new { instance = _inst });
-        if (raw != null)
+        var rows = await Api.CallAsync<List<object?>>("get_installed_mod_entries",
+            new { instance = _inst, version, shared = version.Length == 0 });
+        return (rows ?? new()).OfType<PyDict>().Select(row => new ModRow
         {
-            foreach (var item in raw)
-            {
-                if (item is not PyDict d) continue;
-                list.Add(new ModRow
-                {
-                    Filename = Py.S(d.Get("filename")),
-                    Name = Py.S(d.Get("name")),
-                    Enabled = Py.Truthy(d.Get("enabled", true)),
-                });
-            }
-            return list;
-        }
-        await Task.Run(() =>
-        {
-            try
-            {
-                foreach (var item in Mods.ListInstanceModEntries(new Instance(_inst)))
-                    if (item is PyDict d)
-                        list.Add(new ModRow
-                        {
-                            Filename = Py.S(d.Get("filename")),
-                            Name = Py.S(d.Get("name")),
-                            Enabled = Py.Truthy(d.Get("enabled", true)),
-                        });
-            }
-            catch (Exception) { }
-        });
-        return list;
+            Filename = Py.S(row.Get("filename")),
+            Name = Py.S(row.Get("name")),
+            Enabled = Py.Truthy(row.Get("enabled", true)),
+        }).ToList();
     }
 
-    private async Task<List<SaveRow>> FetchSavesAsync()
+    private async Task<List<SaveRow>> FetchSavesAsync(string ver)
     {
-        var raw = await Api.TryCallAsync<List<object?>>("list_saves", null, new { instance = _inst });
+        var raw = await Api.TryCallAsync<List<object?>>("list_saves", null, new { instance = _inst, version = ver });
         var list = new List<SaveRow>();
         if (raw != null)
         {
@@ -388,7 +375,7 @@ public sealed class InstanceDetailPage : PageBase
         {
             try
             {
-                foreach (var item in Saves.ListSaves(new Instance(_inst), null!))
+                foreach (var item in Saves.ListSaves(new Instance(_inst), ver))
                     if (item is PyDict d)
                         list.Add(new SaveRow
                         {
@@ -402,41 +389,35 @@ public sealed class InstanceDetailPage : PageBase
         return list;
     }
 
-    // 资源包 / 光影：IApi 未实现 → 本地扫描实例（或隔离版本）目录下的 zip 与文件夹
-    private Task<List<string>> FetchMediaAsync(string kind)
+    // 实例详情还显示解压目录和 .disabled 项；只在本地投影视图，保留管理扩展的规则。
+    internal static void DeleteMedia(string instance, string kind, string version, string path, bool directory)
     {
-        return Task.Run(() =>
-        {
-            var list = new List<string>();
-            try
-            {
-                string dir = Path.Combine(MediaGameDir(kind), kind);
-                if (!Directory.Exists(dir)) return list;
-                foreach (var p in Directory.EnumerateFileSystemEntries(dir))
-                {
-                    string name = Path.GetFileName(p);
-                    if (name.StartsWith(".")) continue;
-                    if (Directory.Exists(p) || name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
-                        list.Add(p);
-                }
-            }
-            catch (Exception) { }
-            return list.OrderByDescending(p => File.GetLastWriteTimeUtc(p)).Take(200).ToList();
-        });
+        using var lease = CompositionHost.Current.Acquire(CatalogManagementPlan.Capability);
+        CatalogManagementPlan.Require("delete-content");
+        if (kind is not ("resourcepacks" or "shaderpacks")) throw new ModError(kind);
+        string dir = Mods.ContentDir(new Instance(instance), kind, version);
+        if (!string.Equals(Path.GetFullPath(dir), Path.GetDirectoryName(Path.GetFullPath(path)), SaveSafety.PathComparison))
+            throw new ModError(I18nCore.Tr("内容目录已变更，请刷新后重试。"));
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0 || directory != attributes.HasFlag(FileAttributes.Directory))
+            throw new ModError(I18nCore.Tr("内容类型已变更，请刷新后重试。"));
+        if (directory) Directory.Delete(path, true);
+        else File.Delete(path);
     }
 
-    private string MediaGameDir(string kind)
+    private Task<List<(string path, bool directory)>> FetchMediaAsync(string kind, string version) => Task.Run(() =>
     {
-        string ver = CurrentVersion;
-        try
-        {
-            if (ver.Length > 0 && IsIsolated(ver))
-                return VersionSettings.GameDir(new Instance(_inst), ver);
-        }
-        catch (Exception) { }
-        return InstancePath();
-    }
+        var plan = CatalogManagementPlan.Require();
+        string dir = Mods.ContentDir(new Instance(_inst), kind, version);
+        if (!Directory.Exists(dir)) return new List<(string path, bool directory)>();
+        var rows = Directory.EnumerateFileSystemEntries(dir)
+            .Select(path => (path, directory: Directory.Exists(path)))
+            .Where(row => !Path.GetFileName(row.path).StartsWith(".") && (row.directory
+                || row.path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                || row.path.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(row => File.GetLastWriteTimeUtc(row.path)).Take(200).ToList();
+        return plan.Present(rows);
+    });
 
     private string InstancePath()
     {

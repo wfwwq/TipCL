@@ -97,9 +97,9 @@
        运行期由 WebViewHost.EnsureLoader 按 gzip 魔数透明解压（与 CoreResources 同一套 Unpack 逻辑），
        释放到磁盘的字节与压缩前逐字节相同；LogicalName 保持不变，资源名与上层代码全不动。 -->
   <ItemGroup Condition="'$(PkgMicrosoft_Web_WebView2)' != ''">
-    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" Arch="x64" />
-    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x86/native/WebView2Loader.dll" Arch="x86" />
-    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-arm64/native/WebView2Loader.dll" Arch="arm64" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" OutputName="WebView2Loader.x64.dll.gz" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x86/native/WebView2Loader.dll" OutputName="WebView2Loader.x86.dll.gz" />
+    <WebView2LoaderDll Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-arm64/native/WebView2Loader.dll" OutputName="WebView2Loader.arm64.dll.gz" />
   </ItemGroup>
 
   <UsingTask TaskName="TipCLGzipFiles" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
@@ -122,7 +122,8 @@
         foreach (var file in Files)
         {
             var source = file.ItemSpec;
-            var target = Path.Combine(DestinationFolder, "WebView2Loader." + file.GetMetadata("Arch") + ".dll.gz");
+            var outputName = file.GetMetadata("OutputName");
+            var target = Path.Combine(DestinationFolder, string.IsNullOrEmpty(outputName) ? Path.GetFileName(source) + ".gz" : outputName);
             // 固定 mtime=0、不写文件名（GZipStream 的行为），同一输入必得同一字节
             using (var input = File.OpenRead(source))
             using (var output = File.Create(target))
@@ -146,6 +147,15 @@
     </ItemGroup>
   </Target>
 
+  <!-- SDK 声明由源文件在构建期生成，保留 compact 体积及原资源名，不再维护仓库内的 gzip 副本。 -->
+  <Target Name="PackPluginSdkResource" BeforeTargets="SplitResourcesByCulture">
+    <TipCLGzipFiles Files="$(MSBuildProjectDirectory)/Resources/plugin-host/tipcl-plugin.d.ts" DestinationFolder="$(IntermediateOutputPath)plugin-sdk" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)plugin-sdk/tipcl-plugin.d.ts.gz" LogicalName="TipCL.Core.plugin-host.tipcl-plugin.d.ts" WithCulture="false" />
+      <FileWrites Include="$(IntermediateOutputPath)plugin-sdk/tipcl-plugin.d.ts.gz" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <!-- 内置图标字体：替代系统 Segoe MDL2 / Fluent Icons -->
     <Resource Include="Resources\fonts\TipCLIcons.ttf" />
@@ -159,11 +169,9 @@
     <EmbeddedResource Include="Resources\locales\zh_CN.json.gz" LogicalName="TipCL.Core.locales.zh_CN.json" WithCulture="false" />
     <EmbeddedResource Include="Resources\ai\model_rules.json.gz" LogicalName="TipCL.Core.ai.model_rules.json" WithCulture="false" />
     <!-- 插件 Node 宿主脚本（node-host 维护；运行时释放到 runtime/plugin-host，见 Core/Plugins/NodeRuntime.cs） -->
-    <!-- host.mjs.gz / sdk.js.gz 这类取 %(Filename) 正好去掉 .gz;tipcl-plugin.d.ts.gz 是多点文件名,
-         %(Extension) 只取最后一段(.gz)会丢掉 .ts,所以它单独显式写全名。 -->
+    <!-- host.mjs.gz / sdk.js.gz 取 %(Filename) 去掉 .gz；SDK 声明由 PackPluginSdkResource 内嵌。 -->
     <EmbeddedResource Include="Resources\plugin-host\**\*.mjs.gz" LogicalName="TipCL.Core.plugin-host.%(RecursiveDir)%(Filename)" WithCulture="false" />
     <EmbeddedResource Include="Resources\plugin-host\**\*.js.gz" LogicalName="TipCL.Core.plugin-host.%(RecursiveDir)%(Filename)" WithCulture="false" />
-    <EmbeddedResource Include="Resources\plugin-host\tipcl-plugin.d.ts.gz" LogicalName="TipCL.Core.plugin-host.tipcl-plugin.d.ts" WithCulture="false" />
     <!-- 内置默认背景（设置 → 壁纸 → 预设背景；点击释放到数据目录 wallpapers/ 再走 ui_background 管线） -->
     <Resource Include="Resources\wallpapers\*.jpg" />
     <!-- 启动页默认背景（无截图时的回退，两版通用；PremiumAssets 组里的同名项已移除避免重复嵌入） -->

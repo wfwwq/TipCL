@@ -6,5 +6,5 @@ public sealed class GlobalModRow
 
 	public bool Enabled { get; set; }
 
-	public string Size { get; set; } = "";
+	public long Bytes { get; set; }
 }

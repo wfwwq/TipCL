@@ -50,6 +50,8 @@ internal sealed class PluginProviderBindings
                 case LaunchPresentation display: Offer(display); break;
                 case LaunchWorkflow workflow: Offer(workflow); break;
                 case SettingsSearchPlan settings: Offer(settings); break;
+                case CatalogManagementPlan management: Offer(management); break;
+                case GlobalModPlan global: Offer(global); break;
                 case CatalogFavoritesPlan favorites: Offer(favorites); break;
                 case CatalogFilesPlan files: Offer(files); break;
                 case CatalogExportPlan exports: Offer(exports); break;
@@ -65,6 +67,7 @@ internal sealed class PluginProviderBindings
                 case WorldImportPlan worldImport: Offer(worldImport); break;
                 case WorldCopyPlan worldCopy: Offer(worldCopy); break;
                 case WorldRemovalPlan worldRemoval: Offer(worldRemoval); break;
+                case WorldDatapackPlan worldDatapack: Offer(worldDatapack); break;
                 default: throw new ValueError("Unsupported adapter.");
             }
         }

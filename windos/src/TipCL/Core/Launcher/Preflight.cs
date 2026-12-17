@@ -136,6 +136,7 @@ public static class Preflight
 			}
 		}
 		string text3 = _resolve_mods_dir(inst, text);
+		List<string> modFiles = GlobalMods.Preview(text3, true);
 		if (new PPath(text3).IsDir())
 		{
 			List<string> source = Children(text3);
@@ -146,7 +147,10 @@ public static class Preflight
 			{
 				list.Add(_item("warn", "mod_unzipped", "Mods 被解压成了文件夹", "直接放整个 .jar/.zip 即可。请删掉这些文件夹：\n - " + string.Join("\n - ", list2.Take(12))));
 			}
-			List<string> list3 = source.Where((string p) => Py.Lower(new PPath(p).Suffix) == ".jar").ToList();
+		}
+		if (modFiles.Count > 0)
+		{
+			List<string> list3 = modFiles.Where((string p) => Py.Lower(new PPath(p).Suffix) == ".jar").ToList();
 			string vl = Py.Lower(text);
 			bool flag = new string[6] { "forge", "fabric", "quilt", "neoforge", "optifine", "liteloader" }.Any((string t) => vl.Contains(t));
 			if (list3.Count > 0 && text.Length > 0 && !flag && FullClientArchive.LoaderOf(pyDict).Length == 0)
@@ -160,9 +164,9 @@ public static class Preflight
 			_check_assets(inst, pyDict, list);
 			_check_natives(inst, text, pyDict, list);
 		}
-		if (new PPath(text3).IsDir() && text.Length > 0)
+		if (modFiles.Count > 0 && text.Length > 0)
 		{
-			_check_mod_conflicts(text3, list);
+			_check_mod_conflicts(modFiles, list);
 		}
 		if (!string.IsNullOrEmpty(java_exe) && java_exe != "自动选择" && java_exe != "auto" && java_exe != "default")
 		{
@@ -406,69 +410,14 @@ public static class Preflight
 		}
 	}
 
-	private static HashSet<string> _global_mod_ids()
-	{
-		HashSet<string> hashSet = new HashSet<string>();
-		string text = GlobalMods.Root();
-		if (!new PPath(text).IsDir())
-		{
-			return hashSet;
-		}
-		List<string> source;
-		try
-		{
-			source = (from p in Children(text)
-				where File.Exists(Utils.AbsPath(p)) && Py.Lower(new PPath(p).Name).EndsWith(".jar")
-				select p).ToList();
-		}
-		catch (Exception)
-		{
-			return hashSet;
-		}
-		foreach (string item in source.Take(120))
-		{
-			string text2;
-			try
-			{
-				text2 = Py.Lower(Py.Str(Py.Or(Conflict.InspectJar(item).Get("id"), "")));
-			}
-			catch (Exception)
-			{
-				continue;
-			}
-			if (text2.Length > 0)
-			{
-				hashSet.Add(text2);
-			}
-		}
-		return hashSet;
-	}
-
 	private static List<string> Dedup(IEnumerable<string> xs)
 	{
 		HashSet<string> hashSet = new HashSet<string>();
 		return xs.Where(hashSet.Add).ToList();
 	}
 
-	private static void _check_mod_conflicts(string modsPath, List<object> items)
+	private static void _check_mod_conflicts(List<string> list, List<object> items)
 	{
-		List<string> list = new List<string>();
-		foreach (string item in Children(modsPath))
-		{
-			string text = Py.Lower(new PPath(item).Name);
-			if (File.Exists(Utils.AbsPath(item)) && (text.EndsWith(".jar") || text.EndsWith(".jar.disabled")))
-			{
-				list.Add(item);
-			}
-			if (list.Count >= 120)
-			{
-				break;
-			}
-		}
-		if (list.Count == 0)
-		{
-			return;
-		}
 		List<string> list2 = list.Where((string p) => !Py.Lower(new PPath(p).Name).EndsWith(".disabled")).Take(120).ToList();
 		List<PyDict> list3 = new List<PyDict>();
 		foreach (string item2 in list2)
@@ -510,11 +459,6 @@ public static class Preflight
 		}
 		HashSet<string> hashSet = new HashSet<string>(pyDict.Keys);
 		bool flag = hashSet.Contains("fabric-api") || hashSet.Contains("fabricapi");
-		if (!flag)
-		{
-			HashSet<string> hashSet2 = _global_mod_ids();
-			flag = hashSet2.Contains("fabric-api") || hashSet2.Contains("fabricapi");
-		}
 		List<string> list6 = new List<string>();
 		List<string> list7 = new List<string>();
 		HashSet<string> hashSet3 = new HashSet<string> { "minecraft", "java", "forge", "neoforge", "fabricloader", "fabric-loader", "quilt_loader", "quilt-loader" };

@@ -20,7 +20,7 @@ public sealed class BundleProfilesTests
         Assert.False(BundleProfiles.Migrate(host));
         var entries = host.Describe().Where(x => x.IsDefault).ToArray();
         Assert.Equal(10, entries.Count(x => x.Capability.StartsWith("page.")));
-        Assert.Equal(32, entries.Count(x => x.Capability.StartsWith("service.")));
+        Assert.Equal(35, entries.Count(x => x.Capability.StartsWith("service.")));
         Assert.Equal(2, entries.Count(x => x.Capability.StartsWith("slot.")));
         foreach (var preset in BundleProfiles.All)
         {

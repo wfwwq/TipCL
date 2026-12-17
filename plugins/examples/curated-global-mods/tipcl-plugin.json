@@ -1,0 +1,19 @@
+{
+  "id": "curated-global-mods",
+  "name": "全局模组筛选",
+  "version": "1.0.0",
+  "description": "优先展示已停用模组，启动时跳过以 test- 开头的全局模组。只允许停用和打开目录。",
+  "runtime": "declarative",
+  "permissions": ["service.mods.global"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.mods.global",
+        "order": "disabled-first",
+        "inject": "enabled",
+        "excludePrefixes": ["test-"],
+        "actions": ["disable", "open"]
+      }
+    ]
+  }
+}

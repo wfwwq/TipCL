@@ -39,6 +39,8 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);
             Offer(BusinessServices.Transfer, "tipcl.download.serial", TransferPlan.Standard.SerialFiles());
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
+            Bind(CatalogManagementPlan.Capability, "tipcl.catalog.manage", CatalogManagementPlan.Default);
+            Bind(GlobalModPlan.Capability, "tipcl.mods.global", GlobalModPlan.Default);
             Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
             Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
             Bind(CatalogExportPlan.Capability, "tipcl.catalog.export", CatalogExportPlan.Default);
@@ -58,6 +60,7 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(PlaytimePlan.Capability, "tipcl.playtime.summary", PlaytimePlan.Default);
             Bind(WorldCopyPlan.Capability, "tipcl.saves.copy", WorldCopyPlan.Default);
             Bind(WorldRemovalPlan.Capability, "tipcl.saves.remove", WorldRemovalPlan.Default);
+            Bind(WorldDatapackPlan.Capability, "tipcl.saves.datapack", WorldDatapackPlan.Default);
             Bind(PlaytimeFormat.Capability, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", PlaytimeFormat.Clock);
             Bind(LaunchPresentation.Capability, "tipcl.launch", LaunchPresentation.Standard);

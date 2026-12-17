@@ -1,0 +1,12 @@
+{
+  "order": "native",
+  "disabledFirst": false,
+  "actions": [
+    "enable",
+    "disable",
+    "delete-mod",
+    "delete-content",
+    "remove-pack",
+    "open-mods"
+  ]
+}

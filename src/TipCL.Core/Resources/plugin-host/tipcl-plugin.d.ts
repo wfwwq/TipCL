@@ -360,7 +360,8 @@ type ProviderSpec =
     ))
   /** Community rules can require recovery, never permit permanent deletion. */
   | { capability: 'service.saves.remove'; backupBeforeRecycle: true; fallback: 'keep' }
-  | DownloadSearchProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
+  | { capability: 'service.saves.datapack'; sharedFallback: boolean; existing: 'refuse' }
+  | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
 export type ProviderCapability = ProviderSpec['capability'];
 export type ProviderDeclaration = ProviderSpec & { requires?: ProviderRequirement[] };
 export interface DownloadSearchProvider {
@@ -374,6 +375,22 @@ export interface DownloadSearchProvider {
   rank: 'relevance' | 'downloads' | 'source';
   merge: 'project' | 'title-author';
 }
+export interface CatalogManagementProvider {
+  capability: 'service.catalog.manage';
+  order: 'native' | 'reverse';
+  disabledFirst: boolean;
+  actions: ('enable' | 'disable' | 'delete-mod' | 'delete-content' | 'remove-pack' | 'open-mods')[];
+}
+
+export interface GlobalModsProvider {
+  capability: 'service.mods.global';
+  requires?: ProviderRequirement[];
+  order: 'native' | 'disabled-first';
+  inject: 'enabled' | 'none';
+  excludePrefixes: string[];
+  actions: ('enable' | 'disable' | 'open')[];
+}
+
 export interface CatalogFavoritesProvider {
   capability: 'service.catalog.favorites';
   requires?: ProviderRequirement[];

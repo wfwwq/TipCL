@@ -231,6 +231,7 @@ public sealed class LocalWorkflowProviderTests : IDisposable
             new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         Assert.Equal(worlds, rows!.Select(r => r.Name));
         Assert.All(rows, r => Assert.True(r.Mtime > 0));
+        Assert.Equal(new long[] { 6, 9 }, rows.Select(r => r.Bytes));
 #endif
         session.Disable(Library);
         Assert.Contains(InstancesKey, session.Host.Pending);
@@ -1327,6 +1328,118 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         await DeleteWorldApi(root.name, "World", "Original");
         Assert.False(Directory.Exists(world));
         Assert.Equal("shared", File.ReadAllText(shared));
+    }
+
+    private static async Task<string> FromPicker(Instance inst, string filename, string world = "World", bool exact = false)
+    {
+#if WPF_CLIENT_TESTS
+        var api = new BackendApi(new EventBus());
+        return await Task.Run(() => Assert.IsType<string>(api.install_datapack_into_save(inst.name, filename, world, "Original", exact)));
+#else
+        return Assert.IsType<string>(await InProcessApi.Instance.CallAsync<string>("install_datapack_into_save",
+            new { instance = inst.name, filename, save_name = world, version = "Original", explicit_source = exact }));
+#endif
+    }
+
+    private const string DatapackKey = "service.saves.datapack", DatapackPackage = "rule-world-datapack";
+
+    [Fact]
+    public async Task ReviewedDatapackRulesRefuseSharedFallbackAndLeaveExistingFilesUntouched()
+    {
+        string asset = Environment.GetEnvironmentVariable("TIPCL_TEST_DATAPACK_PAYLOAD") ?? "publisher";
+        Payload("world-datapack", asset);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string packs = Path.Combine(version, "saves", "World", "datapacks");
+        Write(Path.Combine(inst.path, "datapacks", "shared.zip"), "shared");
+        Write(Path.Combine(version, "datapacks", "local.zip"), "local");
+        string shared = Path.Combine(packs, "shared.zip"), local = Path.Combine(packs, "local.zip");
+        using (var initial = new Session(_home))
+        {
+            Write(shared, "existing");
+            if (asset == "publisher")
+            {
+                Assert.Equal(shared, await FromPicker(inst, "shared.zip"));
+                Assert.Equal("shared", File.ReadAllText(shared));
+                await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "shared.zip", exact: true));
+                Assert.Equal("shared", File.ReadAllText(shared));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "shared.zip"));
+                Assert.Equal("existing", File.ReadAllText(shared));
+            }
+            initial.Install(DatapackPackage, DatapackKey);
+        }
+        using var session = new Session(_home);
+        Assert.Equal("community." + DatapackPackage, session.Host.Provider(DatapackKey));
+        File.Delete(shared);
+        await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "shared.zip"));
+        Assert.False(File.Exists(shared));
+        Assert.Equal(local, await FromPicker(inst, "local.zip"));
+        Assert.Equal("local", File.ReadAllText(local));
+        Write(local, "player version");
+        await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "local.zip"));
+        Assert.Equal("player version", File.ReadAllText(local));
+        var reviewed = new Saves.DatapackTarget(inst, "World", "Original");
+        session.Disable(DatapackPackage);
+        Assert.Throws<SaveError>(() => reviewed.Install("local.zip"));
+        await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "local.zip"));
+        session.Host.Select(DatapackKey, null);
+        if (asset == "publisher")
+        {
+            Assert.Equal(local, await FromPicker(inst, "local.zip", exact: true));
+            Assert.Equal("local", File.ReadAllText(local));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "local.zip"));
+            Assert.Equal("player version", File.ReadAllText(local));
+        }
+    }
+
+    [Theory]
+    [InlineData("\"refuse\"", "\"replace\"")]
+    [InlineData("\"sharedFallback\": false", "\"sharedFallback\": true, \"world\": \"Other\"")]
+    public void DatapackPackagesCannotChooseWorldsOrGrantAnOverwrite(string old, string replacement)
+    {
+        string manifest = File.ReadAllText(Sample(DatapackPackage));
+        Assert.Contains(old, manifest);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(manifest.Replace(old, replacement)));
+    }
+
+    [Fact]
+    public async Task DatapackActionsInstallToTheSameSelectedWorldOnBothDesktops()
+    {
+        using var session = new Session(_home);
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        string version = VersionFixture(inst);
+        string shared = Path.Combine(inst.path, "saves", "World", "datapacks", "pack.zip");
+        string target = Path.Combine(version, "saves", "World", "datapacks", "pack.zip");
+        Write(Path.Combine(inst.path, "datapacks", "pack.zip"), "shared source");
+        Write(Path.Combine(version, "datapacks", "pack.zip"), "version source");
+        Write(shared, "do not replace");
+        Assert.Equal(target, await FromPicker(inst, "pack.zip", exact: true));
+        Assert.Equal("version source", File.ReadAllText(target));
+        await Assert.ThrowsAsync<SaveError>(() => FromPicker(inst, "pack.zip", "Removed"));
+        Assert.False(Directory.Exists(Path.Combine(version, "saves", "Removed")));
+
+        string input = Path.Combine(_home, "download", "pack.zip");
+        Write(input, "new package");
+        var options = PyDict.Of("path", input, "save", "World", "version", "Original");
+#if WPF_CLIENT_TESTS
+        await AwaitTask(api => api.install_datapack("pack.zip", inst.name, options));
+#else
+        await AwaitTask("install_datapack", new { instance = inst.name, name = "pack.zip", extra = options });
+#endif
+        Assert.Equal("new package", File.ReadAllText(target));
+        Assert.Equal("do not replace", File.ReadAllText(shared));
+
+        var queued = new Saves.DatapackTarget(inst, "World", "Original");
+        Write(Path.Combine(version, "tipcl.json"), """{"isolation":"none"}""");
+        Assert.Throws<SaveError>(() => queued.Install("pack.zip"));
+        Assert.Equal("new package", File.ReadAllText(target));
+        Assert.Equal("do not replace", File.ReadAllText(shared));
     }
 
     [Fact]

@@ -954,18 +954,11 @@ public partial class BackendApi
 		return VersionSettings.ModsDir(inst, version, settings);
 	}
 
-	internal string _mods_folder(Instance inst, object version = null)
-	{
-		if (Py.Truthy(version))
-		{
-			return VersionSettings.ModsDir(inst, version);
-		}
-		return PPath.Join(inst.path, "mods");
-	}
+	internal string _mods_folder(Instance inst, object version = null) => Mods.ManagedFolder(inst, version);
 
 	public object delete_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		string mods_dir = _mods_folder(instance2, version);
 		Mods.DeleteMod(instance2, filename, mods_dir);
 		Emit("ui_changed", new PyDict());
@@ -974,7 +967,7 @@ public partial class BackendApi
 
 	public object disable_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		string result = Mods.SetModEnabled(instance2, filename, enabled: false, _mods_folder(instance2, version));
 		Emit("ui_changed", new PyDict());
 		return result;
@@ -982,53 +975,36 @@ public partial class BackendApi
 
 	public object enable_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_ro(instance);
 		string result = Mods.SetModEnabled(instance2, filename, enabled: true, _mods_folder(instance2, version));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
 
-	public object get_installed_mods(object instance, [Def("")] object version = null)
-	{
-		Instance inst = _instance_ro(instance);
-		return (from PyDict r in Mods.ListModEntriesAt(_mods_folder(inst, version))
-			where Py.Truthy(r["enabled"])
-			select r["filename"]).ToList();
-	}
+	public object get_installed_mods(object instance, [Def("")] object version = null) =>
+		Mods.EnabledNames(_instance_ro(instance), version);
 
-	public object get_installed_mod_entries(object instance, [Def("")] object version = null)
-	{
-		Instance instance2 = _instance_ro(instance);
-		if (Py.Truthy(version))
-		{
-			return Mods.ListModEntriesAt(_mods_folder(instance2, version));
-		}
-		return Mods.ListInstanceModEntries(instance2);
-	}
-
-	private List<object> ContentNames(object instance, string sub, object version = null)
-	{
-		return ((IEnumerable<string>)Mods.ListContentFiles(_instance_ro(instance), sub, version)).Select((Func<string, object>)((string p) => new PPath(p).Name)).ToList();
-	}
+	public object get_installed_mod_entries(object instance, [Def("")] object version = null) =>
+		Mods.InstalledEntries(_instance_ro(instance), version);
 
 	public object get_installed_shaders(object instance, [Def("")] object version = null)
 	{
-		return ContentNames(instance, "shaderpacks", version);
+		return Mods.InstalledContent(_instance_ro(instance), "shaderpacks", version);
 	}
 
 	public object get_installed_resourcepacks(object instance, [Def("")] object version = null)
 	{
-		return ContentNames(instance, "resourcepacks", version);
+		return Mods.InstalledContent(_instance_ro(instance), "resourcepacks", version);
 	}
 
 	public object get_installed_datapacks(object instance, [Def("")] object version = null)
 	{
-		return ContentNames(instance, "datapacks", version);
+		return Mods.InstalledContent(_instance_ro(instance), "datapacks", version);
 	}
 
 	private object DeleteContent(object instance, string sub, object filename, object version = null)
 	{
-		Mods.DeleteContentFile(_instance(instance), sub, filename, version);
+		Mods.DeleteContentFile(_instance_ro(instance), sub, filename, version);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -1048,22 +1024,8 @@ public partial class BackendApi
 		return DeleteContent(instance, "datapacks", filename, version);
 	}
 
-	public object get_mods_targets(object instance)
-	{
-		Instance instance2 = _instance_ro(instance);
-		List<object> list = new List<object>();
-		list.Add(PyDict.Of("label", I18nCore.Tr("实例共享 mods 目录"), "value", ""));
-		List<object> list2 = list;
-		foreach (string item in instance2.InstalledIds())
-		{
-			object a = VersionSettings.Load(instance2, item)["isolation"];
-			if (Py.Eq(a, "mods") || Py.Eq(a, "all"))
-			{
-				list2.Add(PyDict.Of("label", item + " · " + I18nCore.Tr("独立 mods"), "value", item));
-			}
-		}
-		return list2;
-	}
+	public object get_mods_targets(object instance, [Def(false)] object datapacks = null) =>
+		Mods.InstalledTargets(_instance_ro(instance), datapacks is true);
 
 	public object get_saves_targets([Def("")] object instance = null)
 	{
@@ -1082,51 +1044,20 @@ public partial class BackendApi
 		return list2;
 	}
 
-	public object open_mods_folder(object instance, [Def("")] object version = null)
-	{
-		string text = _mods_folder(_instance(instance), version);
-		Utils.EnsureDir(text);
-		Crash.ShellOpen(text);
-		return text;
-	}
+	public object open_mods_folder(object instance, [Def("")] object version = null) =>
+		Mods.OpenFolder(_instance_ro(instance), version);
 
 	public object open_global_mods()
 	{
-		string path = GlobalMods.Root();
-		Utils.EnsureDir(path);
-		Crash.ShellOpen(path);
+		GlobalMods.OpenFolder();
 		return null;
 	}
 
-	public object get_installed_modpacks(object instance)
-	{
-		if (_instance_ro(instance).Meta()["modpack"] is PyDict pyDict && Py.Truthy(pyDict["name"]))
-		{
-			object o = pyDict["name"];
-			if (Py.Truthy(pyDict["version"]))
-			{
-				o = Py.Str(o) + " " + Py.Str(pyDict["version"]);
-			}
-			return new List<object> { Py.Str(o) };
-		}
-		return new List<object>();
-	}
+	public object get_installed_modpacks(object instance) => Mods.InstalledModpacks(_instance_ro(instance));
 
 	public object delete_modpack(object instance, [Def("")] object filename = null, [Def(false)] object purge_instance = null)
 	{
-		Instance instance2 = _instance(instance);
-		if (!(instance2.Meta()["modpack"] is PyDict pyDict) || !Py.Truthy(pyDict["name"]))
-		{
-			throw new InstanceError(I18nCore.Tr("该实例没有已安装整合包"));
-		}
-		if (Py.Truthy(purge_instance))
-		{
-			instance2.Delete();
-		}
-		else
-		{
-			instance2.SetMeta("modpack", null);
-		}
+		Mods.RemoveModpack(_instance_ro(instance), filename, purge_instance);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -1619,10 +1550,12 @@ public partial class BackendApi
 		return StartTask("安装资源包 " + TitleName(name), (TaskContext ctx) => _install_content_impl(ctx, "resourcepack", name, instance, ex));
 	}
 
-	public object install_datapack(object name, [Def("default")] object instance = null, object extra = null)
+	public object install_datapack(object name, [Def("")] object instance = null, object extra = null)
 	{
-		object ex = Py.Or(extra, new PyDict());
-		return StartTask("安装数据包 " + TitleName(name), (TaskContext ctx) => _install_content_impl(ctx, "datapack", name, instance, ex));
+		var ex = Py.DictCtor(Py.Or(extra, new PyDict()));
+		var target = Py.Truthy(ex["save"]) ? new Saves.DatapackTarget(
+			Saves.SelectedInstance(Py.Or(instance, ex["instance"], Instances.EffectiveDefault())), ex["save"], ex["version"]) : null;
+		return StartTask("安装数据包 " + TitleName(name), ctx => _install_content_impl(ctx, "datapack", name, instance, ex, target));
 	}
 
 	public object install_world(object name, [Def("")] object instance = null, object extra = null)
@@ -1682,12 +1615,13 @@ public partial class BackendApi
 		return null;
 	}
 
-	private string _install_content_impl(TaskContext ctx, string kind, object name, object instance, object extra0)
+	private string _install_content_impl(TaskContext ctx, string kind, object name, object instance, object extra0, Saves.DatapackTarget target = null)
 	{
 		PyDict pyDict = Py.DictCtor(Py.Or(extra0, new PyDict()));
 		pyDict.SetDefault("name", name);
 		pyDict.SetDefault("slug", Py.Or(pyDict["slug"], name));
-		Instance instance2 = _instance(Py.Or(instance, pyDict["instance"]));
+		target?.RequireWorld();
+		Instance instance2 = target?.Instance ?? _instance(Py.Or(instance, pyDict["instance"]));
 		PyDict pyDict2 = Mods.CONTENT_KINDS[kind];
 		DownloadManager downloadManager = _dm(ctx);
 		// 版本开启隔离时，资源包/光影/数据包要装到 versions\<版本>\ 对应目录（与 --gameDir 一致）
@@ -1696,7 +1630,15 @@ public partial class BackendApi
 		List<object> source = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallContentFromSource(downloadManager, instance2, (string)pyDict2["subdir"], pyDict, downloadManager.on_progress, version), new PyDict()))["files"], new List<object>()));
 		string text = string.Join(", ", source.Select(Py.Str));
 		ctx.Log("完成: " + ((text.Length > 0) ? text : Py.Str(name)));
-		if (kind == "datapack")
+		if (target != null)
+		{
+			foreach (object file in source)
+			{
+				ctx.Token.ThrowIfCancellationRequested();
+				ctx.Log(target.Install(file, exactVersionSource: true));
+			}
+		}
+		else if (kind == "datapack")
 		{
 			ctx.Log(I18nCore.Tr("数据包已放到实例 datapacks 目录，请复制到对应存档的 datapacks 文件夹后进入世界。"));
 		}
@@ -2454,22 +2396,22 @@ public partial class BackendApi
 		return LocalFs.Children(folder).LongCount((string f) => LocalFs.IsFile(f) && Py.Lower(new PPath(f).Name).EndsWith(".jar"));
 	}
 
-	public object get_version_rows([Def(false)] object include_hidden = null)
+	public object get_version_rows([Def(false)] object include_hidden = null, [Def("")] object instance = null)
 	{
-		Instance instance = _instance_ro();
+		Instance target = _instance_ro(instance);
 		List<object> list = new List<object>();
-		foreach (string item in instance.InstalledIds())
+		foreach (string item in target.InstalledIds())
 		{
-			PyDict pyDict = VersionSettings.Load(instance, item);
+			PyDict pyDict = VersionSettings.Load(target, item);
 			bool flag = Py.Truthy(pyDict["hidden"]);
 			if (!flag || Py.Truthy(include_hidden) || Py.Truthy(CONFIG.Get("show_hidden_versions")))
 			{
 				bool flag2 = VersionSettings.IsIsolated(pyDict);
-				string text2 = VersionSettings.ModsDir(instance, item, pyDict);
-				List<object> list2 = _loader_of_version(instance, item);
+				string text2 = VersionSettings.ModsDir(target, item, pyDict);
+				List<object> list2 = _loader_of_version(target, item);
 				object obj = Py.Or(pyDict["isolation"], "none");
 				object obj2 = ((obj is string key) ? VersionSettings.ISOLATION_LABELS.Get(key, "") : "");
-				list.Add(PyDict.Of("id", item, "loader", list2[0], "loader_color", list2[1], "mc", _version_mc_id(instance, item), "isolation", obj, "isolation_label", I18nCore.Tr((string)obj2), "isolated", flag2, "mods", _count_mods(text2), "mods_dir", text2, "hidden", flag, "java", Py.Or(pyDict["java"], "自动选择"), "memory_mb", Py.Or(pyDict["memory_mb"], 0L)));
+				list.Add(PyDict.Of("id", item, "loader", list2[0], "loader_color", list2[1], "mc", _version_mc_id(target, item), "isolation", obj, "isolation_label", I18nCore.Tr((string)obj2), "isolated", flag2, "mods", _count_mods(text2), "mods_dir", text2, "hidden", flag, "java", Py.Or(pyDict["java"], "自动选择"), "memory_mb", Py.Or(pyDict["memory_mb"], 0L)));
 			}
 		}
 		return list;
@@ -3179,10 +3121,7 @@ public partial class BackendApi
 		}
 		case "open_mods_folder":
 		{
-			Instance inst = _instance(obj);
-			string path = _mods_folder(inst, obj2);
-			Directory.CreateDirectory(Utils.AbsPath(path));
-			Crash.OpenPath(path);
+			Mods.OpenFolder(_instance_ro(obj), obj2);
 			return PyDict.Of("ok", true, "message", I18nCore.Tr("已打开 Mods 文件夹"));
 		}
 		case "open_crash_file":
@@ -3866,9 +3805,10 @@ public partial class BackendApi
 		return Saves.OpenSave(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), name, version);
 	}
 
-	public object install_datapack_into_save(object instance, object filename, object save_name, [Def("")] object version = null)
+	public object install_datapack_into_save(object instance, object filename, object save_name,
+		[Def("")] object version = null, [Def(false)] object explicit_source = null)
 	{
-		return Saves.InstallDatapackIntoSave(_instance(instance), filename, save_name, version);
+		return Saves.InstallDatapackIntoSave(Saves.SelectedInstance(Py.Or(instance, Instances.EffectiveDefault())), filename, save_name, version, explicit_source is true);
 	}
 
 	public object list_media(object instance, object kind, [Def("")] object version = null)

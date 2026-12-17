@@ -33,8 +33,8 @@ $groups = @(
 )
 $phRoot = Join-Path $resRoot 'plugin-host'
 foreach ($f in (Get-ChildItem $phRoot -Recurse -File | Sort-Object FullName)) {
-    # 排除上一步的产物:否则第二次运行会把 .gz 再压一遍(源集合自我增长)
-    if ($f.Name.EndsWith('.gz')) { continue }
+    # 只打包 csproj 的脚本通配项；SDK 声明由构建生成，不在源码目录写 .gz。
+    if ($f.Extension -notin '.mjs', '.js') { continue }
     $groups += ('plugin-host\' + $f.FullName.Substring($phRoot.Length + 1))
 }
 

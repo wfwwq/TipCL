@@ -1,17 +1,18 @@
 // 来源: Windows 版参考仓库 src/TipCL/Pages/GlobalModsDialog.cs(M4-H P2 移植)。
-// 全局模组目录:放进去的 jar 会被注入每个实例(与实例 mods 是两套目录)。
+// 全局模组由启动流程与全局模组扩展共同筛选，与实例内的模组分开管理。
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using TipCL.App.Common;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
 using TipCL.Core;
-using UiClass = TipCL.App.Ui.Ui;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
+using UiClass = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Pages.Version;
 
@@ -21,15 +22,40 @@ public static class GlobalModsDialog
     public static async Task ShowAsync()
     {
         var api = InProcessApi.Instance;
+        var host = CompositionHost.Current;
         var list = UiClass.V(6);
+        bool active = true;
+        int revision = 0;
+
+        bool Current(int request, GlobalModPlan shown) => active && request == revision &&
+            ReferenceEquals(shown, GlobalModPlan.Current(host));
+
+        void PlanChanged(string capability)
+        {
+            if (capability == GlobalModPlan.Capability)
+                Dispatcher.UIThread.Post(() => _ = Reload());
+        }
 
         async Task Reload()
         {
+            if (!active) return;
+            var shown = GlobalModPlan.Current(host);
+            int request = ++revision;
             list.Children.Clear();
-            var rows = await api.TryCallAsync<List<object?>>("list_global_mods", null) ?? new();
+            List<object?> rows;
+            try
+            {
+                rows = await api.CallAsync<List<object?>>("list_global_mods") ?? new();
+            }
+            catch (Exception ex)
+            {
+                if (Current(request, shown)) list.Children.Add(UiClass.Empty("Box", I18nCore.Tr("读取失败"), ex.Message));
+                return;
+            }
+            if (!Current(request, shown)) return;
             if (rows.Count == 0)
             {
-                list.Children.Add(UiClass.Empty("Box", I18nCore.Tr("全局模组目录是空的"), I18nCore.Tr("放进去的模组会自动注入每个实例")));
+                list.Children.Add(UiClass.Empty("Box", I18nCore.Tr("全局模组目录是空的"), I18nCore.Tr("启动时按全局模组规则加载已启用的 JAR")));
                 return;
             }
             foreach (var item in rows)
@@ -37,10 +63,21 @@ public static class GlobalModsDialog
                 if (item is not PyDict d) continue;
                 string file = Py.S(d.Get("filename"));
                 var sw = UiClass.Switch(Py.Truthy(d.Get("enabled", true)));
-                sw.IsCheckedChanged += (_, _) =>
+                sw.IsCheckedChanged += async (_, _) =>
                 {
-                    bool on = sw.IsChecked == true;
-                    _ = api.TryCallAsync<object>("set_global_mod_enabled", null, new { filename = file, enabled = on });
+                    if (!sw.IsEnabled || !Current(request, shown)) return;
+                    sw.IsEnabled = false;
+                    try
+                    {
+                        using var lease = host.Acquire(GlobalModPlan.Capability);
+                        if (!Current(request, shown)) return;
+                        await api.CallAsync<string>("set_global_mod_enabled", new { filename = file, enabled = sw.IsChecked == true });
+                    }
+                    catch (Exception ex)
+                    {
+                        ToastHost.Show(I18nCore.Tr("开关全局模组失败"), ex.Message, ToastKind.Warning);
+                    }
+                    await Reload();
                 };
                 var grid = UiClass.G(null, "Auto,*,Auto");
                 sw.Mk(0, 0, 12, 0).VCenter();
@@ -53,13 +90,26 @@ public static class GlobalModsDialog
             }
         }
 
-        var open = U.Btn(I18nCore.Tr("打开目录"), BtnKind.Soft, (_, _) => _ = api.CallAsync<string>("open_global_mods"), "Folder");
+        var open = U.Btn(I18nCore.Tr("打开目录"), BtnKind.Soft, async (_, _) =>
+        {
+            try { await api.CallAsync<string>("open_global_mods"); }
+            catch (Exception ex) { ToastHost.Show(I18nCore.Tr("打开失败"), ex.Message, ToastKind.Warning); }
+        }, "Folder");
         var refresh = U.Btn(I18nCore.Tr("刷新"), BtnKind.Chip, (_, _) => _ = Reload(), "Refresh");
         var body = UiClass.V(12, UiClass.H(8, open, refresh),
             new ScrollViewer { Content = list, MaxHeight = 380, MinWidth = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.stack");
-        await Reload();
-        await Dlg.Panel(I18nCore.Tr("全局模组"), body, 620);
+        host.Changed += PlanChanged;
+        try
+        {
+            await Reload();
+            await Dlg.Panel(I18nCore.Tr("全局模组"), body, 620);
+        }
+        finally
+        {
+            active = false;
+            host.Changed -= PlanChanged;
+        }
     }
 
     internal static string SizeText(long bytes)

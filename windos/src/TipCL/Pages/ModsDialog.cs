@@ -22,6 +22,7 @@ public static class ModsDialog
 		ComboBox target = Ui.Combo(null, null, 230.0);
 		List<ModsTarget> targets = new List<ModsTarget>();
 		bool sync = false;
+		int request = 0;
 		target.SelectionChanged += delegate
 		{
 			if (!sync)
@@ -33,6 +34,7 @@ public static class ModsDialog
 		{
 			PageBase.Run(async delegate
 			{
+				string selected = CurrentVersion();
 				string[] files = Dlg.PickFiles(I18n.L("模组 (*.jar)|*.jar"), I18n.L("导入模组"));
 				if (files != null)
 				{
@@ -45,6 +47,7 @@ public static class ModsDialog
 							instance = instance,
 							extra = new
 							{
+								version = selected,
 								path = path,
 								instance = instance,
 								name = Path.GetFileName(path)
@@ -97,13 +100,13 @@ public static class ModsDialog
 		}
 		async Task Reload()
 		{
+			int token = ++request;
 			string ver = CurrentVersion();
 			list.Children.Clear();
-			List<ModEntry> list2 = (await api.TryCallAsync("get_installed_mod_entries", new
-			{
-				instance = instance,
-				version = ver
-			}, new List<ModEntry>())) ?? new List<ModEntry>();
+			count.Text = "";
+			var list2 = await api.CallAsync<List<ModEntry>>("get_installed_mod_entries",
+				new { instance, version = ver }) ?? new List<ModEntry>();
+			if (request != token) return;
 			count.Text = I18n.L("共 {0} 个模组", list2.Count);
 			if (list2.Count == 0)
 			{
@@ -113,25 +116,20 @@ public static class ModsDialog
 			{
 				string file = item.Filename;
 				CheckBox checkBox = Ui.Switch(item.Enabled);
-				checkBox.Checked += delegate
+				checkBox.Checked += Toggle;
+				checkBox.Unchecked += Toggle;
+				void Toggle(object sender, System.Windows.RoutedEventArgs args)
 				{
-					// 写操作走 MutateAsync:失败要弹提示,不能静默(原来 TryCallAsync 吞异常 = 开关点了没反应)
-					PageBase.Run(() => api.MutateAsync("enable_mod", new
+					bool enable = checkBox.IsChecked == true;
+					checkBox.IsEnabled = false;
+					PageBase.Run(async () =>
 					{
-						instance = instance,
-						filename = file,
-						version = ver
-					}, I18n.L("启用模组失败")));
-				};
-				checkBox.Unchecked += delegate
-				{
-					PageBase.Run(() => api.MutateAsync("disable_mod", new
-					{
-						instance = instance,
-						filename = file,
-						version = ver
-					}, I18n.L("停用模组失败")));
-				};
+						await api.MutateAsync(enable ? "enable_mod" : "disable_mod",
+							new { instance, filename = file, version = ver },
+							I18n.L(enable ? "启用模组失败" : "停用模组失败"));
+						await Reload();
+					}, I18n.L("读取失败"));
+				}
 				Grid grid2 = Ui.G(null, "Auto,*,Auto");
 				grid2.Add(checkBox.M(0.0, 0.0, 12.0).VCenter(), 0);
 				grid2.Add(Ui.V(1.0, Ui.Txt(string.IsNullOrWhiteSpace(item.Name) ? file : item.Name).Trim(), Ui.Small(file)).VCenter(), 0, 1);

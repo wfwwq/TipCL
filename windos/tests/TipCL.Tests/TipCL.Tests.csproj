@@ -46,6 +46,8 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\App\LaunchAccountPlanTests.cs" Link="LaunchAccountPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/GameLocationPlanTests.cs" Link="GameLocationPlanTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/AppearancePlanTests.cs" Link="AppearancePlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/CatalogManagementTests.cs" Link="CatalogManagementTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/GlobalModPlanTests.cs" Link="GlobalModPlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>

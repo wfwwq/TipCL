@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using TipCL.Core.Plugins;
 using TipCL.Models;
 using TipCL.Services;
 
@@ -11,7 +13,25 @@ public static class GlobalModsDialog
 	public static async Task ShowAsync()
 	{
 		BridgeClient api = AppServices.Client;
+		var host = CompositionHost.Current;
 		SPanel list = Ui.V(6.0);
+		bool active = true;
+		int revision = 0;
+
+		bool Current(int request, GlobalModPlan shown) => active && request == revision &&
+			ReferenceEquals(shown, GlobalModPlan.Current(host));
+
+		void PlanChanged(string capability)
+		{
+			if (capability == GlobalModPlan.Capability)
+				list.Dispatcher.BeginInvoke(new Action(() => _ = Reload()));
+		}
+
+		void Close()
+		{
+			active = false;
+			host.Changed -= PlanChanged;
+		}
 		SmoothScroll smoothScroll = Ui.Scroll(list);
 		smoothScroll.MaxHeight = 380.0;
 		smoothScroll.MinWidth = 520.0;
@@ -25,41 +45,56 @@ public static class GlobalModsDialog
 		}, "\ue72c");
 		var body = Ui.V(12.0, Ui.H(8.0, button, button2), smoothScroll);
 		TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.stack");
-		Dlg.Panel(I18n.L("全局模组"), body, 620.0);
+		Dlg.Panel(I18n.L("全局模组"), body, 620.0, onClose: Close);
+		body.Unloaded += (_, _) => Close();
+		host.Changed += PlanChanged;
 		await Reload();
 		async Task Reload()
 		{
+			if (!active) return;
+			var shown = GlobalModPlan.Current(host);
+			int request = ++revision;
 			list.Children.Clear();
-			List<GlobalModRow> obj = (await api.TryCallAsync("list_global_mods", null, new List<GlobalModRow>())) ?? new List<GlobalModRow>();
+			List<GlobalModRow> obj;
+			try
+			{
+				obj = await api.CallAsync<List<GlobalModRow>>("list_global_mods") ?? new List<GlobalModRow>();
+			}
+			catch (Exception ex)
+			{
+				if (Current(request, shown)) list.Children.Add(Ui.Empty("\ue80a", I18n.L("读取失败"), ex.Message));
+				return;
+			}
+			if (!Current(request, shown)) return;
 			if (obj.Count == 0)
 			{
-				list.Children.Add(Ui.Empty("\ue80a", I18n.L("全局模组目录是空的"), I18n.L("放进去的模组会自动注入每个实例")));
+				list.Children.Add(Ui.Empty("\ue80a", I18n.L("全局模组目录是空的"), I18n.L("启动时按全局模组规则加载已启用的 JAR")));
 			}
 			foreach (GlobalModRow item in obj)
 			{
 				string file = item.Filename;
 				CheckBox checkBox = Ui.Switch(item.Enabled);
-				checkBox.Checked += delegate
+				checkBox.Checked += (_, _) => Toggle(true);
+				checkBox.Unchecked += (_, _) => Toggle(false);
+				void Toggle(bool enabled)
 				{
-					// 写操作走 MutateAsync:原来 TryCallAsync 会把后端失败静默吞掉,开关看起来"点了没反应"
-					PageBase.Run(() => api.MutateAsync("set_global_mod_enabled", new
+					if (!checkBox.IsEnabled || !Current(request, shown)) return;
+					checkBox.IsEnabled = false;
+					PageBase.Run(async () =>
 					{
-						filename = file,
-						enabled = true
-					}, I18n.L("开关全局模组失败")));
-				};
-				checkBox.Unchecked += delegate
-				{
-					PageBase.Run(() => api.MutateAsync("set_global_mod_enabled", new
-					{
-						filename = file,
-						enabled = false
-					}, I18n.L("开关全局模组失败")));
-				};
+						try
+						{
+							using var lease = host.Acquire(GlobalModPlan.Capability);
+							if (!Current(request, shown)) return;
+							await api.CallAsync<string>("set_global_mod_enabled", new { filename = file, enabled });
+						}
+						finally { await Reload(); }
+					}, I18n.L("开关全局模组失败"));
+				}
 				Grid grid = Ui.G(null, "Auto,*,Auto");
 				grid.Add(checkBox.M(0.0, 0.0, 12.0).VCenter(), 0);
 				grid.Add(Ui.Txt(file, 12.5).Trim().VCenter(), 0, 1);
-				grid.Add(Ui.Small(item.Size).VCenter(), 0, 2);
+				grid.Add(Ui.Small(Fmt.Size(item.Bytes)).VCenter(), 0, 2);
 				var modCard = Ui.RowCard(grid, null, 9.0);
 				TipCL.Presentation.SimpleLayoutHost.Bind(modCard, "aux.mod-row");
 				list.Children.Add(modCard);

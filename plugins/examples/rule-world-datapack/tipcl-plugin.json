@@ -1,0 +1,19 @@
+{
+  "id": "rule-world-datapack",
+  "name": "仅安装当前版本的数据包",
+  "version": "1.0.0",
+  "description": "只从所选版本的数据包目录安装，同名时保留存档中已有的文件。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.saves.datapack"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves.datapack",
+        "sharedFallback": false,
+        "existing": "refuse"
+      }
+    ]
+  }
+}
