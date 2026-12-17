@@ -1,0 +1,22 @@
+{
+  "id": "rule-versions",
+  "name": "正式版清单",
+  "version": "1.0.0",
+  "description": "原版下载只列正式版，按日期从旧到新；AI 每次最多返回两项。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.download.versions"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.download.versions",
+        "channels": [
+          "release"
+        ],
+        "order": "oldest",
+        "aiLimit": 2
+      }
+    ]
+  }
+}

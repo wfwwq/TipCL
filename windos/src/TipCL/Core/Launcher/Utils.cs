@@ -388,9 +388,12 @@ public static class Utils
 				Version version = Environment.OSVersion.Version;
 				return $"{version.Major}.{version.Minor}.{version.Build}";
 			}
-			if (File.Exists("/proc/sys/kernel/version"))
+			// The Linux build banner (/proc/sys/kernel/version) starts with "#";
+			// version-gated Minecraft libraries are matched against the kernel release.
+			const string linuxRelease = "/proc/sys/kernel/osrelease";
+			if (OS_NAME == "linux" && File.Exists(linuxRelease))
 			{
-				return File.ReadAllText("/proc/sys/kernel/version").Trim();
+				return File.ReadAllText(linuxRelease).Trim();
 			}
 			return Environment.OSVersion.Version.ToString();
 		}
@@ -1415,7 +1418,7 @@ public static class Utils
 				{
 					flag = false;
 				}
-				if (pyDict2.ContainsKey("arch") && !Py.Eq(pyDict2["arch"], ARCH))
+				if (pyDict2.ContainsKey("arch") && !LibraryArchitectureRules.Matches(OS_NAME, ARCH, pyDict2["arch"]))
 				{
 					flag = false;
 				}

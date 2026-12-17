@@ -838,31 +838,8 @@ public static class Tools
 				var (mc, family) = LoaderMeta.AiQuery(args);
 				return LoaderMeta.AiChoices(mc, family, backend.list_loader_versions(mc, family, true));
 			}
-			string text2 = Py.Lower(Py.Str(Py.Or(args.Get("query"), "")));
-			string text3 = Py.Lower(Py.Str(Py.Or(args.Get("kind"), "all")));
-			object o = Py.Or(backend.get_version_list(), new List<object>());
-			if (!Py.Truthy(o))
-			{
-				o = backend.fetch_version_list();
-			}
-			List<object> list = new List<object>();
-			foreach (PyDict item in Agent.Iter(o))
-			{
-				string s = Py.S(item.Get("version"));
-				if ((text2.Length <= 0 || Py.Lower(s).Contains(text2)) && (!(text3 != "") || !(text3 != "all") || Py.Eq(Py.Or(item.Get("type"), ""), text3)))
-				{
-					list.Add(item);
-					if (list.Count >= 20)
-					{
-						break;
-					}
-				}
-			}
-			if (list.Count <= 0)
-			{
-				return "没有匹配版本";
-			}
-			return list;
+			var versions = Py.ListOr(backend.get_version_list(Py.S(args.Get("query")), Py.Or(args.Get("kind"), "all")));
+			return versions.Count > 0 ? versions : "没有匹配版本";
 		}
 		case "search_mods":
 		case "search_modpacks":

@@ -19,7 +19,7 @@ public static partial class ProviderManifest
             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
             BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability, ModpackExportPolicy.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
-            FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
+            FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, VersionBrowsePlan.Capability, AssetOrderPlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
             InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
             WorldCopyPlan.Capability, WorldRemovalPlan.Capability, WorldDatapackPlan.Capability,
             LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimeFormat.Capability, PlaytimePlan.Capability,
@@ -44,6 +44,8 @@ public static partial class ProviderManifest
         LanguagePlan.Capability => I18nCore.Tr("提供语言排序、区域别名和预览规则，不能修改界面翻译或读取输入。"),
         FirstRunPlan.Capability => I18nCore.Tr("安排向导页面与可选内存方案；不能自动应用设置、读取目录或密钥。"),
         BusinessServices.Transfer => I18nCore.Tr("限制下载并发数和分段大小门槛，不读取地址或文件，也不能跳过校验。"),
+        VersionBrowsePlan.Capability => I18nCore.Tr("筛选和排序原版版本列表，不能改变版本、下载地址或安装。"),
+        AssetOrderPlan.Capability => I18nCore.Tr("调整原版资源下载顺序，不能跳过文件、修改地址或关闭校验。"),
         LoaderChoicePlan.Capability => I18nCore.Tr("筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。"),
         BackupPlan.Capability => I18nCore.Tr("提供存档的无损压缩规则，不能读取文件或排除备份内容。"),
         RestorePlan.Capability => I18nCore.Tr("提供还原副本命名和额外检查规则，不能指定路径、授权覆盖或关闭安全备份。"),
@@ -297,6 +299,16 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only transfer policy");
                 def.Value = TransferRules(spec, "rules");
+            }
+            else if (key == VersionBrowsePlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only version browser");
+                def.Value = VersionBrowseRules(spec, "rules");
+            }
+            else if (key == AssetOrderPlan.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only vanilla asset policy");
+                def.Value = AssetOrderRules(spec, "rules");
             }
             else if (key == LoaderChoicePlan.Capability)
             {

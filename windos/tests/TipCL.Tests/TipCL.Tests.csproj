@@ -26,6 +26,10 @@
 
   <ItemGroup>
     <Compile Include="../../../tests/TipCL.Tests/Core/TransferPlanTests.cs" Link="TransferPlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/VersionBrowsePlanTests.cs" Link="VersionBrowsePlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/AssetOrderPlanTests.cs" Link="AssetOrderPlanTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/LinuxInstallerVersionRuleTests.cs" Link="LinuxInstallerVersionRuleTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/LinuxInstallerArchitectureRuleTests.cs" Link="LinuxInstallerArchitectureRuleTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/ReviewedPlan.cs" Link="ReviewedPlan.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/StartupUpdatePlanTests.cs" Link="StartupUpdatePlanTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />

@@ -21,6 +21,7 @@ using TipCL.App.Ui;
 using TipCL.Core.Launcher.Layout;
 using UiClass = TipCL.App.Ui.Ui; // 命名空间 TipCL.App.Pages.* 下 `Ui` 会被解析成命名空间而非类（B0/B2 同款约定）
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Pages.Download;
 
@@ -78,6 +79,8 @@ public sealed class DownloadPage : PageBase
     private VersionRow? _newestRelease;
 
     private bool _loaded;
+    private CompositionHost? _versionsHost;
+    private VersionBrowsePlan? _versionsPlan;
 
     public DownloadPage() : base("download", I18nCore.Tr("下载"))
     {
@@ -275,7 +278,7 @@ public sealed class DownloadPage : PageBase
 
     private void Apply()
     {
-        _newestRelease = _all.FirstOrDefault(r => r.Type == "release");
+        _newestRelease = _all.Where(r => r.Type == "release").OrderByDescending(r => r.Date, StringComparer.Ordinal).FirstOrDefault();
         string q = _search.Text?.Trim() ?? "";
         IEnumerable<VersionRow> rows = _filter switch
         {
@@ -304,13 +307,27 @@ public sealed class DownloadPage : PageBase
     protected override void OnActivate()
     {
         SyncTasks();
-        if (!_loaded && _load?.IsCompleted != false) _load = LoadVersionsAsync();
+        if (_versionsHost == null)
+        {
+            _versionsHost = CompositionHost.Current;
+            _versionsHost.Changed += VersionsPolicyChanged;
+        }
+        if (VersionBrowsePlan.Current(_versionsHost) != _versionsPlan)
+        {
+            _all.Clear();
+            _loaded = false;
+            Apply();
+            _load = LoadVersionsAsync(_versionsHost);
+        }
+        else if (!_loaded && _load?.IsCompleted != false) _load = LoadVersionsAsync(_versionsHost);
         // 回到下载页时把激活通知转给当前目录分段(照 Windows OnShown)
         if (_seg >= 1 && _seg < _subs.Length) _subs[_seg]?.ShellAttach(null);
     }
 
     protected override void OnDeactivate()
     {
+        if (_versionsHost != null) _versionsHost.Changed -= VersionsPolicyChanged;
+        _versionsHost = null;
         if (_seg >= 1 && _seg < _subs.Length) _subs[_seg]?.ShellDetach();
     }
 
@@ -319,12 +336,31 @@ public sealed class DownloadPage : PageBase
         foreach (var sub in _subs) sub?.ShellEvent(ev);
     }
 
-    /// <summary>两段式加载：先本地缓存清单立即渲染，再远程刷新覆盖（超时 9s）。</summary>
-    private async Task LoadVersionsAsync()
+    private void VersionsPolicyChanged(string capability)
     {
+        if (capability != VersionBrowsePlan.Capability) return;
+        void Refresh()
+        {
+            var host = _versionsHost;
+            if (host == null || VersionBrowsePlan.Current(host) == _versionsPlan) return;
+            _all.Clear();
+            _loaded = false;
+            Apply();
+            _load = LoadVersionsAsync(host, cacheOnly: true);
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Refresh();
+        else Dispatcher.UIThread.Post(Refresh);
+    }
+
+    /// <summary>两段式加载：先本地缓存清单立即渲染，再远程刷新覆盖（超时 9s）。</summary>
+    private async Task LoadVersionsAsync(CompositionHost host, bool cacheOnly = false)
+    {
+        var plan = _versionsPlan = VersionBrowsePlan.Current(host);
+        bool Current() => _versionsHost == host && VersionBrowsePlan.Current(host) == plan && _versionsPlan == plan;
         try
         {
             var local = await Api.TryCallAsync<object?>("get_version_list", null);
+            if (!Current()) return;
             var rows = ParseVersionRows(local);
             if (rows.Count > 0)
             {
@@ -334,6 +370,7 @@ public sealed class DownloadPage : PageBase
             }
         }
         catch (Exception) { /* 本地缓存坏档按空处理 */ }
+        if (cacheOnly || !Current()) return;
         try
         {
             // core 侧每个镜像自带连接/读超时(4s/15s)并会换镜像重试,这里只做 UI 兜底:
@@ -342,12 +379,12 @@ public sealed class DownloadPage : PageBase
             var first = await Task.WhenAny(fetch, Task.Delay(FetchTimeoutMs));
             if (first != fetch)
             {
-                if (_all.Count == 0)
+                if (Current() && _all.Count == 0)
                     Toast("版本清单刷新较慢", "仍在后台拉取,完成后会自动更新", ToastKind.Info);
                 try
                 {
                     var late = ParseVersionRows(await fetch);
-                    if (late.Count > 0)
+                    if (Current() && late.Count > 0)
                     {
                         _all = late;
                         _loaded = true;
@@ -361,7 +398,7 @@ public sealed class DownloadPage : PageBase
                 return;
             }
             var rows = ParseVersionRows(await fetch);
-            if (rows.Count > 0)
+            if (Current() && rows.Count > 0)
             {
                 _all = rows;
                 _loaded = true;
@@ -371,14 +408,14 @@ public sealed class DownloadPage : PageBase
         catch (Exception ex)
         {
             Common.AppLog.Warn("版本清单刷新失败: " + ex.Message);
-            if (_all.Count == 0)
+            if (Current() && _all.Count == 0)
                 Toast(I18nCore.Tr("版本清单刷新失败"), ex.Message, ToastKind.Warning);
         }
     }
 
     /// <summary>
     /// 解析 get/fetch_version_list 返回（PyDict：id → {type, releaseTime/time}），
-    /// 归一为 Windows 版 _version_rows 语义的行（type 归并 release/snapshot/old_*，日期取前 10 位，按日期倒序）。
+    /// 归一为 Windows 版 _version_rows 语义的行（type 归并 release/snapshot/old_*，日期取前 10 位，保留已选策略的顺序）。
     /// </summary>
     internal static List<VersionRow> ParseVersionRows(object? data)
     {
@@ -410,7 +447,7 @@ public sealed class DownloadPage : PageBase
                 Date = raw.Length >= 10 ? raw[..10] : raw,
             });
         }
-        return result.OrderByDescending(r => r.Date, StringComparer.Ordinal).ToList();
+        return result;
 
         static object? GetDict(object o, string key) => (o as PyDict)?.Get(key);
         static string AsStr(object? o) => o?.ToString() ?? "";

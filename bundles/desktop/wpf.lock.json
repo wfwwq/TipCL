@@ -5,8 +5,8 @@
     "windows"
   ],
   "profiles": {
-    "default": "337dd8b38a4c6b8c3c79efc05c8cf39692ed396e99227c6cda1de28e4887d283",
-    "minimal": "19a9801bb2f53d57885aa6bc5c38095a7b731097c3347fbf1a504d8d7e5ed160",
-    "replacement": "fdbfa065c130a6cdf048cf5e499dee2d312f25ffaca3711245f308fd986ec73d"
+    "default": "6949203697a902f52c447aeaf9b1ed40a9f2054e9d59e8ac5bb16be8eff6bdf9",
+    "minimal": "d96b88ca50500ca2244690b344746c9e4eac423212d548e5e7b8e8e594835edf",
+    "replacement": "45a45cf1e6971cd3542fb87f2be66326516fdd2a151cfd253ff81beffd34883e"
   }
 }

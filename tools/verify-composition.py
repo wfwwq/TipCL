@@ -11,15 +11,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1] / "bundles" / "desktop"
 ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "settings",
           "tasks", "download", "plugins"}
-SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog",
+SERVICES = {"download.search", "download.versions", "settings.search", "update.notice", "news", "download.transfer", "catalog",
             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export", "modpack.export",
-            "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "saves.backup",
+            "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
             "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy",
             "saves.remove", "catalog.manage", "saves.datapack", "mods.global"}
@@ -107,13 +108,17 @@ def exercise(host, target):
         def verify(name):
             status = run("doctor")
             check(status["target"] == target and status["healthy"] and status["active"] == name, "Wrong active bundle")
+            check(status["platform"] == native_platform(), "Unexpected platform from loaded binary")
             check({p["id"]: p["sha256"] for p in status["profiles"]} == pins, "Unreviewed embedded bundle")
             check(status["selected"] == profiles[name], "Wrong effective bindings: " + name)
             active = {p["capability"]: p["version"] for p in status["providers"] if p["selected"]}
             check(set(active) == KEYS and set(active.values()) == {"1.0.0"}, "Provider version drift")
             runtime = status["runtime"]
+            check(runtime["versionBrowse"] == "publisher" and
+                  runtime["probeVersions"] == ["variant", "newer", "older"],
+                  "Vanilla browser selected without executing its published ordering")
             for policy in ("globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
-                           "loaderChoice", "catalogFavorites", "catalogFiles", "catalogExport",
+                           "loaderChoice", "assetOrder", "catalogFavorites", "catalogFiles", "catalogExport",
                            "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval", "worldDatapack",
                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeFormat", "playtimeSummary"):
                 check(runtime[policy] == "publisher", f"Missing or rejected {policy} plan")
@@ -201,6 +206,88 @@ def exercise(host, target):
                               "restored": restored[key]} for key in sorted(KEYS)]}
 
 
+def native_platform():
+    platform = {"win32": "windows", "darwin": "macos", "linux": "linux"}.get(sys.platform)
+    check(platform is not None, "No supported native desktop on this system")
+    return platform
+
+
+def probe_version_browse(host, target, mode):
+    """Run the actual pre-GUI command against a prepared host without changing its files."""
+    platform = native_platform()
+    check(target != "wpf" or platform == "windows", "Native WPF process verification requires Windows")
+    check(host.is_file(), "Supply the built native launcher or its Avalonia .dll with dependencies")
+    launcher = ["dotnet", str(host)] if host.suffix.lower() == ".dll" else [str(host)]
+    capability = "service.download.versions"
+    app = ROOT.parent.parent
+    sidecar = host.parent / "official-runtime" / "version-browse.json"
+    publisher = (app / "official" / "version-browse" / "default.json").read_bytes()
+    if mode == "missing":
+        check(not os.path.lexists(sidecar), "The missing case needs a prepared host without the file")
+        payload = None
+    else:
+        check(sidecar.is_file() and not sidecar.is_symlink(), "Expected a regular version browse file")
+        data = sidecar.read_bytes()
+        check((data == publisher) if mode == "publisher" else (data == publisher + b" "),
+              "Supply the exact official file, or append one space in a disposable fault copy")
+        payload = hashlib.sha256(data).hexdigest()
+    binary = hashlib.sha256(host.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="tipcl-versions-platform-") as directory:
+        fixture = Path(directory)
+        selection = fixture / "composition.json"
+        config = fixture / "config.json"
+        sentinel = b'{"auto_check_update":true,"default_instance":"untouched"}'
+        config.write_bytes(sentinel)
+        env = dict(os.environ, TIPCL_HOME=directory, TIPCL_NO_GAMEDIR_SCAN="1", TIPCL_SAFE_MODE="0",
+                   TIPCL_NO_WARMUP="1", DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+
+        def run(*args, status=0):
+            result = subprocess.run(launcher + ["--composition", *args], env=env,
+                                    capture_output=True, cwd=directory, timeout=45)
+            check(result.returncode == status,
+                  f"{args[0]} returned {result.returncode}, expected {status}")
+            report = decode(result.stdout.decode("utf-8-sig"))
+            check(report["target"] == target and report["platform"] == platform,
+                  "Unexpected desktop/platform from actual entry point")
+            return report
+
+        def verify(report, available, pending=False):
+            expected = ["variant", "newer", "older"] if available else ["older", "variant", "newer"]
+            check(report["selected"].get(capability) == "tipcl.download.versions",
+                  "Missing default or leaked community binding")
+            check(report["runtime"]["versionBrowse"] == ("publisher" if available else "source") and
+                  report["runtime"]["probeVersions"] == expected,
+                  "The actual runtime ordering did not match the selected/fallback strategy")
+            check(report["pending"] == ([capability] if pending else []), "Unexpected unresolved choice")
+            check(report["missing"] == ([] if available or pending else [capability]),
+                  "Wrong diagnostic for missing/tampered or deferred policy")
+            check(report["healthy"] == (available and not pending), "Invalid composition health")
+
+        available = mode == "publisher"
+        verify(run("doctor", status=0 if available else 1), available)
+        check(not selection.exists(), "Inspection created a profile")
+        # Seed only a missing choice, not a fabricated receipt or approved package.
+        request = json.dumps({"schema": 1, "layers": [
+            {"id": "versions", "select": {capability: "community.unavailable@1.0.0"}}
+        ]}).encode()
+        selection.write_bytes(request)
+        verify(run("doctor", status=1), False, pending=True)
+        check(selection.read_bytes() == request, "Pending inspection changed the profile")
+        safe = run("safe")
+        check(safe["safeMode"], "Safe command did not enter safe mode")
+        verify(safe, available)
+        check(selection.read_bytes() == request, "Safe inspection changed the profile")
+        verify(run("revoke", capability), available)
+        verify(run("doctor", status=0 if available else 1), available)
+        check(config.read_bytes() == sentinel and not (fixture / "plugins").exists(),
+              "Version inspection changed configuration or installed a package")
+    check(hashlib.sha256(host.read_bytes()).hexdigest() == binary, "Launcher bytes changed")
+    check((not os.path.lexists(sidecar)) if payload is None else hashlib.sha256(sidecar.read_bytes()).hexdigest() == payload,
+          "The fixture payload did not remain unchanged")
+    return {"target": target, "platform": platform, "mode": mode, "hostSha256": binary,
+            "versionBrowseSha256": payload, "nativeProcess": True, "nativeDesktopUi": False}
+
+
 def pack_verified(path, report):
     """Deliver only inert profiles from the verified checkout, never the fixture home."""
     target = report["target"]
@@ -283,7 +370,14 @@ def main():
     parser.add_argument("--check-locks", action="store_true", help="Data-only audit, not a substitute for the host run")
     parser.add_argument("--bundle-out", type=Path, help="Create an inert profile ZIP only after successful process tests")
     parser.add_argument("--tour", type=Path, help="New directory for the optional Avalonia navigation and rollback test")
+    parser.add_argument("--versions-only", choices=("publisher", "missing", "corrupt"),
+                        help="Run only the native version-browser process probe on a prepared stage")
     args = parser.parse_args()
+    if args.versions_only and (args.check_locks or args.tour or args.bundle_out or not args.host or not args.target):
+        parser.error("--versions-only requires a built --host and --target with no other mode")
+    if args.versions_only:
+        print(json.dumps(probe_version_browse(args.host.resolve(), args.target, args.versions_only), indent=2))
+        return
     if args.tour and (args.check_locks or args.target != "avalonia" or not args.host):
         parser.error("--tour requires --target avalonia and a built --host")
     if args.bundle_out and (args.check_locks or args.bundle_out.suffix.lower() != ".zip"):

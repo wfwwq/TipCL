@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using TipCL.Models;
+using TipCL.Core.Plugins;
 using TipCL.Services;
 
 namespace TipCL.Pages;
@@ -45,6 +46,8 @@ public sealed class DownloadPage : PageBase
 	private readonly TextBlock _taskN = Ui.Txt("0", 11.0, bold: true, "B.OnAccentStrong");
 
 	private List<VersionRow> _all = new List<VersionRow>();
+	private CompositionHost? _versionsHost;
+	private VersionBrowsePlan? _versionsPlan;
 
 	private int _seg;
 	private readonly TipCL.Presentation.DesktopSlot _sourceSlot;
@@ -57,6 +60,17 @@ public sealed class DownloadPage : PageBase
 
 	public DownloadPage()
 	{
+		Loaded += (_, _) =>
+		{
+			_versionsHost = CompositionHost.Current;
+			_versionsHost.Changed += VersionsPolicyChanged;
+			if (_versionsPlan != null) VersionsPolicyChanged(VersionBrowsePlan.Capability);
+		};
+		Unloaded += (_, _) =>
+		{
+			if (_versionsHost != null) _versionsHost.Changed -= VersionsPolicyChanged;
+			_versionsHost = null;
+		};
 		SPanel rail = Ui.H(0.0);
 		for (int i = 0; i < 7; i++)
 		{
@@ -257,37 +271,54 @@ public sealed class DownloadPage : PageBase
 
 	private void Apply()
 	{
-		_newestRelease = _all.FirstOrDefault(r => r.Type == "release");
+		_newestRelease = _all.Where(r => r.Type == "release").OrderByDescending(r => r.Date, StringComparer.Ordinal).FirstOrDefault();
 		string q = _search.Text?.Trim() ?? "";
 		_list.ItemsSource = _all.Where((VersionRow r) => (_filter == 0) ? (r.Type == "release") : ((_filter == 1) ? (r.Type == "snapshot") : r.Type.StartsWith("old_", StringComparison.Ordinal))).Where((VersionRow r) => q.Length == 0 || r.Version.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+	}
+
+	private void VersionsPolicyChanged(string capability)
+	{
+		if (capability != VersionBrowsePlan.Capability) return;
+		void Refresh()
+		{
+			var host = _versionsHost;
+			if (host == null || VersionBrowsePlan.Current(host) == _versionsPlan) return;
+			_all.Clear();
+			Apply();
+			_ = ReloadVersionsAsync(host, cacheOnly: true);
+		}
+		if (Dispatcher.CheckAccess()) Refresh();
+		else Dispatcher.BeginInvoke((Action)Refresh);
 	}
 
 	protected override async Task LoadAsync()
 	{
 		SyncTasks();
-		_all = (await Api.TryCallAsync("get_version_list", null, new List<VersionRow>())) ?? new List<VersionRow>();
-		Apply();
-		await FetchAsync();
+		await ReloadVersionsAsync(CompositionHost.Current);
 	}
 
-	private async Task FetchAsync()
+	private async Task ReloadVersionsAsync(CompositionHost host, bool cacheOnly = false)
 	{
+		var plan = _versionsPlan = VersionBrowsePlan.Current(host);
+		bool Current() => VersionBrowsePlan.Current(host) == plan && _versionsPlan == plan;
+		var local = await Api.TryCallAsync("get_version_list", null, new List<VersionRow>());
+		if (!Current()) return;
+		_all = local ?? new List<VersionRow>();
+		Apply();
+		if (cacheOnly) return;
 		try
 		{
 			using CancellationTokenSource cts = new CancellationTokenSource(DownloadPage.FetchTimeoutMs);
-			List<VersionRow> l = await Api.CallAsync<List<VersionRow>>("fetch_version_list", null, cts.Token);
-			if (l != null && l.Count > 0)
+			var rows = await Api.CallAsync<List<VersionRow>>("fetch_version_list", null, cts.Token);
+			if (Current() && rows is { Count: > 0 })
 			{
-				_all = l;
+				_all = rows;
 				Apply();
 			}
 		}
 		catch (Exception ex)
 		{
-			if (_all.Count == 0)
-			{
-				Toast(I18n.L("版本清单刷新失败"), ex.Message, ToastKind.Warning);
-			}
+			if (Current() && _all.Count == 0) Toast(I18n.L("版本清单刷新失败"), ex.Message, ToastKind.Warning);
 		}
 	}
 

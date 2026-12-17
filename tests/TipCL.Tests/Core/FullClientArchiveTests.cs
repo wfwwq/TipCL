@@ -150,6 +150,85 @@ public sealed class FullClientArchiveTests : IDisposable
 #endif
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("missing-index")]
+    [InlineData("corrupt-index")]
+    [InlineData("wrong-index-size")]
+    [InlineData("missing-object")]
+    [InlineData("corrupt-object")]
+    [InlineData("unverified-index")]
+    [InlineData("no-assets")]
+    public async System.Threading.Tasks.Task RepairRechecksOfflineImportedAssetCache(string state)
+    {
+        const string version = "1.20.1";
+        const string client = "inert client bytes";
+        const string asset = "inert texture fixture";
+        const string key = "textures/example.txt";
+        static string Sha(string value) => Utils.Sha1Bytes(Encoding.UTF8.GetBytes(value));
+        string digest = Sha(asset);
+        string indexText = PyJson.Dumps(PyDict.Of("virtual", true, "map_to_resources", true,
+            "objects", PyDict.Of(key, PyDict.Of("hash", digest, "size", (long)asset.Length))));
+        var manifest = (PyDict)PyJson.Loads(Vanilla);
+        manifest["downloads"] = PyDict.Of("client", PyDict.Of(
+            "url", "https://piston-data.mojang.com/fixture/client.jar", "sha1", Sha(client), "size", (long)client.Length));
+        var files = new System.Collections.Generic.List<(string, string)> {
+            ($"versions/{version}/{version}.json", ""),
+            ($"versions/{version}/{version}.jar", client),
+        };
+        if (state != "no-assets")
+        {
+            // Import's normal allow-list strips this URL while preserving the index identity and digest.
+            var index = PyDict.Of("id", "fixture", "url", "https://mirror.example/artifacts/index.json",
+                "size", (long)Encoding.UTF8.GetByteCount(indexText) + (state == "wrong-index-size" ? 1L : 0L));
+            if (state != "unverified-index") index["sha1"] = Sha(indexText);
+            manifest["assetIndex"] = index;
+            if (state != "missing-index") files.Add(("assets/indexes/fixture.json", indexText));
+            if (state != "missing-object") files.Add(($"assets/objects/{digest.Substring(0, 2)}/{digest}", asset));
+        }
+        files[0] = (files[0].Item1, PyJson.Dumps(manifest));
+        await using var requests = new LoaderInventoryTests.Replay(_ => null);
+        var imported = Modpack.InstallAuto(null!, Zip(files.ToArray()), new Instance());
+        var instance = new Instance(imported["instance"]);
+        if (state != "no-assets")
+            Assert.False(Assert.IsType<PyDict>(((PyDict)instance.VersionJson(version))["assetIndex"]).Has("url"));
+
+        string versionMarker = Path.Combine(instance.VersionsDir(), version, version + ".json");
+        byte[] before = File.ReadAllBytes(versionMarker);
+        string assetRoot = instance.AssetsDir();
+        string objectPath = Path.Combine(assetRoot, "objects", digest.Substring(0, 2), digest);
+        if (state == "corrupt-index")
+            File.WriteAllText(Path.Combine(assetRoot, "indexes", "fixture.json"),
+                indexText.Replace("example.txt", "examplE.txt", StringComparison.Ordinal));
+        if (state == "corrupt-object")
+            File.WriteAllText(objectPath, new string('x', asset.Length));
+        string virtualView = Path.Combine(assetRoot, "virtual", "fixture", key);
+        string resourcesView = Path.Combine(instance.path, "resources", key);
+
+        var installer = new Installer(instance);
+        if (state is "valid" or "no-assets")
+        {
+            Assert.Contains(version, Repair.RepairVersion(installer, version));
+            if (state == "valid")
+            {
+                Assert.Equal(asset, File.ReadAllText(virtualView));
+                Assert.Equal(asset, File.ReadAllText(resourcesView));
+            }
+        }
+        else
+        {
+            var error = Assert.Throws<InstallError>(() => Repair.RepairVersion(installer, version));
+            Assert.Equal(I18nCore.Tr("无法离线修复游戏资源：本地资源索引或资源文件缺失、损坏，且没有下载地址。"), error.Message);
+            Assert.Equal(before, File.ReadAllBytes(versionMarker));
+        }
+        if (state != "valid")
+        {
+            Assert.False(File.Exists(virtualView));
+            Assert.False(File.Exists(resourcesView));
+        }
+        Assert.Empty(requests.Requests);
+    }
+
     [Fact]
     public void RootModsStayActiveAndImportNeverOverwrites()
     {

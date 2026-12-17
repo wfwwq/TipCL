@@ -268,6 +268,10 @@ public sealed class CompositionHost
             CatalogExportPlan.Capability => typeof(T) == typeof(CatalogExportPlan) &&
                 implementation is CatalogExportPlan { Kind: "rules" },
             BusinessServices.Transfer => typeof(T) == typeof(TransferPlan) && implementation is TransferPlan { Kind: "rules" },
+            VersionBrowsePlan.Capability => typeof(T) == typeof(VersionBrowsePlan) &&
+                implementation is VersionBrowsePlan { Kind: "rules" },
+            AssetOrderPlan.Capability => typeof(T) == typeof(AssetOrderPlan) &&
+                implementation is AssetOrderPlan { Kind: "rules" },
             LoaderChoicePlan.Capability => typeof(T) == typeof(LoaderChoicePlan) &&
                 implementation is LoaderChoicePlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },

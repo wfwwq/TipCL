@@ -12,6 +12,7 @@ using TipCL.Core.Launcher.Ai;
 using LaunchWorkflow = TipCL.Core.Plugins.LaunchWorkflow;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 using CompositionHost = TipCL.Core.Plugins.CompositionHost;
+using VersionBrowsePlan = TipCL.Core.Plugins.VersionBrowsePlan;
 using GameLocationPlan = TipCL.Core.Plugins.GameLocationPlan;
 
 namespace TipCL.Core;
@@ -3489,44 +3490,14 @@ public partial class BackendApi
 		return ContentExport.ExportMany(_instance_ro(instance), kind, names, dest_dir, version);
 	}
 
-	public object get_version_list()
+	public object get_version_list([Def(null)] object query = null, [Def(null)] object kind = null)
 	{
-		object obj = Utils.ReadJson(PPath.Join(Utils.ROOT, "cache", "version_manifest.json"));
-		PyDict pyDict = (Py.Truthy(obj) ? (obj as PyDict) : null);
-		if (obj != null && Py.Truthy(obj) && pyDict == null)
-		{
-			throw new AttributeError("'" + Py.TypeName(obj) + "' object has no attribute 'get'");
-		}
-		PyDict pyDict2 = new PyDict();
-		if ((pyDict?.Get("versions", new List<object>()) ?? new List<object>()) is List<object> list)
-		{
-			foreach (object item in list)
-			{
-				if (item is PyDict pyDict3 && Py.Truthy(pyDict3["id"]))
-				{
-					if (pyDict3["id"] is PyDict || pyDict3["id"] is List<object>)
-					{
-						throw new TypeError("unhashable type: '" + Py.TypeName(pyDict3["id"]) + "'");
-					}
-					pyDict2[Py.HashKey(pyDict3["id"])] = pyDict3;
-				}
-			}
-		}
-		return _version_rows(pyDict2);
+		if (query != null || kind != null) return VersionBrowsePlan.Search(new DownloadManager(2L), query, kind);
+		return _version_rows(VersionBrowsePlan.Cached());
 	}
 
-	internal static List<object> _version_rows(PyDict versions)
-	{
-		List<PyDict> list = new List<PyDict>();
-		foreach (KeyValuePair<string, object> version in versions)
-		{
-			PyDict pyDict = (version.Value as PyDict) ?? new PyDict();
-			object obj = Py.Or(pyDict["type"], "snapshot");
-			string text = ((!Py.Eq(obj, "release")) ? ((!Py.Eq(obj, "old_alpha") && !Py.Eq(obj, "old_beta")) ? "snapshot" : ((string)obj)) : "release");
-			list.Add(PyDict.Of("version", version.Key, "type", text, "date", Py.Slice(Py.Str(Py.Or(pyDict["releaseTime"], pyDict["time"], "")), 0, 10)));
-		}
-		return Py.Sorted(list, (PyDict r) => r["date"], reverse: true).Cast<object>().ToList();
-	}
+	internal static List<object> _version_rows(PyDict versions) =>
+		VersionBrowsePlan.Current(CompositionHost.Current).Rows(versions);
 
 	private static byte[] B64DecodeStrict(string raw)
 	{
@@ -3745,7 +3716,7 @@ public partial class BackendApi
 
 	public object fetch_version_list()
 	{
-		return _version_rows(Manifest.ListRemoteVersions(new DownloadManager(2L)) ?? new PyDict());
+		return _version_rows(Manifest.ListRemoteVersions(new DownloadManager(2L), force: true));
 	}
 
 	public object list_loader_versions(object mc_version, object loader, [Def(false)] object include_recommendation = null)

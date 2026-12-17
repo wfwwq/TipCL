@@ -50,6 +50,12 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/first-run/default.json"
              Link="official-runtime/first-run.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/asset-order/default.json"
+             Link="official-runtime/asset-order.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/version-browse/default.json"
+             Link="official-runtime/version-browse.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(MSBuildThisFileDirectory)../../official/loader-choice/default.json"
              Link="official-runtime/loader-choice.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

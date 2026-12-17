@@ -220,6 +220,8 @@ public sealed partial class PluginsPage
         ModpackExportPolicy.Capability => Tr("导出整合包"),
         "service.catalog.export" => Tr("内容导出"),
         "service.download.transfer" => Tr("下载并发与分段"),
+        "service.download.versions" => Tr("原版版本筛选"),
+        "service.install.assets" => Tr("原版资源下载顺序"),
         "service.install.loader" => Tr("加载器版本筛选与推荐"),
         "service.news" => Tr("新闻加载方式"),
         "service.instances" => Tr("实例和版本筛选"),

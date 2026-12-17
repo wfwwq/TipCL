@@ -39,6 +39,7 @@
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\FullClientArchive*.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\VersionOps.Copy.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Repair.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
+    <Compile Include="..\..\..\src\TipCL.Core\Launcher\OfflineAssetCache.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Saves.Archive.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\SaveManager.Import.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Worlds.cs" Link="Core\Launcher\%(Filename)%(Extension)" />

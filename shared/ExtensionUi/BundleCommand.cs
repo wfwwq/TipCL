@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using TipCL.Core;
 using TipCL.Core.Plugins;
 using TipCL.Presentation;
 
@@ -103,7 +104,9 @@ internal static class BundleCommand
         var files = CatalogFilesPlan.Current(host);
         var exports = CatalogExportPlan.Current(host);
         var modpack = ModpackExportPolicy.Current(host);
+        var assetOrder = AssetOrderPlan.Current(host);
         var loaders = LoaderChoicePlan.Current(host);
+        var versionBrowse = VersionBrowsePlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = DownloadSearchPolicy.Current(host);
         var transfer = TransferPlan.Current(host);
@@ -144,6 +147,8 @@ internal static class BundleCommand
             LaunchPresentation.Capability => display.Kind == "off",
             LaunchWorkflow.Capability => !workflow.Available,
             BusinessServices.Transfer => transfer.Kind == "single",
+            VersionBrowsePlan.Capability => versionBrowse.Kind != "publisher",
+            AssetOrderPlan.Capability => assetOrder.Kind != "publisher",
             LoaderChoicePlan.Capability => loaders.Kind != "publisher",
             DownloadSearchPolicy.Capability => !search.Available,
             CatalogManagementPlan.Capability => !management.Available,
@@ -196,7 +201,11 @@ internal static class BundleCommand
                 catalogManagement = management.Kind,
                 globalMods = globalMods.Kind,
                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind, modpackExport = modpack.Kind,
-                loaderChoice = loaders.Kind,
+                loaderChoice = loaders.Kind, versionBrowse = versionBrowse.Kind, assetOrder = assetOrder.Kind,
+                probeVersions = versionBrowse.Project(PyDict.Of(
+                    "older", PyDict.Of("type", "release", "releaseTime", "2024-01-01"),
+                    "variant", PyDict.Of("type", "snapshot", "releaseTime", "2024-03-01"),
+                    "newer", PyDict.Of("type", "release", "releaseTime", "2024-02-01"))).Keys.ToArray(),
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), newsPlan = NewsPolicy.Current(host).Kind, search = search.Source.ToString(), searchPlan = search.Kind,
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 transferPlan = transfer.Kind, probeWorkers = transfer.WorkerCount(4, 8),

@@ -237,6 +237,10 @@ type ProviderSpec =
   | { capability: 'service.download.search'; policy: 'modrinth' | 'curseforge' }
   /** Dedicated data-only package. Integer budgets: files 1..64, segments 1..16, splitMiB 8..1024. */
   | { capability: 'service.download.transfer'; files: number; segments: number; splitMiB: number }
+  /** Dedicated read-only rules; aiLimit is an integer from 1 to 20. */
+  | { capability: 'service.download.versions'; channels: ('release' | 'snapshot' | 'archive')[]; order: 'recent' | 'oldest' | 'source'; aiLimit: number }
+  /** Dedicated data-only package; every required asset is still verified. */
+  | { capability: 'service.install.assets'; order: 'manifest' | 'hash' | 'small-first' }
   | { capability: 'service.news'; policy: 'cacheOnly' }
   /** Dedicated data-only package. Integers: width 320..1920, height 240..1080. Warnings and errors always appear. */
   | { capability: 'service.launch'; schema: 1; fullscreenFloor: [number, number]; showReady: boolean }

@@ -1,0 +1,1 @@
+{ "channels": ["release", "snapshot", "archive"], "order": "recent", "aiLimit": 20 }

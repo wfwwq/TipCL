@@ -1,0 +1,18 @@
+{
+  "id": "rule-install-assets",
+  "name": "优先下载小资源",
+  "description": "较小的资源先进入下载队列；不会省略任何资源。",
+  "version": "1.0.0",
+  "runtime": "declarative",
+  "permissions": [
+    "service.install.assets"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.install.assets",
+        "order": "small-first"
+      }
+    ]
+  }
+}

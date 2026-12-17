@@ -35,9 +35,11 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(SettingsSearchPlan.Capability, "tipcl.settings.search", SettingsSearchPlan.Default);
             Bind<INewsPolicy>(BusinessServices.News, "tipcl.news", NewsPolicy.Standard);
             Offer<INewsPolicy>(BusinessServices.News, "tipcl.news.cached", new NewsPolicy(NewsMode.CacheOnly));
+            Bind(AssetOrderPlan.Capability, "tipcl.install.assets", AssetOrderPlan.Default);
             Bind(LoaderChoicePlan.Capability, "tipcl.loader.choice", LoaderChoicePlan.Default);
             Bind(BusinessServices.Transfer, "tipcl.download", TransferPlan.Standard);
             Offer(BusinessServices.Transfer, "tipcl.download.serial", TransferPlan.Standard.SerialFiles());
+            Bind(VersionBrowsePlan.Capability, "tipcl.download.versions", VersionBrowsePlan.Default);
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
             Bind(CatalogManagementPlan.Capability, "tipcl.catalog.manage", CatalogManagementPlan.Default);
             Bind(GlobalModPlan.Capability, "tipcl.mods.global", GlobalModPlan.Default);

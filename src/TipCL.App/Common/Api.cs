@@ -351,9 +351,12 @@ public sealed class InProcessApi : IApi
         {
             // —— 版本清单 ——
             case "get_version_list":
-                return Manifest.ListRemoteVersions(Dm(), force: false);
+                return args.ContainsKey("query") || args.ContainsKey("kind")
+                    ? VersionBrowsePlan.Search(Dm(), args.Get("query"), args.Get("kind"))
+                    : VersionBrowsePlan.Current(CompositionHost.Current).Project(VersionBrowsePlan.Cached());
             case "fetch_version_list":
-                return Manifest.ListRemoteVersions(Dm(), force: true);
+                var manifest = Manifest.ListRemoteVersions(Dm(), force: true);
+                return VersionBrowsePlan.Current(CompositionHost.Current).Project(manifest);
             case "list_loader_versions":
                 return LoaderMeta.ListLoaderVersions(Dm(), args.Get("mc_version") ?? args.Get("mc"), args.Get("loader"), args.Get("include_recommendation") is true);
 
