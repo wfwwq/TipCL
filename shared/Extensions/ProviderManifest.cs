@@ -15,7 +15,9 @@ public static partial class ProviderManifest
     private static readonly string[] Routes =
         { "launch", "library", "instance", "download", "ai", "multiplayer", "tasks" };
     public static IReadOnlyList<string> Capabilities { get; } = Array.AsReadOnly(Routes.Select(r => "page." + r)
-        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news", StartupUpdatePlan.Capability, SettingsSearchPlan.Capability }).ToArray());
+        .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
+            StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
+            BusinessServices.Saves, LaunchWorkflow.Capability }).ToArray());
 
     public static bool IsCapability(string permission) => Capabilities.Contains(permission, StringComparer.Ordinal);
     public static string Describe(string permission) => permission switch
@@ -24,6 +26,9 @@ public static partial class ProviderManifest
         StartupUpdatePlan.Capability => I18nCore.Tr("提供启动检查时间和版本提醒规则，不能下载、安装或绕过确认。"),
         SettingsSearchPlan.Capability => I18nCore.Tr("提供设置搜索别名、排序和定位规则，不读取你的输入或设置值。"),
         "service.news" => I18nCore.Tr("提供仅使用缓存的新闻模式，不访问网络。"),
+        BusinessServices.Instances => I18nCore.Tr("提供实例排序和实例库筛选规则，不能读取目录或更改实例。"),
+        BusinessServices.Saves => I18nCore.Tr("提供存档和备份的列表排序、筛选规则，不能读取或修改存档。"),
+        LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
         _ => I18nCore.Tr("提供纯文本视图，只有你选用后才会替换默认内容。")
     };
 
@@ -204,6 +209,16 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("settings search requires a data-only package");
                 def.Value = SettingsRules(spec, "rules");
+            }
+            else if (key is BusinessServices.Instances or BusinessServices.Saves)
+            {
+                if (!inert) throw Error("library rules require a data-only package");
+                def.Value = key == BusinessServices.Instances ? InstanceRules(spec, "rules") : SaveRules(spec, "rules");
+            }
+            else if (key == LaunchWorkflow.Capability)
+            {
+                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only launch workflow");
+                def.Value = LaunchRules(spec, "rules");
             }
             else if (key.StartsWith("service.", StringComparison.Ordinal))
             {

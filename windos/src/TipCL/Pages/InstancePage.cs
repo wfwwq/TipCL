@@ -147,7 +147,8 @@ public sealed class InstancePage : PageBase
 	private void Render()
 	{
 		string q = _search.Text?.Trim() ?? "";
-		List<InstanceInfo> list = ((q.Length == 0) ? _rows : _rows.Where((InstanceInfo r) => r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList());
+		var filter = TipCL.Core.Plugins.BusinessServices.Discovery;
+		List<InstanceInfo> list = ((q.Length == 0) ? _rows : _rows.Where((InstanceInfo r) => filter.Matches(r.Name, q)).ToList());
 		_count.Text = ((q.Length == 0) ? I18n.L("共 {0} 个", _rows.Count) : I18n.L("{0} / {1} 个", list.Count, _rows.Count));
 		_empty.Show(list.Count == 0);
 		_emptyTitle.Text = ((_rows.Count > 0) ? I18n.L("没有匹配的实例") : I18n.L("还没有实例"));

@@ -1,0 +1,17 @@
+{
+  "id": "local-first-launch",
+  "name": "本地优先启动",
+  "version": "1.0.0",
+  "description": "先检查本机 Java，再准备游戏目录。不自动下载 Java、复制全局模组、连接预设服务器或执行启动前后脚本。手动连接服务器仍生效。",
+  "runtime": "declarative",
+  "permissions": ["service.launch.workflow"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.launch.workflow",
+        "stages": ["runtime", "workspace"],
+        "defaults": []
+      }
+    ]
+  }
+}

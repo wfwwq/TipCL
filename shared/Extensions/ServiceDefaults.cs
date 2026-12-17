@@ -35,12 +35,13 @@ public sealed class DefaultServiceBundle : IDisposable
             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
             Bind(BusinessServices.Auth, "tipcl.auth", AccountStatus.Standard);
             Bind(BusinessServices.Instances, "tipcl.instances", InstanceIndex.Standard);
-            Offer(BusinessServices.Instances, "tipcl.instances.sorted", new InstanceIndex(sorted: true));
+            Offer(BusinessServices.Instances, "tipcl.instances.sorted", InstanceIndex.Sorted);
             Bind(BusinessServices.Saves, "tipcl.saves", SaveIndex.Standard);
-            Offer(BusinessServices.Saves, "tipcl.saves.latest", new SaveIndex(latest: true));
+            Offer(BusinessServices.Saves, "tipcl.saves.latest", SaveIndex.Latest);
             Bind(BusinessServices.Playtime, "tipcl.playtime", PlaytimeFormat.Standard);
             Offer(BusinessServices.Playtime, "tipcl.playtime.clock", new PlaytimeFormat(clock: true));
             Bind(BusinessServices.Launch, "tipcl.launch", LaunchPresentation.Standard);
+            Bind(LaunchWorkflow.Capability, "tipcl.launch.workflow", LaunchWorkflow.Default);
             Bind(BusinessServices.Ai, "tipcl.ai", AiPresentation.Standard);
         }
         catch
@@ -86,8 +87,8 @@ internal static class BusinessServices
     internal static TransferPlan TransferPlanner => Get(Transfer, TransferPlan.Standard);
     internal static CatalogIndex Metadata => Get(Catalog, CatalogIndex.Standard);
     internal static AccountStatus Identity => Get(Auth, AccountStatus.Standard);
-    internal static InstanceIndex Discovery => Get(Instances, InstanceIndex.Standard);
-    internal static SaveIndex SaveCatalog => Get(Saves, SaveIndex.Standard);
+    internal static InstanceIndex Discovery => Host.ResolveKeepingPending(Instances, InstanceIndex.Standard, InstanceIndex.Rescue);
+    internal static SaveIndex SaveCatalog => Host.ResolveKeepingPending(Saves, SaveIndex.Standard, SaveIndex.Rescue);
     internal static PlaytimeFormat Duration => Get(Playtime, PlaytimeFormat.Standard);
     internal static LaunchPresentation LaunchView => Get(Launch, LaunchPresentation.Standard);
     internal static AiPresentation Models => Get(Ai, AiPresentation.Standard);

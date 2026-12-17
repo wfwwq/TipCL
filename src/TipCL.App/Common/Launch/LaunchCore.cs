@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using LaunchWorkflow = TipCL.Core.Plugins.LaunchWorkflow;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.App.Common.Launch;
@@ -70,6 +71,9 @@ public static class LaunchCore
         if (!Py.Truthy(Config.CONFIG.Get("allow_multi_instance", false)) && IsRunning)
             throw new LaunchError(I18nCore.Tr("游戏正在运行中\n若要同时运行多个游戏，请到设置开启「允许多开」"));
 
+        ct.ThrowIfCancellationRequested();
+        using var workflowLease = Modules.Hold(LaunchWorkflow.Capability);
+        var workflow = LaunchWorkflow.Require();
         object javaPref = args.Get("java");
         string javaExe = "";
         if (Py.Truthy(javaPref) && !Py.Eq(javaPref, I18nCore.Tr("自动选择")) && !Py.Eq(javaPref, "auto") && !Py.Eq(javaPref, "default") && !Py.Eq(javaPref, ""))
@@ -97,7 +101,8 @@ public static class LaunchCore
         // R36-F3:启动不再自动改写 default_instance(改由用户在设置页 / 实例页显式设定)。
 
         // 版本绑定账号优先
-        object bound = Py.Or(VersionSettings.Load(inst, version).Get("login_account"), "");
+        var settings = VersionSettings.Load(inst, version);
+        object bound = Py.Or(settings.Get("login_account"), "");
         object account = args.Get("account");
         if (Py.Truthy(bound))
         {
@@ -128,57 +133,13 @@ public static class LaunchCore
         }
         Log("内存: " + Py.Str(memoryMb) + " MB | 分辨率: " + Py.Str(width) + "x" + Py.Str(height));
 
-        PyDict prep = LaunchFlow.Prepare(inst, version, ArgList(args.Get("extra_game_args")), memoryMb);
+        var (prep, javaPath, versionJson, versionJson0) = LaunchPreparation.Run(
+            workflow, inst, version, settings, ArgList(args.Get("extra_game_args")), memoryMb,
+            args.Get("java"), Log, ct.ThrowIfCancellationRequested,
+            () => progress.Report(I18nCore.Tr("检查 Java"), 1, 4), () => MakeDownloader(progress, ct));
         memoryMb = Py.Or(prep["memory_mb"], memoryMb);
         var extraGameArgs = (List<object>)prep["extra_game_args"];
         string gameDir = (string)prep["game_dir"];
-        PyDict settings = (PyDict)prep["settings"];
-        LaunchFlow.RunHook(Py.Str(Py.Or(settings.Get("pre_launch"), "")), gameDir, Log, Py.Truthy(prep.Get("pre_launch_wait", true)));
-
-        ct.ThrowIfCancellationRequested();
-        progress.Report(I18nCore.Tr("检查 Java"), 1, 4);
-
-        PyDict versionJson0 = (Py.Or(inst.VersionJson(version), new PyDict()) as PyDict) ?? new PyDict();
-        PyDict versionJson;
-        try { versionJson = Manifest.ResolveInherits(versionJson0, (string pid) => inst.VersionJson(pid) as PyDict); }
-        catch (Exception) { versionJson = versionJson0; }
-
-        // Java 解析：参数 java → 版本设置 java → 实例 JavaPref → 全局 default_java
-        object javaSel = null;
-        object javaArg = args.Get("java");
-        if (Py.Truthy(settings.Get("java")) && !Py.Eq(settings["java"], I18nCore.Tr("自动选择")))
-            javaArg = settings["java"];
-        if (!Py.Truthy(javaArg) || Py.Eq(javaArg, I18nCore.Tr("自动选择")))
-            javaArg = inst.JavaPref();
-        if (!Py.Truthy(javaArg) || Py.Eq(javaArg, I18nCore.Tr("自动选择")))
-            javaArg = Py.Or(Config.CONFIG.Get("default_java"), "");
-        if (Py.Truthy(javaArg) && !Py.Eq(javaArg, I18nCore.Tr("自动选择")))
-        {
-            foreach (PyDict j in Java.AllJavas())
-            {
-                if (Py.Eq(j.Get("name"), javaArg) || Py.Eq(j.Get("exe"), javaArg))
-                {
-                    javaSel = j.Get("exe");
-                    break;
-                }
-            }
-            if (!Py.Truthy(javaSel) && new PPath(Py.Str(javaArg)).IsFile())
-                javaSel = javaArg;
-        }
-
-        long requiredMajor = Java.RequiredJavaMajor(versionJson);
-        string javaPath = Java.ResolveLaunchJava(versionJson, javaSel, null, null, Log);
-        if (!Java.JavaUsableFor(versionJson, javaPath))
-        {
-            Log("未找到 Java " + requiredMajor + "，自动下载中…");
-            var dm = MakeDownloader(progress, ct);
-            javaPath = Java.ResolveLaunchJava(versionJson, null, dm, dm.on_progress, Log);
-        }
-        string javaVersionLine = (from l in Py.SplitLines(Java.JavaVersionOutput(javaPath) ?? "")
-                                  select Py.Strip(l)).FirstOrDefault((string l) => l.Length > 0) ?? "?";
-        Log("Java -version: " + javaVersionLine);
-        long? major = Java.GetJavaMajor(javaPath);
-        Log("使用 Java " + ((major.HasValue && major.Value != 0) ? major.Value.ToString() : "?") + ": " + Py.Str(javaPath));
 
         progress.Report(I18nCore.Tr("构建启动参数"), 2, 4);
         if (Py.Truthy(props.Get("authlib_api")))
@@ -274,6 +235,7 @@ public static class LaunchCore
         try
         {
             ct.ThrowIfCancellationRequested();
+            workflow.CheckActive();
             gp = new GameProcess(lc.cmd, gameDir, GameLine, pluginEnv, Py.Str(prep["priority"]), Py.Str(Py.Or(prep.Get("window_title"), "")), start_readers: false);
         }
         catch (Exception)
@@ -414,7 +376,8 @@ public static class LaunchCore
             ct.ThrowIfCancellationRequested();
 
             Log("游戏已退出，退出码 " + Py.Str(exitCode));
-            LaunchFlow.RunHook(Py.Str(Py.Or(settings.Get("post_launch"), "")), gameDir, Log);
+            if (workflow.RunAfterScript)
+                LaunchFlow.RunHook(Py.S(settings.Get("post_launch")), gameDir, Log);
             PyDict crash = Crash.AnalyzeLaunch(inst, exitCode, gp.LastLines(), gp.started_at, cancelled: false, version, new object[] { gameDir });
             tmCrashSignal?.TrySetResult(Py.Truthy(crash.Get("is_crash")));
             TipCL.Core.Plugins.PluginHooks.Fire("game.exit", PyDict.Of(
@@ -508,7 +471,7 @@ public static class LaunchCore
         return java;
     }
 
-    private static List<object> ArgList(object o)
+    internal static List<object> ArgList(object o)
     {
         if (o == null) return null;
         if (o is IEnumerable<object> seq && o is not string)

@@ -27,6 +27,7 @@
         "service.saves": "tipcl.saves@1.0.0",
         "service.playtime": "tipcl.playtime@1.0.0",
         "service.launch": "tipcl.launch@1.0.0",
+        "service.launch.workflow": "tipcl.launch.workflow@1.0.0",
         "service.ai": "tipcl.ai@1.0.0"
       }
     },

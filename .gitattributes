@@ -45,3 +45,6 @@ windos/src/TipCL/Resources/**/*.gz  binary
 bundles/desktop/*.json text eol=lf
 official/settings-search/default.json text eol=lf
 official/update-notice/default.json text eol=lf
+official/instance-library/default.json text eol=lf
+official/save-catalog/default.json text eol=lf
+official/launch-workflow/default.json text eol=lf

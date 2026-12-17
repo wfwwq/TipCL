@@ -26,58 +26,8 @@ public static class LaunchFlow
 
 	public static PyDict Prepare(Instance instance, string version_id, IEnumerable<object> extra_game_args = null, object memory_mb = null)
 	{
-		PyDict pyDict = VersionSettings.Load(instance, version_id);
-		string text = VersionSettings.ApplyIsolation(instance, version_id, pyDict);
-		long num = instance.IsExternal ? 0 : GlobalMods.Apply(PPath.Join(text, "mods"));
-		// AI-perf-saves:版本设置 → 实例设置(.instance.json,tune_jvm 写的)→ 调用方传的 → 全局 default_memory_mb(见 JvmTuning)
-		// AI2-stability:顺序只写在 EffectiveJvm.Resolve 一处(Preflight / preflight_check 用同一份结果比物理内存)
-		PyDict effective = EffectiveJvm.Resolve(instance, version_id, memory_mb, pyDict);
-		object obj = effective["memory_mb"];
-		List<object> list = new List<object>();
-		foreach (object item in extra_game_args ?? new List<object>())
-		{
-			if (item != null && !(item is string { Length: 0 }))
-			{
-				list.Add(Py.Str(item));
-			}
-		}
-		list.AddRange(ArgSplit.SplitArgs(pyDict.Get("game_args")));
-		if (Py.Truthy(pyDict.Get("server")) && !list.Any((object x) => Py.Eq(x, "--server")))
-		{
-			list.Add("--server");
-			list.Add(Py.Str(pyDict["server"]));
-			list.Add("--port");
-			list.Add(Py.Str(Py.Or(pyDict.Get("port"), 25565L)));
-		}
-		object obj2 = Py.Or(pyDict.Get("window_mode"), Config.CONFIG.Get("window_mode"), "window");
-		if (obj2 is string value && VersionSettings.FULLSCREEN_MODES.Contains<string>(value) && !list.Any((object x) => Py.Eq(x, "--fullscreen")))
-		{
-			list.Add("--fullscreen");
-		}
-		string text3 = Gc.Apply(effective["gc_preset"], Py.Or(pyDict.Get("jvm_args"), ""));
-		return PyDict.Of("settings", pyDict, "game_dir", text, "memory_mb", obj, "extra_game_args", list, "jvm_args", text3, "priority", Py.Or(pyDict.Get("process_priority"), Config.CONFIG.Get("default_priority"), "normal"), "global_mods", num, "pre_launch_wait", pyDict.Get("pre_launch_wait", true), "login_account", Py.Or(pyDict.Get("login_account"), ""), "nide8_id", Py.Or(pyDict.Get("nide8_id"), ""), "auth_server", Py.Or(pyDict.Get("auth_server"), ""), "window_mode", obj2, "window_width", _positive(pyDict.Get("window_width")), "window_height", _positive(pyDict.Get("window_height")), "window_title", Py.Strip(Py.AsStr(Py.Or(pyDict.Get("window_title"), ""), "strip")));
-	}
-
-	private static object _positive(object value)
-	{
-		long num;
-		try
-		{
-			num = Py.Int(value);
-		}
-		catch (TypeError)
-		{
-			return null;
-		}
-		catch (ValueError)
-		{
-			return null;
-		}
-		if (num <= 0)
-		{
-			return null;
-		}
-		return num;
+		return LaunchPreparation.Workspace(Plugins.LaunchWorkflow.Require(), instance, version_id,
+			VersionSettings.Load(instance, version_id), extra_game_args, memory_mb);
 	}
 
 	public static object[] ResolveResolution(PyDict prep, object width = null, object height = null)

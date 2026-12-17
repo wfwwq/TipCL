@@ -15,6 +15,7 @@ using TipCL.App.Common;
 using TipCL.App.Common.Launch;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 
 namespace TipCL.App.Session;
 
@@ -180,21 +181,19 @@ internal static class CommandLine
         {
             // Windows 侧快捷方式可以带 --account <名>(「离线模式」= 用当前账号)。
             // 启动链要求账号已存在,这里先按「当前账号」语义解析成真实账号名再传。
-            var manager = new AccountManager();
-            if (cmd.Account == I18nCore.Tr("离线模式") || cmd.Account == "offline")
-            {
-                PyDict active = manager.GetActive();
-                if (active == null) throw new LaunchError(I18nCore.Tr("还没有账号,请先在启动器里添加一个账号"));
-                args["account"] = active["name"];
-            }
-            else if (manager.GetAccount(cmd.Account) != null)
-            {
-                args["account"] = cmd.Account;
-            }
+            bool current = cmd.Account == I18nCore.Tr("离线模式") || cmd.Account == "offline";
+            PyDict selected;
+            if (cmd.PrintOnly)
+                selected = LaunchCommandPreview.Identity(current ? "" : cmd.Account);
             else
             {
-                throw new LaunchError(Py.Fmt(I18nCore.Tr("账号不存在: {0}"), cmd.Account));
+                var manager = new AccountManager();
+                selected = current ? manager.GetActive() : manager.GetAccount(cmd.Account);
             }
+            if (selected == null)
+                throw new LaunchError(current ? I18nCore.Tr("还没有账号,请先在启动器里添加一个账号")
+                    : Py.Fmt(I18nCore.Tr("账号不存在: {0}"), cmd.Account));
+            args["account"] = selected["name"];
         }
 
         if (cmd.PrintOnly)
@@ -215,9 +214,13 @@ internal static class CommandLine
             else if (ev.Event == "crash") output.WriteLine("崩溃: " + ev.Message);
         }
 
+        var registry = CompositionHost.Current;
+        using var services = registry.Version(LaunchWorkflow.Capability) == null ? new DefaultServiceBundle(registry) : null;
+        var providers = new PluginProviderBindings();
         api.BridgeEvent += OnEvent;
         try
         {
+            if (services != null) RestoreWorkflow(providers);
             var progress = new TaskProgress("cli-launch", api);
             await LaunchCore.RunAsync(progress, System.Threading.CancellationToken.None, api, args)
                 .ConfigureAwait(false);
@@ -241,6 +244,33 @@ internal static class CommandLine
         finally
         {
             api.BridgeEvent -= OnEvent;
+            providers.Clear();
+        }
+    }
+
+    // Headless launches must never call LoadEnabled/Start: those can execute Node,
+    // provision runtimes or change the enabled state. Reuse the installer's receipt check.
+    private static void RestoreWorkflow(PluginProviderBindings providers)
+    {
+        string? id = LaunchWorkflow.PendingPackage(providers.Host);
+        if (id == null || !PluginManifest.IsValidId(id)) return;
+        var dirs = new PluginDirs();
+        var record = new PluginStateStore(dirs.StateFile).Get(id);
+        if (record?.Enabled != true || !record.Managed || record.RequiresConsent ||
+            record.Source is "dev" or "wpf-view" || !record.GrantedPermissions.Contains(LaunchWorkflow.Capability)) return;
+        try
+        {
+            string folder = dirs.PluginDir(id);
+            ProviderManifest.CheckPackage(folder);
+            var manifest = PluginManifest.LoadDir(folder);
+            if (manifest.Id != id || !manifest.IsDeclarative || !manifest.Permissions.Contains(LaunchWorkflow.Capability)
+                || !manifest.EngineOk(AppInfo.APP_VERSION, out _)) return;
+            PluginLifecycle.VerifyReviewedFiles(dirs, record, manifest);
+            providers.Bind(manifest, record);
+        }
+        catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Keep the selection pending. Require() rejects the launch without a fallback script.
         }
     }
 

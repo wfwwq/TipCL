@@ -11,7 +11,7 @@ using System.Threading;
 
 namespace TipCL.Core.Launcher;
 
-public static class Java
+public static partial class Java
 {
 	public static readonly PyDict JAVA_VENDORS = PyDict.Of("adoptium", "Adoptium Temurin", "zulu", "Azul Zulu", "microsoft", "Microsoft OpenJDK");
 
@@ -770,7 +770,9 @@ public static class Java
 		}
 	}
 
-	public static List<object> ListInstalledJavas()
+	public static List<object> ListInstalledJavas() => ListInstalledJavas(probeMissing: true);
+
+	private static List<object> ListInstalledJavas(bool probeMissing)
 	{
 		string java_dir = Config.CONFIG.java_dir;
 		List<object> list = new List<object>();
@@ -804,7 +806,7 @@ public static class Java
 			if (text2 != null)
 			{
 				object obj = pyDict.Get("major");
-				if (!(obj is long) && !(obj is bool))
+				if (probeMissing && !(obj is long) && !(obj is bool))
 				{
 					obj = MajorObj(GetJavaMajor(text2));
 				}
@@ -971,48 +973,7 @@ public static class Java
 				}
 			}
 		}
-		bool needX86 = _IsLegacy32bit(version_json);
-		string text2 = Match(ListInstalledJavas());
-		if (text2 != null)
-		{
-			return text2;
-		}
-		return Match(FindSystemJavas());
-		string Match(List<object> javas)
-		{
-			List<PyDict> list = (from PyDict j in javas
-				where Py.Eq(j.Get("major"), required)
-				select j).ToList();
-			if (needX86)
-			{
-				List<PyDict> list2 = list.Where((PyDict j) => Py.S(j.Get("dir")).Contains("x86") || Py.S(j.Get("exe")).Contains("x86")).ToList();
-				if (list2.Count == 0)
-				{
-					return null;
-				}
-				list = list2;
-			}
-			if (list.Count > 0)
-			{
-				return Py.Str(list[0]["exe"]);
-			}
-			List<PyDict> list3 = (from PyDict j in javas
-				where Py.Truthy(j.Get("major")) && Py.Cmp(j["major"], required) > 0
-				select j).ToList();
-			if (list3.Count > 0 && required >= 17)
-			{
-				PyDict pyDict = list3[0];
-				foreach (PyDict item in list3)
-				{
-					if (Py.Cmp(item["major"], pyDict["major"]) < 0)
-					{
-						pyDict = item;
-					}
-				}
-				return Py.Str(pyDict["exe"]);
-			}
-			return null;
-		}
+		return MatchInstalled(version_json, ListInstalledJavas(), FindSystemJavas);
 	}
 
 	public static object GetRuntimeManifest(DownloadManager dm, bool force = false)

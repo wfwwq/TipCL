@@ -212,9 +212,9 @@ public sealed class SaveManagerDialog
 
     private bool Matches(SaveGroup g, string folder, string q)
     {
-        if (q.Length == 0) return true;
-        if (folder.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
-        return _cache.TryGetValue(CheckKey(g, folder), out WorldSummary? s) && s.LevelName.Contains(q, StringComparison.OrdinalIgnoreCase);
+        var filter = TipCL.Core.Plugins.BusinessServices.SaveCatalog;
+        return filter.Includes(folder, q) ||
+            (_cache.TryGetValue(CheckKey(g, folder), out var world) && filter.Includes(world.LevelName, q));
     }
 
     private Control WorldRow(SaveGroup g, string folder)

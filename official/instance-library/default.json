@@ -1,0 +1,6 @@
+{
+  "capability": "service.instances",
+  "order": "source",
+  "match": "phrase",
+  "prioritize": []
+}

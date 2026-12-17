@@ -155,11 +155,15 @@ public sealed class CompositionHost
                 typeof(T) == typeof(IPageProvider) && implementation is PagePresentation,
             StartupUpdatePlan.Capability => typeof(T) == typeof(StartupUpdatePlan) &&
                 implementation is StartupUpdatePlan { Kind: "rules" },
+            LaunchWorkflow.Capability => typeof(T) == typeof(LaunchWorkflow) &&
+                implementation is LaunchWorkflow { Kind: "rules" },
             SettingsSearchPlan.Capability => typeof(T) == typeof(SettingsSearchPlan) &&
                 implementation is SettingsSearchPlan { Kind: "rules" },
             "service.news" => typeof(T) == typeof(INewsPolicy) && implementation is NewsPolicy { Mode: NewsMode.CacheOnly },
             "service.download.search" => typeof(T) == typeof(IDownloadSearchPolicy) &&
                 implementation is DownloadSearchPolicy { Source: DownloadSourceChoice.Modrinth or DownloadSourceChoice.CurseForge },
+            BusinessServices.Instances => typeof(T) == typeof(InstanceIndex) && implementation is InstanceIndex { Kind: "rules" },
+            BusinessServices.Saves => typeof(T) == typeof(SaveIndex) && implementation is SaveIndex { Kind: "rules" },
             _ => false
         };
         if (!dataOnly || grants == null || !grants.Contains(capability, StringComparer.Ordinal))

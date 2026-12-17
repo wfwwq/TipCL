@@ -1,0 +1,24 @@
+{
+  "id": "rule-library",
+  "name": "常用实例与近期存档",
+  "version": "1.0.0",
+  "description": "优先显示以 SMP 或 Coop 开头的实例。实例库和存档管理支持按多个关键词筛选，最近的世界在前，旧备份在前。",
+  "runtime": "declarative",
+  "permissions": ["service.instances", "service.saves"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.instances",
+        "order": "name",
+        "match": "tokens",
+        "prioritize": ["SMP", "Coop"]
+      },
+      {
+        "capability": "service.saves",
+        "worlds": "newest",
+        "backups": "oldest",
+        "match": "tokens"
+      }
+    ]
+  }
+}

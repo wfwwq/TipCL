@@ -38,6 +38,30 @@ public sealed partial class PluginManager
         return reviewed;
     }
 
+    // A desktop shortcut can launch before the asynchronous discovery pass starts.
+    // Restore only the selected, consented data package, never the legacy Node/CLR host.
+    internal void RestoreLaunchWorkflow()
+    {
+        lock (_loadLock)
+        {
+            string? id = LaunchWorkflow.PendingPackage(Providers.Host);
+            if (id == null || !PluginManifest.IsValidId(id)) return;
+            var record = State.Get(id);
+            if (record?.Enabled != true || record.Source != "wpf-view" || record.ManagedElsewhere ||
+                !record.GrantedPermissions.Contains(LaunchWorkflow.Capability)) return;
+            try
+            {
+                ProviderManifest.CheckPackage(Dirs.PluginDir(id));
+                var view = DiscoverOne(record);
+                if (view.Manifest?.IsDeclarative == true) MountView(view);
+            }
+            catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Providers.Revoke(id);
+            }
+        }
+    }
+
     private void MountView(PluginInstance p, bool rebind = false)
     {
         var record = State.Get(p.Id);

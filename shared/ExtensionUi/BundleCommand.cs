@@ -68,16 +68,19 @@ internal static class BundleCommand
         var offers = host.Describe();
         var selected = offers.Where(x => x.Selected)
             .ToDictionary(x => x.Capability, x => x.Provider, StringComparer.Ordinal);
+        var workflow = LaunchWorkflow.Current(host);
         var launch = host.Resolve<IPageProvider>("page.launch");
         var cards = (launch as PagePresentation)?.Cards;
         var settings = SettingsSearchPlan.Current(host);
         var news = host.Resolve<INewsPolicy>("service.news");
         var search = host.Resolve<IDownloadSearchPolicy>("service.download.search");
         var transfer = host.Resolve<TransferPlan>("service.download.transfer");
-        var instances = host.Resolve<InstanceIndex>("service.instances");
+        var instances = host.ResolveKeepingPending(BusinessServices.Instances, InstanceIndex.Rescue, InstanceIndex.Rescue);
+        var saves = host.ResolveKeepingPending(BusinessServices.Saves, SaveIndex.Rescue, SaveIndex.Rescue);
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x)).ToArray();
         bool healthy = string.IsNullOrEmpty(host.LastError) && host.Pending.Count == 0 &&
-            missing.Length == 0 && settings.Available && launch != null && news != null && search != null && transfer != null && instances != null;
+            missing.Length == 0 && workflow.Available && settings.Available && launch != null && news != null && search != null && transfer != null &&
+            instances.Kind != "rescue" && saves.Kind != "rescue";
         output.WriteLine(JsonSerializer.Serialize(new
         {
             schema = 1, target = ExtensionPack.Target, platform = ExtensionPack.Platform,
@@ -87,12 +90,14 @@ internal static class BundleCommand
             selected,
             runtime = new
             {
+                launchWorkflow = workflow.Kind,
                 launchRoutes = cards?.Select(x => x.Route).ToArray() ?? Array.Empty<string?>(),
                 updateNotice = StartupUpdatePlan.Current(host).Kind,
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), search = search?.Source.ToString(),
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 probeWorkers = transfer?.WorkerCount(4, 8),
-                probeOrder = instances?.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
+                instanceLibrary = instances.Kind, saveCatalog = saves.Kind,
+                probeOrder = instances.Names("root", new object[] { "zeta", "alpha" }, Array.Empty<string>())
             },
             providers = offers.Select(x => new
             {

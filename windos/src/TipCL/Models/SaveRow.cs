@@ -10,7 +10,7 @@ public sealed class SaveRow
 
 	public string Size { get; set; } = "";
 
-	public string Mtime { get; set; } = "";
+	public long Mtime { get; set; }
 
 	[JsonPropertyName("last_played")]
 	public string LastPlayed { get; set; } = "";

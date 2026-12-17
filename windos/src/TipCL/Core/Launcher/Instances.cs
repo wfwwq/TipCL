@@ -101,8 +101,11 @@ public static class Instances
 	public static List<object> ListInstances()
 	{
 		using var serviceLease = Modules.Hold(Modules.Instances);
-		return Modules.Discovery.Names(RootName(), ListLegacyInstances(), System.Array.Empty<string>());
+		return ListInstances(Modules.Discovery);
 	}
+
+	internal static List<object> ListInstances(Plugins.InstanceIndex index) =>
+		index.Names(RootName(), ListLegacyInstances(), System.Array.Empty<string>());
 
 	public static string EffectiveDefault()
 	{

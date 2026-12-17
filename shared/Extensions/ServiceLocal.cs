@@ -5,57 +5,6 @@ using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
-/// <summary>Order names supplied by the local directory adapters. Never invent or create an instance.</summary>
-internal sealed class InstanceIndex
-{
-    internal static readonly InstanceIndex Standard = new(false);
-    private readonly bool _sorted;
-    internal InstanceIndex(bool sorted) => _sorted = sorted;
-
-    internal List<object> Names(string root, IEnumerable<object> local, IEnumerable<string> external)
-    {
-        var result = new List<object> { root };
-        foreach (object item in local)
-        {
-            string name = Py.Str(item);
-            if (name.Length != 0 && name != root) result.Add(name);
-        }
-        foreach (string item in external)
-            if (!result.Contains(item)) result.Add(item);
-        if (_sorted)
-            result.Sort(1, result.Count - 1, Comparer<object>.Create((a, b) =>
-                StringComparer.OrdinalIgnoreCase.Compare(Py.Str(a), Py.Str(b))));
-        return result;
-    }
-}
-
-/// <summary>
-/// Index visible saves and ordinary backups. File enumeration, path checks,
-/// locking, archive handling and recovery never pass through this module.
-/// </summary>
-internal sealed class SaveIndex
-{
-    internal static readonly SaveIndex Standard = new(false);
-    private readonly bool _latest;
-    internal SaveIndex(bool latest) => _latest = latest;
-
-    internal List<object> Worlds(List<object> worlds) => _latest
-        ? worlds.OrderByDescending(o => Py.Int(((PyDict)o)["mtime"])).ToList()
-        : worlds;
-    internal List<object> Backups(List<PyDict> backups) =>
-        backups.OrderByDescending(row => (long)row["mtime"]).Cast<object>().ToList();
-
-    internal bool Matches(object filter, string save)
-    {
-        if (!Py.Truthy(filter)) return true;
-#if NETFRAMEWORK
-        return Py.Eq(save, filter);
-#else
-        return string.Equals(save, Py.Str(filter), StringComparison.OrdinalIgnoreCase);
-#endif
-    }
-}
-
 /// <summary>
 /// Only presentation data crosses this boundary, never the account dictionary,
 /// access or refresh credentials, storage, entitlement or login decisions.

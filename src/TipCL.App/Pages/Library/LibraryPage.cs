@@ -501,10 +501,11 @@ public sealed class LibraryPage : PageBase
     {
         _groupsHost.Children.Clear();
         string q = _search.Text?.Trim() ?? "";
+        var filter = TipCL.Core.Plugins.BusinessServices.Discovery;
         var map = new Dictionary<string, List<Ver>>();
         foreach (var ver in _vers)
         {
-            if (q.Length == 0 || ver.Id.Contains(q, StringComparison.OrdinalIgnoreCase))
+            if (filter.Matches(ver.Id, q))
             {
                 string key = GroupKeyOf(ver);
                 if (!map.TryGetValue(key, out var value))

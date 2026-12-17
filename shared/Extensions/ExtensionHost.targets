@@ -17,6 +17,15 @@
     <Content Include="$(MSBuildThisFileDirectory)../../official/settings-search/default.json"
              Link="official-runtime/settings-search.json" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/instance-library/default.json"
+             Link="official-runtime/instance-library.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/save-catalog/default.json"
+             Link="official-runtime/save-catalog.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="$(MSBuildThisFileDirectory)../../official/launch-workflow/default.json"
+             Link="official-runtime/launch-workflow.json" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Data-only composition presets are shipped independently of installable packs. -->
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../bundles/desktop/default.json;$(MSBuildThisFileDirectory)../../bundles/desktop/minimal.json;$(MSBuildThisFileDirectory)../../bundles/desktop/replacement.json"
                       LogicalName="TipCL.Composition.%(Filename).json" WithCulture="false" />

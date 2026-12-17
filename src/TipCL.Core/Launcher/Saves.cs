@@ -53,7 +53,7 @@ public static class Saves
             try { RecoverInterruptedRestores(text); } catch (Exception) { }
         }
 		List<object> list = new List<object>();
-		foreach (string item in LocalFs.Children(text).OrderBy<string, string>((string x) => Py.Lower(new PPath(x).Name), StringComparer.Ordinal).ToList())
+		foreach (string item in LocalFs.Children(text))
 		{
 			string name = new PPath(item).Name;
 			if (LocalFs.IsDir(item) && !name.StartsWith("."))

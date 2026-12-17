@@ -1,0 +1,5 @@
+{
+  "capability": "service.launch.workflow",
+  "stages": ["workspace", "beforeScript", "runtime", "afterScript"],
+  "defaults": ["globalMods", "savedServer", "downloadJava"]
+}

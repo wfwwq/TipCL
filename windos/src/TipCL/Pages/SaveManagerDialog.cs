@@ -288,15 +288,9 @@ public sealed class SaveManagerDialog
 
 	private bool Matches(SaveGroup g, string folder, string q)
 	{
-		if (q.Length == 0)
-		{
-			return true;
-		}
-		if (folder.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-		{
-			return true;
-		}
-		return _cache.TryGetValue(CheckKey(g, folder), out WorldSummary s) && s.LevelName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+		var filter = TipCL.Core.Plugins.BusinessServices.SaveCatalog;
+		return filter.Includes(folder, q) ||
+			(_cache.TryGetValue(CheckKey(g, folder), out var world) && filter.Includes(world.LevelName, q));
 	}
 
 	private UIElement WorldRow(SaveGroup g, string folder)

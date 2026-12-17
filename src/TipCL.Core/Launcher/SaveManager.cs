@@ -176,8 +176,7 @@ public static class SaveManager
             if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
             list.Add(name);
         }
-        list.Sort(StringComparer.OrdinalIgnoreCase);
-        return list;
+        return Plugins.BusinessServices.SaveCatalog.Folders(list, name => LocalFs.MTimeInt(Path.Combine(savesDir, name)));
     }
 
     public static bool LooksLikeWorld(string dir)

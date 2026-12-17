@@ -241,6 +241,11 @@ public class AccountManager
 		{
 			return PyDict.Of("name", account.Get("name", "Player"), "uuid", Utils.DashedUuid(Py.Str(Py.Or(account.Get("uuid"), ""))), "token", Py.Or(account.Get("access_token"), "0"), "user_type", "mojang", "xuid", "", "nide8_id", Py.Or(account.Get("server_id"), ""));
 		}
+		return OfflineProps(account);
+	}
+
+	internal static PyDict OfflineProps(PyDict account)
+	{
 		object obj = account.Get("name", "Player");
 		return PyDict.Of("name", obj, "uuid", Py.Or(Utils.DashedUuid(Py.Str(Py.Or(account.Get("uuid"), ""))), Utils.OfflineUuid(Py.Str(obj))), "token", "0", "user_type", "legacy", "xuid", "", "skin_file", Py.Or(account.Get("skin_file"), ""), "skin_model", Py.Or(account.Get("skin_model"), ""));
 	}

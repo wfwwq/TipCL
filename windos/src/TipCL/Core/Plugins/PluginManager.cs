@@ -165,6 +165,7 @@ public sealed partial class PluginManager
 			ThreadPool.GetMinThreads(out int w, out int io);
 			ThreadPool.SetMinThreads(Math.Max(w, 32), io);
 			PluginManager m = new PluginManager(backend, backend?.Bus);
+			m.RestoreLaunchWorkflow();
 			Instance = m;
 			ChatEventLog.Sink = m.OnChatEvent;
 			try

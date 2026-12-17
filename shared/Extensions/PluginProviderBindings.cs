@@ -38,8 +38,11 @@ internal sealed class PluginProviderBindings
                 case PagePresentation page: Offer<IPageProvider>(page); break;
                 case DownloadSearchPolicy search: Offer<IDownloadSearchPolicy>(search); break;
                 case StartupUpdatePlan notice: Offer(notice); break;
+                case LaunchWorkflow workflow: Offer(workflow); break;
                 case SettingsSearchPlan settings: Offer(settings); break;
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
+                case InstanceIndex instances: Offer(instances); break;
+                case SaveIndex saves: Offer(saves); break;
                 default: throw new ValueError("Unsupported adapter.");
             }
         }

@@ -1,0 +1,6 @@
+{
+  "capability": "service.saves",
+  "worlds": "name",
+  "backups": "newest",
+  "match": "phrase"
+}

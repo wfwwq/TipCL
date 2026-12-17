@@ -17,8 +17,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1] / "bundles" / "desktop"
 ROUTES = {"launch", "library", "instance", "account", "ai", "multiplayer", "settings",
           "tasks", "download", "plugins"}
-SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog", "auth.status",
-            "instances", "saves", "playtime", "launch", "ai"}
+SERVICES = {"download.search", "settings.search", "update.notice", "news", "download.transfer", "catalog",
+            "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow"}
 KEYS = ({"page." + k for k in ROUTES} | {"service." + k for k in SERVICES}
         | {"slot.launch.news", "slot.download.sources"})
 IDS = ("default", "minimal", "replacement")
@@ -108,6 +108,7 @@ def exercise(host, target):
             active = {p["capability"]: p["version"] for p in status["providers"] if p["selected"]}
             check(set(active) == KEYS and set(active.values()) == {"1.0.0"}, "Provider version drift")
             runtime = status["runtime"]
+            check(runtime["launchWorkflow"] == "publisher", "Missing verified launch workflow")
             check(runtime["launchRoutes"] == ([] if name == "default" else ["library", "download", "tasks"]),
                   "Actual page presentation did not switch")
             check(runtime["news"] == ("Official" if name == "default" else "CacheOnly"), "Wrong news policy")

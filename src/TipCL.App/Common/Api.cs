@@ -607,7 +607,7 @@ public sealed class InProcessApi : IApi
                     Py.Or(args.Get("version"), ""), Py.Int(Py.Or(args.Get("memory_mb"), 0L)), jexe);
             }
             case "build_launch_command":
-                return BuildLaunchCmd(args);
+                return BuildLaunchCmd(args).cmd.Cast<object>().ToList();
             case "launch_game":
             {
                 // 立即返回 task_id，启动流程在 StartTaskAsync 里跑（对齐 Windows 版语义）
@@ -1302,8 +1302,8 @@ public sealed class InProcessApi : IApi
                     var cmd = BuildLaunchCmd(args);
                     string dest = Py.S(args.Get("dest"));
                     if (dest.Length == 0) throw new ValueError(I18nCore.Tr("请先选择保存位置"));
-                    string inst = Py.S(Py.Or(args.Get("instance"), "")) is { Length: > 0 } ins ? ins : Instances.RootName();
-                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd, InstancesApi.ResolveNoCreate(inst).path);
+                    ct.ThrowIfCancellationRequested();
+                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd.cmd, cmd.game_dir);
                     prog.Log("已写入 " + text);
                     return Task.CompletedTask;
                 }).Id;
@@ -1805,32 +1805,21 @@ public sealed class InProcessApi : IApi
     /// <summary>
     /// 组装某个版本的实际启动命令行(build_launch_command 与 export_launch_script 共用)。
     /// </summary>
-    private static List<object> BuildLaunchCmd(PyDict args)
+    private static McLauncher.LaunchCommand BuildLaunchCmd(PyDict args)
     {
         var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
-        string vid = Py.S(args.Get("version"));
-        if (vid.Length == 0) throw new LaunchError(I18nCore.Tr("请先选择版本"));
-        var accounts = new AccountManager();
-        PyDict acc = LaunchCore.RequireLaunchAccount(accounts, args.Get("account"), args.Get("username"));
-        PyDict props = accounts.LaunchProps(acc);
-        string authServer = Py.Strip(Py.Str(Py.Or(VersionSettings.Load(inst, vid).Get("auth_server"), "")));
-        if (authServer.Length > 0 && !Py.Truthy(props.Get("authlib_api")))
-        {
-            props = new PyDict(props);
-            props["authlib_api"] = authServer;
-        }
-        object java0 = Py.Or(args.Get("java"), I18nCore.Tr("自动选择"));
-        var lc = McLauncher.BuildLaunchCommand(inst, vid, props,
-            Py.Eq(java0, I18nCore.Tr("自动选择")) || Py.Eq(java0, "") ? I18nCore.Tr("自动选择") : java0,
-            args.Get("memory_mb"), args.Get("width"), args.Get("height"), new List<object>(), new PyDict(), "", props.Get("authlib_api"));
-        return lc.cmd.Cast<object>().ToList();
+        var (width, height) = LaunchResolution.Read();
+        return LaunchCommandPreview.Build(inst, Py.S(args.Get("version")),
+            args.Get("account"), args.Get("username"), args.Get("java"), args.Get("memory_mb"),
+            Py.Or(args.Get("width"), width), Py.Or(args.Get("height"), height),
+            LaunchCore.ArgList(args.Get("extra_game_args")));
     }
 
     /// <summary>
     /// 写一份可执行的启动脚本。Windows 用 `VersionOps.ExportLaunchBat`(批处理),
     /// Linux 上写 `#!/bin/sh` + exec(照同一调用链,只换脚本方言)。
     /// </summary>
-    private static string WriteLaunchScript(string dest, string version, List<object> cmd, string cwd)
+    private static string WriteLaunchScript(string dest, string version, List<string> cmd, string cwd)
     {
         var lines = new List<string>
         {

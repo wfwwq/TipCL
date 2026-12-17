@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Ai;
+using LaunchWorkflow = TipCL.Core.Plugins.LaunchWorkflow;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core;
@@ -103,9 +104,8 @@ public partial class BackendApi
 
 	internal PyDict _ui_launch = new PyDict();
 
-	internal volatile List<object> _inst_cache;
-
-	internal double _inst_cache_at;
+	// Publish the rows with the exact policy used to build them. A revoke takes effect immediately.
+	private volatile Tuple<Plugins.InstanceIndex, double, List<object>> _inst_cache;
 
 	internal static readonly string[] _INTERACTIVE_TITLES;
 
@@ -3078,72 +3078,30 @@ public partial class BackendApi
 
 	public object build_launch_command(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null)
 	{
-		Instance instance2 = _instance_ro(instance);
-		if (!Py.Truthy(version))
-		{
-			throw new LaunchError(I18nCore.Tr("请先选择版本"));
-		}
-		PyDict account2 = _require_launch_account(account, username);
-		PyDict pyDict = accounts.LaunchProps(account2);
-		string text = Py.Strip(Py.Str(Py.Or(VersionSettings.Load(instance2, version).Get("auth_server"), "")));
-		if (text.Length > 0 && !Py.Truthy(pyDict.Get("authlib_api")))
-		{
-			pyDict = new PyDict(pyDict) { ["authlib_api"] = text };
-		}
-		return McLauncher.BuildLaunchCommand(java_exe: (Py.Eq(java, "自动选择") || Py.Eq(java, "")) ? "自动选择" : java, instance: instance2, version_id: Py.Str(version), account_props: pyDict, memory_mb: memory_mb, width: width, height: height, extra_game_args: null, extra_jvm_args: null, game_directory: null, authlib_api: pyDict.Get("authlib_api")).cmd.Cast<object>().ToList();
+		return LaunchCommandPreview.Build(_instance_ro(instance), Py.S(version), account, username,
+			java, memory_mb, width, height).cmd.Cast<object>().ToList();
 	}
 
 	public object get_launch_command(object instance, object version, [Def("")] object account = null, [Def("")] object username = null, [Def(0L)] object memory_mb = null)
 	{
-		Instance inst = _instance_ro(instance);
-		if (!Py.Truthy(version))
-		{
-			throw new LaunchError(I18nCore.Tr("请先选择版本"));
-		}
-		string version_id = Py.Str(version);
-		PyDict pyDict = (Py.Or(inst.VersionJson(version_id), new PyDict()) as PyDict) ?? new PyDict();
-		PyDict version_json;
-		try
-		{
-			version_json = Manifest.ResolveInherits(pyDict, (string pid) => inst.VersionJson(pid) as PyDict);
-		}
-		catch (Exception)
-		{
-			version_json = pyDict;
-		}
-		string text = Java.ResolveLaunchJava(version_json);
-		if (string.IsNullOrEmpty(text))
-		{
-			text = Java.ResolveLaunchJava(version_json, null, new DownloadManager(2L));
-		}
-		if (string.IsNullOrEmpty(text))
-		{
-			throw new LaunchError(I18nCore.Tr("无法确定 Java 路径"));
-		}
-		PyDict account2 = _require_launch_account(account, username);
-		PyDict account_props = accounts.LaunchProps(account2);
-		PyDict pyDict2 = LaunchFlow.Prepare(inst, version_id, null, Py.Or(memory_mb, Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L))));
-		McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(inst, version_id, account_props, text, pyDict2["memory_mb"], null, null, (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"]);
-		return string.Join(" ", launchCommand.cmd);
+		var command = LaunchCommandPreview.Build(_instance_ro(instance), Py.S(version), account, username,
+			null, Py.Or(memory_mb, Config.CONFIG.Get("memory_mb"), 4096L), null, null);
+		return string.Join(" ", command.cmd);
 	}
 
 	public object export_launch_script(object instance, object version, [Def("")] object dest = null)
 	{
 		return StartTask("导出启动脚本 " + Py.Str(version), delegate(TaskContext ctx)
 		{
-			Instance instance2 = _instance_ro(instance);
-			PyDict account = _require_launch_account("", "");
-			PyDict pyDict = accounts.LaunchProps(account);
-			string text = Py.Str(version);
-			PyDict pyDict2 = LaunchFlow.Prepare(instance2, text, null, Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L)));
-			string java_exe = Java.ResolveLaunchJava((Py.Or(instance2.VersionJson(text), new PyDict()) as PyDict) ?? new PyDict(), null, null, null, delegate(string t)
-			{
-				ctx.Log(t);
-			});
-			McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(instance2, text, pyDict, java_exe, Py.Or(pyDict2["memory_mb"], 4096L), null, null, (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"], pyDict.Get("authlib_api"));
-			string text2 = VersionOps.ExportLaunchBat(PPath.Norm(Py.Truthy(dest) ? Py.Str(dest) : PPath.Join(Utils.ROOT, "exports", "launch-" + instance2.name + "-" + text + ".bat")), launchCommand.cmd.Cast<object>(), launchCommand.game_dir);
-			ctx.Log("已写出 " + text2);
-			return text2;
+			var inst = _instance_ro(instance);
+			string id = Py.S(version);
+			var command = LaunchCommandPreview.Build(inst, id, "", "", null,
+				Py.Or(Config.CONFIG.Get("memory_mb"), 4096L), null, null);
+			if (ctx.Cancelled) throw new TaskCancelled();
+			string path = Py.Truthy(dest) ? Py.Str(dest) : PPath.Join(Utils.ROOT, "exports", "launch-" + inst.name + "-" + id + ".bat");
+			string result = VersionOps.ExportLaunchBat(PPath.Norm(path), command.cmd.Cast<object>(), command.game_dir);
+			ctx.Log("已写出 " + result);
+			return result;
 		});
 	}
 
@@ -3177,6 +3135,10 @@ public partial class BackendApi
 		{
 			throw new LaunchError(I18nCore.Tr("游戏正在运行中\n若要同时运行多个游戏，请到设置开启「允许多开」"));
 		}
+		void CheckCancelled() { if (ctx.Cancelled) throw new TaskCancelled(); }
+		CheckCancelled();
+		using var workflowLease = Modules.Hold(LaunchWorkflow.Capability);
+		var workflow = LaunchWorkflow.Require();
 		string text = Py.Str(version);
 		string text2 = "";
 		if (Py.Truthy(java) && !Py.Eq(java, "自动选择"))
@@ -3187,7 +3149,8 @@ public partial class BackendApi
 				text2 = "";
 			}
 		}
-		PyDict pyDict = Preflight.CheckLaunch(_instance(instance), text, Py.Int(Py.Or(memory_mb, 0L)), text2);
+		Instance inst = _instance(instance);
+		PyDict pyDict = Preflight.CheckLaunch(inst, text, Py.Int(Py.Or(memory_mb, 0L)), text2);
 		List<PyDict> list = Py.ListOr(Py.Or(pyDict.Get("items"), new List<object>())).Cast<PyDict>().ToList();
 		foreach (string notice in Modules.LaunchView.Notices(list)) action(notice);
 		if (!Py.Truthy(pyDict.Get("ok", true)))
@@ -3204,10 +3167,10 @@ public partial class BackendApi
 			}
 			action("[预检:强制启动] 忽略 " + list2.Count + " 条 error 强制启动：" + string.Join("; ", list2.Select((PyDict e) => Py.Str(e.Get("code")) + "·" + Py.Str(e.Get("title")))));
 		}
-		Instance inst = _instance(instance);
 		action("实例: " + inst.name + " | 版本: " + text);
 		action("实例 Java 设置: " + inst.JavaPref());
-		object obj2 = Py.Or(VersionSettings.Load(inst, text).Get("login_account"), "");
+		var settings = VersionSettings.Load(inst, text);
+		object obj2 = Py.Or(settings.Get("login_account"), "");
 		if (Py.Truthy(obj2))
 		{
 			account = obj2;
@@ -3218,65 +3181,12 @@ public partial class BackendApi
 		string text4 = (Py.Eq(pyDict2.Get("user_type"), "msa") ? I18nCore.Tr("正版") : (Py.Truthy(pyDict2.Get("authlib_api")) ? I18nCore.Tr("皮肤站") : (Py.Truthy(pyDict2.Get("nide8_id")) ? I18nCore.Tr("统一通行证") : I18nCore.Tr("离线"))));
 		action("账号: " + Py.Str(pyDict2.Get("name")) + " (" + text4 + ")");
 		action("内存: " + Py.Str(memory_mb) + " MB | 分辨率: " + Py.Str(width) + "x" + Py.Str(height));
-		PyDict pyDict3 = LaunchFlow.Prepare(inst, text, ArgList(extra_game_args), memory_mb);
+		var (pyDict3, text6, version_json, pyDict5) = LaunchPreparation.Run(
+			workflow, inst, text, settings, ArgList(extra_game_args), memory_mb, java, action, CheckCancelled,
+			() => ctx.Progress(1L, 4L, I18nCore.Tr("检查 Java")), () => _dm(ctx));
 		memory_mb = Py.Or(pyDict3["memory_mb"], memory_mb);
 		List<object> extra_game_args2 = (List<object>)pyDict3["extra_game_args"];
 		string text5 = (string)pyDict3["game_dir"];
-		PyDict pyDict4 = (PyDict)pyDict3["settings"];
-		LaunchFlow.RunHook(Py.Str(Py.Or(pyDict4.Get("pre_launch"), "")), text5, action, Py.Truthy(pyDict3.Get("pre_launch_wait", true)));
-		ctx.Progress(1L, 4L, I18nCore.Tr("检查 Java"));
-		PyDict pyDict5 = (Py.Or(inst.VersionJson(text), new PyDict()) as PyDict) ?? new PyDict();
-		PyDict version_json;
-		try
-		{
-			version_json = Manifest.ResolveInherits(pyDict5, (string pid) => inst.VersionJson(pid) as PyDict);
-		}
-		catch (Exception)
-		{
-			version_json = pyDict5;
-		}
-		object obj3 = null;
-		object obj4 = java;
-		if (Py.Truthy(pyDict4.Get("java")) && !Py.Eq(pyDict4["java"], "自动选择"))
-		{
-			obj4 = pyDict4["java"];
-		}
-		if (!Py.Truthy(obj4) || Py.Eq(obj4, "自动选择"))
-		{
-			obj4 = inst.JavaPref();
-		}
-		if (!Py.Truthy(obj4) || Py.Eq(obj4, "自动选择"))
-		{
-			obj4 = Py.Or(Config.CONFIG.Get("default_java"), "");
-		}
-		if (Py.Truthy(obj4) && !Py.Eq(obj4, "自动选择"))
-		{
-			foreach (PyDict item2 in Java.AllJavas())
-			{
-				if (Py.Eq(item2.Get("name"), obj4) || Py.Eq(item2.Get("exe"), obj4))
-				{
-					obj3 = item2.Get("exe");
-					break;
-				}
-			}
-			if (!Py.Truthy(obj3) && new PPath(Py.Str(obj4)).IsFile())
-			{
-				obj3 = obj4;
-			}
-		}
-		long num = Java.RequiredJavaMajor(version_json);
-		string text6 = Java.ResolveLaunchJava(version_json, obj3, null, null, action);
-		if (!Java.JavaUsableFor(version_json, text6))
-		{
-			action("未找到 Java " + num + "，自动下载中…");
-			DownloadManager downloadManager = _dm(ctx);
-			text6 = Java.ResolveLaunchJava(version_json, null, downloadManager, downloadManager.on_progress, action);
-		}
-		string text7 = (from l in Py.SplitLines(Java.JavaVersionOutput(text6) ?? "")
-			select Py.Strip(l)).FirstOrDefault((string l) => l.Length > 0) ?? "?";
-		action("Java -version: " + text7);
-		long? javaMajor = Java.GetJavaMajor(text6);
-		action("使用 Java " + ((javaMajor.HasValue && javaMajor.Value != 0L) ? javaMajor.Value.ToString() : "?") + ": " + Py.Str(text6));
 		ctx.Progress(2L, 4L, I18nCore.Tr("构建启动参数"));
 		if (Py.Truthy(pyDict2.Get("authlib_api")))
 		{
@@ -3346,6 +3256,8 @@ public partial class BackendApi
 			action("[时光机] " + I18nCore.Tr("基线快照失败,已跳过: ") + exTm.Message);
 		}
 		ctx.Progress(3L, 4L, I18nCore.Tr("游戏启动中"));
+		CheckCancelled();
+		workflow.CheckActive();
 		GameProcess gameProcess = new GameProcess(launchCommand.cmd, text5, gameLine, pluginEnv, Py.Str(pyDict3["priority"]), Py.Str(Py.Or(pyDict3.Get("window_title"), "")), start_readers: false);
 		lock (_game_lock)
 		{
@@ -3413,7 +3325,8 @@ public partial class BackendApi
 			return null;
 		}
 		action("游戏已退出，退出码 " + Py.Str(obj5));
-		LaunchFlow.RunHook(Py.Str(Py.Or(pyDict4.Get("post_launch"), "")), text5, action);
+		if (workflow.RunAfterScript)
+			LaunchFlow.RunHook(Py.S(settings.Get("post_launch")), text5, action);
 		PyDict pyDict7 = Crash.AnalyzeLaunch(inst, obj5, gameProcess.LastLines(), gameProcess.started_at, cancelled: false, text, new object[1] { text5 });
 		TipCL.Core.Plugins.PluginHooks.Fire("game.exit", PyDict.Of("instance", inst.name, "version", text, "code", obj5, "crashed", Py.Truthy(pyDict7.Get("is_crash"))));
 		if (Py.Truthy(pyDict7.Get("is_crash")))
@@ -3687,14 +3600,14 @@ public partial class BackendApi
 	public object get_instances()
 	{
 		double num = Py.Monotonic();
-		List<object> inst_cache = _inst_cache;
-		if (inst_cache != null && num - _inst_cache_at < 2.5)
-		{
-			return ((IEnumerable<object>)inst_cache).Select((Func<object, object>)((object r) => Py.DictCtor(r))).ToList();
-		}
+		using var lease = Modules.Hold(Modules.Instances);
+		var index = Modules.Discovery;
+		var cached = _inst_cache;
+		if (cached != null && cached.Item1 == index && num - cached.Item2 < 2.5)
+			return cached.Item3.Select(r => (object)Py.DictCtor(r)).ToList();
 		EnsureDefaultInstance();
 		List<object> list = new List<object>();
-		foreach (string item in Instances.ListInstances())
+		foreach (string item in Instances.ListInstances(index))
 		{
 			Instance instance = new Instance(item);
 			List<object> list2 = instance.InstalledIds();
@@ -3704,8 +3617,7 @@ public partial class BackendApi
 			object o = Py.Or(a, pyDict["mc_version"], (list2.Count > 0) ? list2[0] : I18nCore.Tr("未安装版本"));
 			list.Add(PyDict.Of("name", item, "path", instance.path, "versions", (long)list2.Count, "mc", Py.Str(o), "pack", Py.Or(a, ""), "pack_version", Py.Or((pyDict2.Count > 0) ? pyDict2["version"] : "", ""), "mc_version", Py.Or((pyDict2.Count > 0) ? pyDict2["mc_version"] : null, pyDict["mc_version"], ""), "java", instance.JavaPref(), "java_label", instance_java_label(item)));
 		}
-		_inst_cache = list;
-		_inst_cache_at = num;
+		_inst_cache = Tuple.Create(index, num, list);
 		return ((IEnumerable<object>)list).Select((Func<object, object>)((object r) => Py.DictCtor(r))).ToList();
 	}
 

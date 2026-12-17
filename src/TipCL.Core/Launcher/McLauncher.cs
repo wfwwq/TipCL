@@ -526,6 +526,12 @@ public static class McLauncher
 	}
 
 	public static LaunchCommand BuildLaunchCommand(Instance instance, string version_id, PyDict account_props, object java_exe, object memory_mb = null, object width = null, object height = null, IEnumerable<object> extra_game_args = null, object extra_jvm_args = null, string game_directory = null, object authlib_api = null)
+		=> ComposeLaunchCommand(instance, version_id, account_props, java_exe, memory_mb, width, height,
+			extra_game_args, extra_jvm_args, game_directory, authlib_api, preview: false);
+
+	internal static LaunchCommand ComposeLaunchCommand(Instance instance, string version_id, PyDict account_props, object java_exe,
+		object memory_mb, object width, object height, IEnumerable<object> extra_game_args, object extra_jvm_args,
+		string game_directory, object authlib_api, bool preview)
 	{
 		if (instance.IsExternal) game_directory = ExternalInstances.GameDirectory(instance, version_id);
 		memory_mb = memory_mb ?? ((object)4096L);
@@ -543,7 +549,7 @@ public static class McLauncher
 		{
 			throw new LaunchError(Py.ExcStr(e));
 		}
-		string text = _coerce_java_exe(pyDict2, java_exe);
+		string text = preview ? Java.PreviewRuntime(pyDict2, java_exe) : _coerce_java_exe(pyDict2, java_exe);
 		string version_dir = PPath.Join(instance.VersionsDir(), version_id);
 		string text2 = _client_jar_path(instance, version_id, pyDict, pyDict2);
 		if (!new PPath(text2).IsFile())
@@ -556,7 +562,7 @@ public static class McLauncher
 		string text3 = Py.Str(Py.DictOr(Py.Or(pyDict2.Get("assetIndex"), new PyDict())).Get("id", "legacy"));
 		string text4 = instance.AssetsDir();
 		string text5 = instance.LibrariesDir();
-		string text6 = Installer.ExtractNatives(instance, pyDict2, version_id);
+		string text6 = preview ? Installer.NativesDir(instance, version_id, pyDict2) : Installer.ExtractNatives(instance, pyDict2, version_id);
 		if (Installer.Libs(pyDict2).Where(delegate(PyDict lib)
 		{
 			object obj5 = lib.Get("clientreq");
@@ -720,7 +726,9 @@ public static class McLauncher
 		}
 		if (!Py.Truthy(authlib_api))
 		{
-			authlib_api = _offline_skin_api(pyDict4);
+			if (preview && Py.Truthy(pyDict4.Get("skin_file")))
+				throw new LaunchError(I18nCore.Tr("自定义离线皮肤依赖启动时的本地服务，无法生成独立启动命令。"));
+			if (!preview) authlib_api = _offline_skin_api(pyDict4);
 		}
 		if (Py.Truthy(authlib_api))
 		{
@@ -738,7 +746,7 @@ public static class McLauncher
 		list7.Add(text10);
 		list7.AddRange(list4);
 		list7.AddRange(list5);
-		long? javaMajor = Java.GetJavaMajor(text);
+		long? javaMajor = preview ? null : Java.GetJavaMajor(text);
 		if (javaMajor.HasValue && javaMajor.Value < 9 && list7.Any((string a) => a == "-p" || a == "--module-path" || a == "--add-modules"))
 		{
 			throw new LaunchError("拒绝用 Java " + javaMajor.Value + " 启动：命令含模块参数。请改用 Java 17。");
