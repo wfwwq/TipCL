@@ -458,17 +458,27 @@ public sealed class SettingsSearchTests
             T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
             var choices = Field<ComboBox>("_themePack");
             var draft = Field<TextBox>("_cfKey");
+            void ExpectListedThemes(params string[] expected)
+            {
+                // The page becomes enabled before its asynchronous theme list returns.
+                // Wait for the plan to be rendered, not for the expected items to appear.
+                var plan = AppearancePlan.Current(host);
+                Until(() => ReferenceEquals(Field<AppearancePlan?>("_listedAppearance"), plan));
+                Assert.Equal(expected, choices.Items.Cast<string>().ToArray());
+            }
             window.Content = page;
             window.Show();
             Until(() => page.IsEnabled && Field<bool>("_loaded"));
             bool stock = AppearancePlan.Current(host).Available;
-            if (stock) Assert.Equal("A", choices.Items[0]);
-            else Assert.Empty(choices.Items);
+            var originalOrder = stock ? new[] { "A", "B" } : Array.Empty<string>();
+            ExpectListedThemes(originalOrder);
+            Assert.Equal(originalOrder.FirstOrDefault(), choices.SelectedItem);
             const string id = "rule-appearance";
             draft.Text = "unsubmitted";
             Motion.Enabled = true;
             ReviewedPlan.Install(plugins, host, id, AppearancePlan.Capability, ReviewedPlan.Package(home.FullName, id));
-            Until(() => choices.Items.Count == 2 && Equals(choices.Items[0], "B"));
+            ExpectListedThemes("B", "A");
+            Assert.Equal(stock ? "A" : "B", choices.SelectedItem);
             Assert.False(Motion.Enabled);
             Assert.True(Motion.UserEnabled);
             Assert.Equal("unsubmitted", draft.Text);
@@ -490,9 +500,11 @@ public sealed class SettingsSearchTests
             }
             var saved = File.ReadAllBytes(Config.CONFIG_FILE);
             plugins.SetEnabled(id, false);
-            Until(() => choices.Items.Count == 0);
+            ExpectListedThemes();
+            Assert.Null(choices.SelectedItem);
             host.Select(AppearancePlan.Capability, null);
-            if (stock) Until(() => choices.Items.Count == 2 && Equals(choices.Items[0], "A"));
+            ExpectListedThemes(originalOrder);
+            Assert.Equal(originalOrder.FirstOrDefault(), choices.SelectedItem);
             Assert.Equal(stock, Motion.Enabled);
             Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
         }

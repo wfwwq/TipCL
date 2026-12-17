@@ -20,11 +20,12 @@ public sealed class BundleProfilesTests
         Assert.False(BundleProfiles.Migrate(host));
         var entries = host.Describe().Where(x => x.IsDefault).ToArray();
         Assert.Equal(10, entries.Count(x => x.Capability.StartsWith("page.")));
-        Assert.Equal(38, entries.Count(x => x.Capability.StartsWith("service.")));
+        Assert.Equal(39, entries.Count(x => x.Capability.StartsWith("service.")));
         Assert.Equal(2, entries.Count(x => x.Capability.StartsWith("slot.")));
         foreach (var preset in BundleProfiles.All)
         {
             Assert.Equal(entries.Length, preset.Choices.Count);
+            Assert.Equal("tipcl.market.browse@1.0.0", preset.Choices[MarketBrowsePlan.Capability]);
             BundleProfiles.Apply(host, preset.Id);
             foreach (var pair in preset.Choices)
                 Assert.Equal(pair.Value, host.Provider(pair.Key) + "@" + host.Version(pair.Key));
