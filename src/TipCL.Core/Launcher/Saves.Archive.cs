@@ -296,6 +296,10 @@ public static partial class Saves
 		{
 			return 0;
 		}
+        // Retention is still a deletion: honor the selected removal rule and keep
+        // the decision stable for the duration of the sweep.
+        using var lease = Modules.Hold(BackupRemovalPlan.Capability);
+        if (!BackupRemovalPlan.Current(CompositionHost.Current).AllowsAutomaticRemoval) return 0;
 		Regex re = new Regex("^" + Regex.Escape(saveName) + "-\\d{8}-\\d{6}(?:-\\d+)?" + Regex.Escape(ROLLBACK_BACKUP_MARK) + "\\.zip$", RegexOptions.IgnoreCase);
 		List<FileInfo> mine = new DirectoryInfo(backupsDir).GetFiles("*.zip").Where((FileInfo f) => re.IsMatch(f.Name)).OrderByDescending((FileInfo f) => f.LastWriteTimeUtc).ToList();
 		int deleted = 0;

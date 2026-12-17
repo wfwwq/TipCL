@@ -18,6 +18,10 @@ internal sealed class BackupRemovalPlan
 
     internal BackupRemovalPlan(string kind, string scope) => (Kind, _scope) = (kind, scope);
 
+    // Automatic retention may prune rollback archives only while the selected
+    // rule still permits deleting backups. A "none" rule protects every archive.
+    internal bool AllowsAutomaticRemoval => _scope != "none";
+
     internal void Check(bool rollback)
     {
         if (_scope == "none")

@@ -177,4 +177,39 @@ public sealed class PlanCapabilityAcceptanceTests : IDisposable
         Lifecycle(WorldDatapackPlan.Capability, "tipcl.saves.datapack",
             new WorldDatapackPlan("rules", false, false),
             WorldDatapackPlan.Current, plan => plan.SharedFallback, true, false);
+
+    private static void Write(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    [Fact]
+    public void RollbackRetentionHonorsASelectedBackupRemovalRefusal()
+    {
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        Write(Path.Combine(instance.path, "saves", "World", "level.dat"), "world");
+        Config.CONFIG.Set("timemachine.keep_rollback_backups", 1);
+        string backups = Saves.BackupsDir(instance);
+        int Archives() => Directory.GetFiles(backups, "*.zip").Length;
+        for (int i = 0; i < 3; i++) Saves.BackupBeforeRollback(instance, "World");
+        Assert.Equal(1, Archives());
+
+        var host = new CompositionHost(Profile);
+        using (var scope = CompositionHost.UseForTests(host))
+        using (var bundle = new DefaultServiceBundle(host))
+        {
+            host.RegisterAdapter<BackupRemovalPlan>(BackupRemovalPlan.Capability, Owner,
+                new BackupRemovalPlan("rules", "none"), "1.0.0",
+                Array.Empty<string>(), new[] { BackupRemovalPlan.Capability });
+            host.Select(BackupRemovalPlan.Capability, Owner);
+            for (int i = 0; i < 2; i++) Saves.BackupBeforeRollback(instance, "World");
+            // The automatic retention pass must not delete archived worlds while
+            // the selected rule forbids every backup removal.
+            Assert.Equal(3, Archives());
+            host.Select(BackupRemovalPlan.Capability, null);
+            Saves.BackupBeforeRollback(instance, "World");
+            Assert.Equal(1, Archives());
+        }
+    }
 }
