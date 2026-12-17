@@ -1,5 +1,5 @@
 using TipCL.Core.Plugins;
-using TipCL.ExtensionUi;
+using TipCL.Presentation;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -38,6 +38,37 @@ public sealed class CompositionAcceptanceMatrixTests
 
         // A capability name and provider pair must identify exactly one offer.
         Assert.Equal(entries.Count, entries.Select(entry => entry.Capability + "\u0000" + entry.Provider).Distinct().Count());
+    }
+
+    private static readonly string[] ExpectedCapabilities =
+    {
+        "page.account", "page.ai", "page.download", "page.instance", "page.launch", "page.library",
+        "page.multiplayer", "page.plugins", "page.settings", "page.tasks",
+        "service.ai", "service.appearance", "service.auth.status", "service.catalog",
+        "service.catalog.export", "service.catalog.favorites", "service.catalog.files",
+        "service.catalog.manage", "service.crash.diagnosis", "service.download.search",
+        "service.download.transfer", "service.download.versions", "service.first.run",
+        "service.game.location", "service.install.assets", "service.install.loader",
+        "service.instances", "service.instances.copy", "service.instances.repair",
+        "service.java.runtime", "service.language", "service.launch", "service.launch.account",
+        "service.launch.workflow", "service.market.browse", "service.modpack.export",
+        "service.mods.global", "service.news", "service.playtime", "service.playtime.summary",
+        "service.saves", "service.saves.backup", "service.saves.backup.remove", "service.saves.copy",
+        "service.saves.datapack", "service.saves.export", "service.saves.import",
+        "service.saves.remove", "service.saves.restore", "service.settings.search",
+        "service.update.notice", "slot.download.sources", "slot.launch.news"
+    };
+
+    [Fact]
+    public void InventoryMatchesTheDocumentedBusinessSurface()
+    {
+        var (host, services, pages) = Bundle();
+        using var _ = services;
+        using var __ = pages;
+
+        var described = host.Describe().Select(entry => entry.Capability).Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal).ToArray();
+        Assert.Equal(ExpectedCapabilities.OrderBy(value => value, StringComparer.Ordinal), described);
     }
 
     [Fact]
