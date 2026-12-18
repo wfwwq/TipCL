@@ -116,4 +116,13 @@ public sealed class ScopeCatalogManagementAcceptanceTests : IDisposable
         host.Select(Cap, Provider);
         Assert.Equal(Provider, host.Provider(Cap));
     }
+
+    [Fact]
+    public void PresentProjectsANewOrderWithoutMutatingTheCallersList()
+    {
+        var input = new List<string> { "a.jar", "b.jar", "c.jar" };
+        List<string> presented = Rules().Present(input);
+        Assert.Equal(new[] { "a.jar", "b.jar", "c.jar" }, input);
+        Assert.Equal(new[] { "c.jar", "b.jar", "a.jar" }, presented);
+    }
 }

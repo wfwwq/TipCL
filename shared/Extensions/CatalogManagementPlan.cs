@@ -45,8 +45,10 @@ public sealed class CatalogManagementPlan
     // Only the displayed projection changes. Launch, backup and dependency discovery see all files.
     internal List<T> Present<T>(List<T> rows)
     {
-        if (_reverse) rows.Reverse();
-        return rows;
+        if (!_reverse) return rows;
+        var projected = new List<T>(rows);
+        projected.Reverse();
+        return projected;
     }
 
     internal List<object> PresentMods(List<object> rows) => _disabledFirst
