@@ -200,7 +200,7 @@ public sealed class ModpackExportPolicyTests
     }
 
     [Fact]
-    public void AnInFlightExportHoldsTheLeaseAndRefusesAProviderSwitch()
+    public async Task AnInFlightExportHoldsTheLeaseAndRefusesAProviderSwitch()
     {
         string home = Directory.CreateTempSubdirectory("tipcl-modpack-lease-").FullName;
         string previous = Utils.ROOT;
@@ -216,33 +216,40 @@ public sealed class ModpackExportPolicyTests
             string versionDir = Path.Combine(inst.path, "versions", versionId);
             Directory.CreateDirectory(versionDir);
             File.WriteAllText(Path.Combine(versionDir, versionId + ".json"), "{\"id\":\"" + versionId + "\"}");
-            Directory.CreateDirectory(Path.Combine(inst.path, "config"));
-            File.WriteAllText(Path.Combine(inst.path, "config", "fixture.txt"), new string('x', 12000));
+            Directory.CreateDirectory(Path.Combine(inst.path, "resourcepacks"));
+            File.WriteAllText(Path.Combine(inst.path, "resourcepacks", "fixture.txt"), "pack");
+            Directory.CreateDirectory(Path.Combine(inst.path, "mods"));
+            File.WriteAllText(Path.Combine(inst.path, "mods", "fixture.jar"), "offline fixture");
             ModpackSources.Factory = () => new Offline();
             ModpackDistribution.ClearCache();
 
             var host = new CompositionHost(Path.Combine(home, "composition.json"));
-            using var scope = CompositionHost.UseForTests(host);
-            using var bundle = new DefaultServiceBundle(host);
-            var rule = new ModpackExportPolicy.Rule(CompressionLevel.Optimal, bundleJars: true, ExportPack.OVERRIDE_DIRS);
-            using var adapter = host.RegisterAdapter<ModpackExportPolicy>(Cap, "community.lease-probe",
-                new ModpackExportPolicy("rules", rule, rule), "1.0.0", [], [Cap]);
-            host.Select(Cap, "community.lease-probe");
-
-            bool invoked = false, refused = false;
-            string output = Path.Combine(home, "lease.mrpack");
-            ExportPack.Export(inst, output, "mrpack", true, null, (_, _, _) =>
+            await ReviewedPlan.WithManager(host, home, manager =>
             {
-                if (invoked) return;
-                invoked = true;
-                try { host.Select(Cap, null); }
-                catch (InvalidOperationException) { refused = true; }
-            });
+                ReviewedPlan.Install(manager, host, Id, Cap, ReviewedPlan.Package(home, Id));
+                string output = Path.Combine(home, "lease.mrpack");
+                bool probed = false;
+                ExportPack.Export(inst, output, "mrpack", true, null, (_, _, _) =>
+                {
+                    if (probed) return;
+                    Assert.False(File.Exists(output), "the switch must be attempted before publication");
+                    Assert.Throws<InvalidOperationException>(() => host.Select(Cap, null));
+                    Assert.Equal("community." + Id, host.Provider(Cap));
+                    probed = true;
+                });
 
-            Assert.True(invoked, "the export never reported progress");
-            Assert.True(refused, "an in-flight export must hold the capability lease");
-            host.Select(Cap, null);
-            Assert.Equal("tipcl.modpack.export", host.Provider(Cap));
+                Assert.True(probed);
+                using (var zip = ZipFile.OpenRead(output))
+                {
+                    Assert.NotNull(zip.GetEntry("overrides/resourcepacks/fixture.txt"));
+                    Assert.Null(zip.GetEntry("overrides/mods/fixture.jar"));
+                }
+                host.Select(Cap, null);
+                Assert.Equal("tipcl.modpack.export", host.Provider(Cap));
+                host.Select(Cap, "community." + Id);
+                Assert.Equal("community." + Id, host.Provider(Cap));
+                return Task.CompletedTask;
+            });
         }
         finally
         {
