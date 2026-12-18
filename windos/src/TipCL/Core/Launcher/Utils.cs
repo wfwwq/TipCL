@@ -1178,7 +1178,19 @@ public static class Utils
 
 	public static ZipArchive OpenZip(string path, ZipArchiveMode mode = ZipArchiveMode.Read)
 	{
-		return new ZipArchive((mode == ZipArchiveMode.Read) ? new FileStream(AbsPath(path), FileMode.Open, FileAccess.Read, FileShare.Read) : new FileStream(AbsPath(path), (mode == ZipArchiveMode.Create) ? FileMode.Create : FileMode.Open, FileAccess.ReadWrite), mode, leaveOpen: false, Cp437);
+		// ZipArchive takes ownership only after construction; invalid ZIPs must not leave the file locked.
+		var stream = mode == ZipArchiveMode.Read
+			? new FileStream(AbsPath(path), FileMode.Open, FileAccess.Read, FileShare.Read)
+			: new FileStream(AbsPath(path), mode == ZipArchiveMode.Create ? FileMode.Create : FileMode.Open, FileAccess.ReadWrite);
+		try
+		{
+			return new ZipArchive(stream, mode, leaveOpen: false, Cp437);
+		}
+		catch
+		{
+			stream.Dispose();
+			throw;
+		}
 	}
 
 	public static string ZipEntryName(ZipArchiveEntry e)
