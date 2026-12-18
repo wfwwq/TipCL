@@ -76,6 +76,13 @@ jobs:
       - name: Release build (warnings are the signal)
         run: dotnet build src/TipCL.App/TipCL.App.csproj -c Release --nologo
 
+      # 组合方案的三个内置绑定文件与宿主实际注册必须对得上；这一步只读、不写用户目录。
+      - name: Composition locks and host bindings
+        if: runner.os == 'Linux'
+        run: |
+          python3 tools/verify-composition.py --check-locks
+          python3 tools/verify-composition.py --target avalonia --host src/TipCL.App/bin/Release/net8.0/TipCL.App.dll
+
       # ---- AI 自检接进 CI(E 包,2026-11-28)---------------------------------------------
       # 在这之前,`--ai-selftest` 只在 tools/linux-real/verify.sh 和 `.deb` 的手工步骤里跑过
       # (tools/deb.sh:122 的提示行),也就是说这条流水线**从来没有在 CI 里证明过 AI 子系统还是好的**。

@@ -52,6 +52,11 @@ jobs:
       - name: Build portable WPF archive with verified policies
         run: python tools/package-runtime.py windos/src/TipCL/bin/Release/net48/TipCL.exe --wpf-zip dist/TipCL-wpf.zip
 
+      - name: Composition locks and WPF host bindings
+        run: |
+          python tools/verify-composition.py --check-locks
+          python tools/verify-composition.py --target wpf --host windos/src/TipCL/bin/Release/net48/TipCL.exe
+
       - name: Upload optional extensions (windows-wpf)
         uses: actions/upload-artifact@v6
         with:
