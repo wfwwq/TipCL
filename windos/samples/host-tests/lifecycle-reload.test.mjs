@@ -27,12 +27,57 @@ export function apply(ctx, config) {
 }
 `;
 
-async function withHost(hostDir, run) {
+
+const SETTINGS_SOURCE = `
+export async function apply(ctx) {
+  function render(title) {
+    return ctx.settings.section({
+      id: 'general', title,
+      fields: [{ type: 'button', key: 'apply', label: 'Apply', onClick: () => ctx.logger.info('clicked:' + title) }],
+    });
+  }
+  const old = await render('original');
+  let current;
+  ctx.connection.fetch.register({
+    path: '${ROUTE}/settings',
+    fetch: async (req) => {
+      switch (new URL(req.url).searchParams.get('action')) {
+        case 'replace': current = await render('replacement'); break;
+        case 'release-old': await old(); break;
+        case 'release-current': await current(); break;
+        case 'fail': {
+          const rejected = render('reject');
+          try { await rejected; } catch { await rejected.dispose(); return new Response('rejected'); }
+          break;
+        }
+      }
+      return new Response('ok');
+    },
+  });
+}
+`;
+
+function settingsPeer(t) {
+  const sections = new Map();
+  t.handlers['settings.register'] = ({ kind, spec }) => {
+    assert.equal(kind, 'settingsSection');
+    if (spec.title === 'reject') throw new Error('schema rejected');
+    sections.set(spec.id, spec.title);
+    return {};
+  };
+  t.handlers['settings.unregister'] = ({ kind, id }) => {
+    assert.equal(kind, 'settingsSection');
+    sections.delete(id);
+  };
+  return sections;
+}
+
+async function withHost(hostDir, run, source = SOURCE) {
   const home = await mkdtemp(join(tmpdir(), 'tipcl-lifecycle-'));
   await writeFile(join(home, 'tipcl-plugin.json'), JSON.stringify({
     id: ID, name: ID, version: '1.0.0', runtime: 'node', main: 'index.mjs', permissions: ['launcher'],
   }));
-  await writeFile(join(home, 'index.mjs'), SOURCE);
+  await writeFile(join(home, 'index.mjs'), source);
   const t = new FakeTipcl({ home, hostDir });
   try {
     await t.hello;
@@ -128,5 +173,42 @@ for (const [platform, hostDir] of [
         batch.resolve();
       }
     });
+  });
+
+  test(platform + ': older settings handles cannot remove a replacement form or receive its button click', async () => {
+    await withHost(hostDir, async (t, params) => {
+      const sections = settingsPeer(t);
+      assert.equal((await t.request('plugin.load', await params('settings'))).ok, true);
+      assert.equal(sections.get('general'), 'original');
+      const action = (name) => t.http(ROUTE + '/settings?action=' + name);
+      assert.equal((await action('replace')).status, 200);
+      assert.equal(sections.get('general'), 'replacement');
+
+      const button = { key: 'apply', section: 'general' };
+      if (platform === 'WPF') t.notify('plugin.settingsButton', { ...button, id: ID });
+      else t.notify('event', { plugin: ID, topic: 'settings.button', data: button });
+      await t.waitForCall('log', (p) => p.text === 'clicked:replacement' && p.plugin === ID);
+      const originalClicks = t.callsOf('log', (p) => p.text === 'clicked:original' && p.plugin === ID).length;
+
+      assert.equal((await action('release-old')).status, 200);
+      assert.equal(sections.get('general'), 'replacement');
+      assert.equal(originalClicks, 0);
+      assert.equal((await action('release-current')).status, 200);
+      assert.equal(sections.has('general'), false);
+    }, SETTINGS_SOURCE);
+  });
+
+  test(platform + ': disposing a refused form does not withdraw the active one', async () => {
+    await withHost(hostDir, async (t, params) => {
+      const sections = settingsPeer(t);
+      const load = await params('settings');
+      assert.equal((await t.request('plugin.load', load)).ok, true);
+      assert.equal((await t.http(ROUTE + '/settings?action=fail')).text, 'rejected');
+      assert.equal(sections.get('general'), 'original');
+      assert.equal((await t.request('plugin.unload', { id: ID })).ok, true);
+      assert.equal(sections.has('general'), false);
+      assert.equal((await t.request('plugin.load', load)).ok, true);
+      assert.equal(sections.get('general'), 'original');
+    }, SETTINGS_SOURCE);
   });
 }

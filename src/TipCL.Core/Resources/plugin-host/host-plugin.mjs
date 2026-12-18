@@ -98,6 +98,8 @@ export class LoadedPlugin {
     /** @type {{pattern: string, fn: Function}[]} */ this.eventHandlers = [];
     /** @type {Set<Function>} */ this.configListeners = new Set();
     /** @type {Set<Function>} */ this.uiListeners = new Set();
+    /** Settings form operations are ordered by kind/id across root and injected scopes. */
+    this.settingsForms = new Map();
     /** pending protocol registrations made during apply (awaited before plugin.load replies) */
     /** @type {Promise<any>[]} */ this.pending = [];
     this.loadErrors = [];
@@ -707,37 +709,56 @@ function createSettingsService(plugin, track, events) {
     set.add(fn);
     return () => { set.delete(fn); if (!set.size && buttons.get(key) === set) buttons.delete(key); };
   };
-  const strip = (fields, offs) => (Array.isArray(fields) ? fields : []).map((f) => {
+  const strip = (fields, handlers) => (Array.isArray(fields) ? fields : []).map((f) => {
     if (!f || typeof f !== 'object') return f;
     const { onClick, ...rest } = f;
-    if (typeof onClick === 'function' && rest.key) offs.push(addButton(String(rest.key), onClick));
+    if (typeof onClick === 'function' && rest.key) handlers.push(() => addButton(String(rest.key), onClick));
     return rest;
   });
   const register = (kind, spec) => {
     const src = spec ?? {};
-    /** @type {(() => void)[]} */ const offs = [];
+    const handlers = [];
     const wireSpec = { ...src };
     if (kind === 'settingsPage') {
-      if (Array.isArray(src.sections)) wireSpec.sections = src.sections.map((g) => ({ ...g, fields: strip(g?.fields, offs) }));
-      if (src.fields) wireSpec.fields = strip(src.fields, offs);
+      if (Array.isArray(src.sections)) wireSpec.sections = src.sections.map((g) => ({ ...g, fields: strip(g?.fields, handlers) }));
+      if (src.fields) wireSpec.fields = strip(src.fields, handlers);
     } else {
-      wireSpec.fields = strip(src.fields, offs);
+      wireSpec.fields = strip(src.fields, handlers);
     }
     const id = kind === 'settingsPage' ? 'main' : String(src.id ?? '');
-    const p = plugin.request('settings.register', { kind, spec: wireSpec }).then((v) => {
+    const key = `${kind}:${id}`;
+    let form = plugin.settingsForms.get(key);
+    if (!form) plugin.settingsForms.set(key, form = { pending: Promise.resolve(), release: null });
+    const serial = (run) => {
+      const next = form.pending.then(run);
+      const settled = form.pending = next.catch(() => {});
+      void settled.then(() => {
+        if (form.release === null && form.pending === settled && plugin.settingsForms.get(key) === form)
+          plugin.settingsForms.delete(key);
+      });
+      return next;
+    };
+    let disposers = [];
+    const release = () => disposers.splice(0).forEach((dispose) => dispose());
+    const p = serial(async () => {
+      const v = await plugin.request('settings.register', { kind, spec: wireSpec });
+      // Only a host-accepted replacement owns this registration and its callbacks.
+      form.release?.();
+      disposers = handlers.map((add) => add());
+      form.release = release;
       if (v && typeof v === 'object') plugin.settingsValues = v;
-      return v;
     });
     plugin.pending.push(p.catch((err) => {
-      offs.forEach((f) => f());
       const msg = `settings ${kind} ${id}: ${err?.code ?? ''} ${err?.message ?? err}`;
       plugin.loadErrors.push(msg);
       emitLog(plugin.id, 'warn', msg);
     }));
-    const off = track(() => {
-      offs.forEach((f) => f());
-      return plugin.request('settings.unregister', { kind, id }).catch(() => {});
-    }, `settings ${kind} ${id}`);
+    const off = track(() => serial(async () => {
+      if (form.release !== release) return;
+      form.release = null;
+      release();
+      await plugin.request('settings.unregister', { kind, id }).catch(() => {});
+    }), `settings ${kind} ${id}`);
     const ret = Object.assign(p.then(() => off), { dispose: off });
     ret.catch(() => {});
     return ret;
