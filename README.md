@@ -107,7 +107,7 @@ TipCL 的 AI 不只是聊天框，它能直接操作启动器：查实例、装�
 
 ## 📦 下载与构建
 
-**直接使用**：在 [Releases](https://github.com/wfwwq/TipCL/releases) 下载 `TipCL-wpf.zip`，解压后双击 `TipCL.exe`。**解压目录里的 `official-runtime/` 必须和 exe 放在一起**，那是 38 份随包校验的官方默认规则；只拷 exe 会让组合诊断报缺件。只需要系统自带的 .NET Framework 4.8，不用装任何运行时。AI 助手开箱即用，也可以在设置里换成自己的模型和 Key。
+**直接使用**：从下一个版本起，[Releases](https://github.com/wfwwq/TipCL/releases) 会同时提供 `TipCL-wpf.zip`，解压后双击 `TipCL.exe`。**解压目录里的 `official-runtime/` 必须和 exe 放在一起**，那是 38 份随包校验的官方默认规则；只拷 exe 会让 `--composition doctor` 报 38 项 missing。当前线上 `v1.4.0` 的 `TipCL.exe` 是策略机制之前的旧二进制，不含这 38 份文件，不能用来验证组合与插件化能力；需要新行为请按下面的自建步骤生成配对包。运行只需要系统自带的 .NET Framework 4.8。
 
 **自己编译**：需要 .NET SDK 8 和 Python 3.9+。下列命令构建配对的轻量主程序和独立扩展包。
 
@@ -123,7 +123,13 @@ python tools/package-extensions.py wpf
 dotnet test windos/tests/TipCL.Tests
 ```
 
-产物在 `windos/src/TipCL/bin/Release/net48/TipCL.exe`，依赖已通过 Costura 打进单个 exe。每次 push 和 PR 都会由 CI 自动构建并跑测试。
+产物在 `windos/src/TipCL/bin/Release/net48/TipCL.exe`，依赖已通过 Costura 打进单个 exe；但官方规则是 exe 旁边的 `official-runtime/`，所以发布时要打成配对压缩包：
+
+```bat
+python tools/package-runtime.py windos/src/TipCL/bin/Release/net48/TipCL.exe --wpf-zip dist/TipCL-wpf.zip
+```
+
+该命令会把 38 份策略与 exe 一起压入并逐个校验。每次 push 和 PR 都会由 CI 自动构建并跑测试。
 
 **Linux 直接使用**：在同一个 [Releases](https://github.com/wfwwq/TipCL/releases) 下载 `TipCL-linux-x64.AppImage` 或 `tipcl_<版本>_amd64.deb`（x64）：
 
@@ -166,7 +172,7 @@ python3 tools/package-extensions.py avalonia
 
 exe 没有代码签名，首次运行 Windows 可能弹出 SmartScreen 提示，点「更多信息 → 仍要运行」即可。个别杀软会对未签名的单文件程序报启发式误报，源码完全公开，也可以自己编译。
 
-- Windows 的 `TipCL.exe` 发布时附 `TipCL.exe.sha256`。先执行 `Get-FileHash .\TipCL.exe -Algorithm SHA256`，将结果与同一发行版附件核对。自动更新清单只在发行版资产验证后切换。
+- Windows 的 `TipCL.exe` 与 `TipCL-wpf.zip` 发布时各附同名 `.sha256`（zip 的哈希文件名为 `TipCL-wpf.zip.sha256`）；旧发行页使用汇总的 `SHA256SUMS`。先执行 `Get-FileHash .\TipCL.exe -Algorithm SHA256`，将结果与同一发行版附件核对。自动更新清单只在发行版资产验证后切换。
 - Linux 的 AppImage 与 `.deb` 自 v1.3 起每个 Release 都带同名 `.sha256` 附件（格式同 Windows：一行 64 位十六进制），下载后 `sha256sum TipCL-linux-x64.AppImage` 比对即可；v1.2.0 及更早的 Linux 包没有附件，SHA-256 见 Actions 日志。
 - Linux 版的微软账号令牌优先存进系统密钥环（GNOME Keyring / KWallet，经 `secret-tool`）；没有密钥环时存到数据目录下权限 600 的 `secrets.json`，`accounts.json` 也收紧到 600。设 `TIPCL_SECRET_STORE=file` 可强制只用文件。
 

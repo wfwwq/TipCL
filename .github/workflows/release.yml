@@ -48,6 +48,22 @@ jobs:
         run: |
           python tools/package-runtime.py windos/src/TipCL/bin/Release/net48/TipCL.exe --wpf-zip dist/TipCL-wpf.zip
 
+      # 发布前必须证明这个 zip 能跑且 38 份策略齐全，而不是只核哈希。
+      - name: Verify the portable archive reports a healthy composition
+        shell: bash
+        run: |
+          D="$(mktemp -d)"; H="$(mktemp -d)"
+          unzip -q dist/TipCL-wpf.zip -d "$D"
+          TIPCL_HOME="$H" "$D/TipCL.exe" --composition doctor > doctor.json
+          python - <<'PY'
+          import json
+          data = json.load(open('doctor.json', encoding='utf-8'))
+          assert data.get('healthy') is True, data
+          assert data.get('missing') == [], data
+          assert len(data.get('selected', [])) == 53, data
+          print('portable WPF archive healthy:', len(data['selected']), 'bindings')
+          PY
+
       - name: Upload TipCL.exe and the portable archive
         shell: bash
         env:

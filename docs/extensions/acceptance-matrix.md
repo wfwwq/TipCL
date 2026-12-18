@@ -90,7 +90,8 @@
 2. **`service.update.notice` 安全模式**：安全模式返回 `off`，启动检查整体不执行，这是既有的安全语义，与矩阵 D 的"只用默认"字面不同。
 3. **`service.download.versions`**：在途结果用快照隔离，切换允许；`service.modpack.export` 现在持租约拒绝切换，撤销时仍按纪元拒绝发布。矩阵按各自口径标注。
 4. **固定来源的搜索调用点**：实例升级检查固定查 Modrinth、整合包规划固定查 CurseForge，不经 `service.download.search`。这是有意的固定源，不算绕过，但契约边界在文档里写明。
-5. **声明式 d.ts 补全**：两份 `tipcl-plugin.d.ts` 已补 `service.game.location`、`service.appearance`、`service.launch.account`、`service.java.runtime`、`service.crash.diagnosis`、`service.playtime.summary`；`ProviderDeclarationDriftTests` 断言 `ProviderManifest.Capabilities` 里每个 `service.*` 都出现在两份声明中。
+5. **自动更新只替换 exe**：`update.json` 与 `Updater` 只下发/覆盖 `TipCL.exe`，不下发 `official-runtime/`。存量 exe-only 用户升级后仍会缺 38 份策略，需要重新下载配对 zip；发行流程已加"解压后跑 `--composition doctor`"的门槛，但更新器本身未改造。
+6. **声明式 d.ts 补全**：两份 `tipcl-plugin.d.ts` 已补 `service.game.location`、`service.appearance`、`service.launch.account`、`service.java.runtime`、`service.crash.diagnosis`、`service.playtime.summary`；`ProviderDeclarationDriftTests` 断言 `ProviderManifest.Capabilities` 里每个 `service.*` 都出现在两份声明中。
 
 ## 复现
 
