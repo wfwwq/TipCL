@@ -224,6 +224,12 @@ export type ProviderRequirement = `${ProviderCapability}@${number}.${number}.${n
 export interface PresentationCard { title: string; text: string; route?: PresentationRoute; when?: string }
 /** Data-only plans are interpreted by the host, never executed by a Node plugin. */
 type LibraryMatch = 'phrase' | 'prefix' | 'tokens' | 'exact';
+interface RuntimeStep {
+  pool: 'managed' | 'system';
+  pick: 'exact' | 'first' | 'nearest' | 'newest';
+  /** Integer, 1 to 255. */
+  minRequired?: number;
+}
 type SaveOrder = 'name' | 'oldest' | 'newest';
 type SetupStep = 'directory' | 'runtime' | 'import' | 'ai' | 'tips';
 type BackupCompression = 'optimal' | 'fast' | 'store';
@@ -348,6 +354,42 @@ type ProviderSpec =
   | { capability: 'service.saves.export'; existing: 'refuse' | 'numberUnnamed' }
   | { capability: 'service.saves.backup.remove'; scope: 'rollbackOnly' | 'none' }
   | { capability: 'service.saves.datapack'; sharedFallback: boolean; existing: 'refuse' }
+  | {
+      capability: 'service.game.location';
+      relative: boolean; create: boolean;
+      details: ('current' | 'versions' | 'libraries' | 'assets')[];
+    }
+  | {
+      capability: 'service.appearance';
+      sections: ('palette' | 'wallpaper' | 'window' | 'homepage')[];
+      order: 'name' | 'light-first' | 'dark-first';
+      motion: 'reduced' | 'user';
+      /** 250 to 2000 milliseconds. */
+      fpsSampleMs: number;
+      backgrounds: Record<'eye' | 'warm' | 'mist', { light: string[]; dark: string[] }>;
+    }
+  | {
+      capability: 'service.launch.account';
+      schema: 1;
+      /** Ordered fallback sources; bound and requested are required and each source appears at most once. */
+      steps: ('checkAgreement' | 'bound' | 'requested' | 'remembered' | 'active' | 'sole' | 'first')[];
+    }
+  | {
+      capability: 'service.java.runtime';
+      schema: 1; provision: boolean;
+      launch: RuntimeStep[]; installer: RuntimeStep[];
+    }
+  | {
+      capability: 'service.crash.diagnosis';
+      schema: 1;
+      /** At most eight bands and 96 rules in total; signals must be known observations. */
+      bands: { signal: string; reason: string; also?: string[]; unless?: string[] }[][];
+    }
+  | {
+      capability: 'service.playtime.summary';
+      schema: 1; aggregate: 'ledger' | 'sum' | 'longestPerDay';
+      rules: { minSeconds?: number; maxSeconds?: number; withinDays?: number; include: boolean }[];
+    }
   | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | MarketBrowseProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;
 export type ProviderCapability = ProviderSpec['capability'];
 export type ProviderDeclaration = ProviderSpec & { requires?: ProviderRequirement[] };

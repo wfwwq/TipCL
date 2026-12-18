@@ -49,6 +49,9 @@ jobs:
       - name: Build pinned wpf extension packages
         run: python tools/package-extensions.py wpf
 
+      - name: Build portable WPF archive with verified policies
+        run: python tools/package-runtime.py windos/src/TipCL/bin/Release/net48/TipCL.exe --wpf-zip dist/TipCL-wpf.zip
+
       - name: Upload optional extensions (windows-wpf)
         uses: actions/upload-artifact@v6
         with:
@@ -62,7 +65,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: tipcl-windows-wpf
-          path: windos/src/TipCL/bin/Release/net48/TipCL.exe
+          path: |
+            windos/src/TipCL/bin/Release/net48/TipCL.exe
+            dist/TipCL-wpf.zip
           if-no-files-found: error
 
       # ---- AI 自检接进 CI(E 包,2026-11-28)--------------------------------------------

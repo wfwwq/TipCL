@@ -107,7 +107,7 @@ TipCL 的 AI 不只是聊天框，它能直接操作启动器：查实例、装�
 
 ## 📦 下载与构建
 
-**直接使用**：在 [Releases](https://github.com/wfwwq/TipCL/releases) 下载 `TipCL.exe`，双击运行。只需要系统自带的 .NET Framework 4.8，不用装任何运行时。AI 助手开箱即用，也可以在设置里换成自己的模型和 Key。
+**直接使用**：在 [Releases](https://github.com/wfwwq/TipCL/releases) 下载 `TipCL-wpf.zip`，解压后双击 `TipCL.exe`。**解压目录里的 `official-runtime/` 必须和 exe 放在一起**，那是 38 份随包校验的官方默认规则；只拷 exe 会让组合诊断报缺件。只需要系统自带的 .NET Framework 4.8，不用装任何运行时。AI 助手开箱即用，也可以在设置里换成自己的模型和 Key。
 
 **自己编译**：需要 .NET SDK 8 和 Python 3.9+。下列命令构建配对的轻量主程序和独立扩展包。
 

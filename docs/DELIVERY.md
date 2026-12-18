@@ -2,6 +2,8 @@
 
 版本 `0.1.0-m3`（TipCL.App.csproj）。产物均为 **self-contained 单文件**，目标机**无需安装 .NET 运行时**。
 
+> 便携包不是“只拷 exe 就完”：exe 同目录的 `official-runtime/` 是 38 份随包校验的官方默认规则，必须一起分发。用 `python tools/package-runtime.py <host> --zip <目标.zip>` 出包会自动带上并逐个校验；缺件时 `--composition doctor` 会列出 missing 项。
+
 ## 一、交付物清单
 
 打包入口：Windows `tools/package.ps1`，Linux `tools/package.sh`。

@@ -43,7 +43,12 @@ jobs:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: python tools/package-extensions.py wpf --release-tag "$TAG"
 
-      - name: Upload TipCL.exe
+      - name: Build portable WPF archive with verified policies
+        shell: bash
+        run: |
+          python tools/package-runtime.py windos/src/TipCL/bin/Release/net48/TipCL.exe --wpf-zip dist/TipCL-wpf.zip
+
+      - name: Upload TipCL.exe and the portable archive
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,7 +56,9 @@ jobs:
         run: |
           cp windos/src/TipCL/bin/Release/net48/TipCL.exe TipCL.exe
           sha256sum TipCL.exe | cut -d' ' -f1 > TipCL.exe.sha256
-          gh release upload "$TAG" TipCL.exe TipCL.exe.sha256 dist/extensions/wpf/*.tipclx dist/extensions/wpf/catalog-wpf.json --clobber
+          sha256sum dist/TipCL-wpf.zip | cut -d' ' -f1 > TipCL-wpf.zip.sha256
+          gh release upload "$TAG" TipCL.exe TipCL.exe.sha256 TipCL-wpf.zip TipCL-wpf.zip.sha256 \
+            dist/extensions/wpf/*.tipclx dist/extensions/wpf/catalog-wpf.json --clobber
 
   linux:
     if: (github.event.release.tag_name || inputs.tag) != 'v1.4.0'

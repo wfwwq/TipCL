@@ -48,12 +48,12 @@
 | service.catalog.manage | tipcl.catalog.manage | 是 | ScopeCatalogManagementAcceptanceTests | 通过 |
 | service.crash.diagnosis | tipcl.crash.diagnosis | 是 | PlanCapabilityAcceptanceTests | 通过（F N/A） |
 | service.download.search | tipcl.search | 是 | SearchPolicySwitchTests、CatalogSearchPlanTests | 通过 |
-| service.download.transfer | tipcl.download | 是 | TransferSwitchTests | 通过 |
-| service.download.versions | tipcl.download.versions | 是 | VersionBrowseSwitchTests、VersionBrowsePlanTests | 通过（修复在途快照） |
+| service.download.transfer | tipcl.download | 是 | TransferSwitchTests | 通过（pending 退单文件单连接） |
+| service.download.versions | tipcl.download.versions | 是 | VersionBrowseSwitchTests、VersionBrowsePlanTests | 通过（在途快照；pending 退 source 顺序） |
 | service.first.run | tipcl.first.run | 是 | ServicePlanProviderTests | 通过 |
-| service.game.location | tipcl.game.location | 是 | GameLocationSwitchTests | 通过 |
-| service.install.assets | tipcl.install.assets | 是 | AssetOrder…、LoaderSwitchTests | 通过 |
-| service.install.loader | tipcl.loader.choice | 是 | LoaderSwitchTests | 通过 |
+| service.game.location | tipcl.game.location | 是 | GameLocationSwitchTests | 通过（pending 拒绝写入） |
+| service.install.assets | tipcl.install.assets | 是 | AssetOrderSwitchTests、AssetOrderPlanTests | 通过（pending 退 hash 顺序） |
+| service.install.loader | tipcl.loader.choice | 是 | LoaderSwitchTests | 通过（pending 拒绝安装） |
 | service.instances | tipcl.instances | 是 | InstanceSaveCapabilityTests | 通过 |
 | service.instances.copy | tipcl.instances.copy | 是 | PlanCapabilityAcceptanceTests、CapabilityLeaseTests | 通过 |
 | service.instances.repair | tipcl.instances.repair | 是 | PlanCapabilityAcceptanceTests | 通过 |
@@ -86,9 +86,11 @@
 
 ## 已知偏差
 
-1. **禁用/卸载后的回退语义**：文档写"回退到可信默认"，而内容类能力（`catalog.manage`、`catalog.favorites`、`catalog.files`、`catalog.export`、`modpack.export`、`mods.global`）在提供者消失时是 fail-closed（`Off`/`rescue`），只有显式撤销选择才回默认。现有测试刻意断言了 fail-closed。二选一：改文档措辞，或改实现并同步既有测试。
+1. **禁用/卸载后的回退语义**：文档原写"回退到可信默认"，实际按能力 fail-closed，只有显式撤销选择才回默认。内容类：`catalog.manage`、`catalog.favorites`、`catalog.files`、`catalog.export`、`modpack.export`、`mods.global` 返回 `Off`，`market.browse` 返回 `rescue`；策略类：`download.transfer` 退单文件单连接、`download.versions` 退来源顺序、`install.assets` 退 hash 顺序、`install.loader` 拒绝安装、`game.location` 拒绝写入。三份文档已改为按能力说明；实现与既有测试保持 fail-closed。
 2. **`service.update.notice` 安全模式**：安全模式返回 `off`，启动检查整体不执行，这是既有的安全语义，与矩阵 D 的"只用默认"字面不同。
-3. **`service.modpack.export`**：在途导出用纪元拒绝发布，而不是持租约拒绝切换。
+3. **`service.modpack.export` 与 `service.download.versions`**：在途结果用纪元/快照拒绝或隔离发布，而不是持租约拒绝切换；矩阵按"发布保护"口径标注。
+4. **固定来源的搜索调用点**：实例升级检查固定查 Modrinth、整合包规划固定查 CurseForge，不经 `service.download.search`。这是有意的固定源，不算绕过，但契约边界在文档里写明。
+5. **声明式 d.ts 补全**：两份 `tipcl-plugin.d.ts` 已补 `service.game.location`、`service.appearance`、`service.launch.account`、`service.java.runtime`、`service.crash.diagnosis`、`service.playtime.summary`；`ProviderDeclarationDriftTests` 断言 `ProviderManifest.Capabilities` 里每个 `service.*` 都出现在两份声明中。
 
 ## 复现
 
