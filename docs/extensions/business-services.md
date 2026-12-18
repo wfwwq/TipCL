@@ -2,7 +2,7 @@
 
 Avalonia（Windows、Linux、macOS）和 WPF（Windows）共用 `shared/Extensions/Service*.cs`。在支持组合的构建上，桌面宿主和命令行分别为其生命周期创建一份 `DefaultServiceBundle`，退出时释放。下列默认实现随启动器交付，**不是**需要另行安装的 DLL，也不依赖社区扩展或网络才能注册。所有标识的初始版本均为 `1.0.0`。
 
-没有组合配置时，继续使用原有设置、缓存、账号、实例目录和存档；注册默认服务本身不迁移数据。选中的提供程序暂时不可用时，宿主保留用户的选择并回落到可信默认实现。安全模式只使用默认服务。旧版入口（如 `fetch_news`、`search_mods`、`format_playtime`）仍可用。
+没有组合配置时，继续使用原有设置、缓存、账号、实例目录和存档；注册默认服务本身不迁移数据。选中的提供程序暂时不可用（未安装、版本不匹配或已停用）时，宿主保留用户的选择并记为 `Pending`，**再按各项能力的保守策略运行**：展示、排序与只读投影回落到内置默认规则；内容管理、存档、下载、加载器等写入类能力 fail-closed（返回 `off`/`rescue` 或拒绝写入），只有用户显式撤销选择才恢复默认。安全模式只使用内置实现，且组合配置只读。旧版入口（如 `fetch_news`、`search_mods`、`format_playtime`）仍可用。
 
 | 能力 | 默认提供者 | 可改用 / 边界 |
 | --- | --- | --- |
@@ -13,9 +13,14 @@ Avalonia（Windows、Linux、macOS）和 WPF（Windows）共用 `shared/Extensio
 | `service.saves` | `tipcl.saves` | `tipcl.saves.latest`：存档按最近修改时间排序。备份仍按新到旧排列，原有手动备份和还原功能不依赖时光机。 |
 | `service.playtime` | `tipcl.playtime` | `tipcl.playtime.clock`：以 `HH:mm:ss` 显示时长，不改统计数据。 |
 | `service.catalog` | `tipcl.catalog` | 版本清单索引、原有 4 小时缓存有效期和项目文件来源判断。 |
-| `service.auth.status` | `tipcl.auth` | 只负责旧版账号状态行的字段投影；不处理密码、令牌或登录授权。 |
-| `service.launch` | `tipcl.launch` | 预检提示和窗口尺寸计算。启动校验、权限、参数构造和进程执行不对外开放。 |
-| `service.ai` | `tipcl.ai` | 模型名选择及对话列表摘要。保留两端原有的自定义模型规则，不接管连接、历史存储或工具许可。 |
+| `service.auth.status` | `tipcl.auth` | 只负责旧版账号状态行的字段投影；不处理密码、令牌或登录授权。此项不对社区开放，只能使用内置投影。 |
+| `service.launch` | `tipcl.launch` | 预检提示和窗口尺寸计算。启动校验、权限、参数构造和进程执行不对外开放。示例：[compact-fullscreen](../../plugins/examples/compact-fullscreen/tipcl-plugin.json)。 |
+| `service.launch.account` | `tipcl.launch.account` | 启动时选择哪个账号及复用/绑定规则；规则不接触凭据、令牌或登录流程。示例：[confirm-launch-account](../../plugins/examples/confirm-launch-account/tipcl-plugin.json)。 |
+| `service.launch.workflow` | `tipcl.launch.workflow` | 启动前流程（全局模组注入、自动进服）；规则不能提供启动命令、JVM 参数或服务器地址。示例：[local-first-launch](../../plugins/examples/local-first-launch/tipcl-plugin.json)。 |
+| `service.java.runtime` | `tipcl.java.runtime` | Java 选择与供应步骤；规则只声明候选与排序，不能指定路径、下载地址或安装命令。示例：[local-java](../../plugins/examples/local-java/tipcl-plugin.json)。 |
+| `service.playtime.summary` | `tipcl.playtime.summary` | 时长报表的聚合口径与展示顺序；只读统计账本，不改写记录。示例：[focused-playtime](../../plugins/examples/focused-playtime/tipcl-plugin.json)。 |
+| `service.crash.diagnosis` | `tipcl.crash.diagnosis` | 崩溃信号到原因与建议的映射；只消费有限事实，不读取日志文本、路径或模组列表。示例：[compatibility-diagnosis](../../plugins/examples/compatibility-diagnosis/tipcl-plugin.json)。 |
+| `service.ai` | `tipcl.ai` | 模型名选择及对话列表摘要。保留两端原有的自定义模型规则，不接管连接、历史存储或工具许可。此项不对社区开放。 |
 
 ## 替换、撤销和活动任务
 
