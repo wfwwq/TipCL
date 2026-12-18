@@ -509,6 +509,9 @@ public static class ModpackExport
     {
         dest = PPath.Norm(dest);
         var host = CompositionHost.Current;
+        // A long export holds the capability lease so a provider switch waits for it;
+        // an explicit revoke still takes effect and the epoch check refuses to publish.
+        using var lease = host.Acquire(ModpackExportPolicy.Capability);
         var (policy, epoch) = host.ModpackExportSnapshot();
         if (opt.ExpectedPolicyEpoch is long expected && expected != epoch) throw ModpackOutput.PolicyChanged();
         if (!LocalFs.IsDir(inst.path)) throw new InstanceError(Tr("实例不存在：{name}").Replace("{name}", inst.name));

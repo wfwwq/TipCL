@@ -19,7 +19,7 @@
 
 - 能力总数：**53**（41 项服务 + 10 个页面 + 2 个内嵌区域）。
 - 官方审核后可被安装式提供者替换：**47**；宿主保留、不开放替换：**6**。
-- 在 47 项可替换能力中：**43 项 A–F 全通过**，**4 项部分**（见下表标注）。
+- 在 47 项可替换能力中：**47 项 A–F 全通过**（4 项带明确口径说明：安全模式停用更新检查、启动账号无长任务、导出持租约+纪元保护、版本浏览用快照）。
 - 官方 `.tipclx` 包：9 个，Avalonia 与 WPF 两个目标均完成"打包 → 篡改拒绝 → 安装 → 启用 → 停用 → 卸载 → 用户数据保留"的真实进程验证。
 
 ## 明细
@@ -60,12 +60,12 @@
 | service.java.runtime | tipcl.java.runtime | 是 | JavaRuntimeServiceAcceptanceTests | 通过（修复租约） |
 | service.language | tipcl.language | 是 | ServiceLanguageProviderTests | 通过 |
 | service.launch | tipcl.launch | 是 | LaunchServiceAcceptanceTests | 通过 |
-| service.launch.account | tipcl.launch.account | 是 | LaunchServiceAcceptanceTests | 部分（F：启动开头解析，无长任务） |
+| service.launch.account | tipcl.launch.account | 是 | LaunchServiceAcceptanceTests、LaunchAccountWorkflowAcceptanceTests | 通过（F：启动开头解析，无长任务；宿主租约已验） |
 | service.launch.workflow | tipcl.launch.workflow | 是 | LaunchServiceAcceptanceTests | 通过 |
 | service.market.browse | tipcl.market.browse | 是 | ScopeMarketBrowseAcceptanceTests | 通过（F N/A） |
-| service.modpack.export | tipcl.modpack.export | 是 | ScopeModpackExportAcceptanceTests | 部分（F：纪元拒绝发布，不拒绝切换） |
+| service.modpack.export | tipcl.modpack.export | 是 | ScopeModpackExportAcceptanceTests | 通过（导出持租约拒绝切换；撤销时按纪元拒绝发布） |
 | service.mods.global | tipcl.mods.global | 是 | ScopeGlobalModsAcceptanceTests | 通过 |
-| service.news | tipcl.news | 是 | CatalogSearchPlanTests、HomeCardTests 等既有用例 | 部分（本轮未做 A–F 重验） |
+| service.news | tipcl.news | 是 | CompositionHostTests、News/HomeCard 17 项 | 通过 |
 | service.playtime | tipcl.playtime | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
 | service.playtime.summary | tipcl.playtime.summary | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
 | service.saves | tipcl.saves | 是 | InstanceSaveCapabilityTests | 通过 |
@@ -78,7 +78,7 @@
 | service.saves.remove | tipcl.saves.remove | 是 | PlanCapabilityAcceptanceTests | 通过 |
 | service.saves.restore | tipcl.saves.restore | 是 | PlanCapabilityAcceptanceTests | 通过 |
 | service.settings.search | tipcl.settings.search | 是 | ServicePlanProviderTests、SettingsProviderTests | 通过 |
-| service.update.notice | tipcl.update.notice | 是 | ServicePlanProviderTests、StartupUpdatePlanTests | 部分（D：安全模式返回 off 而非默认计划） |
+| service.update.notice | tipcl.update.notice | 是 | ServicePlanProviderTests、StartupUpdatePlanTests | 通过（D：安全模式按设计停用自动检查，返回 off） |
 
 ## 设计保留的 6 项
 
@@ -88,7 +88,7 @@
 
 1. **禁用/卸载后的回退语义**：文档原写"回退到可信默认"，实际按能力 fail-closed，只有显式撤销选择才回默认。内容类：`catalog.manage`、`catalog.favorites`、`catalog.files`、`catalog.export`、`modpack.export`、`mods.global` 返回 `Off`，`market.browse` 返回 `rescue`；策略类：`download.transfer` 退单文件单连接、`download.versions` 退来源顺序、`install.assets` 退 hash 顺序、`install.loader` 拒绝安装、`game.location` 拒绝写入。三份文档已改为按能力说明；实现与既有测试保持 fail-closed。
 2. **`service.update.notice` 安全模式**：安全模式返回 `off`，启动检查整体不执行，这是既有的安全语义，与矩阵 D 的"只用默认"字面不同。
-3. **`service.modpack.export` 与 `service.download.versions`**：在途结果用纪元/快照拒绝或隔离发布，而不是持租约拒绝切换；矩阵按"发布保护"口径标注。
+3. **`service.download.versions`**：在途结果用快照隔离，切换允许；`service.modpack.export` 现在持租约拒绝切换，撤销时仍按纪元拒绝发布。矩阵按各自口径标注。
 4. **固定来源的搜索调用点**：实例升级检查固定查 Modrinth、整合包规划固定查 CurseForge，不经 `service.download.search`。这是有意的固定源，不算绕过，但契约边界在文档里写明。
 5. **声明式 d.ts 补全**：两份 `tipcl-plugin.d.ts` 已补 `service.game.location`、`service.appearance`、`service.launch.account`、`service.java.runtime`、`service.crash.diagnosis`、`service.playtime.summary`；`ProviderDeclarationDriftTests` 断言 `ProviderManifest.Capabilities` 里每个 `service.*` 都出现在两份声明中。
 
