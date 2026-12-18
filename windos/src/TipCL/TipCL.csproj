@@ -197,5 +197,20 @@
     <Resource Include="PremiumAssets\quilt_gh.png" />
   </ItemGroup>
 
+  <!-- Inventory metadata only; the defaults themselves remain physically removable. -->
+  <Target Name="WriteWpfRuntimeInventory" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_WpfRepairPolicy Include="@(Content)" Condition="$([System.String]::Copy('%(Content.Link)').StartsWith('official-runtime/'))" />
+    </ItemGroup>
+    <GetFileHash Files="@(_WpfRepairPolicy)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_WpfRepairPin" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)wpf-runtime-inventory.txt"
+                      Lines="@(_WpfRepairPin->'%(Link)=%(FileHash)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)wpf-runtime-inventory.txt" LogicalName="TipCL.OfficialRuntimeInventory" />
+    </ItemGroup>
+  </Target>
   <Import Project="../../../shared/Extensions/ExtensionHost.targets" />
 </Project>

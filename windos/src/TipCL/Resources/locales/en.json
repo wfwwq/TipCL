@@ -4297,5 +4297,9 @@
  "保护已有备份。不能指定备份、读取压缩包或发起删除。": "Protect existing backups. Cannot choose or read an archive, or start a deletion.",
  "备份删除保护": "Backup deletion protection",
  "自动回滚备份": "Automatic rollback backup",
- "手动或旧备份": "Manual or legacy backup"
+ "手动或旧备份": "Manual or legacy backup",
+ "修复官方策略": "Restore official policies",
+ "此安装缺少整个 official-runtime 目录。下载同版本的已验证策略？不会替换启动器或用户数据。": "The official-runtime directory is missing. Download verified policies for this version? The launcher and user data will not be replaced.",
+ "更新信息已更改，请重新检查更新。": "The update details changed. Check for updates again.",
+ "官方策略已恢复，重启启动器后生效。": "Official policies restored. Restart TipCL to use them."
 }

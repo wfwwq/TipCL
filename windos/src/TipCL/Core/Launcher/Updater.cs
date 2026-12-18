@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace TipCL.Core.Launcher;
 
@@ -81,14 +82,26 @@ public static class Updater
 		throw new AttributeError("'" + Py.TypeName(data) + "' object has no attribute 'get'");
 	}
 
-	public static PyDict Check(DownloadManager dm = null)
+	public static PyDict Check(DownloadManager dm = null, bool checkRuntime = false, CancellationToken token = default)
 	{
 		string url = ManifestUrl();
-		dm = dm ?? new DownloadManager(2L);
+		bool officialRepair = checkRuntime && url == DEFAULT_URL && WpfRuntimeBundle.Missing(AppContext.BaseDirectory);
 		object data;
 		try
 		{
-			data = dm.FetchJson(url, 12L);
+			data = null;
+			if (officialRepair)
+			{
+				// Repair authority comes only from the direct official response, never mirror data.
+				try { data = PyJson.Loads(WpfRuntimeBundle.ReadManifest(new Uri(DEFAULT_URL), token).GetAwaiter().GetResult()); }
+				catch (Exception e) when (!token.IsCancellationRequested)
+				{
+					Utils.log.Warning("读取官方策略修复清单失败: %s", Py.ExcStr(e));
+				}
+				officialRepair = data is PyDict;
+			}
+			// Preserve regular update discovery when the direct official repair source is unavailable.
+			if (!officialRepair) data = (dm ?? new DownloadManager(2L)).FetchJson(url, 12L);
 		}
 		catch (Exception e)
 		{
@@ -99,7 +112,16 @@ public static class Updater
 		string text2 = Py.Lower(Py.Strip(Py.Str(Py.Or(G(data, "sha256"), ""))));
 		bool flag2 = flag && ValidSha256(text2);
 		bool flag3 = flag && !flag2;
-		return PyDict.Of("ok", !flag3, "current", AppInfo.APP_VERSION, "latest", (text.Length > 0) ? text : AppInfo.APP_VERSION, "has_update", flag2, "message", flag3 ? "更新清单缺少有效 SHA-256，已拒绝自动更新" : (flag ? ("发现 " + text) : "已是最新版本"), "notes", Py.Str(Py.Or(G(data, "notes"), G(data, "changelog"), "")), "url", Py.Str(Py.Or(G(data, "url"), G(data, "download"), "")), "sha256", text2);
+		var result = PyDict.Of("ok", !flag3, "current", AppInfo.APP_VERSION, "latest", (text.Length > 0) ? text : AppInfo.APP_VERSION, "has_update", flag2, "message", flag3 ? "更新清单缺少有效 SHA-256，已拒绝自动更新" : (flag ? ("发现 " + text) : "已是最新版本"), "notes", Py.Str(Py.Or(G(data, "notes"), G(data, "changelog"), "")), "url", Py.Str(Py.Or(G(data, "url"), G(data, "download"), "")), "sha256", text2);
+		// Old clients continue to use the original single-executable url/sha256 pair.
+		if (officialRepair && text == AppInfo.APP_VERSION && ValidSha256(text2) && G(data, "wpf_runtime") is PyDict bundle &&
+		    Uri.TryCreate(Py.S(bundle["url"]), UriKind.Absolute, out var runtimeUrl) && WpfRuntimeBundle.IsReleaseUri(runtimeUrl) &&
+		    ValidSha256(bundle["sha256"]))
+		{
+			result["runtime_bundle"] = Py.Lower(Py.Strip(Py.S(bundle["sha256"])));
+			result["runtime_url"] = runtimeUrl.AbsoluteUri;
+		}
+		return result;
 	}
 
 	/// <summary>

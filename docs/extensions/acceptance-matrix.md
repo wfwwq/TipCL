@@ -92,6 +92,7 @@
 3. **`service.download.versions`**：在途结果用快照隔离，切换允许；`service.modpack.export` 现在持租约拒绝切换，撤销时仍按纪元拒绝发布。矩阵按各自口径标注。
 4. **固定来源的搜索调用点**：实例升级检查固定查 Modrinth、整合包规划固定查 CurseForge，不经 `service.download.search`。这是有意的固定源，不算绕过，但契约边界在文档里写明。
 5. **自动更新只替换 exe**：`update.json` 与 `Updater` 只下发/覆盖 `TipCL.exe`，不下发 `official-runtime/`。存量 exe-only 用户升级后仍会缺 38 份策略，需要重新下载配对 zip；发行流程已加"解压后跑 `--composition doctor`"的门槛，但更新器本身未改造。
+   新版 WPF 设置页支持同版修复：经发布方验证的清单可另加 `wpf_runtime: {url, sha256}` 指向与原 `sha256` 对应的 WPF 便携 ZIP；原 `url/sha256` 仍必须指向单 exe，不能换成 ZIP。支持修复的发行清单仅从固定官方 HTTPS 地址读取，不使用镜像或调试覆盖；用户确认后才下载。下载仅允许默认端口 HTTPS 同源重定向，另允许官方 GitHub 发行页转至 GitHub 发行资产域，不经下载镜像；限制实际网络与解包读取量，全包、程序与逐份策略的 SHA-256 均匹配后才原子恢复整个缺失的目录。 仅官方直连失败时，普通版本检查沿用旧源回退；回退数据不能授权修复。已有目录（含主动精简的目录）不会被覆盖。未升级的客户端或未提供该字段的清单仍须手动处理；跨版本 exe 和策略的一次事务更新尚未实现。
 6. **声明式 d.ts 补全**：两份 `tipcl-plugin.d.ts` 已补 `service.game.location`、`service.appearance`、`service.launch.account`、`service.java.runtime`、`service.crash.diagnosis`、`service.playtime.summary`；`ProviderDeclarationDriftTests` 断言 `ProviderManifest.Capabilities` 里每个 `service.*` 都出现在两份声明中。
 
 ## 复现

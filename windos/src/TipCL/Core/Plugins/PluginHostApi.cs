@@ -21,6 +21,8 @@ public sealed class PluginHostApi
 	private static readonly HashSet<string> LauncherDeny = new HashSet<string>(StringComparer.Ordinal)
 	{
 		"ai_confirm", "ai_answer", "shutdown", "start_task",
+		// Launcher updates and official runtime repair require the host's native confirmation.
+		"start_self_update",
         // This route consumes the native save manager's own explicit confirmation.
         "restore_selected_save_backup", "restore_classic_save_backup",
 		// Generic launcher access is not permission to edit identities or initiate sign-in.

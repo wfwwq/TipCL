@@ -7,6 +7,9 @@ public sealed class UpdateInfo
 	[JsonPropertyName("has_update")]
 	public bool HasUpdate { get; set; }
 
+	[JsonPropertyName("runtime_bundle")]
+	public string RuntimeBundle { get; set; } = "";
+
 	public string Message { get; set; } = "";
 
 	[JsonPropertyName("latest")]

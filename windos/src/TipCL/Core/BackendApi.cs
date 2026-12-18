@@ -3602,9 +3602,9 @@ public partial class BackendApi
 		return Py.Or(Feedback.SubmitCrash(obj)["message"], I18nCore.Tr("已上传"));
 	}
 
-	public object check_update()
+	public object check_update([Def(false)] object runtime_repair = null)
 	{
-		return Updater.Check();
+		return Updater.Check(checkRuntime: Py.Truthy(runtime_repair));
 	}
 
 	public object fetch_news()
@@ -3612,11 +3612,21 @@ public partial class BackendApi
 		return News.Fetch();
 	}
 
-	public object start_self_update()
+	public object start_self_update([Def(null)] object runtime_bundle = null)
 	{
 		return StartTask("更新启动器", delegate(TaskContext ctx)
 		{
-			PyDict pyDict = Updater.Check(_dm(ctx));
+			var dm = _dm(ctx);
+			PyDict pyDict = Updater.Check(dm, checkRuntime: runtime_bundle != null, token: ctx.Token);
+			if (runtime_bundle != null)
+			{
+				string pin = Py.S(pyDict["runtime_bundle"]);
+				if (!Updater.ValidSha256(pin) || !string.Equals(pin, Py.S(runtime_bundle), StringComparison.Ordinal))
+					throw new InvalidDataException(I18nCore.Tr("更新信息已更改，请重新检查更新。"));
+				WpfRuntimeBundle.Restore(AppContext.BaseDirectory, new Uri(Py.S(pyDict["runtime_url"])),
+					Py.S(pyDict["sha256"]), pin, ctx.Token).GetAwaiter().GetResult();
+				return I18nCore.Tr("官方策略已恢复，重启启动器后生效。");
+			}
 			if (!Py.Truthy(pyDict["has_update"]))
 			{
 				return Py.Str(Py.Or(pyDict["message"], I18nCore.Tr("已是最新")));

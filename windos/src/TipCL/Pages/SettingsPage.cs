@@ -2003,11 +2003,17 @@ public sealed partial class SettingsPage : PageBase
 		UpdateInfo updateInfo;
 		using (Dlg.Busy(I18n.L("正在检查更新…")))
 		{
-			updateInfo = await PageBase.Api.TryCallAsync<UpdateInfo>("check_update");
+			updateInfo = await PageBase.Api.TryCallAsync<UpdateInfo>("check_update", new { runtime_repair = true });
 		}
 		if (updateInfo == null)
 		{
 			PageBase.Toast(I18n.L("检查失败"), I18n.L("更新源没有响应"), ToastKind.Warning);
+			return;
+		}
+		if (!string.IsNullOrEmpty(updateInfo.RuntimeBundle))
+		{
+			if (await Dlg.Confirm(I18n.L("修复官方策略"), I18n.L("此安装缺少整个 official-runtime 目录。下载同版本的已验证策略？不会替换启动器或用户数据。"), I18n.L("修复官方策略"), I18n.L("以后再说")))
+				await PageBase.Api.StartTaskAsync("start_self_update", new { runtime_bundle = updateInfo.RuntimeBundle });
 			return;
 		}
 		if (!updateInfo.HasUpdate)

@@ -35,6 +35,17 @@ public sealed class PluginHostIsolationTests
             Assert.Throws<PluginRpcException>(() => api.LauncherCall("restore_classic_save_backup", null, null)).Code);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LauncherPermissionDoesNotStandInForNativeSelfUpdateConfirmation(bool repair)
+    {
+        var api = new PluginHostApi(null);
+        var parameters = repair ? PyDict.Of("runtime_bundle", new string('0', 64)) : null;
+        Assert.Equal("permission_denied",
+            Assert.Throws<PluginRpcException>(() => api.LauncherCall("start_self_update", null, parameters)).Code);
+    }
+
     [Fact]
     public void SharedHomeKeepsAvaloniaConsentAndHostBoundaryAcrossUnrelatedSaves()
     {
