@@ -91,6 +91,7 @@ export class WebServer {
   matchRoute(pathname, method) {
     let best = null, bestScore = -1;
     for (const r of this.routes) {
+      if (r.plugin.unloaded) continue;
       const hit = r.re ? r.re.test(pathname) : r.path === pathname;
       if (!hit) continue;
       const okMethod = !r.methods || r.methods.has(method) || (method === 'HEAD' && r.methods.has('GET'));
@@ -221,7 +222,7 @@ export class WebServer {
   /** Plugin for a page token, or null. */
   #pluginForToken(token) {
     if (!token) return null;
-    for (const p of this.host.plugins.values()) if (p.pageToken === token) return p;
+    for (const p of this.host.plugins.values()) if (!p.unloaded && p.pageToken === token) return p;
     return null;
   }
 
@@ -261,7 +262,7 @@ export class WebServer {
 
   #view(res, pluginId, view, url) {
     const plugin = this.host.plugins.get(pluginId);
-    if (!plugin || url.searchParams.get('k') !== plugin.pageToken) return send(res, 403, 'bad token');
+    if (!plugin || plugin.unloaded || url.searchParams.get('k') !== plugin.pageToken) return send(res, 403, 'bad token');
     let props = {};
     try { props = JSON.parse(url.searchParams.get('props') ?? '{}') ?? {}; } catch { /* ignore */ }
     if (url.searchParams.get('chatId')) props.chatId = url.searchParams.get('chatId');

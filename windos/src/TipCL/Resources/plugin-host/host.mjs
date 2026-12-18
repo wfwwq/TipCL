@@ -119,6 +119,7 @@ export class PluginHost {
       } catch (err) {
         if (add.length === 1) { sent.delete(add[0]); emitLog(plugin.id, 'warn', `events.subscribe ${add[0]}: ${err.message}`); return; }
         for (const t of add) {
+          if (plugin.unloaded) return;
           try { await plugin.request('events.subscribe', { topics: [t] }); } catch (e) { sent.delete(t); emitLog(plugin.id, 'warn', `events.subscribe ${t}: ${e.message}`); }
         }
       }

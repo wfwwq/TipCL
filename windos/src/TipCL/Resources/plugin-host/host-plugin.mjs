@@ -189,8 +189,8 @@ export class LoadedPlugin {
     this.unloaded = true;
     // A disposer can wait for its active tool: signal it before awaiting cleanup.
     for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('extension unloaded'));
-    await this.scope.dispose();
     this.host.web.closePlugin(this.id);
+    await this.scope.dispose();
   }
 
   // ── inbound dispatch ──

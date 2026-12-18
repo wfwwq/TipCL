@@ -10,7 +10,7 @@ export const HOST_DIR = fileURLToPath(new URL('../../src/TipCL/Resources/plugin-
 export const SAMPLES_DIR = fileURLToPath(new URL('../', import.meta.url));
 
 export class FakeTipcl {
-  /** @param {{home: string, token?: string}} opts */
+  /** @param {{home: string, token?: string, hostDir?: string}} opts */
   constructor(opts) {
     this.home = opts.home;
     this.token = opts.token ?? 'test-host-token';
@@ -30,7 +30,7 @@ export class FakeTipcl {
     this.chats = new Map();
     this.handlers = this.#defaultHandlers();
 
-    this.child = spawn(process.execPath, [join(HOST_DIR, 'host.mjs')], {
+    this.child = spawn(process.execPath, [join(opts.hostDir ?? HOST_DIR, 'host.mjs')], {
       env: { ...process.env, TIPCL_HOST_TOKEN: this.token, TIPCL_HOME: this.home, TIPCL_VERSION: '3.3.0', TIPCL_LANG: 'zh-CN' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
