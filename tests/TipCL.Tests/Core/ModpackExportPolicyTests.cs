@@ -199,6 +199,61 @@ public sealed class ModpackExportPolicyTests
         }
     }
 
+    [Fact]
+    public void AnInFlightExportHoldsTheLeaseAndRefusesAProviderSwitch()
+    {
+        string home = Directory.CreateTempSubdirectory("tipcl-modpack-lease-").FullName;
+        string previous = Utils.ROOT;
+        var config = Config.CONFIG.data.Copy();
+        var previousSource = ModpackSources.Factory;
+        try
+        {
+            Utils.SetRoot(home);
+            Config.CONFIG.Set("instances_dir", Path.Combine(home, "game"));
+            var inst = new Instance(Instances.RootName());
+            inst.Create();
+            const string versionId = "fabric-loader-0.15.11-1.20.1";
+            string versionDir = Path.Combine(inst.path, "versions", versionId);
+            Directory.CreateDirectory(versionDir);
+            File.WriteAllText(Path.Combine(versionDir, versionId + ".json"), "{\"id\":\"" + versionId + "\"}");
+            Directory.CreateDirectory(Path.Combine(inst.path, "config"));
+            File.WriteAllText(Path.Combine(inst.path, "config", "fixture.txt"), new string('x', 12000));
+            ModpackSources.Factory = () => new Offline();
+            ModpackDistribution.ClearCache();
+
+            var host = new CompositionHost(Path.Combine(home, "composition.json"));
+            using var scope = CompositionHost.UseForTests(host);
+            using var bundle = new DefaultServiceBundle(host);
+            var rule = new ModpackExportPolicy.Rule(CompressionLevel.Optimal, bundleJars: true, ExportPack.OVERRIDE_DIRS);
+            using var adapter = host.RegisterAdapter<ModpackExportPolicy>(Cap, "community.lease-probe",
+                new ModpackExportPolicy("rules", rule, rule), "1.0.0", [], [Cap]);
+            host.Select(Cap, "community.lease-probe");
+
+            bool invoked = false, refused = false;
+            string output = Path.Combine(home, "lease.mrpack");
+            ExportPack.Export(inst, output, "mrpack", true, null, (_, _, _) =>
+            {
+                if (invoked) return;
+                invoked = true;
+                try { host.Select(Cap, null); }
+                catch (InvalidOperationException) { refused = true; }
+            });
+
+            Assert.True(invoked, "the export never reported progress");
+            Assert.True(refused, "an in-flight export must hold the capability lease");
+            host.Select(Cap, null);
+            Assert.Equal("tipcl.modpack.export", host.Provider(Cap));
+        }
+        finally
+        {
+            ModpackSources.Factory = previousSource;
+            ModpackDistribution.ClearCache();
+            Utils.SetRoot(previous);
+            Config.CONFIG.data = config;
+            Directory.Delete(home, true);
+        }
+    }
+
     [Theory]
     [InlineData("\"store\"", "\"run\"")]
     [InlineData("\"resourcepacks\"", "\"../outside\"")]

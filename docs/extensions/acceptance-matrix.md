@@ -1,6 +1,6 @@
 # 桌面插件化验收矩阵
 
-本表按能力逐项记录"默认实现可被替换、可停用、可回退"的实测证据。数字只统计**本仓库实际跑过的测试**，不把"存在测试"或"代码看起来对"算作通过。审计记录见 `progress/plugin-acceptance-*.md`。
+本表按能力逐项记录"默认实现可被替换、可停用、可回退"的实测证据。数字只统计**本仓库实际跑过的测试**，不把"存在测试"或"代码看起来对"算作通过。两轮交叉审计记录见 [plugin-acceptance-audit.md](../progress/plugin-acceptance-audit.md)。
 
 ## 判定口径
 
@@ -20,6 +20,7 @@
 - 能力总数：**53**（41 项服务 + 10 个页面 + 2 个内嵌区域）。
 - 官方审核后可被安装式提供者替换：**47**；宿主保留、不开放替换：**6**。
 - 47 项可替换能力 = 38 项服务 + 7 个页面 + 2 个内嵌区域；在现行 C 口径下 **47 项 A–F 全通过**（4 项带明确说明：安全模式停用更新检查、启动账号无长任务、导出持租约+纪元保护、版本浏览用快照）。
+- 证据默认来自 Avalonia/Core 全量套件；WPF 套件另有 2 个清理期文件锁失败（断言通过、After 清理报 IOException），见审计记录。
 - 官方 `.tipclx` 包：9 个，Avalonia 与 WPF 两个目标均完成"打包 → 篡改拒绝 → 安装 → 启用 → 停用 → 卸载 → 用户数据保留"的真实进程验证。
 
 ## 明细
@@ -65,7 +66,7 @@
 | service.market.browse | tipcl.market.browse | 是 | ScopeMarketBrowseAcceptanceTests | 通过（F N/A） |
 | service.modpack.export | tipcl.modpack.export | 是 | ScopeModpackExportAcceptanceTests | 通过（导出持租约拒绝切换；撤销时按纪元拒绝发布） |
 | service.mods.global | tipcl.mods.global | 是 | ScopeGlobalModsAcceptanceTests | 通过 |
-| service.news | tipcl.news | 是 | CompositionHostTests、News/HomeCard 17 项 | 通过 |
+| service.news | tipcl.news | 是 | CompositionHostTests、NewsTests、HomeCardTests、NewsPolicyTests | 通过 |
 | service.playtime | tipcl.playtime | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
 | service.playtime.summary | tipcl.playtime.summary | 是 | PlaytimeServiceAcceptanceTests | 通过（pending 退空报表；F N/A） |
 | service.saves | tipcl.saves | 是 | InstanceSaveCapabilityTests | 通过 |
