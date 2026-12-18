@@ -361,6 +361,7 @@ type ProviderSpec =
     }
   | {
       capability: 'service.appearance';
+      /** Must include 'palette'; each background needs exactly four #RRGGBB stops (light channels >= 192, dark <= 64). */
       sections: ('palette' | 'wallpaper' | 'window' | 'homepage')[];
       order: 'name' | 'light-first' | 'dark-first';
       motion: 'reduced' | 'user';
@@ -371,23 +372,25 @@ type ProviderSpec =
   | {
       capability: 'service.launch.account';
       schema: 1;
-      /** Ordered fallback sources; bound and requested are required and each source appears at most once. */
+      /** Ascending enum order only; bound and requested are required, each source appears at most once. */
       steps: ('checkAgreement' | 'bound' | 'requested' | 'remembered' | 'active' | 'sole' | 'first')[];
     }
   | {
       capability: 'service.java.runtime';
       schema: 1; provision: boolean;
+      /** Non-empty, at most 12 unique steps; provisioning requires a complete local search for both pools. */
       launch: RuntimeStep[]; installer: RuntimeStep[];
     }
   | {
       capability: 'service.crash.diagnosis';
       schema: 1;
-      /** At most eight bands and 96 rules in total; signals must be known observations. */
+      /** At most eight bands and 96 rules; signal/also/unless must be host observations and reason must match that signal. */
       bands: { signal: string; reason: string; also?: string[]; unless?: string[] }[][];
     }
   | {
       capability: 'service.playtime.summary';
       schema: 1; aggregate: 'ledger' | 'sum' | 'longestPerDay';
+      /** The last rule is unconditional: only { include }. Ranges are 1..31536000 seconds, 0..3650 days, no duplicates. */
       rules: { minSeconds?: number; maxSeconds?: number; withinDays?: number; include: boolean }[];
     }
   | DownloadSearchProvider | CatalogManagementProvider | GlobalModsProvider | MarketBrowseProvider | CatalogFavoritesProvider | CatalogFilesProvider | CatalogExportProvider;

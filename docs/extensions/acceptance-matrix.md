@@ -8,7 +8,7 @@
 | --- | --- |
 | A | 默认提供者已注册，且该能力的所有宿主入口都经 `CompositionHost` 解析，没有绕过的直接调用 |
 | B | 已安装/已授权的替代提供者能被选中，并产生可观察的行为差异 |
-| C | 撤销选择、禁用或卸载后回到可信默认，用户文件与设置保留 |
+| C | 撤销选择后回到内置默认；禁用/卸载后按能力的保守策略运行（见"已知偏差"第 1 条），用户文件与设置保留 |
 | D | 安全模式忽略已保存的选择，只用内置实现，组合文件只读 |
 | E | 提供者缺件、版本不匹配、清单损坏时安全降级，不崩溃、不改写配置 |
 | F | 在途长任务持有租约时拒绝相关切换，任务结束后可切换；无关能力不受影响 |
@@ -19,7 +19,7 @@
 
 - 能力总数：**53**（41 项服务 + 10 个页面 + 2 个内嵌区域）。
 - 官方审核后可被安装式提供者替换：**47**；宿主保留、不开放替换：**6**。
-- 在 47 项可替换能力中：**47 项 A–F 全通过**（4 项带明确口径说明：安全模式停用更新检查、启动账号无长任务、导出持租约+纪元保护、版本浏览用快照）。
+- 47 项可替换能力 = 38 项服务 + 7 个页面 + 2 个内嵌区域；在现行 C 口径下 **47 项 A–F 全通过**（4 项带明确说明：安全模式停用更新检查、启动账号无长任务、导出持租约+纪元保护、版本浏览用快照）。
 - 官方 `.tipclx` 包：9 个，Avalonia 与 WPF 两个目标均完成"打包 → 篡改拒绝 → 安装 → 启用 → 停用 → 卸载 → 用户数据保留"的真实进程验证。
 
 ## 明细
@@ -44,9 +44,9 @@
 | service.catalog | tipcl.catalog | 否 | ScopeCatalogAndAiServiceAcceptanceTests | 设计保留（版本索引） |
 | service.catalog.export | tipcl.catalog.export | 是 | ScopeCatalogExportAcceptanceTests | 通过 |
 | service.catalog.favorites | tipcl.catalog.favorites | 是 | ScopeCatalogFavoritesAcceptanceTests | 通过 |
-| service.catalog.files | tipcl.catalog.files | 是 | ScopeCatalogFilesAcceptanceTests | 通过 |
+| service.catalog.files | tipcl.catalog.files | 是 | ScopeCatalogFilesAcceptanceTests、CatalogFilesPlanTests | 通过（pending 拒绝列出） |
 | service.catalog.manage | tipcl.catalog.manage | 是 | ScopeCatalogManagementAcceptanceTests | 通过 |
-| service.crash.diagnosis | tipcl.crash.diagnosis | 是 | PlanCapabilityAcceptanceTests | 通过（F N/A） |
+| service.crash.diagnosis | tipcl.crash.diagnosis | 是 | CrashAuthServiceAcceptanceTests、CrashDiagnosisTests | 通过（pending 退 off；F N/A） |
 | service.download.search | tipcl.search | 是 | SearchPolicySwitchTests、CatalogSearchPlanTests | 通过 |
 | service.download.transfer | tipcl.download | 是 | TransferSwitchTests | 通过（pending 退单文件单连接） |
 | service.download.versions | tipcl.download.versions | 是 | VersionBrowseSwitchTests、VersionBrowsePlanTests | 通过（在途快照；pending 退 source 顺序） |
@@ -57,17 +57,17 @@
 | service.instances | tipcl.instances | 是 | InstanceSaveCapabilityTests | 通过 |
 | service.instances.copy | tipcl.instances.copy | 是 | PlanCapabilityAcceptanceTests、CapabilityLeaseTests | 通过 |
 | service.instances.repair | tipcl.instances.repair | 是 | PlanCapabilityAcceptanceTests | 通过 |
-| service.java.runtime | tipcl.java.runtime | 是 | JavaRuntimeServiceAcceptanceTests | 通过（修复租约） |
+| service.java.runtime | tipcl.java.runtime | 是 | JavaRuntimeServiceAcceptanceTests、JavaRuntimePlanTests | 通过（pending 拒绝选 Java；修复租约） |
 | service.language | tipcl.language | 是 | ServiceLanguageProviderTests | 通过 |
 | service.launch | tipcl.launch | 是 | LaunchServiceAcceptanceTests | 通过 |
-| service.launch.account | tipcl.launch.account | 是 | LaunchServiceAcceptanceTests、LaunchAccountWorkflowAcceptanceTests | 通过（F：启动开头解析，无长任务；宿主租约已验） |
+| service.launch.account | tipcl.launch.account | 是 | LaunchAccountPlanTests、LaunchAccountWorkflowAcceptanceTests | 通过（pending 拒绝启动；F：启动开头解析，无长任务） |
 | service.launch.workflow | tipcl.launch.workflow | 是 | LaunchServiceAcceptanceTests | 通过 |
 | service.market.browse | tipcl.market.browse | 是 | ScopeMarketBrowseAcceptanceTests | 通过（F N/A） |
 | service.modpack.export | tipcl.modpack.export | 是 | ScopeModpackExportAcceptanceTests | 通过（导出持租约拒绝切换；撤销时按纪元拒绝发布） |
 | service.mods.global | tipcl.mods.global | 是 | ScopeGlobalModsAcceptanceTests | 通过 |
 | service.news | tipcl.news | 是 | CompositionHostTests、News/HomeCard 17 项 | 通过 |
 | service.playtime | tipcl.playtime | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
-| service.playtime.summary | tipcl.playtime.summary | 是 | PlaytimeServiceAcceptanceTests | 通过（F N/A） |
+| service.playtime.summary | tipcl.playtime.summary | 是 | PlaytimeServiceAcceptanceTests | 通过（pending 退空报表；F N/A） |
 | service.saves | tipcl.saves | 是 | InstanceSaveCapabilityTests | 通过 |
 | service.saves.backup | tipcl.saves.backup | 是 | PlanCapabilityAcceptanceTests | 通过 |
 | service.saves.backup.remove | tipcl.saves.backup.remove | 是 | PlanCapabilityAcceptanceTests、LocalWorkflowProviderTests | 通过（修复自动保留） |
