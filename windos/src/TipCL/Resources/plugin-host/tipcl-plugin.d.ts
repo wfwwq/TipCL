@@ -536,6 +536,8 @@ export interface Tipcl {
   plugin: { id: string; version: string; dir: string; name?: string };
   surface: { kind: 'page' | 'aiView' | 'dashCard' | 'block' | 'overlay' | 'settings' | string; id: string };
   props: Record<string, any>;
+  /** Locale in effect when this view was opened. */
+  lang: string;
   theme: { mode: 'light' | 'dark'; colors: { bg: string; fg: string; card: string; border: string; accent: string; muted: string; danger: string; [k: string]: string }; font: string; onChange(fn: (t: Tipcl['theme']) => void): Dispose };
   call<T = any>(method: string, params?: Record<string, any>): Promise<T>;
   events: { on(topic: string, fn: (data: any, topic: string) => void): Dispose };
@@ -554,10 +556,18 @@ export interface Tipcl {
   config: { get(): Promise<Record<string, any>>; set(key: string, value: any): Promise<void>; onChange(fn: (key: string, value: any) => void): Dispose };
   settings: { get(key?: string): Promise<any>; set(key: string | Record<string, any>, value?: any): Promise<Record<string, any>>; onChange(fn: (e: SettingsChange) => void): Dispose };
   nav: { open(page: string): Promise<void> };
-  ui: { toast(text: string, kind?: string): Promise<void>; confirm(title: string, text: string, opts?: any): Promise<boolean>; prompt(title: string, text: string, opts?: any): Promise<string | null>; openExternal(url: string): Promise<void> };
+  ui: {
+    toast(text: string, kind?: string): Promise<void>;
+    confirm(title: string, text: string, opts?: any): Promise<boolean>;
+    confirm(options: { title: string; text: string; ok?: string; cancel?: string }): Promise<boolean>;
+    prompt(title: string, text: string, opts?: any): Promise<string | null>;
+    prompt(options: { title: string; text: string; placeholder?: string; default?: string }): Promise<string | null>;
+    openExternal(url: string): Promise<void>;
+  };
   overlay: { update(patch: { visible?: boolean; width?: number; height?: number; anchor?: string; clickThrough?: boolean }): Promise<void> };
-  launcher: { call<T = any>(method: string, kwargs?: Record<string, any> | any[]): Promise<T> };
+  launcher: { call<T = any>(method: string, kwargs?: Record<string, any> | any[], args?: any[]): Promise<T> };
   asset(path: string): string;
+  route(path: string): string;
 }
 
 export interface ClientUi {
