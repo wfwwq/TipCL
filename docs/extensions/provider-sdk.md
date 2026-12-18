@@ -37,6 +37,7 @@ ZIP 根目录只放一个 UTF-8 编码的 `tipcl-plugin.json`，最大 64 KiB；
 | `page.launch`、`page.library`、`page.instance`、`page.download`、`page.ai`、`page.multiplayer`、`page.tasks` | 用纯文本卡片展示替代页。不能替换账户、设置、扩展管理、权限弹窗。 |
 | `slot.launch.news`、`slot.download.sources` | 只更换指定区域的卡片。 |
 | `service.catalog.manage` | 仅声明式。可改变已装内容的展示顺序，并通过 `actions` 缩小可用操作，不能授予删除权限或指定路径。空列表为只读；实际文件操作和确认仍在宿主。见 `plugins/examples/guard-installed`。 |
+| `service.catalog` | 仅独立、单权限的声明式扩展。`fallback: "no-nearest-release"` 禁止用邻近补丁版本代替不存在的版本；不能提供 ID、元数据或 URL。停用但仍选中时继续保守拒绝相邻版本，清除选择后恢复默认。 |
 | `service.mods.global` | 仅单权限声明式扩展。全局模组列表可将已停用项提前；仅可排除已启用的 JAR，或关闭注入；只能收窄启用、停用、打开目录操作，不读取路径或文件。示例：`plugins/examples/curated-global-mods`。 |
 | `service.market.browse` | [声明式优先示例](../../plugins/examples/quiet-market/tipcl-plugin.json)：仅此一项权限。用 `cards` 排列市场「推荐排序」，同分按名称、ID；用 `index` 排列社区市场列表结果，同分保留原索引顺序。两者均按优先级列出 `declarative`（索引标注的运行类型，不代表信任）、`updates`、`installed`，不重复。名称和已安装优先选项、离线官方包清单、来源优先级与安装确认不变。 |
 | `service.catalog.favorites` | 仅声明式扩展。提供现有收藏展示排序和新增收藏插入位置规则，不接收收藏内容，不能切换所属分类或删除文件。 |

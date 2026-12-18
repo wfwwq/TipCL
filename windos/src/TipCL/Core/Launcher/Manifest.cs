@@ -219,6 +219,8 @@ public static class Manifest
 		{
 			return null;
 		}
+		using var lease = Modules.Hold(Modules.Catalog);
+		bool allowsNearest = Modules.AllowsNearestRelease;
 		string text = Py.Strip(Py.Str(version_id));
 		versions = versions ?? ListRemoteVersions(dm);
 		if (versions.ContainsKey(text))
@@ -243,7 +245,7 @@ public static class Manifest
 		{
 			return null;
 		}
-		return ClosestRelease(versions, text);
+		return allowsNearest ? ClosestRelease(versions, text) : null;
 	}
 
 	public static PyDict GetVersionJson(DownloadManager dm, string version_id, bool force = false)

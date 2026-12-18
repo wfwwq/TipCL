@@ -4158,6 +4158,7 @@
  "下载规则已变化，请重试。": "Download rules changed. Please retry.",
  "原版版本筛选": "Vanilla version filters",
  "筛选和排序原版版本列表，不能改变版本、下载地址或安装。": "Filters and sorts the vanilla version list. Cannot change versions, download URLs, or installation.",
+ "可禁止将不存在的 Minecraft 补丁版本替换为相邻版本。不能提供版本、地址或文件。": "Can prohibit substituting a nearby Minecraft release for a missing patch version. Cannot supply a version, URL, or file.",
  "原版资源下载顺序": "Vanilla asset download order",
  "调整原版资源下载顺序，不能跳过文件、修改地址或关闭校验。": "Changes the download order of vanilla assets. Cannot skip files, edit URLs, or bypass verification.",
  "资源下载规则已变化，请重新安装。": "Asset download rules changed. Please retry the installation.",

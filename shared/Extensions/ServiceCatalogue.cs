@@ -181,6 +181,8 @@ public static partial class ProviderManifest
 internal sealed class CatalogIndex
 {
     internal static readonly CatalogIndex Standard = new();
+    // The reviewed adapter may only veto the host's nearest-release fallback.
+    internal static readonly CatalogIndex ExactBase = new();
 
     internal bool CacheValid(double now, double fetchedAt) => now - fetchedAt < 4 * 60 * 60;
 

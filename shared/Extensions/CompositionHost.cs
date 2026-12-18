@@ -270,6 +270,7 @@ public sealed class CompositionHost
             CatalogExportPlan.Capability => typeof(T) == typeof(CatalogExportPlan) &&
                 implementation is CatalogExportPlan { Kind: "rules" },
             BusinessServices.Transfer => typeof(T) == typeof(TransferPlan) && implementation is TransferPlan { Kind: "rules" },
+            BusinessServices.Catalog => typeof(T) == typeof(CatalogIndex) && ReferenceEquals(implementation, CatalogIndex.ExactBase),
             VersionBrowsePlan.Capability => typeof(T) == typeof(VersionBrowsePlan) &&
                 implementation is VersionBrowsePlan { Kind: "rules" },
             AssetOrderPlan.Capability => typeof(T) == typeof(AssetOrderPlan) &&

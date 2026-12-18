@@ -12,7 +12,7 @@ Avalonia（Windows、Linux、macOS）和 WPF（Windows）共用 `shared/Extensio
 | `service.instances` | `tipcl.instances` | `tipcl.instances.sorted`：保留根实例在最前，按名称忽略大小写排列其余实例。既不更名也不修改默认实例。 |
 | `service.saves` | `tipcl.saves` | `tipcl.saves.latest`：存档按最近修改时间排序。备份仍按新到旧排列，原有手动备份和还原功能不依赖时光机。 |
 | `service.playtime` | `tipcl.playtime` | `tipcl.playtime.clock`：以 `HH:mm:ss` 显示时长，不改统计数据。 |
-| `service.catalog` | `tipcl.catalog` | 版本清单索引、原有 4 小时缓存有效期和项目文件来源判断。 |
+| `service.catalog` | `tipcl.catalog` | [严格版本匹配](../../plugins/examples/strict-version-match/tipcl-plugin.json)可以禁止在声明版本不存在时改装邻近补丁版本。精确匹配与已知加载器后缀的基础版本匹配不受影响；原始索引、4 小时缓存、来源、元数据与下载仍归宿主。 |
 | `service.auth.status` | `tipcl.auth` | 只负责旧版账号状态行的字段投影；不处理密码、令牌或登录授权。此项不对社区开放，只能使用内置投影。 |
 | `service.launch` | `tipcl.launch` | 预检提示和窗口尺寸计算。启动校验、权限、参数构造和进程执行不对外开放。示例：[compact-fullscreen](../../plugins/examples/compact-fullscreen/tipcl-plugin.json)。 |
 | `service.launch.account` | `tipcl.launch.account` | 启动时选择哪个账号及复用/绑定规则；规则不接触凭据、令牌或登录流程。示例：[confirm-launch-account](../../plugins/examples/confirm-launch-account/tipcl-plugin.json)。 |

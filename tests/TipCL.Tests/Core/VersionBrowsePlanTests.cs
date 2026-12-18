@@ -95,6 +95,50 @@ public sealed class VersionBrowsePlanTests
     }
 
     [Fact]
+    public async Task ReviewedCatalogCanVetoANearestReleaseButCannotChangeAnExactManifestRecord()
+    {
+        const string id = "strict-version-match", cap = "service.catalog";
+        var home = Directory.CreateTempSubdirectory("tipcl-catalog-match-");
+        string original = Utils.ROOT;
+        try
+        {
+            var file = Seed(home.FullName);
+            var pristine = File.ReadAllBytes(file);
+            var host = new CompositionHost();
+            await ReviewedPlan.WithManager(host, home.FullName, manager =>
+            {
+                Assert.Equal("1.20.3", Manifest.ResolvePlayableVersion(null, "1.20.8"));
+                ReviewedPlan.Install(manager, host, id, cap, ReviewedPlan.Package(home.FullName, id));
+                Assert.Null(Manifest.ResolvePlayableVersion(null, "1.20.8"));
+                Assert.Equal("1.20.2", Manifest.ResolvePlayableVersion(null, "1.20.2"));
+                Assert.Equal("1.20.2", Manifest.ResolvePlayableVersion(null, "1.20.2-forge"));
+                var row = (PyDict)Manifest.ListRemoteVersions(null)[Snapshot];
+                Assert.Equal(SnapshotUrl, row.Get("url"));
+                manager.SetEnabled(id, false);
+                Assert.Contains(cap, host.Pending);
+                Assert.Null(Manifest.ResolvePlayableVersion(null, "1.20.8"));
+                host.Select(cap, null);
+                Assert.Equal("1.20.3", Manifest.ResolvePlayableVersion(null, "1.20.8"));
+                Assert.Equal(pristine, File.ReadAllBytes(file));
+                return Task.CompletedTask;
+            });
+        }
+        finally { Utils.SetRoot(original); Config.Reset(); home.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("\"no-nearest-release\"", "\"allow-any\"")]
+    [InlineData("\"no-nearest-release\"", "\"no-nearest-release\", \"url\": \"https://example.invalid\"")]
+    [InlineData("\"no-nearest-release\"", "\"no-nearest-release\", \"version\": \"1.20.3\"")]
+    [InlineData("\"declarative\"", "\"node\"")]
+    public void CatalogAdapterCannotSupplyVersionsEndpointsOrCode(string from, string to)
+    {
+        var text = File.ReadAllText(ReviewedPlan.Sample("strict-version-match"));
+        Assert.Contains(from, text);
+        Assert.Throws<ValueError>(() => PluginManifest.Parse(text.Replace(from, to)));
+    }
+
+    [Fact]
     public async Task ReviewedVanillaBrowseChangesActualApiAndAiWithoutRewritingInstallManifest()
     {
         var home = Directory.CreateTempSubdirectory("tipcl-browse-");

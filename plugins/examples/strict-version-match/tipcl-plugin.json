@@ -1,0 +1,18 @@
+{
+  "id": "strict-version-match",
+  "name": "严格版本匹配",
+  "version": "1.0.0",
+  "description": "找不到声明的 Minecraft 基础版本时，不自动换成相邻补丁版本。",
+  "runtime": "declarative",
+  "permissions": [
+    "service.catalog"
+  ],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.catalog",
+        "fallback": "no-nearest-release"
+      }
+    ]
+  }
+}

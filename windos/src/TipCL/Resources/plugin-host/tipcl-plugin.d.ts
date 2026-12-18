@@ -245,6 +245,7 @@ type ProviderSpec =
   | { capability: 'service.download.transfer'; files: number; segments: number; splitMiB: number }
   /** Dedicated read-only rules; aiLimit is an integer from 1 to 20. */
   | { capability: 'service.download.versions'; channels: ('release' | 'snapshot' | 'archive')[]; order: 'recent' | 'oldest' | 'source'; aiLimit: number }
+  | { capability: 'service.catalog'; fallback: 'no-nearest-release' }
   /** Dedicated data-only package; every required asset is still verified. */
   | { capability: 'service.install.assets'; order: 'manifest' | 'hash' | 'small-first' }
   | { capability: 'service.news'; policy: 'cacheOnly' }

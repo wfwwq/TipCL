@@ -58,6 +58,7 @@ internal sealed class PluginProviderBindings
                 case ModpackExportPolicy modpack: Offer(modpack); break;
                 case CatalogExportPlan exports: Offer(exports); break;
                 case TransferPlan transfer: Offer(transfer); break;
+                case CatalogIndex index: Offer(index); break;
                 case VersionBrowsePlan versions: Offer(versions); break;
                 case AssetOrderPlan assets: Offer(assets); break;
                 case LoaderChoicePlan loaders: Offer(loaders); break;

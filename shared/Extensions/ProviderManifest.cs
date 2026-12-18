@@ -21,7 +21,7 @@ public static partial class ProviderManifest
             MarketBrowsePlan.Capability,
             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, VersionBrowsePlan.Capability, AssetOrderPlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
-            InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
+            BusinessServices.Catalog, InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
             WorldCopyPlan.Capability, WorldRemovalPlan.Capability, WorldDatapackPlan.Capability, WorldExportPlan.Capability, BackupRemovalPlan.Capability,
             LaunchAccountPlan.Capability, JavaRuntimePlan.Capability, CrashPlan.Capability, PlaytimeFormat.Capability, PlaytimePlan.Capability,
             GameLocationPlan.Capability, AppearancePlan.Capability, CatalogManagementPlan.Capability,
@@ -47,6 +47,7 @@ public static partial class ProviderManifest
         FirstRunPlan.Capability => I18nCore.Tr("安排向导页面与可选内存方案；不能自动应用设置、读取目录或密钥。"),
         BusinessServices.Transfer => I18nCore.Tr("限制下载并发数和分段大小门槛，不读取地址或文件，也不能跳过校验。"),
         VersionBrowsePlan.Capability => I18nCore.Tr("筛选和排序原版版本列表，不能改变版本、下载地址或安装。"),
+        BusinessServices.Catalog => I18nCore.Tr("可禁止将不存在的 Minecraft 补丁版本替换为相邻版本。不能提供版本、地址或文件。"),
         AssetOrderPlan.Capability => I18nCore.Tr("调整原版资源下载顺序，不能跳过文件、修改地址或关闭校验。"),
         LoaderChoicePlan.Capability => I18nCore.Tr("筛选并推荐已核验的加载器版本，不能指定下载地址或执行程序。"),
         BackupPlan.Capability => I18nCore.Tr("提供存档的无损压缩规则，不能读取文件或排除备份内容。"),
@@ -308,6 +309,13 @@ public static partial class ProviderManifest
             {
                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only transfer policy");
                 def.Value = TransferRules(spec, "rules");
+            }
+            else if (key == BusinessServices.Catalog)
+            {
+                Fields(spec, "capability", "requires", "fallback");
+                if (!inert || grants.Count != 1 || spec.Get("fallback") is not "no-nearest-release")
+                    throw Error("expected a dedicated data-only exact-base version policy");
+                def.Value = CatalogIndex.ExactBase;
             }
             else if (key == VersionBrowsePlan.Capability)
             {

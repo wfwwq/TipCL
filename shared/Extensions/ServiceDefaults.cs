@@ -115,6 +115,8 @@ internal static class BusinessServices
 
     internal static TransferPlan TransferPlanner => TransferPlan.Current(Host);
     internal static CatalogIndex Metadata => Get(Catalog, CatalogIndex.Standard);
+    internal static bool AllowsNearestRelease =>
+        Host.ResolveKeepingPending(Catalog, CatalogIndex.Standard, CatalogIndex.ExactBase) != CatalogIndex.ExactBase;
     internal static AccountStatus Identity => Get(Auth, AccountStatus.Standard);
     internal static InstanceIndex Discovery => Host.ResolveKeepingPending(Instances, InstanceIndex.Standard, InstanceIndex.Rescue);
     internal static SaveIndex SaveCatalog => Host.ResolveKeepingPending(Saves, SaveIndex.Standard, SaveIndex.Rescue);
