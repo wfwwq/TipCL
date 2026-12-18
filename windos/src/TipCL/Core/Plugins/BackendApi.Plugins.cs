@@ -52,11 +52,11 @@ public partial class BackendApi
 	}
 
 	/// <summary>从市场安装/更新（后台任务）。需要权限确认时发 plugins.confirm。返回 {task_id}。</summary>
-	public object plugins_install(object id)
+	public object plugins_install(object id, [Def("")] object expected_version = null, [Def("")] object expected_market = null, [Def("")] object expected_sha256 = null)
 	{
-		string pid = Py.S(id);
+		string pid = Py.S(id), version = Py.S(expected_version), market = Py.S(expected_market), sha = Py.S(expected_sha256);
 		PluginManager m = _pm();
-		string tid = StartTask(I18nCore.Tr("安装扩展") + " " + pid, (TaskContext ctx) => m.Market.InstallFromMarket(ctx, pid));
+		string tid = StartTask(I18nCore.Tr("安装扩展") + " " + pid, (TaskContext ctx) => m.Market.InstallFromMarket(ctx, pid, version, market, sha));
 		return PyDict.Of("task_id", tid);
 	}
 

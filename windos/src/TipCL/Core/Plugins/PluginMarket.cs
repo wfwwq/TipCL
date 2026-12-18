@@ -201,17 +201,22 @@ public sealed partial class PluginMarket
 	}
 
 	/// <summary>从市场安装/更新（在后台任务里调用）。</summary>
-	public string InstallFromMarket(TaskContext ctx, string id)
+	public string InstallFromMarket(TaskContext ctx, string id, string expectedVersion = "", string expectedMarket = "", string expectedSha256 = "")
 	{
 		ctx?.Progress(0L, 5L, I18nCore.Tr("读取扩展市场"));
 		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展：") + id);
+		PyDict dl = (PyDict)e["download"];
+		string sha = Py.S(dl.Get("sha256")).ToLowerInvariant();
+		// Compare the displayed row before downloading; only this catalog entry supplies the URL and checksum.
+		if ((expectedVersion.Length > 0 || expectedMarket.Length > 0 || expectedSha256.Length > 0) &&
+			(Py.S(e.Get("version")) != expectedVersion || Py.S(e.Get("market")) != expectedMarket ||
+			 !string.Equals(sha, expectedSha256, StringComparison.OrdinalIgnoreCase)))
+			throw new ValueError(I18nCore.Tr("市场条目已经过期,请刷新后重试。"));
 		bool verified = Py.Truthy(e.Get("verified"));
 		if (!verified && !AllowUnverified())
 		{
 			throw new ValueError(I18nCore.Tr("这是未审核的扩展。请先在设置里打开「允许安装未审核扩展」。"));
 		}
-		PyDict dl = (PyDict)e["download"];
-		string sha = Py.S(dl.Get("sha256")).ToLowerInvariant();
 		string zip = Path.Combine(_mgr.Dirs.StagingRoot, id + "-" + Py.S(e.Get("version")) + ".zip");
 		Directory.CreateDirectory(_mgr.Dirs.StagingRoot);
 		ctx?.Progress(1L, 5L, I18nCore.Tr("下载扩展"));

@@ -3802,6 +3802,7 @@
  "扩展包里没有 tipcl-plugin.json": "The extension package has no tipcl-plugin.json",
  "扩展区块不可用": "Extension block unavailable",
  "扩展市场里没有这个扩展：": "The extension marketplace has no such extension:",
+ "市场条目已经过期,请刷新后重试。": "This listing has expired. Refresh the marketplace and try again.",
  "扩展运行时已就绪": "Extension runtime is ready",
  "解压扩展": "Extract extension",
  "读取扩展市场": "Reading the extension marketplace",

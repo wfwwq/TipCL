@@ -270,6 +270,8 @@ public sealed class MarketItem
 
 	public string Market = "";
 
+	public string Sha256 = "";
+
 	public string DisplayName => (Name.Length > 0) ? Name : Id;
 
 	public static MarketItem From(JsonElement e)
@@ -303,6 +305,7 @@ public sealed class MarketItem
 		if (dl.ValueKind == JsonValueKind.Object)
 		{
 			m.Size = (long)J.Num(dl, "size");
+			m.Sha256 = J.Str(dl, "sha256");
 		}
 		return m;
 	}

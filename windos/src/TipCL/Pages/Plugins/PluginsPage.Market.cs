@@ -161,7 +161,7 @@ public sealed partial class PluginsPage
 			_allowUnverified = true;
 		}
 		// 权限确认由内核在校验完下载包后通过 plugins.confirm 事件弹出
-		await StartPluginTaskAsync("plugins_install", new { id = m.Id }, m.Id, source);
+		await StartPluginTaskAsync("plugins_install", new { id = m.Id, expected_version = m.Version, expected_market = m.Market, expected_sha256 = m.Sha256 }, m.Id, source);
 	}
 
 	private async Task EditIndexesAsync()

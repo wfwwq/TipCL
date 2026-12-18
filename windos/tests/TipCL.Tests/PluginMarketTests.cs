@@ -13,6 +13,100 @@ using Xunit;
 public class PluginMarketTests
 {
     [Fact]
+    public void WpfInstallRejectsChangesToTheSelectedVersionCatalogOrPackage()
+    {
+        const string id = "market-selection";
+        using var home = new TipCL.Tests.TestHome();
+        var config = Config.CONFIG.data.Copy();
+        var previous = PluginAttachments.Dirs;
+        var hook = PluginHooks.OnError;
+        var dirs = new PluginDirs(home.Dir);
+        var bus = new EventBus();
+        var api = new BackendApi(bus);
+        var dispatch = new RpcDispatcher(api);
+        var manager = new PluginManager(api, bus, dirs);
+        var previousManager = PluginManager.Instance;
+        var setManager = typeof(PluginManager).GetMethod("SetInstanceForTest",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.CreateDelegate<Action<PluginManager>>();
+        try
+        {
+            setManager(manager);
+            string first = Path.Combine(home.Dir, "first.json");
+            string second = Path.Combine(home.Dir, "second.json");
+            void WriteIndex(string file, string version, char digest = 'a')
+            {
+                var row = PyDict.Of("id", id, "version", version, "verified", false,
+                    "download", PyDict.Of("url", "unused-package", "sha256", new string(digest, 64)));
+                File.WriteAllText(file, PyJson.Dumps(PyDict.Of("schema", 1, "plugins", new List<object> { row })));
+            }
+            MarketItem VisibleEntry() => DecodeRow<MarketItem>(Assert.IsType<PyDict>(Assert.Single(
+                Py.ListOr(manager.Market.Rows(refresh: true).Get("plugins")))));
+            string InstallError(MarketItem? selected)
+            {
+                var args = PyDict.Of("id", id);
+                if (selected != null)
+                {
+                    args["expected_version"] = selected.Version;
+                    args["expected_market"] = selected.Market;
+                    args["expected_sha256"] = selected.Sha256;
+                }
+                var started = Assert.IsType<PyDict>(dispatch.Call("plugins_install", args));
+                var result = api.wait_task(started["task_id"], 5L);
+                Assert.False(Py.Truthy(result.Get("ok")));
+                Assert.False(Py.Truthy(result.Get("timeout")));
+                return Py.S(result.Get("message"));
+            }
+
+            manager.Market.FetchJson = _ => throw new InvalidOperationException("Only the two local catalogs may be read.");
+            Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, false);
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { first, second });
+            WriteIndex(first, "1.0.0");
+            WriteIndex(second, "1.0.0");
+            var selected = VisibleEntry();
+            Assert.Equal(first, selected.Market);
+            Assert.Equal("1.0.0", selected.Version);
+            Assert.Equal(new string('a', 64), selected.Sha256);
+            string trust = I18nCore.Tr("这是未审核的扩展。请先在设置里打开「允许安装未审核扩展」。");
+            Assert.Equal(trust, InstallError(selected));
+            Assert.Equal(trust, InstallError(null));
+
+            WriteIndex(first, "1.1.0");
+            var updated = VisibleEntry();
+            Assert.Equal(first, updated.Market);
+            Assert.Equal("1.1.0", updated.Version);
+            string stale = I18nCore.Tr("市场条目已经过期,请刷新后重试。");
+            Assert.Equal(stale, InstallError(selected));
+            Assert.Equal(trust, InstallError(updated));
+
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { second, first });
+            var otherCatalog = VisibleEntry();
+            Assert.Equal(second, otherCatalog.Market);
+            Assert.Equal("1.0.0", otherCatalog.Version);
+            Assert.Equal(stale, InstallError(selected));
+            Assert.Equal(trust, InstallError(otherCatalog));
+
+            WriteIndex(second, "1.0.0", 'A');
+            VisibleEntry();
+            Assert.Equal(trust, InstallError(otherCatalog)); // Hex letter case is not a package change.
+            WriteIndex(second, "1.0.0", 'b');
+            var repacked = VisibleEntry();
+            Assert.Equal(stale, InstallError(otherCatalog));
+            Assert.Equal(trust, InstallError(repacked));
+            Assert.Null(manager.State.Get(id));
+            Assert.False(Directory.Exists(dirs.PluginDir(id)));
+            Assert.False(Directory.Exists(dirs.StagingRoot));
+        }
+        finally
+        {
+            setManager(previousManager);
+            manager.Shutdown(TimeSpan.FromSeconds(1));
+            PluginAttachments.Dirs = previous;
+            PluginHooks.OnError = hook;
+            Config.CONFIG.data = config;
+        }
+    }
+
+    [Fact]
     public void WpfUpdateBadgeTracksMarketRemovalWithoutChangingInstalledIdentityOrConsent()
     {
         const string id = "quiet-market";
@@ -51,7 +145,7 @@ public class PluginMarketTests
                 Assert.Empty(Py.ListOr(manager.Market.Rows(refresh: false).Get("errors")));
                 var reply = manager.InfoRow(instance);
                 Assert.Equal(expectedVersion, Py.S(reply.Get("updateAvailable")));
-                var installed = DecodeInstalledRow(reply);
+                var installed = DecodeRow<PluginInfo>(reply);
                 Assert.Equal(expectedVersion.Length != 0, installed.UpdateAvailable);
                 Assert.Equal(id, installed.Id);
                 Assert.Equal("1.0.0", installed.Version);
@@ -77,18 +171,18 @@ public class PluginMarketTests
         }
     }
 
-    private static PluginInfo DecodeInstalledRow(PyDict row)
+    private static T DecodeRow<T>(PyDict row)
     {
         // The headless runner references STJ 8.0.0.0; use the WPF parser's own
         // JsonElement identity (8.0.0.5) to test the same decode the UI calls.
-        var decode = typeof(PluginInfo).GetMethod(nameof(PluginInfo.From))!;
+        var decode = typeof(T).GetMethod(nameof(PluginInfo.From))!;
         var stj = decode.GetParameters()[0].ParameterType.Assembly;
         var doc = stj.GetType("System.Text.Json.JsonDocument", throwOnError: true)!;
         var options = stj.GetType("System.Text.Json.JsonDocumentOptions", throwOnError: true)!;
         var parse = doc.GetMethod("Parse", new[] { typeof(string), options })!;
         using var json = Assert.IsAssignableFrom<IDisposable>(
             parse.Invoke(null, new[] { PyJson.Dumps(row), Activator.CreateInstance(options) }));
-        return Assert.IsType<PluginInfo>(decode.Invoke(null, new[] { doc.GetProperty("RootElement")!.GetValue(json) }));
+        return Assert.IsType<T>(decode.Invoke(null, new[] { doc.GetProperty("RootElement")!.GetValue(json) }));
     }
 
 	[Fact]
