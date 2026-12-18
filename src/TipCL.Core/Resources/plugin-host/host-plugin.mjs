@@ -179,14 +179,16 @@ export class LoadedPlugin {
   async unload() {
     if (this.unloaded) return;
     this.unloaded = true;
-    await this.scope.dispose();
+    // A disposer can wait for its active tool: signal it before awaiting cleanup.
     for (const [, ctl] of this.host.toolCalls) if (ctl.plugin === this) ctl.abort.abort(new Error('extension unloaded'));
+    await this.scope.dispose();
     this.host.web.closePlugin(this.id);
   }
 
   // ── inbound dispatch ──
 
   async executeTool(p) {
+    if (this.unloaded) return { content: [{ type: 'text', text: `extension ${this.id} is not loaded` }], isError: true };
     const entry = this.tools.get(String(p.name));
     if (!entry) return { content: [{ type: 'text', text: `tool ${p.name} is not registered` }], isError: true };
     const { tool } = entry;
@@ -198,6 +200,7 @@ export class LoadedPlugin {
       // make sure the sync session mirror has this chat (normally already true: events precede tool.execute)
       if (chatId && this.can('ai.sessions')) {
         await this.host.mirror.backfill(chatId, () => this.request('ai.chats.events', { chatId, from: 0 }));
+        abort.signal.throwIfAborted();
       }
       const args = p.args ?? {};
       const exec = {
