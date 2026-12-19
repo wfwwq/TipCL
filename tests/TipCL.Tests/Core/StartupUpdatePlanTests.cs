@@ -74,6 +74,10 @@ public sealed class StartupUpdatePlanTests
             Assert.Equal("skip", selected.Notice("9000.0.0-preview"));
             Assert.Equal("confirm", selected.Notice("9000.0.0"));
             Assert.Equal("toast", selected.Notice(Minor));
+            Assert.Equal("skip", selected.Notice("v9000.0.0-rc.1+build-linux"));
+            Assert.Equal("skip", selected.Notice("9000.0.0-"));
+            Assert.Equal("confirm", selected.Notice("9000.0.0+build-linux"));
+            Assert.Equal("toast", selected.Notice("v" + Minor + "+build-linux"));
             plugins.SetEnabled(Id, false);
             Assert.Contains(Cap, host.Pending);
 #if !WPF_CLIENT_TESTS

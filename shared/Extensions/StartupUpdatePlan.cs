@@ -37,9 +37,12 @@ public sealed class StartupUpdatePlan
     // Called only after the normal update checker accepts a newer release.
     public string Notice(string version)
     {
+        // Build metadata may contain hyphens without making the release a preview.
+        var release = SemVer.TryParse(version);
+        bool preview = release == null ? version.Contains("-") : release.Pre.Length != 0;
         foreach (var rule in _rules)
         {
-            if (rule.When == "any" || rule.When == "preview" && version.Contains("-") ||
+            if (rule.When == "any" || rule.When == "preview" && preview ||
                 rule.When == "major" && Updater._parse(version)[0] > Updater._parse(AppInfo.APP_VERSION)[0])
                 return rule.Show;
         }

@@ -206,6 +206,19 @@ public sealed class LaunchWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task PreviewWithNoVersionDoesNotProvisionExistingInstanceFolders()
+    {
+        string logs = Path.Combine(_instance.path, "logs");
+        Directory.Delete(logs);
+        var api = new InProcessApi();
+        foreach (object args in new object[] { new { version = "" }, new { instance = _instance.name, version = "" } })
+        {
+            await Assert.ThrowsAsync<LaunchError>(() => api.CallAsync<List<object>>("build_launch_command", args));
+            Assert.False(Directory.Exists(logs));
+        }
+    }
+
+    [Fact]
     public Task PreviewAndExportHonorTheSelectionWithoutStartingAnyHostService() => TestApp.RunAsync(async () =>
     {
         var registry = new CompositionHost(Profile);

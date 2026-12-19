@@ -1807,7 +1807,7 @@ public sealed class InProcessApi : IApi
     /// </summary>
     private static McLauncher.LaunchCommand BuildLaunchCmd(PyDict args)
     {
-        var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
+        var inst = LaunchCommandPreview.ResolveInstance(args.Get("instance"));
         var (width, height) = LaunchResolution.Read();
         return LaunchCommandPreview.Build(inst, Py.S(args.Get("version")),
             args.Get("account"), args.Get("username"), Instances.JavaPreferenceValue(args.Get("java")), args.Get("memory_mb"),

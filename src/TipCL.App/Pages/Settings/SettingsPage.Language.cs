@@ -15,6 +15,13 @@ namespace TipCL.App.Pages.Settings;
 public sealed partial class SettingsPage
 {
     private readonly CompositionHost _languageHost = CompositionHost.Current;
+    // Captions are created before an edited preference is applied on restart.
+    private readonly string _renderedLanguage =
+#if NETFRAMEWORK
+        TipCL.Services.I18n.Current;
+#else
+        I18nCore.CurrentLanguage();
+#endif
     private LanguagePlan? _languagePlan;
     private bool _bindingLanguage;
     private int _languageRevision, _previewRevision;
@@ -105,7 +112,7 @@ public sealed partial class SettingsPage
             Api.TryCallAsync<string>("translate", args: new { key, lang }, fallback: key)));
         if (revision != _previewRevision || !ReferenceEquals(plan, LanguagePlan.Current(_languageHost))) return;
         string sample = string.Join(" · ", examples);
-        _langPreview.Text = lang == _lang0 ? I18nCore.Tr("预览：") + sample
+        _langPreview.Text = lang == _renderedLanguage ? I18nCore.Tr("预览：") + sample
             : I18nCore.Tr("切换后界面会变成：") + sample + I18nCore.Tr("（重启后全量生效）");
     }
 }

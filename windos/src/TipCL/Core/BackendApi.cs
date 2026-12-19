@@ -2761,13 +2761,13 @@ public partial class BackendApi
 
 	public object build_launch_command(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null)
 	{
-		return LaunchCommandPreview.Build(_instance_ro(instance), Py.S(version), account, username,
+		return LaunchCommandPreview.Build(LaunchCommandPreview.ResolveInstance(instance), Py.S(version), account, username,
 			java, memory_mb, width, height).cmd.Cast<object>().ToList();
 	}
 
 	public object get_launch_command(object instance, object version, [Def("")] object account = null, [Def("")] object username = null, [Def(0L)] object memory_mb = null)
 	{
-		var command = LaunchCommandPreview.Build(_instance_ro(instance), Py.S(version), account, username,
+		var command = LaunchCommandPreview.Build(LaunchCommandPreview.ResolveInstance(instance), Py.S(version), account, username,
 			null, Py.Or(memory_mb, Config.CONFIG.Get("memory_mb"), 4096L), null, null);
 		return string.Join(" ", command.cmd);
 	}
@@ -2776,7 +2776,7 @@ public partial class BackendApi
 	{
 		return StartTask("导出启动脚本 " + Py.Str(version), delegate(TaskContext ctx)
 		{
-			var inst = _instance_ro(instance);
+			var inst = LaunchCommandPreview.ResolveInstance(instance);
 			string id = Py.S(version);
 			var command = LaunchCommandPreview.Build(inst, id, "", "", null,
 				Py.Or(Config.CONFIG.Get("memory_mb"), 4096L), null, null);

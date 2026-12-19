@@ -8,6 +8,10 @@ namespace TipCL.Core.Launcher;
 /// Never run workflow stages, refresh an account, install anything or start a skin service.</summary>
 internal static class LaunchCommandPreview
 {
+    // Keep the standard name/default lookup without provisioning folders for a preview.
+    internal static Instance ResolveInstance(object name) =>
+        new Instance(Py.Or(name, Instances.EffectiveDefault()));
+
     // AccountManager.Load opens credentials for every account. A preview only needs
     // identity metadata; in particular it must never invoke the system keyring.
     internal static PyDict Identity(string requested, LaunchAccountPlan? policy = null,

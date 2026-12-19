@@ -373,6 +373,7 @@ public sealed class SettingsSearchTests
         });
         string original = Utils.ROOT, language = I18nCore.CurrentLang;
         bool dark = Ui.IsDark;
+        var previousFailureHook = PluginHooks.OnFailure;
         string accent = ThemeService.CurrentColor, background = ThemeService.CurrentBackground;
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
@@ -403,6 +404,7 @@ public sealed class SettingsSearchTests
             {
                 Assert.Equal(1, choices.SelectedIndex);
                 Assert.Contains("Settings · Launch Game · Download Tasks", preview.Text);
+                Assert.DoesNotContain(I18nCore.Tr("（重启后全量生效）"), preview.Text);
             }
             var before = File.ReadAllBytes(Config.CONFIG_FILE);
             draft.Text = "unsubmitted";
@@ -432,6 +434,7 @@ public sealed class SettingsSearchTests
             {
                 Until(() => preview.Text?.Contains("设置 · 启动游戏 · 下载任务") == true);
                 Assert.Equal(0, choices.SelectedIndex);
+                Assert.Contains(I18nCore.Tr("（重启后全量生效）"), preview.Text);
             }
             Assert.Equal(stock, choices.IsEnabled);
             Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
@@ -444,6 +447,7 @@ public sealed class SettingsSearchTests
             Utils.SetRoot(original);
             Config.Reset();
             I18nCore.CurrentLang = language;
+            PluginHooks.OnFailure = previousFailureHook;
             Ui.ApplyTheme(dark);
             ThemeService.Apply(accent, background);
             SynchronizationContext.SetSynchronizationContext(previous);
