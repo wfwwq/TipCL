@@ -153,10 +153,12 @@ public sealed partial class PluginMarket
 			string installedVersion = InstalledVersionOf(id) ?? "";
 			row["installed"] = installedVersion.Length > 0;
 			row["installedVersion"] = installedVersion;
-			row["pinnedVersion"] = InstalledPinOf(id);
-			row["updatable"] = string.IsNullOrEmpty(InstalledPinOf(id)) && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
+			string pinned = InstalledPinOf(id);
+			row["pinnedVersion"] = pinned;
 			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
-			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(AppInfo.APP_VERSION, eng);
+			bool compatible = eng.Length == 0 || SemVer.Satisfies(AppInfo.APP_VERSION, eng);
+			row["compatible"] = compatible;
+			row["updatable"] = compatible && string.IsNullOrEmpty(pinned) && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			row["permissionRows"] = PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}

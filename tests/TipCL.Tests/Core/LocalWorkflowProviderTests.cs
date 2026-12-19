@@ -453,6 +453,33 @@ public sealed class LocalWorkflowProviderTests : IDisposable
     });
 #endif
 
+    [Fact]
+    public void BackupListRejectsMissingExplicitVersionRatherThanShowingSharedBackups()
+    {
+        Config.CONFIG.Set("default_isolation", "none");
+        var inst = Instances.CreateUniqueInstance("Alpha");
+        const string sharedArchive = "World-20261201-000000.zip";
+        const string isolatedArchive = "World-20261202-000000.zip";
+        string shared = Path.Combine(inst.path, "backups", sharedArchive);
+        string isolated = Path.Combine(inst.VersionsDir(), "Isolated", "backups", isolatedArchive);
+        Write(shared, "shared metadata");
+        Write(isolated, "isolated metadata");
+        Write(Path.Combine(inst.VersionsDir(), "Isolated", "tipcl.json"), """{"isolation":"all"}""");
+        Write(Path.Combine(inst.VersionsDir(), "Shared", "tipcl.json"), """{"isolation":"none"}""");
+
+        string ListName(object version = null) =>
+            Py.S(Py.D(Assert.Single(Saves.ListBackups(inst, "World", version))).Get("name"));
+
+        Assert.Equal(sharedArchive, ListName());
+        Assert.Equal(sharedArchive, ListName(""));
+        Assert.Equal(sharedArchive, ListName("Shared"));
+        Assert.Equal(isolatedArchive, ListName("Isolated"));
+        var error = Assert.Throws<SaveError>(() => Saves.ListBackups(inst, "World", "Missing"));
+        Assert.Equal(I18nCore.Tr("存档目录已变更，请刷新后重试。"), error.Message);
+        Assert.Equal("shared metadata", File.ReadAllText(shared));
+        Assert.Equal("isolated metadata", File.ReadAllText(isolated));
+    }
+
     private const string Archive = "rule-safekeeping", BackupKey = "service.saves.backup", RestoreKey = "service.saves.restore";
 
     private static async Task<PyDict> RestoreApi(Instance inst, string backup, bool overwrite, string version = "")

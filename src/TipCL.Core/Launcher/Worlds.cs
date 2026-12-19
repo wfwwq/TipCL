@@ -21,7 +21,7 @@ public static class Worlds
         return SavesRoot(instance, version_id, out _);
     }
 
-    internal static string SavesRoot(Instance instance, object version_id, out string game)
+    internal static void RequireAvailableVersion(Instance instance, object version_id)
     {
         if (Py.Truthy(version_id)
 #if !NETFRAMEWORK
@@ -36,6 +36,11 @@ public static class Worlds
             // A missing isolated version must never fall back to the shared world with the same name.
             if (!Directory.Exists(version)) throw new SaveError(I18nCore.Tr("存档目录已变更，请刷新后重试。"));
         }
+    }
+
+    internal static string SavesRoot(Instance instance, object version_id, out string game)
+    {
+        RequireAvailableVersion(instance, version_id);
         game = Saves._game_dir(instance, version_id);
         SaveSafety.RejectLink(game);
         string root = Path.Combine(game, "saves");

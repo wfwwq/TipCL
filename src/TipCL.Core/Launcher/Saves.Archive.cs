@@ -496,6 +496,7 @@ public static partial class Saves
 	{
 		using var serviceLease = Modules.Hold(Modules.Saves);
 		var index = Modules.SaveCatalog;
+		Worlds.RequireAvailableVersion(instance, version_id);
 		string text = BackupsDir(instance, version_id);
 		if (!LocalFs.IsDir(text))
 		{

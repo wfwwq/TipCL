@@ -144,9 +144,9 @@ public sealed partial class PluginMarket
 			string installedVersion = p?.Manifest?.Version ?? rec?.Version ?? "";
 			row["installed"] = p != null;
 			row["installedVersion"] = installedVersion;
-			row["updatable"] = p != null && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
-			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
-			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(PluginManager.TipclVersion, eng);
+			bool compatible = IsCompatibleOffer(e);
+			row["compatible"] = compatible;
+			row["updatable"] = compatible && p != null && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}
@@ -156,6 +156,12 @@ public sealed partial class PluginMarket
 			errs = _cacheErrors.ToList();
 		}
 		return PyDict.Of("plugins", MarketBrowsePlan.Current(CompositionHost.Current).PresentIndex(rows), "errors", errs, "indexes", IndexUrls().Cast<object>().ToList(), "allowUnverified", AllowUnverified());
+	}
+
+	private static bool IsCompatibleOffer(PyDict entry)
+	{
+		string engine = entry.Get("engines") is PyDict engines ? Py.S(engines.Get("tipcl")) : "";
+		return engine.Length == 0 || SemVer.Satisfies(PluginManager.TipclVersion, engine);
 	}
 
 	/// <summary>检查更新：给有新版本的扩展标上 UpdateAvailable。</summary>
@@ -175,7 +181,7 @@ public sealed partial class PluginMarket
 				continue;
 			}
 			PyDict e = entries.FirstOrDefault((PyDict x) => Py.S(x.Get("id")) == p.Id);
-			string upd = (e != null && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
+			string upd = (e != null && IsCompatibleOffer(e) && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
 			if (upd != (p.UpdateAvailable ?? ""))
 			{
 				p.UpdateAvailable = upd;
