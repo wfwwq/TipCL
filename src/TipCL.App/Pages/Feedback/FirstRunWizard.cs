@@ -54,7 +54,18 @@ public static class FirstRunWizard
 
     public static Task ShowAsync() => ShowAsync(initial: false);
 
-    private static async Task ShowAsync(bool initial)
+    private static Task? _openWizard;
+
+    // Both callers run on the UI thread. Keep one session through any final
+    // confirmation and save, not just while the modeless panel is visible.
+    private static Task ShowAsync(bool initial)
+    {
+        if (_openWizard is not { IsCompleted: false })
+            _openWizard = ShowCoreAsync(initial);
+        return _openWizard;
+    }
+
+    private static async Task ShowCoreAsync(bool initial)
     {
         var registry = CompositionHost.Current;
         var plan = FirstRunPlan.Current(registry);
