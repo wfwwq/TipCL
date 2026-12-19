@@ -192,25 +192,31 @@ public sealed class LauncherConfig
 	{
 		lock (_lock)
 		{
+			// The existing retry belongs to the path chosen by this save.
+			string path = Config.CONFIG_FILE;
+			bool resolved = false;
 			try
 			{
-				Utils.WriteJson(Config.CONFIG_FILE, data);
+				path = Utils.AbsPath(path);
+				resolved = true;
+				Utils.WriteJson(path, data);
 			}
 			catch (Exception ex)
 			{
 				// 配置存盘失败（多实例并发 / 杀软锁文件偶发）不能打断启动或连接流程：
 				// 内存配置照用，2 秒后后台再试一次，仍失败只记日志。
-				Utils.log.Warning("配置写入失败 %s: %s（稍后重试）", Config.CONFIG_FILE, Py.ExcStr(ex));
+				Utils.log.Warning("配置写入失败 %s: %s" + (resolved ? "（稍后重试）" : ""), path, Py.ExcStr(ex));
+				if (!resolved) return;
 				Task.Run(delegate
 				{
 					Thread.Sleep(2000);
 					try
 					{
-						Utils.WriteJson(Config.CONFIG_FILE, data);
+						Utils.WriteJson(path, data);
 					}
 					catch (Exception ex2)
 					{
-						Utils.log.Warning("配置重试写入仍失败 %s: %s", Config.CONFIG_FILE, Py.ExcStr(ex2));
+						Utils.log.Warning("配置重试写入仍失败 %s: %s", path, Py.ExcStr(ex2));
 					}
 				});
 			}

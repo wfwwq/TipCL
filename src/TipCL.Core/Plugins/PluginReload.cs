@@ -21,7 +21,12 @@ public sealed partial class PluginHost
     }
 
     private readonly object _reloadGate = new object();
-    public PyDict Reload(string id)
+    public PyDict Reload(string id) => Reload(id, null, null);
+
+    internal PyDict SaveRunningViewConfig(string id, PluginManifest form, PyDict changes) =>
+        Reload(id, PluginLifecycle.ManifestHash(form), changes);
+
+    private PyDict Reload(string id, string formHash, PyDict changes)
     {
         if (!Monitor.TryEnter(_reloadGate)) throw new ValueError(I18nCore.Tr("扩展正在切换状态，请稍后重试。"));
         try
@@ -35,7 +40,8 @@ public sealed partial class PluginHost
                 PluginLifecycle.ValidateId(id);
                 if (!CanReload(id)) throw new ValueError(I18nCore.Tr("当前扩展无法重载。请确认启用状态或重启启动器。"));
                 manager.GuardRemoval(id);
-                if (Runtime.HasRunningView(id)) return Runtime.ReloadView(id);
+                if (Runtime.HasRunningView(id)) return Runtime.ReloadView(id, formHash, changes);
+                if (changes != null) throw new ValueError("The view is no longer running.");
                 return Runtime.ReloadReviewed(id);
             }
         }
@@ -47,7 +53,7 @@ public sealed partial class PluginRuntime
 {
     internal bool HasRunningView(string id) => Providers.Bound(id) && !IsLoaded(id);
 
-    internal PyDict ReloadView(string id)
+    internal PyDict ReloadView(string id, string formHash, PyDict changes)
     {
         lock (_transition)
         {
@@ -55,7 +61,22 @@ public sealed partial class PluginRuntime
             var m = ReadManifest(id);
             if (!m.IsDeclarative) throw new ValueError("Invalid view.");
             ValidateStart(m);
-            Providers.Bind(m, _store.Get(id));
+            var record = _store.Get(id);
+            if (changes == null) Providers.Bind(m, record);
+            else
+            {
+                if (formHash != PluginLifecycle.ManifestHash(m)) throw new ValueError("The reviewed view changed.");
+                var expected = PluginRecord.FromDict(id, record.ToDict());
+                var proposed = PluginRecord.FromDict(id, expected.ToDict());
+                foreach (var edit in changes)
+                {
+                    if (!(edit.Value is bool) || !(m.Config.Get(edit.Key) is PyDict field) ||
+                        field.Get("type") is not "boolean" || m.IsSecretConfig(edit.Key))
+                        throw new ValueError("The view setting is not a declared boolean.");
+                    proposed.Config[edit.Key] = edit.Value;
+                }
+                Providers.Bind(m, proposed, () => _store.CommitViewConfig(expected, proposed.Config));
+            }
             return PyDict.Of("ok", true, "state", "running");
         }
     }

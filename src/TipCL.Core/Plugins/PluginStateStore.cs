@@ -255,6 +255,24 @@ public sealed class PluginStateStore
 		}
 	}
 
+    internal void CommitViewConfig(PluginRecord expected, PyDict next)
+    {
+        lock (_lock)
+        {
+            if (!_plugins.TryGetValue(expected.Id, out var current) || !current.Enabled || current.RequiresConsent ||
+                !current.Managed || current.Version != expected.Version || current.Source != expected.Source ||
+                current.ManifestHash != expected.ManifestHash || current.ContentHash != expected.ContentHash ||
+                !current.GrantedPermissions.SequenceEqual(expected.GrantedPermissions) || !current.Config.SequenceEqual(expected.Config))
+                throw new InvalidOperationException("The reviewed view changed before its settings could be saved.");
+
+            // Preserve the live store as well as the original file if the atomic write fails.
+            var previous = current.Config;
+            current.Config = next;
+            try { SaveLocked(); }
+            catch { current.Config = previous; throw; }
+        }
+    }
+
 	public void Replace(string id, PyDict record)
     {
         lock (_lock)

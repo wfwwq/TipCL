@@ -98,13 +98,16 @@ internal sealed class PluginProviderBindings
         Host.ValidateAdapters(ProviderManifest.ProviderId(m.Id), set => Configure(set, m, r));
     }
 
-    internal void Bind(PluginManifest m, PluginRecord r)
+    internal void Bind(PluginManifest m, PluginRecord r, Action? persistView = null)
     {
         lock (_gate)
         {
             if (!r.Enabled) throw new ValueError("The provider is disabled.");
             Preflight(m, r);
-            var lease = Host.ReplaceAdapters(ProviderManifest.ProviderId(m.Id), set => Configure(set, m, r));
+            var id = ProviderManifest.ProviderId(m.Id);
+            var lease = persistView == null
+                ? Host.ReplaceAdapters(id, set => Configure(set, m, r))
+                : Host.ReplaceConfiguredView(id, set => Configure(set, m, r), persistView);
             _leases.TryGetValue(m.Id, out var previous);
             _leases[m.Id] = lease;
             previous?.Dispose();

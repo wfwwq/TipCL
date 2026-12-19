@@ -206,17 +206,23 @@ public sealed partial class PluginsPage
         }
         try
         {
-            PluginRuntime.Host.StateStore.Update(p.Id, r =>
+            if (m.IsDeclarative && PluginRuntime.IsRunning(p.Id))
             {
-                foreach (var (key, value) in changes)
+                var edits = new PyDict();
+                foreach (var (key, value) in changes) edits[key] = value ?? throw new InvalidOperationException("A view option must have a value.");
+                PluginRuntime.Host.SaveRunningViewConfig(p.Id, m, edits);
+            }
+            else
+                PluginRuntime.Host.StateStore.Update(p.Id, r =>
                 {
-                    // 走 Core 的类型校验(enum / min-max / 类型转换),校验不过就整批不做
-                    object coerced = value == null ? value! : m.CoerceConfig(key, value);
-                    if (value == null) r.Config.Remove(key);
-                    else r.Config[key] = coerced;
-                }
-            });
-            if (m.IsDeclarative && PluginRuntime.IsRunning(p.Id)) PluginRuntime.Host.Reload(p.Id);
+                    foreach (var (key, value) in changes)
+                    {
+                        // 走 Core 的类型校验(enum / min-max / 类型转换),校验不过就整批不做
+                        object coerced = value == null ? value! : m.CoerceConfig(key, value);
+                        if (value == null) r.Config.Remove(key);
+                        else r.Config[key] = coerced;
+                    }
+                });
         }
         catch (Exception ex)
         {

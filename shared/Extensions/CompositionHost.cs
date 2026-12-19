@@ -359,12 +359,19 @@ public sealed class CompositionHost
         lock (_gate) PlanAdapters(provider, additions);
     }
 
-    internal IDisposable ReplaceAdapters(string provider, Action<AdapterSet> configure)
+    internal IDisposable ReplaceAdapters(string provider, Action<AdapterSet> configure) =>
+        ReplaceAdapters(provider, configure, null);
+
+    // A reviewed view edit commits its owned state only after all lease and staging checks.
+    internal IDisposable ReplaceConfiguredView(string provider, Action<AdapterSet> configure, Action persist) =>
+        ReplaceAdapters(provider, configure, persist ?? throw new ArgumentNullException(nameof(persist)));
+
+    private IDisposable ReplaceAdapters(string provider, Action<AdapterSet> configure, Action? persist)
     {
         var additions = AdapterSet.Read(provider, configure);
         lock (_gate)
         {
-            Commit(PlanAdapters(provider, additions), _profile);
+            Commit(PlanAdapters(provider, additions), _profile, persistView: persist);
             // Compare registration identity rather than strings: a late Dispose
             // from an old Node generation must not remove the new generation.
             return new Token(_gate, () =>
@@ -477,7 +484,8 @@ public sealed class CompositionHost
     }
 
     private void Commit(List<CompositionOffer> items, CompositionProfile profile, bool strict = false,
-        bool save = false, bool reload = false, string? source = null, bool revoke = false, string? target = null)
+        bool save = false, bool reload = false, string? source = null, bool revoke = false, string? target = null,
+        Action? persistView = null)
     {
         if (_changing) throw new InvalidOperationException("Composition transaction in progress.");
         var next = CompositionGraph.Plan(items, profile, strict);
@@ -514,6 +522,7 @@ public sealed class CompositionHost
                     string json = profile.Export();
                     source = _path == null ? json : CompositionProfile.Save(_path, _source, json);
                 }
+                persistView?.Invoke();
             }
             catch
             {
