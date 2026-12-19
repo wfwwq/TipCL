@@ -394,9 +394,15 @@ public sealed partial class PluginsPage
         return card;
     }
 
+    internal static CheckBox UninstallDataOption() => new()
+    {
+        Content = U.Txt(I18nCore.Tr("同时删除此扩展的数据、日志、保存的凭据和回退历史")).Wrap(),
+        IsChecked = false,
+    };
+
     private async Task UninstallAsync(PluginInfo p)
     {
-        var delData = new CheckBox { Content = U.Txt(I18nCore.Tr("同时删除数据（扩展数据目录）")), IsChecked = false };
+        var delData = UninstallDataOption();
         var body = U.V(10,
             U.Muted(p.Source == "dev" ? I18nCore.Tr("取消链接后开发文件夹本身不会被删除。") : I18nCore.Tr("会删除扩展文件；之后可以从市场重新安装。")).Wrap(),
             delData);

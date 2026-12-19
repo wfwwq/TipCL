@@ -215,6 +215,7 @@ internal sealed class JavaView : SettingsSubView
     private readonly ComboBox _vendor = UiClass.Combo(null, null, 170);
     private readonly TextBlock _instJava = UiClass.Small("");
     private readonly TextBlock _runtimeHint = UiClass.Small("");
+    private IDisposable? _runtimeHintWatch;
     private readonly TextBox _manual = UiClass.Input("手动填 java 路径(可空)");
 
     private List<string> _instances = new();
@@ -290,6 +291,21 @@ internal sealed class JavaView : SettingsSubView
             ("defaults", I18nCore.Tr("实例默认"), defaultsCard),
             ("list", I18nCore.Tr("已检测的 Java"), listBlock));
             TipCL.Presentation.SimpleLayoutHost.Bind(host, "settings.java", installCard);
+
+        AttachedToVisualTree += (_, _) =>
+        {
+            _runtimeHintWatch ??= Java.WatchAutomaticSelectionHint(action =>
+            {
+                var ui = Avalonia.Threading.Dispatcher.UIThread;
+                if (ui.CheckAccess()) action();
+                else ui.Post(action);
+            }, text => _runtimeHint.Text = text);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _runtimeHintWatch?.Dispose();
+            _runtimeHintWatch = null;
+        };
     }
 
     protected override async Task LoadCoreAsync()

@@ -53,6 +53,7 @@ internal sealed class DesktopPages : IDisposable
     private readonly Func<NativePageFactory, PageBase> _native;
     private readonly Action<string> _refresh, _openOriginal, _navigate;
     private readonly Dictionary<string, (IPageProvider Provider, PageBase Page)> _replacements = new();
+    private string? _originalVisit;
     private bool _disposed;
 
     internal DesktopPages(Window window, Func<string> current, Func<NativePageFactory, PageBase> native,
@@ -72,6 +73,7 @@ internal sealed class DesktopPages : IDisposable
 
     internal PageBase? Resolve(string id, bool original = false)
     {
+        if (_current() != _originalVisit) _originalVisit = null;
         var fallback = DesktopPageBundle.Find(id);
         if (fallback == null || _disposed) return null;
         if (original) return _native(fallback);
@@ -93,7 +95,12 @@ internal sealed class DesktopPages : IDisposable
                     ReferenceEquals(_host.Resolve<IPageProvider>(key), selected);
                 page = new PresentationPage(id, data, _host.Provider(key) ?? "",
                     route => { if (Active()) _navigate(route); },
-                    () => { if (Active()) _openOriginal(id); },
+                    () =>
+                    {
+                        if (!Active()) return;
+                        _openOriginal(id);
+                        _originalVisit = id;
+                    },
                     () => { if (Active()) _host.Select(key, null); });
             }
         }
@@ -142,7 +149,8 @@ internal sealed class DesktopPages : IDisposable
             if (_replacements.TryGetValue(id, out var prior)
                 && !ReferenceEquals(_host.Resolve<IPageProvider>(capability), prior.Provider))
                 _replacements.Remove(id);
-            if (_current() == id) _refresh(id);
+            // Keep the explicit original view until the user leaves this route.
+            if (_current() == id && _originalVisit != id) _refresh(id);
         }
 #if NETFRAMEWORK
         _window.Dispatcher.BeginInvoke(new Action(Apply));

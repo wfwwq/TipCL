@@ -22,6 +22,26 @@ namespace TipCL.Tests.App;
 [Collection(GlobalStateCollection.Name)]
 public class ExtensionPageTests
 {
+    [Theory]
+    [InlineData("zh_CN", "同时删除此扩展的数据、日志、保存的凭据和回退历史")]
+    [InlineData("en", "Also delete this extension's data, logs, saved credentials, and rollback history")]
+    public void UninstallOptInNamesTheExistingDataScopeAndStartsUnchecked(string language, string expected) => TestApp.Run(() =>
+    {
+        string previous = I18nCore.CurrentLang;
+        try
+        {
+            I18nCore.CurrentLang = language;
+            var option = PluginsPage.UninstallDataOption();
+            Assert.False(option.IsChecked);
+            var description = Assert.IsType<TextBlock>(option.Content);
+            Assert.Equal(expected, description.Text);
+        }
+        finally
+        {
+            I18nCore.CurrentLang = previous;
+        }
+    });
+
     [Fact]
     public void LegacyLauncherBridgeCanOnlyReadActiveCapabilities()
     {

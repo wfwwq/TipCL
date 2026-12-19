@@ -35,6 +35,7 @@ public sealed class JavaPage : PageBase
 	private readonly TextBlock _instJava = Ui.Small("");
 
 	private readonly TextBlock _runtimeHint = Ui.Small("");
+	private IDisposable? _runtimeHintWatch;
 
 	private readonly TextBox _manual = Ui.Input(I18n.L("手动填 java.exe 路径（可空）"));
 
@@ -129,6 +130,20 @@ public sealed class JavaPage : PageBase
 		}, null, PageDefaultLayouts.Java());
 		base.Content = host.Root;
 		TipCL.Presentation.SimpleLayoutHost.Bind(host, "settings.java", border2);
+
+		Loaded += (_, _) =>
+		{
+			_runtimeHintWatch ??= TipCL.Core.Launcher.Java.WatchAutomaticSelectionHint(action =>
+			{
+				if (Dispatcher.CheckAccess()) action();
+				else Dispatcher.BeginInvoke(action);
+			}, text => _runtimeHint.Text = text);
+		};
+		Unloaded += (_, _) =>
+		{
+			_runtimeHintWatch?.Dispose();
+			_runtimeHintWatch = null;
+		};
 	}
 
 	protected override async Task LoadAsync()

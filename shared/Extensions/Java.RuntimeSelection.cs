@@ -1,20 +1,62 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using TipCL.Core.Plugins;
 
 namespace TipCL.Core.Launcher;
 
 public static partial class Java
 {
-    internal static string AutomaticSelectionHint()
+    internal static string AutomaticSelectionHint() => AutomaticSelectionHint(CompositionHost.Current);
+
+    private static string AutomaticSelectionHint(CompositionHost host)
     {
-        var host = CompositionHost.Current;
         var plan = JavaRuntimePlan.Current(host);
         if (!plan.Available) return I18nCore.Tr("Java 自动选择扩展不可用，请手动指定兼容的 Java。");
         return plan.Provision && LaunchWorkflow.Current(host).DownloadJava
             ? I18nCore.Tr("自动选择：优先使用本机 Java，缺少合适的版本时可自动下载。")
             : I18nCore.Tr("自动选择：只使用本机 Java，启动游戏时不会自动下载。");
+    }
+
+    // Bind only the label. No inventory, probing or installation belongs in a policy event.
+    internal static IDisposable WatchAutomaticSelectionHint(Action<Action> dispatch, Action<string> show) =>
+        new AutomaticHintBinding(CompositionHost.Current, dispatch, show);
+
+    private sealed class AutomaticHintBinding : IDisposable
+    {
+        private readonly CompositionHost _host;
+        private readonly Action<Action> _dispatch;
+        private readonly Action<string> _show;
+        private int _disposed;
+
+        internal AutomaticHintBinding(CompositionHost host, Action<Action> dispatch, Action<string> show)
+        {
+            _host = host;
+            _dispatch = dispatch;
+            _show = show;
+            _host.Changed += Changed;
+            try { Render(); }
+            catch { Dispose(); throw; }
+        }
+
+        private void Changed(string capability)
+        {
+            if ((capability is JavaRuntimePlan.Capability or LaunchWorkflow.Capability) && Volatile.Read(ref _disposed) == 0)
+                _dispatch(Render);
+        }
+
+        private void Render()
+        {
+            if (Volatile.Read(ref _disposed) == 0)
+                _show(AutomaticSelectionHint(_host));
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                _host.Changed -= Changed;
+        }
     }
 
     private static long KnownMajor(PyDict row)
