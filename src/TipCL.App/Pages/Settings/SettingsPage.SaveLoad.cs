@@ -444,6 +444,14 @@ public sealed partial class SettingsPage
         return data;
     }
 
+    // The titlebar updates the mounted checkbox before its external write completes.
+    // A confirmed shell save is not a settings-page draft.
+    internal void ConfirmShellDarkPreference(bool dark)
+    {
+        if (_loaded && _dark.IsChecked == dark)
+            _savedValues["ui_dark"] = JsonSerializer.Serialize(dark);
+    }
+
     private bool MatchesSaved(string key, object? value) =>
         _savedValues.TryGetValue(key, out string? saved) && saved == JsonSerializer.Serialize(value);
 

@@ -554,14 +554,19 @@ public partial class MainWindow : Window
         _ = PushDarkAsync(_isDark);
     }
 
-    private static async Task PushDarkAsync(bool dark)
+    private async Task PushDarkAsync(bool dark)
     {
         try
         {
-            await TipCL.App.Common.InProcessApi.Instance.CallAsync<object>("save_settings", new
+            var receipt = await TipCL.App.Common.InProcessApi.Instance.CallAsync<TipCL.Core.PyDict>("save_settings", new
             {
                 data = new Dictionary<string, object> { ["ui_dark"] = dark },
+                report_persistence = true,
             });
+            if (receipt?.Get("persisted") is not true)
+                throw new System.IO.IOException(I18nCore.Tr("保存失败"));
+            if (_isDark == dark && _pages.TryGetValue("settings", out var page) && page is Pages.Settings.SettingsPage settings)
+                settings.ConfirmShellDarkPreference(dark);
         }
         catch (Exception ex)
         {
