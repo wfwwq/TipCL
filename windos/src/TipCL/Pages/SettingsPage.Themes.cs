@@ -39,25 +39,22 @@ public sealed partial class SettingsPage
 			select I18n.L("{0}（{1} {2}）", t.Name, t.UiDark ? I18n.L("深色") : I18n.L("浅色"), t.ThemeColor))));
 	}
 
+	private bool ThemeSettingsAreSaving()
+	{
+		if (!_saving && _saveTimer?.IsEnabled != true) return false;
+		PageBase.Toast(I18n.L("保存中…"), "", ToastKind.Info);
+		return true;
+	}
+
 	private async Task SaveThemeAsync()
 	{
 		var shown = ListedAppearance;
+		if (ThemeSettingsAreSaving()) return;
 		string name = await Dlg.Prompt(I18n.L("保存主题包"), I18n.L("主题包名称"), I18n.L("我的主题"));
-		if (!string.IsNullOrWhiteSpace(name))
+		if (!string.IsNullOrWhiteSpace(name) && !ThemeSettingsAreSaving())
 		{
 			using var lease = BeginThemeAction(shown);
-			await PageBase.Api.CallAsync<object>("save_settings", new
-			{
-				data = new Dictionary<string, object>
-				{
-					["theme_color"] = _color,
-					["ui_dark"] = App.IsDark,
-					["ui_bg_preset"] = KeyOf(_bg)
-				}
-			});
-			Extras.ThemeColor = _color;
-			Extras.Background = KeyOf(_bg);
-			SaveExtras();
+			// Snapshot the current settings without committing stale controls or unrelated drafts.
 			await PageBase.Api.CallAsync<object>("save_theme", new
 			{
 				name = name.Trim()

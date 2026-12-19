@@ -679,18 +679,25 @@ private void SyncAiRows()
             Toast(I18nCore.Tr("AI 连接成功"), text, ToastKind.Success);
     }
 
+    private bool ThemeSettingsAreSaving()
+    {
+        if (!_saving && _saveTimer?.IsEnabled != true) return false;
+        Toast(I18nCore.Tr("保存中…"), "", ToastKind.Info);
+        return true;
+    }
+
     private Func<Task> ThemeOpAsync(string op) => async () =>
     {
         var shown = ListedAppearance;
         string? name = _themePack.SelectedItem as string;
         if (op == "save_theme")
         {
+            if (ThemeSettingsAreSaving()) return;
             name = await Dlg.Prompt(I18nCore.Tr("保存为主题包"), I18nCore.Tr("主题包名称"), $"我的主题 {_themePack.Items.Count + 1}");
-            if (string.IsNullOrWhiteSpace(name)) return;
+            if (string.IsNullOrWhiteSpace(name) || ThemeSettingsAreSaving()) return;
             name = name.Trim();
             using var lease = BeginThemeAction(shown);
-            var data = shown.Project(ReadSettingsValues());
-            await Api.CallAsync<object?>("save_settings", new { data });
+            // Snapshot the current settings without committing stale controls or unrelated drafts.
             await Api.CallAsync<object?>("save_theme", new { name });
             Toast(I18nCore.Tr("已保存"), name, ToastKind.Success);
         }
@@ -725,11 +732,7 @@ private void SyncAiRows()
         }
         else if (op == "load_theme")
         {
-            if (_saving || _saveTimer?.IsEnabled == true)
-            {
-                Toast(I18nCore.Tr("保存中…"), "", ToastKind.Info);
-                return;
-            }
+            if (ThemeSettingsAreSaving()) return;
             using var lease = BeginThemeAction(shown);
             await Api.CallAsync<object?>("load_theme", new { name });
             await LoadAsync();

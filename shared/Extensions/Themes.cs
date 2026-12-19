@@ -128,8 +128,16 @@ public static class Themes
 		lock (config._lock)
 		{
 			RecordBackgroundChange(config, changes);
-			config.Update(changes);
-			config.Save();
+			// Applying a saved theme must not publish changes when its write fails.
+			var next = config.data.Copy();
+			next.Update(changes);
+#if NETFRAMEWORK
+			Utils.WriteJson(Config.CONFIG_FILE, next);
+#else
+			Utils.WriteJson(Config.CONFIG_FILE, next, allowDirectWrite: false);
+#endif
+			config.data = next;
+			config.revision++;
 		}
 		return package;
 	}
