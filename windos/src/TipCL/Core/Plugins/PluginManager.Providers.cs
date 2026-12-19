@@ -24,18 +24,62 @@ public sealed partial class PluginManager
 
     private PluginManifest ReviewedView(PluginInstance p, PluginRecord record)
     {
-        if (record?.Source != "wpf-view" || record.ManagedElsewhere || record.Id != p.Id ||
-            p.Dir != Dirs.PluginDir(p.Id) || p.Manifest?.IsDeclarative != true)
+        if (p.Dir != Dirs.PluginDir(p.Id) || p.Manifest?.IsDeclarative != true)
             throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
-        ProviderManifest.CheckPackage(p.Dir);
-        byte[] payload = File.ReadAllBytes(Path.Combine(p.Dir, PluginManifest.FileName));
+        var reviewed = ReadReviewedView(Dirs, record, p.Id, TipclVersion);
+        if (PyJson.Dumps(reviewed.Raw) != PyJson.Dumps(p.Manifest.Raw))
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        return reviewed;
+    }
+
+    private static PluginManifest ReadReviewedView(PluginDirs dirs, PluginRecord record, string id, string tipclVersion)
+    {
+        if (record?.Source != "wpf-view" || record.ManagedElsewhere || record.Id != id)
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        string folder = dirs.PluginDir(id);
+        ProviderManifest.CheckPackage(folder);
+        byte[] payload = File.ReadAllBytes(Path.Combine(folder, PluginManifest.FileName));
         if (ViewDigest(payload) != record.ViewReceipt)
             throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
         var reviewed = PluginManifest.Parse(new UTF8Encoding(false, true).GetString(payload));
-        if (!reviewed.IsDeclarative || reviewed.Id != record.Id || reviewed.Version != record.Version ||
-            PyJson.Dumps(reviewed.Raw) != PyJson.Dumps(p.Manifest.Raw) || !reviewed.EngineOk(TipclVersion, out _))
+        if (!reviewed.IsDeclarative || reviewed.Id != id || reviewed.Version != record.Version || !reviewed.EngineOk(tipclVersion, out _))
             throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
         return reviewed;
+    }
+
+    // The composition command has no PluginManager instance: do not discover folders,
+    // touch secrets, rescue state files, or start runtime adapters here.
+    internal static void RestoreCatalogChoices(PluginProviderBindings providers, string[] args)
+    {
+        if (args.Length < 2) return;
+        string command = args[1];
+        bool select = args.Length == 4 && command == "select";
+        if (!select && !(args.Length == 2 && command is "list" or "doctor" or "inventory") &&
+            !(args.Length == 3 && command == "revoke")) return;
+        var dirs = new PluginDirs();
+        foreach (string capability in new[] { BusinessServices.Catalog, VersionBrowsePlan.Capability, LoaderChoicePlan.Capability })
+        {
+            string? id = providers.Host.PendingPackage(capability);
+            if (select && args[2] == capability)
+            {
+                string owner = CompositionProfile.Reference(args[3], out _);
+                const string prefix = "community.";
+                if (owner.StartsWith(prefix, StringComparison.Ordinal)) id = owner.Substring(prefix.Length);
+            }
+            if (id == null || !PluginManifest.IsValidId(id)) continue;
+            try
+            {
+                var record = PluginStateStore.Inspect(dirs.StateFile, id);
+                if (record?.Enabled != true || record.GrantedPermissions.Count != 1 ||
+                    !record.GrantedPermissions.Contains(capability)) continue;
+                var manifest = ReadReviewedView(dirs, record, id, AppInfo.APP_VERSION);
+                if (manifest.Permissions.Contains(capability)) providers.Bind(manifest, record);
+            }
+            catch (Exception ex) when (ex is PyException or IOException or UnauthorizedAccessException or InvalidOperationException or DecoderFallbackException)
+            {
+                // An unreadable, stale or foreign receipt leaves this choice pending.
+            }
+        }
     }
 
     // A desktop shortcut can launch before the asynchronous discovery pass starts.

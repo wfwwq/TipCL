@@ -23,18 +23,18 @@ internal static class BundleCommand
                 ? new CompositionHost(null, safeMode: true) : CompositionHost.Current;
             using var services = new DefaultServiceBundle(host);
             using var pages = new DesktopPageBundle(host);
-#if NETFRAMEWORK
-            return Execute(host, args, output, errors);
-#else
             if (host.SafeMode) return Execute(host, args, output, errors);
             var reviewed = new PluginProviderBindings();
             try
             {
+#if NETFRAMEWORK
+                PluginManager.RestoreCatalogChoices(reviewed, args);
+#else
                 TipCL.App.Session.CommandLine.RestoreCatalogChoices(reviewed, args);
+#endif
                 return Execute(host, args, output, errors);
             }
             finally { reviewed.Clear(); }
-#endif
         }
         catch (Exception)
         {
