@@ -1,6 +1,6 @@
 // 回归:「导入为文件夹」按钮不再是「建个空实例 + toast 以后再做」,而是真走后台任务调后端
 // import_existing_folder,并在任务收尾后刷新左栏实例列表。
-// 只有文件选择/命名对话框被绕过(用例直接调按钮背后的 StartFolderImportAsync);
+// 只有文件选择/命名对话框被绕过(用例直接调按钮背后的 StartFolderImport);
 // 源目录、实例目录、版本 JSON 都是真实文件,后端真跑一遍迁移,不 mock 文件系统。
 using System;
 using System.Collections;
@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using TipCL.App.Common;
 using TipCL.App.Pages.Library;
@@ -66,7 +67,7 @@ public class LibraryImportWiringTests : IDisposable
         page.ShellAttach(null); // 真实生命周期:OnCreate 先拉一次列表
 
         // 按钮在对话框之后调的就是这一步(AddFolderAsync 最后一行)
-        string taskId = await page.StartFolderImportAsync(_src, _inst);
+        string taskId = page.StartFolderImport(_src, _inst);
         Assert.False(string.IsNullOrEmpty(taskId), "导入没有起后台任务");
 
         TaskRow? row = null;
@@ -85,6 +86,51 @@ public class LibraryImportWiringTests : IDisposable
         for (int i = 0; i < 100 && !FolderNames(page).Contains(_inst); i++)
             await Task.Delay(25);
         Assert.Contains(_inst, FolderNames(page));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancelFolderImportOnlyBeforePublication(bool late) => TestApp.RunAsync(async () =>
+    {
+        var page = new LibraryPage();
+        var root = Instances.RootDir();
+        string id;
+        bool accepted = false;
+        string target = Path.Combine(root, _inst);
+        if (late)
+        {
+            // The complete child can be published while the real default-instance
+            // write is blocked. This is still the running UI task, not a timer race.
+            lock (Config.CONFIG._lock)
+            {
+                id = page.StartFolderImport(_src, _inst);
+                Assert.True(SpinWait.SpinUntil(() => Directory.Exists(target), TimeSpan.FromSeconds(10)));
+                Assert.False(TaskStore.Get(id)!.Finished);
+                accepted = _api.CancelTask(id);
+            }
+        }
+        else
+        {
+            // BridgeEvent task_added fires synchronously after cancellation is
+            // registered and before the detached worker starts.
+            void CancelWhenRegistered(ApiEvent ev)
+            {
+                if (ev.Event == "task_added" && ev.Title.EndsWith(_inst, StringComparison.Ordinal))
+                    accepted = _api.CancelTask(ev.TaskId);
+            }
+            _api.BridgeEvent += CancelWhenRegistered;
+            try { id = page.StartFolderImport(_src, _inst); }
+            finally { _api.BridgeEvent -= CancelWhenRegistered; }
+        }
+        Assert.Equal(!late, accepted);
+        for (int i = 0; i < 400 && TaskStore.Get(id) is not { Finished: true }; i++) await Task.Delay(25);
+        var row = TaskStore.Get(id)!;
+        Assert.True(row.Finished);
+        Assert.Equal(late, row.Success);
+        Assert.Equal(late, Directory.Exists(target));
+        Assert.Equal(late ? _inst : _oldDefault, Config.CONFIG.Get("default_instance"));
+        if (!late) Assert.Equal(I18nCore.Tr("已取消"), row.Status);
     });
 
     /// <summary>读页面左栏数据源(私有 List&lt;InstRow&gt;):断言「界面真的刷新了」,不只看后端目录。</summary>

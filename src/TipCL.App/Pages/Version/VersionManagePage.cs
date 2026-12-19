@@ -785,7 +785,7 @@ public sealed class VersionManagePage : PageBase
         string fileName = Path.GetFileName(path.TrimEnd('\\', '/'));
         string? name = await Dlg.Prompt(I18nCore.Tr("导入为文件夹"), I18nCore.Tr("显示名称"), fileName);
         if (string.IsNullOrWhiteSpace(name)) return;
-        await Api.CallAsync<PyDict>("import_existing_folder", new { path, name });
+        InProcessApi.Instance.StartFolderImport(path, name);
         ToastHost.Show(I18nCore.Tr("已开始导入"), I18nCore.Tr("导入进度看「下载任务」"), ToastKind.Success);
         await LoadAsync();
         if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");

@@ -812,7 +812,7 @@ public sealed class LibraryPage : PageBase
         string fileName = Path.GetFileName(path.TrimEnd('\\', '/'));
         string? name = await Dlg.Prompt(I18nCore.Tr("导入为文件夹"), I18nCore.Tr("显示名称"), fileName);
         if (string.IsNullOrWhiteSpace(name)) return;
-        await StartFolderImportAsync(path, name);
+        StartFolderImport(path, name);
     }
 
     /// <summary>
@@ -821,16 +821,9 @@ public sealed class LibraryPage : PageBase
     /// versions + libraries + assets 的，直接在 UI 线程 await 会把窗口卡住；
     /// 包进 StartTaskAsync 后进度落在「下载任务」，失败也由任务行留痕（同时 WatchTask 给 toast）。
     /// </summary>
-    internal async Task<string> StartFolderImportAsync(string path, string name)
+    internal string StartFolderImport(string path, string name)
     {
-        TaskRow row = await Api.StartTaskAsync(I18nCore.Tr("导入为文件夹") + " " + name, async (prog, ct) =>
-        {
-            prog.Report(I18nCore.Tr("正在导入版本与依赖库…"));
-            PyDict? res = await Api.CallAsync<PyDict>("import_existing_folder", new { path, name }, ct);
-            string message = res is null ? "" : Py.S(res.Get("message"));
-            if (message.Length > 0) prog.Log(message);
-            prog.FinishMessage = message; // 任务卡收尾行显示「已导入 N 个版本」
-        });
+        TaskRow row = InProcessApi.Instance.StartFolderImport(path, name);
         // 收尾（成功/失败）时刷新左栏实例列表，见 WatchTask
         WatchTask(row.Id, I18nCore.Tr("导入完成"));
         Toast(I18nCore.Tr("已开始导入"), I18nCore.Tr("进度看「下载任务」"), ToastKind.Success);

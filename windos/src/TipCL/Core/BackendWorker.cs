@@ -14,6 +14,7 @@ public sealed class BackendWorker
 	private readonly Func<TaskContext, object> _target;
 
 	private readonly Action<string, PyDict> _emit;
+	private readonly ExistingFolderImport.PublicationGate _folderImport;
 
 	private volatile bool _cancelled;
 
@@ -32,7 +33,14 @@ public sealed class BackendWorker
 	public bool IsAlive => _thread.IsAlive;
 
 	public BackendWorker(string task_id, Func<TaskContext, object> target, Action<string, PyDict> emit)
+		: this(task_id, target, emit, null)
 	{
+	}
+
+	internal BackendWorker(string task_id, Func<TaskContext, object> target, Action<string, PyDict> emit,
+		ExistingFolderImport.PublicationGate folderImport)
+	{
+		_folderImport = folderImport;
 		this.task_id = task_id;
 		_target = target;
 		_emit = emit ?? ((Action<string, PyDict>)delegate
@@ -56,7 +64,16 @@ public sealed class BackendWorker
 		return _thread.Join(TimeSpan.FromSeconds(Math.Max(0.0, seconds)));
 	}
 
-	public void cancel()
+	public void cancel() => TryCancel();
+
+	internal bool TryCancel()
+	{
+		if (_folderImport != null) return _folderImport.TryCancel(SignalCancellation);
+		SignalCancellation();
+		return true;
+	}
+
+	private void SignalCancellation()
 	{
 		_cancelled = true;
 		try

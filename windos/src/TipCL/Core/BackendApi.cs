@@ -1800,10 +1800,12 @@ public partial class BackendApi
 		}
 	}
 
-	public string StartTask(object title, Func<TaskContext, object> fn)
+	public string StartTask(object title, Func<TaskContext, object> fn) => StartTask(title, fn, null);
+
+	private string StartTask(object title, Func<TaskContext, object> fn, ExistingFolderImport.PublicationGate folderImport)
 	{
 		string text = $"task-{Interlocked.Increment(ref _counter)}";
-		BackendWorker backendWorker = new BackendWorker(text, fn, Emit);
+		BackendWorker backendWorker = new BackendWorker(text, fn, Emit, folderImport);
 		int count;
 		lock (_lock)
 		{
@@ -1850,7 +1852,8 @@ public partial class BackendApi
 				_workers.TryGetValue(text, out value);
 			}
 		}
-		value?.cancel();
+		if (value?.TryCancel() == false)
+			throw new ValueError(I18nCore.Tr("实例发布已开始，无法取消。"));
 		bool flag;
 		if (task_id != null)
 		{
@@ -3675,19 +3678,21 @@ public partial class BackendApi
 			throw new ValueError(I18nCore.Tr("这个文件夹的 versions 里没有可用的版本（需要 versions/<版本名>/<版本名>.json）"));
 		}
 		string text2 = Instances.UniqueInstanceName(Py.Truthy(name) ? Py.SS(name) : new PPath(src).Name);
+		var publication = new ExistingFolderImport.PublicationGate();
 		return StartTask(I18nCore.Tr("导入文件夹 ") + text2, delegate(TaskContext ctx)
 		{
 			ctx.Log(I18nCore.Tr("正在从 ") + src + I18nCore.Tr(" 导入到实例 ") + text2);
 			ctx.Progress(1L, 3L, I18nCore.Tr("扫描版本"));
-			List<object> list = Py.ListOr(Py.Or(OfficialMigrate.Migrate(src, text2, wantVersions: true, wantAssets: true, wantAccounts: false)["versions"], new List<object>()));
+			int imported = ExistingFolderImport.Install(src, text2, ctx.Token,
+				() => ctx.Progress(2L, 3L, I18nCore.Tr("正在发布实例")), publication);
 			ctx.Progress(3L, 3L, I18nCore.Tr("完成"));
-			string msg = Py.Fmt(I18nCore.Tr("已导入 {0} 个版本"), (long)list.Count);
+			string msg = Py.Fmt(I18nCore.Tr("已导入 {0} 个版本"), (long)imported);
 			ctx.Log(msg);
 			CONFIG.Set("default_instance", text2);
 			CONFIG.Save();
 			Emit("ui_changed", new PyDict());
 			return msg;
-		});
+		}, publication);
 	}
 
 	public object migrate_official_launcher([Def("default")] object instance = null)

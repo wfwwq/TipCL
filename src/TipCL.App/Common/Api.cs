@@ -127,7 +127,7 @@ public sealed class InProcessApi : IApi
         else Avalonia.Threading.Dispatcher.UIThread.Post(Dispatch);
     }
 
-    private readonly Dictionary<string, CancellationTokenSource> _tasks = new();
+    private readonly Dictionary<string, (CancellationTokenSource Token, ExistingFolderImport.PublicationGate? Import)> _tasks = new();
 
     // ───────────────────────────── 调用入口 ─────────────────────────────
 
@@ -161,16 +161,31 @@ public sealed class InProcessApi : IApi
     public Task<TaskRow> StartTaskAsync(string title, Func<TaskProgress, CancellationToken, Task> work, CancellationToken ct = default)
         => Task.FromResult(StartDetached(title, work, ct));
 
+    internal TaskRow StartFolderImport(string path, string name)
+    {
+        var publication = new ExistingFolderImport.PublicationGate();
+        return StartDetached(I18nCore.Tr("导入为文件夹") + " " + name, (progress, ct) =>
+        {
+            progress.Report(I18nCore.Tr("正在导入版本与依赖库…"));
+            var result = ImportExistingFolder(PyDict.Of("path", path, "name", name), ct, publication);
+            string message = Py.S(result.Get("message"));
+            progress.Log(message);
+            progress.FinishMessage = message;
+            return Task.CompletedTask;
+        }, publication: publication);
+    }
+
     /// <summary>
     /// 起任务并**同步**拿到任务行(不回 Task)。登录这类「先拿到 task_id 再靠事件推进」的
     /// 流程需要它:CallCore 是同步方法,只能这样把 id 立刻返回给页面。
     /// </summary>
-    private TaskRow StartDetached(string title, Func<TaskProgress, CancellationToken, Task> work, CancellationToken ct = default)
+    private TaskRow StartDetached(string title, Func<TaskProgress, CancellationToken, Task> work,
+        CancellationToken ct = default, ExistingFolderImport.PublicationGate? publication = null)
     {
         string id = "task-" + Guid.NewGuid().ToString("N").Substring(0, 12);
         var row = TaskStore.Add(id, title);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        lock (_tasks) _tasks[id] = cts;
+        lock (_tasks) _tasks[id] = (cts, publication);
         RaiseEvent(new ApiEvent { Event = "task_added", TaskId = id, Title = row.Title });
         _ = Task.Run(async () =>
         {
@@ -253,9 +268,10 @@ public sealed class InProcessApi : IApi
     {
         lock (_tasks)
         {
-            if (_tasks.TryGetValue(taskId, out var cts))
+            if (_tasks.TryGetValue(taskId, out var entry))
             {
-                cts.Cancel();
+                if (entry.Import is not null) return entry.Import.TryCancel(entry.Token.Cancel);
+                entry.Token.Cancel();
                 return true;
             }
         }
@@ -323,6 +339,30 @@ public sealed class InProcessApi : IApi
         }
         catch (Exception) { }
         return false;
+    }
+
+    private static PyDict ImportExistingFolder(PyDict args, CancellationToken ct,
+        ExistingFolderImport.PublicationGate? publication = null)
+    {
+        string src = PPath.Norm(Py.SS(args.Get("path")));
+        if (src.Length == 0 || !LocalFs.IsDir(src) || !LocalFs.IsDir(PPath.Join(src, "versions")))
+            throw new ValueError(I18nCore.Tr("选中的文件夹不是游戏目录（需要包含 versions 子目录）"));
+        string srcKey = PPath.Abs(src).TrimEnd('\\', '/');
+        foreach (string item in Instances.ListInstances())
+        {
+            string other = PPath.Abs(Instances.GetInstancePath(item)).TrimEnd('\\', '/');
+            if (string.Equals(other, srcKey, Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new ValueError(I18nCore.Tr("这个文件夹已经在实例列表里了"));
+        }
+        if (OfficialMigrate.ScanVersions(src).Count == 0)
+            throw new ValueError(I18nCore.Tr("这个文件夹的 versions 里没有可用的版本（需要 versions/<版本名>/<版本名>.json）"));
+        string newName = Instances.UniqueInstanceName(
+            Py.Truthy(args.Get("name")) ? Py.SS(args.Get("name")) : new PPath(src).Name);
+        int imported = ExistingFolderImport.Install(src, newName, ct, publication: publication);
+        Config.CONFIG.Set("default_instance", newName);
+        Config.CONFIG.Save();
+        return PyDict.Of("ok", true, "instance", newName, "versions", (long)imported,
+            "message", Py.Fmt(I18nCore.Tr("已导入 {0} 个版本"), (long)imported));
     }
 
     private object? CallCore(string method, PyDict args, CancellationToken ct)
@@ -507,28 +547,7 @@ public sealed class InProcessApi : IApi
                 return PyDict.Of("ok", true);
             }
             case "import_existing_folder":
-            {
-                string src = PPath.Norm(Py.SS(args.Get("path")));
-                if (src.Length == 0 || !LocalFs.IsDir(src) || !LocalFs.IsDir(PPath.Join(src, "versions")))
-                    throw new ValueError(I18nCore.Tr("选中的文件夹不是游戏目录（需要包含 versions 子目录）"));
-                string srcKey = PPath.Abs(src).TrimEnd('\\', '/');
-                foreach (string item in Instances.ListInstances())
-                {
-                    string other = PPath.Abs(Instances.GetInstancePath(item)).TrimEnd('\\', '/');
-                    if (string.Equals(other, srcKey, Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                        throw new ValueError(I18nCore.Tr("这个文件夹已经在实例列表里了"));
-                }
-                if (OfficialMigrate.ScanVersions(src).Count == 0)
-                    throw new ValueError(I18nCore.Tr("这个文件夹的 versions 里没有可用的版本（需要 versions/<版本名>/<版本名>.json）"));
-                string newName = Instances.UniqueInstanceName(
-                    Py.Truthy(args.Get("name")) ? Py.SS(args.Get("name")) : new PPath(src).Name);
-                List<object> imported = Py.ListOr(Py.Or(
-                    OfficialMigrate.Migrate(src, newName, wantVersions: true, wantAssets: true, wantAccounts: false)["versions"], new List<object>()));
-                Config.CONFIG.Set("default_instance", newName);
-                Config.CONFIG.Save();
-                return PyDict.Of("ok", true, "instance", newName, "versions", (long)imported.Count,
-                    "message", Py.Fmt(I18nCore.Tr("已导入 {0} 个版本"), (long)imported.Count));
-            }
+                return ImportExistingFolder(args, ct);
             case "get_installed_resourcepacks":
                 return Mods.InstalledContent(Inst(), "resourcepacks", args.Get("version"));
             case "get_installed_shaders":
