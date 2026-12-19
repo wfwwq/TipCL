@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using TipCL.App.Common;
@@ -325,6 +326,162 @@ public class CatalogApiTests : IDisposable
         finally { home.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task FavoritesViewRefreshesOnlyItsCurrentApprovedProjection()
+    {
+        var oldFailureHook = TipCL.Core.Plugins.PluginHooks.OnFailure;
+        var home = Directory.CreateTempSubdirectory("tipcl-favorites-live-");
+        string previousRoot = Utils.ROOT;
+        string profile = Path.Combine(home.FullName, "composition.json");
+        var registry = new TipCL.Core.Plugins.CompositionHost(profile);
+        const string capability = TipCL.Core.Plugins.CatalogFavoritesPlan.Capability;
+        const string plugin = "sorted-favorites";
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            using var defaults = new TipCL.Core.Plugins.DefaultServiceBundle(registry);
+            using var plugins = new TipCL.Core.Plugins.PluginHost(new TipCL.Core.Plugins.PluginDirs(home.FullName));
+            using var scope = TipCL.Core.Plugins.CompositionHost.UseForTests(registry);
+            await TestApp.RunAsync(async () =>
+            {
+                using var viewScope = TipCL.Core.Plugins.CompositionHost.UseForTests(registry);
+                var reader = new FavoriteReadGate(_api, registry);
+                int requests = 0;
+                using var offline = TestNetworkIsolation.Fake(_ =>
+                {
+                    System.Threading.Interlocked.Increment(ref requests);
+                    return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+                });
+                foreach (var item in new[] {
+                    new { name = "Zulu", source = "Modrinth", kind = "mod", slug = "same" },
+                    new { name = "Alpha", source = "CurseForge", kind = "mod", slug = "same" },
+                    new { name = "Old", source = "Modrinth", kind = "", slug = "legacy" },
+                    new { name = "World", source = "CurseForge", kind = "world", slug = "same" } })
+                    await _api.CallAsync<object>("toggle_favorite", new { item });
+
+                TipCL.Tests.Core.ReviewedPlan.Install(plugins, registry, plugin, capability,
+                    TipCL.Tests.Core.ReviewedPlan.Package(home.FullName, plugin));
+                registry.Select(capability, null);
+                string config = Config.CONFIG_FILE;
+                byte[] original = File.ReadAllBytes(config);
+                var page = new CatalogPage(CatalogKind.Mod, reader);
+                Field<ToggleButton>("_modeFav").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                page.ShellAttach(null);
+                try
+                {
+                    await Until(() => Names().SequenceEqual(new[] { "Zulu", "Alpha", "Old" }), "stock list");
+                    registry.Select(capability, "community." + plugin);
+                    await Until(() => Names().SequenceEqual(new[] { "Alpha", "Zulu", "Old" }), "hot alternate");
+                    registry.Select(capability, null);
+                    await Until(() => Names().SequenceEqual(new[] { "Zulu", "Alpha", "Old" }), "hot stock");
+                    TaskCompletionSource<bool> old = reader.HoldNext();
+                    var load = (Task)typeof(CatalogPage).GetMethod("LoadFavoritesAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .Invoke(page, null)!;
+                    await old.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    registry.Select(capability, "community." + plugin);
+                    await Until(() => Names().SequenceEqual(new[] { "Alpha", "Zulu", "Old" }), "new list while old response is held");
+                    reader.Release();
+                    await load.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Equal(new[] { "Alpha", "Zulu", "Old" }, Names());
+                    Assert.Equal(original, File.ReadAllBytes(config));
+
+                    var zulu = Field<StackPanel>("_results").Children.Single(row =>
+                        row.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Zulu"));
+                    Assert.Single(zulu.GetLogicalDescendants().OfType<ToggleButton>())
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => Names().SequenceEqual(new[] { "Alpha", "Old" }), "one source canceled");
+                    var retained = (await _api.CallAsync<List<CatalogItem>>("catalog_favorites"))!;
+                    Assert.Contains(retained, item => item.Name == "Alpha" && item.Source == "CurseForge");
+                    Assert.Contains(retained, item => item.Name == "World" && item.Kind == "world");
+                    Assert.DoesNotContain(retained, item => item.Name == "Zulu");
+                    byte[] afterCancel = File.ReadAllBytes(config);
+
+                    byte[] selected = File.ReadAllBytes(profile);
+                    plugins.SetEnabled(plugin, false);
+                    await Until(() => Field<StackPanel>("_placeholder").GetLogicalDescendants().OfType<TextBlock>()
+                        .Any(t => t.Text == I18nCore.Tr("无法读取收藏")), "pending warning");
+                    Assert.Equal(selected, File.ReadAllBytes(profile));
+                    Assert.Equal(afterCancel, File.ReadAllBytes(config));
+
+                    page.ShellDetach();
+                    int detachedReads = reader.Reads;
+                    registry.Select(capability, null);
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+                    Assert.Equal(detachedReads, reader.Reads);
+                    page.ShellAttach(null);
+                    await Until(() => Names().SequenceEqual(new[] { "Alpha", "Old" }), "detached/reentered stock");
+                    Assert.Equal(afterCancel, File.ReadAllBytes(config));
+                    Assert.Equal(0, requests);
+                }
+                finally
+                {
+                    reader.Release();
+                    page.ShellDetach();
+                }
+
+                T Field<T>(string name) => (T)typeof(CatalogPage).GetField(name,
+                    BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+                string[] Names() => Field<ScrollViewer>("_resultsScroll").IsVisible
+                    ? Field<StackPanel>("_results").Children.Select(row => row.GetLogicalDescendants().OfType<TextBlock>()
+                        .First(text => text.Text is "Zulu" or "Alpha" or "Old" or "World").Text!).ToArray()
+                    : Array.Empty<string>();
+
+                async Task Until(Func<bool> condition, string observation)
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                    try { while (!condition()) await Task.Delay(10, timeout.Token); }
+                    catch (OperationCanceledException)
+                    {
+                        throw new InvalidOperationException($"Did not observe {observation}; rows {string.Join(", ", Names())}; " +
+                            $"reads {reader.Reads}; provider {registry.Provider(capability)}");
+                    }
+                }
+            });
+        }
+        finally
+        {
+            TipCL.Core.Plugins.PluginHooks.OnFailure = oldFailureHook;
+            Utils.SetRoot(previousRoot);
+            Config.Reset();
+            home.Delete(recursive: true);
+        }
+    }
+
+    private sealed class FavoriteReadGate(IApi inner, TipCL.Core.Plugins.CompositionHost registry) : IApi
+    {
+        private TaskCompletionSource<bool>? _reached, _release;
+        public int Reads { get; private set; }
+        public TaskCompletionSource<bool> HoldNext()
+        {
+            _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        public void Release() => _release?.TrySetResult(true);
+        public async Task<T?> TryCallAsync<T>(string method, T? fallback = default, object? args = null, CancellationToken ct = default)
+        {
+            if (method != "catalog_favorites") return await inner.TryCallAsync(method, fallback, args, ct);
+            Reads++;
+            using var scope = TipCL.Core.Plugins.CompositionHost.UseForTests(registry);
+            var result = await inner.TryCallAsync(method, fallback, args, ct);
+            if (_reached != null)
+            {
+                var reached = _reached;
+                _reached = null;
+                reached.TrySetResult(true);
+                await _release!.Task.WaitAsync(ct);
+            }
+            return result;
+        }
+        public Task<T?> CallAsync<T>(string method, object? args = null, CancellationToken ct = default) =>
+            inner.CallAsync<T>(method, args, ct);
+        public Task<TaskRow> StartTaskAsync(string title, Func<TaskProgress, CancellationToken, Task> work, CancellationToken ct = default)
+            => throw new InvalidOperationException("Favorites read fixture must not start launcher tasks.");
+        public event Action<ApiEvent>? BridgeEvent { add { } remove { } }
+        public void RaiseEvent(ApiEvent ev) => throw new InvalidOperationException();
+        public bool CancelTask(string taskId) => false;
+    }
+
     [Theory]
     [InlineData("empty")]
     [InlineData("widen")]
@@ -453,6 +610,7 @@ public class CatalogApiTests : IDisposable
         var before = Config.CONFIG.Get("catalog_favorites");
         var previous = Dlg.Owner;
         var owner = new Window();
+        CatalogPage? page = null;
         try
         {
             Config.CONFIG.Set("catalog_favorites", new List<object>
@@ -461,12 +619,14 @@ public class CatalogApiTests : IDisposable
                 PyDict.Of("name", "world-only", "source", "curseforge", "kind", "world", "id", 77L),
                 PyDict.Of("name", "mod-only", "source", "modrinth", "kind", "mod", "slug", "demo")
             });
-            var page = new CatalogPage(CatalogKind.Mod);
+            page = new CatalogPage(CatalogKind.Mod);
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-            var load = typeof(CatalogPage).GetMethod("LoadFavoritesAsync", flags)!;
-            await (Task)load.Invoke(page, null)!;
+            var favorites = (ToggleButton)typeof(CatalogPage).GetField("_modeFav", flags)!.GetValue(page)!;
+            favorites.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            page.ShellAttach(null);
             var panel = (StackPanel)typeof(CatalogPage).GetField("_results", flags)!.GetValue(page)!;
-            Assert.Equal(2, panel.Children.Count);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (panel.Children.Count != 2) await Task.Delay(10, timeout.Token);
             var labels = panel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             Assert.Contains("mod-only", labels);
             Assert.DoesNotContain("world-only", labels);
@@ -485,6 +645,7 @@ public class CatalogApiTests : IDisposable
         }
         finally
         {
+            page?.ShellDetach();
             owner.Close();
             Dlg.Owner = previous;
             Config.CONFIG.Set("catalog_favorites", before);

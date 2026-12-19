@@ -16,6 +16,7 @@ using Xunit;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using TipCL.Core.Launcher.Ai;
+using TipCL.Core.Launcher.Rollback.Nbt;
 using TipCL.App.Common;
 using TipCL.App.Pages.Library;
 using TipCL.Tests.App;
@@ -348,6 +349,65 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         session.Disable(Library);
         Search("fabric blue");
         Assert.Empty(groups.Children);
+    });
+
+    [Fact]
+    public Task OpenSaveManagerReordersOnSelectionAndRevocationWithoutChangingFocus() => TestApp.RunAsync(async () =>
+    {
+        using var session = new Session(_home);
+        var instance = Instances.CreateUniqueInstance("Alpha");
+        string saves = Path.Combine(instance.path, "saves");
+        string older = Path.Combine(saves, "Alpha Valley", "level.dat");
+        string newer = Path.Combine(saves, "Zeta Valley", "level.dat");
+        Directory.CreateDirectory(Path.GetDirectoryName(older)!);
+        byte[] oldLevel = NbtIo.WriteGzip(new NbtCompound().Set("Data", new NbtCompound()
+            .Set("LevelName", new NbtString("Alpha Valley"))
+            .Set("Version", new NbtCompound().Set("Name", new NbtString("1.21.5")))));
+        File.WriteAllBytes(older, oldLevel);
+        Write(newer, "untouched newer world");
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(older)!, DateTime.UtcNow.AddDays(-2));
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(newer)!, DateTime.UtcNow.AddDays(-1));
+        session.Install(Library, InstancesKey, SavesKey);
+        session.Host.Select(SavesKey, null);
+        var owner = new Window { Width = 920, Height = 650 };
+        owner.Show();
+        var opened = TipCL.App.Pages.Version.SaveManagerDialog.ShowAsync(instance.name, "", "Alpha Valley", owner);
+        try
+        {
+            var panel = Assert.Single(owner.OwnedWindows);
+            async Task Check(string first)
+            {
+                for (int i = 0; i < 200; i++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    string? top = panel.GetLogicalDescendants().OfType<Border>()
+                        .Where(row => row.Name == "SaveWorldRow")
+                        .SelectMany(row => row.GetLogicalDescendants().OfType<TextBlock>())
+                        .Select(text => text.Text)
+                        .FirstOrDefault(text => !string.IsNullOrEmpty(text));
+                    if (top == first && panel.GetLogicalDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == "1.21.5")) return;
+                    await Task.Delay(15);
+                }
+                Assert.Fail("Expected first world " + first + " with Alpha Valley still selected in details. Text: " +
+                    string.Join(", ", panel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)));
+            }
+            await Check("Alpha Valley");
+            session.Host.Select(SavesKey, "community." + Library);
+            await Check("Zeta Valley");
+            session.Disable(Library);
+            await Check("Alpha Valley");
+        }
+        finally
+        {
+            foreach (Window panel in owner.OwnedWindows.ToArray()) panel.Close();
+            await opened;
+            owner.Close();
+        }
+        session.Host.Select(SavesKey, null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(oldLevel, File.ReadAllBytes(older));
+        Assert.Equal("untouched newer world", File.ReadAllText(newer));
     });
 
     [Fact]

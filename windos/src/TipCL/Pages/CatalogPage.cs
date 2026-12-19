@@ -109,6 +109,7 @@ public sealed class CatalogPage : PageBase
 	{
 		internal CompositionHost Host { get; } = host;
 		internal long Revision;
+		internal long FavoritesRevision;
 		internal void Changed(string capability) => page.OnCatalogPolicyChanged(this, capability);
 	}
 
@@ -568,28 +569,25 @@ public sealed class CatalogPage : PageBase
 
 	private async Task LoadFavoritesAsync()
 	{
+		if (_catalogView is not { } view) return;
+		long revision = Volatile.Read(ref view.FavoritesRevision);
 		int token = ++_searchToken;
 		CancelSearch();
 		ShowPlaceholder(Ui.Skeleton(56.0));
-		var list = await PageBase.Api.TryCallAsync<List<CatalogItem>>("catalog_favorites");
-		if (token == _searchToken)
+		var rows = await PageBase.Api.TryCallAsync<List<CatalogItem>>("catalog_favorites");
+		if (_mode != Mode.Favorites || !ReferenceEquals(view, _catalogView) ||
+			token != _searchToken || revision != Volatile.Read(ref view.FavoritesRevision)) return;
+		if (rows == null)
 		{
-			if (list == null)
-			{
-				ShowPlaceholder(Ui.Empty("\ue7ba", I18n.L("无法读取收藏"), I18n.L("请检查收藏扩展或重试。")));
-				return;
-			}
-			list.RemoveAll(item => !string.IsNullOrEmpty(item.Kind) && item.Kind != _kind.Key);
-			_favKeys = list.Select(x => x.FavoriteIdentity).ToHashSet();
-			if (list.Count == 0)
-			{
-				ShowPlaceholder(Ui.Empty("\ue734", I18n.L("还没有收藏"), I18n.L("在搜索结果里点右边的星星就能收藏")));
-			}
-			else
-			{
-				ShowRows(list);
-			}
+			ShowFailure(I18n.L("无法读取收藏"), I18n.L("请检查收藏扩展或重试。"));
+			return;
 		}
+		rows.RemoveAll(item => !string.IsNullOrEmpty(item.Kind) && item.Kind != _kind.Key);
+		_favKeys = rows.Select(x => x.FavoriteIdentity).ToHashSet();
+		if (rows.Count == 0)
+			ShowPlaceholder(Ui.Empty("\ue734", I18n.L("还没有收藏"), I18n.L("在搜索结果里点右边的星星就能收藏")));
+		else
+			ShowRows(rows);
 	}
 
 	private async Task SearchAsync()
@@ -1325,7 +1323,7 @@ public sealed class CatalogPage : PageBase
 			view.Host.Changed += view.Changed;
 		}
 		SniffClipboard();
-		if (_mode == Mode.Installed || _searchInterrupted)
+		if (_mode != Mode.Search || _searchInterrupted)
 		{
 			PageBase.Run(ReloadCurrentAsync, I18n.L("搜索失败"));
 		}
@@ -1333,13 +1331,19 @@ public sealed class CatalogPage : PageBase
 
 	private void OnCatalogPolicyChanged(CatalogView view, string capability)
 	{
-		if (capability != CatalogManagementPlan.Capability) return;
-		// The old provider may be selected again before the dispatcher drains.
-		// Invalidate on publication, not only when the later refresh starts.
-		long revision = Interlocked.Increment(ref view.Revision);
+		bool favorites = capability == CatalogFavoritesPlan.Capability;
+		if (!favorites && capability != CatalogManagementPlan.Capability) return;
+		// Invalidate on publication and keep the two tabs' revisions independent.
+		long revision = favorites ? Interlocked.Increment(ref view.FavoritesRevision) : Interlocked.Increment(ref view.Revision);
 		Dispatcher.BeginInvoke(new Action(() =>
 		{
-			if (ReferenceEquals(_catalogView, view) && revision == Volatile.Read(ref view.Revision) && _mode == Mode.Installed)
+			if (!ReferenceEquals(_catalogView, view)) return;
+			if (favorites)
+			{
+				if (_mode == Mode.Favorites && revision == Volatile.Read(ref view.FavoritesRevision))
+					PageBase.Run(LoadFavoritesAsync, I18n.L("无法读取收藏"));
+			}
+			else if (_mode == Mode.Installed && revision == Volatile.Read(ref view.Revision))
 				PageBase.Run(LoadInstalledAsync, I18n.L("读取失败"));
 		}));
 	}

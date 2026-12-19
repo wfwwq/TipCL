@@ -85,17 +85,18 @@ public sealed class CatalogPage : PageBase
     {
         internal CompositionHost Host { get; } = host;
         internal long Revision;
+        internal long FavoritesRevision;
         internal void Changed(string capability) => page.OnCatalogPolicyChanged(this, capability);
     }
 
-    private readonly IApi _installedReader;
+    private readonly IApi _catalogReader;
 
     public CatalogPage(CatalogKind kind) : this(kind, Api) { }
 
-    internal CatalogPage(CatalogKind kind, IApi installedReader) : base("catalog-" + kind.Key, kind.Title)
+    internal CatalogPage(CatalogKind kind, IApi catalogReader) : base("catalog-" + kind.Key, kind.Title)
     {
         _kind = kind;
-        _installedReader = installedReader;
+        _catalogReader = catalogReader;
         _search = UiClass.Input(I18nCore.Tr("搜索") + kind.Title + ",留空看热门");
         _source = UiClass.Combo(Sources, Sources.Contains(kind.DefaultSource) ? kind.DefaultSource : I18nCore.Tr("全部"), 116);
         _type = UiClass.Combo(kind.Types, I18nCore.Tr("全部"), 116);
@@ -258,7 +259,7 @@ public sealed class CatalogPage : PageBase
         FileDrop.Attach(this, () => new FileDrop.DropContext { Instance = CurrentInstance() });
         // 照 Windows OnShown:识别剪贴板链接 + 被中断的搜索重来一次
         SniffClipboard();
-        if (_mode == Mode.Installed || _searchInterrupted)
+        if (_mode != Mode.Search || _searchInterrupted)
         {
             _searchInterrupted = false;
             Run(ReloadCurrentAsync, I18nCore.Tr("搜索失败"));
@@ -280,13 +281,20 @@ public sealed class CatalogPage : PageBase
 
     private void OnCatalogPolicyChanged(CatalogView view, string capability)
     {
-        if (capability != CatalogManagementPlan.Capability) return;
-        // The old provider may be selected again before the dispatcher drains.
-        // Invalidate on publication, not only when the later refresh starts.
-        long revision = Interlocked.Increment(ref view.Revision);
+        bool favorites = capability == CatalogFavoritesPlan.Capability;
+        if (!favorites && capability != CatalogManagementPlan.Capability) return;
+        // Invalidate reads when the policy changes, even if the previous policy is selected again
+        // before the dispatcher reaches the refresh. Keep the two tabs' revisions independent.
+        long revision = favorites ? Interlocked.Increment(ref view.FavoritesRevision) : Interlocked.Increment(ref view.Revision);
         Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(_catalogView, view) && revision == Volatile.Read(ref view.Revision) && _mode == Mode.Installed)
+            if (!ReferenceEquals(_catalogView, view)) return;
+            if (favorites)
+            {
+                if (_mode == Mode.Favorites && revision == Volatile.Read(ref view.FavoritesRevision))
+                    Run(LoadFavoritesAsync, I18nCore.Tr("无法读取收藏"));
+            }
+            else if (_mode == Mode.Installed && revision == Volatile.Read(ref view.Revision))
                 Run(LoadInstalledAsync, I18nCore.Tr("读取已安装列表失败"));
         });
     }
@@ -471,14 +479,17 @@ public sealed class CatalogPage : PageBase
 
     private async Task LoadFavoritesAsync()
     {
+        if (_catalogView is not { } view) return;
+        long revision = Volatile.Read(ref view.FavoritesRevision);
         int token = ++_searchToken;
         CancelSearch();
         ShowPlaceholder(Skeleton(56));
-        var rows = await Api.TryCallAsync<List<CatalogItem>>("catalog_favorites", null);
-        if (token != _searchToken) return;
+        var rows = await _catalogReader.TryCallAsync<List<CatalogItem>>("catalog_favorites", null);
+        if (_mode != Mode.Favorites || !ReferenceEquals(view, _catalogView) ||
+            token != _searchToken || revision != Volatile.Read(ref view.FavoritesRevision)) return;
         if (rows == null)
         {
-            ShowPlaceholder(UiClass.Empty("Warning", I18nCore.Tr("无法读取收藏"), I18nCore.Tr("请检查收藏扩展或重试。")));
+            ShowFailure(I18nCore.Tr("无法读取收藏"), I18nCore.Tr("请检查收藏扩展或重试。"));
             return;
         }
         rows.RemoveAll(item => !string.IsNullOrEmpty(item.Kind) && item.Kind != _kind.Key);
@@ -521,7 +532,7 @@ public sealed class CatalogPage : PageBase
             string version = InstalledVersion();
             if (_kind.Key == "mod")
             {
-                var mods = await _installedReader.CallAsync<List<ModEntry>>("get_installed_mod_entries",
+                var mods = await _catalogReader.CallAsync<List<ModEntry>>("get_installed_mod_entries",
                     new { instance = inst, version, shared = version.Length == 0 }) ?? new();
                 if (!Current()) return;
                 if (mods.Count == 0)
@@ -540,7 +551,7 @@ public sealed class CatalogPage : PageBase
                 return;
             }
             object target = _kind.IsModpack ? new { instance = inst } : new { instance = inst, version };
-            var files = await _installedReader.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new();
+            var files = await _catalogReader.CallAsync<List<string>>(_kind.InstalledMethod, target) ?? new();
             if (!Current()) return;
             if (files.Count == 0)
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, $"这个实例还没有{_kind.Title}", I18nCore.Tr("切回「搜索下载」装一个")));
@@ -559,7 +570,7 @@ public sealed class CatalogPage : PageBase
 
     private async Task<bool> FillInstalledVersionsAsync(string instance, Func<bool> current)
     {
-        var targets = await _installedReader.CallAsync<List<ModsTarget>>("get_mods_targets",
+        var targets = await _catalogReader.CallAsync<List<ModsTarget>>("get_mods_targets",
             new { instance, datapacks = _kind.Key == "datapack" });
         if (!current()) return false;
         // A failed request is not a signal to switch to the shared directory.

@@ -70,7 +70,13 @@ public sealed class SaveManagerDialog
         {
             if (alive) _ = Run(() => dlg.ReloadAsync(false), I18nCore.Tr("读取失败"));
         });
+        var composition = CompositionHost.Current;
+        void OnPolicyChanged(string capability)
+        {
+            if (capability == BusinessServices.Saves) onPluginsChanged(capability);
+        }
         PluginFacade.Changed += onPluginsChanged;
+        composition.Changed += OnPolicyChanged;
         try
         {
             await Run(() => dlg.ReloadAsync(true), I18nCore.Tr("读取失败"));
@@ -83,6 +89,7 @@ public sealed class SaveManagerDialog
             dlg._detailToken++;
             dlg._reloadToken++;
             PluginFacade.Changed -= onPluginsChanged;
+            composition.Changed -= OnPolicyChanged;
         }
     }
 
