@@ -15,7 +15,10 @@ using Xunit;
 #if WPF_CLIENT_TESTS
 using System.Runtime.CompilerServices;
 #else
+using System.Collections;
+using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using TipCL.App.Common;
 using TipCL.App.Pages.Install;
@@ -264,6 +267,52 @@ public sealed class LoaderInventoryTests
             finally { window.Close(); }
         });
     }
+    [Fact]
+    public Task ClickingActiveLoaderKeepsExplicitVersionAndOptionalApiChoice() => TestApp.RunAsync(() =>
+    {
+        // Seed parsed rows without mounting the page and starting its metadata requests.
+        var page = new InstallPage("1.20.1", "正式版", () => { });
+        var pageType = typeof(InstallPage);
+        T Field<T>(string name) => Assert.IsAssignableFrom<T>(
+            pageType.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page));
+        var cards = Field<Border[]>("_cards");
+        var rows = Field<Array>("_vers");
+        var rowType = pageType.GetNestedType("LoaderRow", BindingFlags.NonPublic)!;
+        void Loaded(int index, params string[] versions)
+        {
+            var entries = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(rowType))!;
+            for (int i = 0; i < versions.Length; i++)
+                entries.Add(Activator.CreateInstance(rowType, versions[i], i == 0));
+            rows.SetValue(entries, index);
+            cards[index].IsEnabled = true;
+        }
+        void Click(int index)
+        {
+            var card = cards[index];
+            card.RaiseEvent(new PointerReleasedEventArgs(card, new Avalonia.Input.Pointer(1, PointerType.Mouse, true),
+                card, default, 0, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
+                KeyModifiers.None, MouseButton.Left));
+        }
+
+        Loaded(1, "0.17.0", "0.15.11"); // Fabric
+        Loaded(4, "0.26.0"); // Quilt
+        var picker = Field<ComboBox>("_loaderVer");
+        var api = Field<CheckBox>("_api");
+        Click(1);
+        Assert.StartsWith("0.17.0", Assert.IsType<string>(picker.SelectedItem));
+        Assert.True(api.IsChecked);
+        picker.SelectedIndex = 1;
+        api.IsChecked = false;
+        Assert.Equal("0.15.11", picker.SelectedItem);
+
+        Click(1);
+        Assert.Equal(("0.15.11", false), (picker.SelectedItem as string, api.IsChecked == true));
+
+        Click(4);
+        Assert.StartsWith("0.26.0", Assert.IsType<string>(picker.SelectedItem));
+        Assert.True(api.IsChecked);
+        return Task.CompletedTask;
+    });
 #endif
 
     [Fact]

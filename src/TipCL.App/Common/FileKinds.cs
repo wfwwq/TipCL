@@ -206,7 +206,7 @@ public static class FileKinds
             v.Detail = "Modrinth 整合包(modrinth.index.json)";
             return v;
         }
-        if (Has("manifest.json") && Has("overrides") || Has("manifest.json") && HasPrefix("modrinth"))
+        if (Has("manifest.json") && (Has("overrides") || (!jar && HasPrefix("overrides/")) || HasPrefix("modrinth")))
         {
             v.Kinds.Add(Modpack);
             v.Sure = true;

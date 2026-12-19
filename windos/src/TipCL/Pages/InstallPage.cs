@@ -150,7 +150,7 @@ public sealed class InstallPage : UserControl
 			card.Margin = new Thickness(i == 0 ? 0.0 : 5.0, 0.0, i == 4 ? 0.0 : 5.0, 0.0);
 			card.MouseLeftButtonUp += delegate
 			{
-				if (card.IsEnabled)
+				if (card.IsEnabled && k != _sel)
 				{
 					Select(k);
 				}

@@ -152,7 +152,7 @@ public sealed class InstallPage : UserControl
             card.Margin = new Thickness(i == 0 ? 0 : 5, 0, i == 4 ? 0 : 5, 0);
             card.PointerReleased += (_, e) =>
             {
-                if (card.IsEnabled)
+                if (card.IsEnabled && k != _sel)
                     Select(k);
                 e.Handled = true;
             };
