@@ -54,9 +54,12 @@ public static class HelpContent
 			return ((IEnumerable<PyDict>)ARTICLES).Select((Func<PyDict, object>)((PyDict a) => new PyDict(a))).ToList();
 		}
 		List<object> list = new List<object>();
+		string language = I18nCore.CurrentLang;
 		foreach (PyDict aRTICLE in ARTICLES)
 		{
-			if (Py.Lower((string)aRTICLE["title"] + "\n" + (string)aRTICLE["body"]).Contains(text))
+			string title = (string)aRTICLE["title"];
+			if (Py.Lower(title + "\n" + (string)aRTICLE["body"]).Contains(text) ||
+				Py.Lower(I18nCore.Tr(title, language)).Contains(text))
 			{
 				list.Add(new PyDict(aRTICLE));
 			}

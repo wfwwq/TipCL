@@ -41,6 +41,33 @@ public class FeedbackApiTests
     });
 
     [Fact]
+    public async Task HelpArticles_EnglishSearchMatchesTheTitleShownToTheUser()
+    {
+        var prior = I18nCore.CurrentLang;
+        try
+        {
+            I18nCore.CurrentLang = "en";
+            var article = await _api.CallAsync<PyDict>("help_article", new { article_id = "multiplayer" });
+            string title = Py.S(article!.Get("title"));
+            Assert.Equal("Terracotta multiplayer", title);
+
+            foreach (string query in new[] { " " + title.ToUpperInvariant() + " ", "Terracotta", "陶瓦联机", "房间号" })
+            {
+                var rows = await _api.CallAsync<List<object?>>("help_articles", new { query });
+                Assert.Contains(rows!, row => Py.S(Py.D(row!).Get("id")) == "multiplayer");
+            }
+
+            I18nCore.CurrentLang = "zh_CN";
+            var chinese = await _api.CallAsync<List<object?>>("help_articles", new { query = "陶瓦联机" });
+            Assert.Contains(chinese!, row => Py.S(Py.D(row!).Get("id")) == "multiplayer");
+        }
+        finally
+        {
+            I18nCore.CurrentLang = prior;
+        }
+    }
+
+    [Fact]
     public void Sysinfo_CollectAndFormat() => TestApp.RunAsync(async () =>
     {
         var info = await _api.CallAsync<PyDict>("collect_sysinfo", new { force = true, scan_system_java = false });
