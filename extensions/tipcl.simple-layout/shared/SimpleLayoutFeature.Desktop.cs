@@ -92,9 +92,27 @@ internal sealed partial class SimpleLayoutFeature
         {
             tabs.SizeChanged -= Adapt;
             strip.SizeChanged -= Adapt;
+            // A move back to the host can clear focus on the same native tab.
+#if NETFRAMEWORK
+            var owner = Window.GetWindow(tabs);
+            var focused = tabs.IsKeyboardFocusWithin ? System.Windows.Input.Keyboard.FocusedElement as Element : null;
+#else
+            var owner = TopLevel.GetTopLevel(tabs);
+            var manager = owner?.FocusManager;
+            var focused = tabs.IsKeyboardFocusWithin ? manager?.GetFocusedElement() as Element : null;
+#endif
             viewer.Content = null;
             parent.Children.Remove(strip);
             parent.Children.Insert(index, tabs);
+#if NETFRAMEWORK
+            if (owner != null && focused is { IsEnabled: true, IsVisible: true }
+                && ReferenceEquals(Window.GetWindow(focused), owner) && System.Windows.Input.Keyboard.FocusedElement == null)
+                focused.Focus();
+#else
+            if (owner != null && focused is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true }
+                && ReferenceEquals(TopLevel.GetTopLevel(focused), owner) && manager?.GetFocusedElement() == null)
+                focused.Focus();
+#endif
         });
         tabs.SizeChanged += Adapt;
         strip.SizeChanged += Adapt;
