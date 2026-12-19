@@ -418,7 +418,8 @@ public sealed class LocalWorkflowProviderTests : IDisposable
         Write(Path.Combine(instance.path, "saves", "Blue-Sky", "level.dat"), "world");
         var type = typeof(TipCL.App.Pages.Version.SaveManagerDialog);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var dialog = Activator.CreateInstance(type, flags, null, new object[] { instance.name, "", "Blue-Sky" }, null)!;
+        var dialog = Activator.CreateInstance(type, flags, null,
+            new object[] { instance.name, "", "Blue-Sky", (Func<string, string, WorldSummary>)((dir, folder) => SaveManager.Describe(dir, folder)) }, null)!;
         T Field<T>(string name) => (T)type.GetField(name, flags)!.GetValue(dialog)!;
         type.GetMethod("Build", flags)!.Invoke(dialog, null);
         var query = Field<TextBox>("_search");
