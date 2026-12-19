@@ -66,10 +66,14 @@ jobs:
           echo "--- app log ---"; tail -20 "$RUNNER_TEMP/app.log" || true
           screencapture -x "$RUNNER_TEMP/main.png" || echo CAPTURE_FAIL
           brew install cliclick >/dev/null 2>&1 || true
-          osascript -e 'tell application "System Events" to set frontmost of process "TipCL.App" to true' || echo FRONT_FAIL
+          osascript -e 'tell application "System Events" to set frontmost of process "TipCL.App" to true' 2>&1 || echo FRONT_FAIL
           cliclick c:447,336 || echo CLICLICK1_FAIL
           sleep 2
-          cliclick c:211,117 || echo CLICLICK2_FAIL
+          cliclick c:400,400 2>&1 || echo CLICLICK0_FAIL
+          sleep 1
+          cliclick c:211,117 2>&1 || echo CLICLICK2_FAIL
+          sleep 1
+          cliclick c:211,117 2>&1 || echo CLICLICK2B_FAIL
           sleep 3
           screencapture -x "$RUNNER_TEMP/after-tab.png" || echo CAPTURE2_FAIL
           cliclick c:210,350 || echo CLICLICK3_FAIL
