@@ -54,36 +54,7 @@ public sealed partial class LaunchPage
 
 	/// <summary>把一个文件复制进壁纸库(已在库里就原样返回;重名自动加序号;内容相同的同名文件直接复用)。</summary>
 	public static string ImportToWallpaperLibrary(string src)
-	{
-		string dir = WallpaperLibraryDir();
-		Directory.CreateDirectory(dir);
-		string full = System.IO.Path.GetFullPath(src);
-		if (string.Equals(System.IO.Path.GetDirectoryName(full)?.TrimEnd('\\', '/'), System.IO.Path.GetFullPath(dir).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-		{
-			return full;
-		}
-		string name = System.IO.Path.GetFileNameWithoutExtension(full);
-		string ext = System.IO.Path.GetExtension(full);
-		string dst = System.IO.Path.Combine(dir, name + ext);
-		int n = 2;
-		while (File.Exists(dst))
-		{
-			try
-			{
-				if (new FileInfo(dst).Length == new FileInfo(full).Length)
-				{
-					return dst;
-				}
-			}
-			catch
-			{
-			}
-			dst = System.IO.Path.Combine(dir, name + " (" + n + ")" + ext);
-			n++;
-		}
-		File.Copy(full, dst);
-		return dst;
-	}
+		=> WallpaperLibrary.Import(WallpaperLibraryDir(), src);
 
 	internal FrameworkElement BuildWallpaperDock()
 	{
