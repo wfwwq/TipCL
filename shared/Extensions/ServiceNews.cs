@@ -14,7 +14,9 @@ namespace TipCL.Core.Plugins;
 public sealed partial class NewsPolicy
 {
     internal static readonly NewsPolicy CacheFallback = new("fallback", Array.Empty<int>());
-    internal static readonly NewsPolicy Standard = OfficialPlan.Load(
+    internal static readonly NewsPolicy Standard = LoadPublisher();
+
+    private static NewsPolicy LoadPublisher() => OfficialPlan.Load(
         Path.Combine(AppContext.BaseDirectory, "official-runtime", "news.json"),
         "2975c484e5d7436e762fb34da6c8d0c0313ec3e19d0055995cd8b9da98b7ee0b", ProviderManifest.PublisherNews, CacheFallback);
 
@@ -54,7 +56,10 @@ public sealed partial class NewsPolicy
 
     internal List<object> Refresh(DownloadManager dm)
     {
-        if (_sources.Length == 0) return Cached();
+        // A new publisher refresh must still have its verified sidecar.
+        // A previous refresh already holding its policy may finish.
+        if (_sources.Length == 0 ||
+            (Kind == "publisher" && ReferenceEquals(LoadPublisher(), CacheFallback))) return Cached();
         dm ??= new DownloadManager(2L);
         Exception? last = null;
         foreach (int source in _sources)
