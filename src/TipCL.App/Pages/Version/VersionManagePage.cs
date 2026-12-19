@@ -29,6 +29,7 @@ using TipCL.App.Shell;
 using TipCL.App.Ui;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 using UiClass = TipCL.App.Ui.Ui;
 
 namespace TipCL.App.Pages.Version;
@@ -685,6 +686,12 @@ public sealed class VersionManagePage : PageBase
     {
         async Task ExportAsync(string format)
         {
+            try { ModpackExportPolicy.Require(CompositionHost.Current); }
+            catch (ModpackError ex)
+            {
+                ToastHost.Show(I18nCore.Tr("导出整合包"), ex.Message, ToastKind.Warning);
+                return;
+            }
             string? dest = await Dlg.SaveFile(I18nCore.Tr("导出整合包"), instance + ModpackExport.Extension(format));
             if (dest == null) return;
             await Api.CallAsync<string>("export_modpack", new { instance, dest, format, replace_existing = true });

@@ -14,6 +14,7 @@ using TipCL.Pages.Layout;
 using TipCL.Services;
 
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages;
 
@@ -1037,6 +1038,7 @@ public sealed class VersionManagePage : PageBase
 		});
 		async Task ExportAsync(string format)
 		{
+			ModpackExportPolicy.Require(CompositionHost.Current);
 			bool curse = format == "curseforge";
 			string filter = curse ? I18n.L("CurseForge 整合包 (*.zip)|*.zip") : I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack");
 			string? path = Dlg.SaveFile(filter, instance + (curse ? ".zip" : ".mrpack"), I18n.L("导出整合包"));
