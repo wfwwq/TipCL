@@ -794,14 +794,21 @@ public sealed class VersionManagePage : PageBase
     private async Task ImportPackAsync()
     {
         string? path = await Dlg.PickFile(I18nCore.Tr("导入整合包"), "*.mrpack", "*.zip");
-        if (string.IsNullOrWhiteSpace(path)) return;
+        if (!string.IsNullOrWhiteSpace(path)) await ImportPackFileAsync(path, _folder);
+    }
+
+    internal async Task ImportPackFileAsync(string path, string instance)
+    {
+        var choice = await FileDrop.ReviewLocalPackAsync(path, Path.GetFileName(path));
+        if (choice == null) return;
+        var (name, member) = choice.Value;
         await Api.CallAsync<string>("install_modpack", new
         {
-            name = Path.GetFileName(path),
+            name,
             source = I18nCore.Tr("本地"),
-            extra = new { path, instance = _folder, name = Path.GetFileName(path), source = I18nCore.Tr("本地") },
+            extra = new { path, instance, name, client_member = member, source = I18nCore.Tr("本地") },
         });
-        ToastHost.Show(I18nCore.Tr("已加入队列"), Path.GetFileName(path), ToastKind.Success);
+        ToastHost.Show(I18nCore.Tr("已加入队列"), name, ToastKind.Success);
         if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");
     }
 

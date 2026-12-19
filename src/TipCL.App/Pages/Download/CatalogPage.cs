@@ -1001,8 +1001,8 @@ public sealed class CatalogPage : PageBase
             if (string.IsNullOrWhiteSpace(path)) continue;
             try
             {
-                await ImportOneLocalAsync(path);
-                batch.Success(System.IO.Path.GetFileName(path));
+                if (await ImportOneLocalAsync(path)) batch.Success(System.IO.Path.GetFileName(path));
+                else batch.Skip();
             }
             catch (Exception ex)
             {
@@ -1014,7 +1014,7 @@ public sealed class CatalogPage : PageBase
             // 单个文件:DoInstallAsync 已经把「已加入队列」报出去了;失败才补一条(与改动前逐字一致)
             if (batch.AnyFailed) Toast(I18nCore.Tr("导入失败"), batch.Failures[0].Reason, ToastKind.Warning);
         }
-        else if (!batch.Canceled)
+        else if (batch.OkCount > 0 || batch.AnyFailed)
         {
             Toast(batch.AnyFailed ? I18nCore.Tr("导入失败") : I18nCore.Tr("已加入队列"), batch.SummaryText(),
                 batch.AnyFailed ? ToastKind.Warning : ToastKind.Success);
@@ -1023,13 +1023,22 @@ public sealed class CatalogPage : PageBase
     }
 
     /// <summary>导入一个本地文件(改动前 ImportLocal 的函数体,原样抽出以便循环复用)。</summary>
-    private async Task ImportOneLocalAsync(string path)
+    private async Task<bool> ImportOneLocalAsync(string path)
     {
-        var extra = BaseExtra(System.IO.Path.GetFileName(path));
+        string filename = System.IO.Path.GetFileName(path);
+        var extra = BaseExtra(filename);
+        if (_kind.IsModpack)
+        {
+            var choice = await FileDrop.ReviewLocalPackAsync(path, filename);
+            if (choice == null) return false;
+            extra["name"] = choice.Value.Name;
+            extra["client_member"] = choice.Value.Member;
+        }
         extra["path"] = path;
         // [audit/B i18n] 这个值会**交给 Core 当数据**记录来源(不是界面文案),不能翻译
         extra["source"] = I18nCore.Tr("本地");
         await DoInstallAsync(extra);
+        return true;
     }
 
     private async Task DeleteInstalledAsync(string filename, string inst, string ver, Func<bool> current)

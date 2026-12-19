@@ -35,6 +35,9 @@ public sealed class ImportBatch
 
     public bool AnyFailed => _failures.Count > 0;
 
+    public int SkippedCount { get; private set; }
+    public void Skip() => SkippedCount++;
+
     public void Success(string name) => _ok.Add(name);
 
     public void Failure(string name, string reason) => _failures.Add(new ImportFailure(name, reason));
@@ -47,6 +50,7 @@ public sealed class ImportBatch
     {
         if (Total <= 1) return "";
         string head = $"导入 {Total} 个:成功 {OkCount}" + (AnyFailed ? $",失败 {FailedCount}" : "");
+        if (SkippedCount > 0) head += $",跳过 {SkippedCount}";
         if (!AnyFailed) return head;
         return head + "\n" + string.Join("\n", _failures.Select(f => f.Name + ":" + f.Reason));
     }

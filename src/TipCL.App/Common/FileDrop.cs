@@ -259,12 +259,12 @@ public static class FileDrop
         }
     }
 
-    /// <summary>整合包:确认名字后装成一个新版本(照参考版 FileDrop.ImportModpackAsync)。</summary>
-    public static async Task ImportModpackAsync(Control owner, string path)
+    // An ordinary pack keeps the calling page's name and selected destination. A full
+    // client always goes through explicit trust and member selection before queueing.
+    internal static async Task<(string Name, string Member)?> ReviewLocalPackAsync(string path, string? standardName = null)
     {
-        IReadOnlyList<FullClientArchive.Choice> clients;
-        try { clients = await Task.Run(() => FullClientArchive.Probe(path)); }
-        catch (ModpackError ex) { await Dlg.Alert(FullClientArchive.Title, ex.Message); return; }
+        var clients = await Task.Run(() => FullClientArchive.Probe(path));
+        if (clients.Count == 0 && standardName != null) return (standardName, "");
         string suggest = Path.GetFileNameWithoutExtension(path.TrimEnd('/', '\\'));
         if (clients.Count > 0) suggest = FullClientArchive.SuggestName(suggest);
         ComboBox? picker = clients.Count > 0 ? TipCL.App.Ui.Ui.Combo(clients.Select(c => c.Label), width: 330) : null;
@@ -277,7 +277,7 @@ public static class FileDrop
                 U.Field(FullClientArchive.Text("新实例名", "New instance"), name, null, 92),
                 U.Txt(FullClientArchive.Warning).Wrap());
             if (!await Dlg.Ask(FullClientArchive.Title, body, FullClientArchive.Text("信任并导入", "Trust and import"), width: 520)
-                || picker.SelectedIndex < 0) return;
+                || picker.SelectedIndex < 0) return null;
         }
         else
         {
@@ -285,17 +285,26 @@ public static class FileDrop
                 U.Txt(suggest, 14, bold: true).Wrap(),
                 U.Small(path).Wrap(),
                 U.Field(I18nCore.Tr("装成版本"), name, "会建成一个新版本,原有版本不受影响", 78));
-            if (!await Dlg.Ask(I18nCore.Tr("安装整合包"), body, I18nCore.Tr("开始安装"))) return;
+            if (!await Dlg.Ask(I18nCore.Tr("安装整合包"), body, I18nCore.Tr("开始安装"))) return null;
         }
         string target = (name.Text ?? "").Trim();
-        if (target.Length == 0) target = suggest;
+        return (target.Length == 0 ? suggest : target, picker == null ? "" : clients[picker.SelectedIndex].Member);
+    }
+
+    public static async Task ImportModpackAsync(Control owner, string path)
+    {
+        (string Name, string Member)? choice;
+        try { choice = await ReviewLocalPackAsync(path); }
+        catch (ModpackError ex) { await Dlg.Alert(FullClientArchive.Title, ex.Message); return; }
+        if (choice == null) return;
+        var (target, member) = choice.Value;
         var extra = new Dictionary<string, object?>
         {
             ["path"] = path,
             ["name"] = target,
             ["source"] = I18nCore.Tr("本地"),
             ["kind"] = "modpack",
-            ["client_member"] = picker == null ? "" : clients[picker.SelectedIndex].Member,
+            ["client_member"] = member,
         };
         await InProcessApi.Instance.CallAsync<string>("install_modpack", new { name = target, source = I18nCore.Tr("本地"), extra });
         (TopLevel.GetTopLevel(owner) as MainWindow)?.Navigate("tasks");
