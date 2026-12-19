@@ -514,8 +514,13 @@ public sealed class InProcessApi : IApi
                 using var location = changes.ContainsKey("instances_dir") ? CompositionHost.Current.Acquire(GameLocationPlan.Capability) : null;
                 if (location != null) changes["instances_dir"] = GameLocationPlan.Current(CompositionHost.Current)
                     .Resolve(Py.AsStr(directory, "__fspath__")).Stored;
-                foreach (var kv in changes) Config.CONFIG.Set(kv.Key, kv.Value);
-                Config.CONFIG.Save();
+                var config = Config.CONFIG;
+                lock (config._lock)
+                {
+                    Themes.RecordBackgroundChange(config, changes);
+                    foreach (var kv in changes) config.Set(kv.Key, kv.Value);
+                    config.Save();
+                }
                 if (lease != null) I18nCore.CurrentLang = (string)changes["language"];
                 return PyDict.Of("ok", true);
             }

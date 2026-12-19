@@ -90,20 +90,7 @@ public sealed class PluginSessions
 	/// <summary>在 ai_chats.json 里新建一条带 preset / view 的对话。open=false 时不切换当前对话。</summary>
 	public static string CreateChat(string preset, string view, string title, bool makeActive)
 	{
-		PyDict data = Store.Load();
-		object prevActive = data.Get("active_id");
-		PyDict chat = Store.NewChat(data);
-		chat["preset"] = preset ?? "";
-		chat["view"] = view ?? "";
-		if (!string.IsNullOrEmpty(title))
-		{
-			chat["title"] = Py.Slice(title, null, 40);
-		}
-		if (!makeActive && prevActive != null && Store.GetChat(data, prevActive) != null)
-		{
-			data["active_id"] = prevActive;
-		}
-		Store.Save(data);
+		PyDict chat = Store.NewChat(Store.Load(), makeActive, preset ?? "", view ?? "", title);
 		return Py.Str(chat["id"]);
 	}
 

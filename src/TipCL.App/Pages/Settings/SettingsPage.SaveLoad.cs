@@ -354,6 +354,7 @@ public sealed partial class SettingsPage
             data.Remove("ai_api_key");
             data.Remove("ai_api_key_clear");
             RememberSaved(data);
+            if (data.ContainsKey("ui_background") || data.ContainsKey("ui_background_folder")) SyncWallpaperInfo();
             if (cf.Length > 0 && (_cfKey.Text ?? "").Trim() == cf)
             {
                 _cfKey.Text = "";
@@ -612,7 +613,34 @@ private void SyncAiRows()
         _bgInfo.Text = folder.Length > 0 || path.Length > 0
             ? I18nCore.Tr("文件壁纸和轮播设置仅随主题包保存，不会更改当前界面。")
             : I18nCore.Tr("当前没有壁纸，界面走主题底色");
-        _bgUndo.IsVisible = false;
+        _bgUndo.IsEnabled = Config.BackgroundHistory().images.Count > 0;
+    }
+
+    private void UndoSavedWallpaper()
+    {
+        string image = _bgPath.Text ?? "", folder = _bgFolder.Text ?? "";
+        if (!_loaded || _sync || _saving || _saveTimer?.IsEnabled == true ||
+            !MatchesSaved("ui_background", image.Trim()) || !MatchesSaved("ui_background_folder", folder.Trim()))
+        {
+            Toast(I18nCore.Tr("保存中…"), "", ToastKind.Info);
+            return;
+        }
+
+        if (Config.UndoBackground(image, folder) is not { } previous)
+        {
+            Toast(I18nCore.Tr("撤销失败"), I18nCore.Tr("重新加载"), ToastKind.Warning);
+            return;
+        }
+        _sync = true;
+        try
+        {
+            _bgPath.Text = previous.image;
+            _bgFolder.Text = previous.folder;
+            RememberSaved(PyDict.Of("ui_background", previous.image.Trim(), "ui_background_folder", previous.folder.Trim()));
+        }
+        finally { _sync = false; }
+        SyncWallpaperInfo();
+        Toast(I18nCore.Tr("已撤销"), "", ToastKind.Success);
     }
 
     // ───────────────────────────── 动作 ─────────────────────────────

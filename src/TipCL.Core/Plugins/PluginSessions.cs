@@ -95,20 +95,7 @@ public sealed class PluginSessions
 	/// <summary>新建对话（写进界面同一份 ai_chats.json）。open=false 时不改 active_id。</summary>
 	public string CreateChat(string preset, string view, string title, bool makeActive)
 	{
-		PyDict data = Store.Load();
-		object? prevActive = data.Get("active_id");
-		PyDict chat = Store.NewChat(data);
-		chat["preset"] = preset ?? "";
-		chat["view"] = view ?? "";
-		if (!string.IsNullOrEmpty(title))
-		{
-			chat["title"] = Py.Slice(title, null, 40);
-		}
-		if (!makeActive && prevActive != null && Store.GetChat(data, prevActive) != null)
-		{
-			data["active_id"] = prevActive;
-		}
-		Store.Save(data);
+		PyDict chat = Store.NewChat(Store.Load(), makeActive, preset ?? "", view ?? "", title);
 		return Py.S(chat.Get("id"));
 	}
 

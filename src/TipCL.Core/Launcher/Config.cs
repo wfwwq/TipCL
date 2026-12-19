@@ -250,6 +250,26 @@ public static class Config
 		return (images: list, folders: list2);
 	}
 
+	internal static (string image, string folder)? UndoBackground(string expectedImage, string expectedFolder)
+	{
+		var config = CONFIG;
+		lock (config._lock)
+		{
+			if (Py.S(config.Get("ui_background")) != expectedImage ||
+				Py.S(config.Get("ui_background_folder")) != expectedFolder) return null;
+			var (images, folders) = BackgroundHistory();
+			if (images.Count == 0) return null;
+			int last = images.Count - 1;
+			string image = Py.S(images[last]), folder = Py.S(folders[last]);
+			images.RemoveAt(last);
+			folders.RemoveAt(last);
+			config.Update(PyDict.Of("ui_background", image, "ui_background_folder", folder,
+				"ui_background_history", images, "ui_background_folder_history", folders));
+			config.Save();
+			return (image, folder);
+		}
+	}
+
 	public static (List<object> images, List<object> folders) PushBackgroundHistory(object old_image, object old_folder)
 	{
 		(List<object> images, List<object> folders) tuple = BackgroundHistory();

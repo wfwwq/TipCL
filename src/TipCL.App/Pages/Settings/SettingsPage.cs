@@ -237,7 +237,8 @@ public sealed partial class SettingsPage : PageBase
 
     public SettingsPage() : base("settings", I18nCore.Tr("设置"))
     {
-        _bgUndo = UiClass.Btn(I18nCore.Tr("撤销上一次"), BtnKind.Chip, (_, _) => Toast(I18nCore.Tr("撤销失败"), "壁纸历史后端 M3 接入", ToastKind.Warning));
+        _bgUndo = UiClass.Btn(I18nCore.Tr("撤销上一次"), BtnKind.Chip, (_, _) => UndoSavedWallpaper());
+        _bgUndo.IsEnabled = false;
         _clean = UiClass.Btn(I18nCore.Tr("扫描并清理"), BtnKind.Chip, (_, _) => Run(CleanAsync, I18nCore.Tr("清理失败")));
         _cleanApp = UiClass.Btn(I18nCore.Tr("清理应用数据"), BtnKind.Chip, (_, _) => Run(CleanAppDataAsync, I18nCore.Tr("清理失败")));
         _rec = UiClass.Btn(I18nCore.Tr("查看推荐"), BtnKind.Chip, (_, _) => Run(RecommendAsync, I18nCore.Tr("检测失败")));

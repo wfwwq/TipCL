@@ -220,13 +220,22 @@ public static class Store
     }
 
     /// <summary>新建对话并设为当前。</summary>
-    public static PyDict NewChat(PyDict data)
+    public static PyDict NewChat(PyDict data) => NewChat(data, makeActive: true);
+
+    internal static PyDict NewChat(PyDict data, bool makeActive, string? preset = null, string? view = null, string? title = null)
     {
         PyDict chat = BlankChat();
+        if (preset != null) chat["preset"] = preset;
+        if (view != null) chat["view"] = view;
+        if (!string.IsNullOrEmpty(title)) chat["title"] = Py.Slice(title, null, 40);
         var all = new List<object> { chat };
         all.AddRange(Py.ListOr(Py.Or(data.Get("chats"), new List<object>())));
+        // Keep the active chat even if it is the oldest row in a full archive.
+        if (!makeActive && all.Count > MaxChats && GetChat(data, data.Get("active_id")) is { } active
+            && all.IndexOf(active) >= MaxChats)
+            all[MaxChats - 1] = active;
         data["chats"] = all.Count > MaxChats ? all.GetRange(0, MaxChats) : all;
-        data["active_id"] = chat["id"];
+        if (makeActive) data["active_id"] = chat["id"];
         Save(data);
         return chat;
     }

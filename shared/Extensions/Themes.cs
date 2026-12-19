@@ -125,17 +125,25 @@ public static class Themes
 		var changes = package.Copy();
 		changes.Remove("name");
 		var config = Config.CONFIG;
+		lock (config._lock)
+		{
+			RecordBackgroundChange(config, changes);
+			config.Update(changes);
+			config.Save();
+		}
+		return package;
+	}
+
+	// Both preference saves and theme application record the prior pair under the settings lock.
+	internal static void RecordBackgroundChange(LauncherConfig config, PyDict changes)
+	{
+		if (!changes.ContainsKey("ui_background") && !changes.ContainsKey("ui_background_folder")) return;
 		string image = Py.S(config.Get("ui_background"));
 		string folder = Py.S(config.Get("ui_background_folder"));
-		if (Py.S(changes.Get("ui_background", image)) != image || Py.S(changes.Get("ui_background_folder", folder)) != folder)
-		{
-			var history = Config.PushBackgroundHistory(image, folder);
-			changes["ui_background_history"] = history.images;
-			changes["ui_background_folder_history"] = history.folders;
-		}
-		config.Update(changes);
-		config.Save();
-		return package;
+		if (Py.S(changes.Get("ui_background", image)) == image && Py.S(changes.Get("ui_background_folder", folder)) == folder) return;
+		var history = Config.PushBackgroundHistory(image, folder);
+		changes["ui_background_history"] = history.images;
+		changes["ui_background_folder_history"] = history.folders;
 	}
 
 	public static void DeleteTheme(object name)

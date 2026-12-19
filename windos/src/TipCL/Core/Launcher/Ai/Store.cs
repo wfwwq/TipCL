@@ -204,15 +204,24 @@ public static class Store
 		Utils.WriteJson(STORE_FILE, PyDict.Of("active_id", (list2.Count > 0) ? active : "", "chats", list2));
 	}
 
-	public static PyDict NewChat(PyDict data)
+	public static PyDict NewChat(PyDict data) => NewChat(data, makeActive: true);
+
+	internal static PyDict NewChat(PyDict data, bool makeActive, string preset = null, string view = null, string title = null)
 	{
-		PyDict pyDict = _BlankChat();
-		List<object> list = new List<object> { pyDict };
+		PyDict chat = _BlankChat();
+		if (preset != null) chat["preset"] = preset;
+		if (view != null) chat["view"] = view;
+		if (!string.IsNullOrEmpty(title)) chat["title"] = Py.Slice(title, null, 40);
+		List<object> list = new List<object> { chat };
 		list.AddRange(Py.ListOr(Py.Or(data.Get("chats"), new List<object>())));
-		data["chats"] = ((list.Count > 40) ? list.GetRange(0, 40) : list);
-		data["active_id"] = pyDict["id"];
+		// Keep the active chat even if it is the oldest row in a full archive.
+		if (!makeActive && list.Count > MAX_CHATS && GetChat(data, data.Get("active_id")) is { } active
+			&& list.IndexOf(active) >= MAX_CHATS)
+			list[MAX_CHATS - 1] = active;
+		data["chats"] = list.Count > MAX_CHATS ? list.GetRange(0, MAX_CHATS) : list;
+		if (makeActive) data["active_id"] = chat["id"];
 		Save(data);
-		return pyDict;
+		return chat;
 	}
 
 	/// <summary>
