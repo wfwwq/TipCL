@@ -35,6 +35,7 @@ internal sealed class BundlePicker : Border
 
     private readonly CompositionHost _host;
     private readonly Func<string, string, Task<bool>> _confirm;
+    private readonly Func<string, Task> _copyToClipboard;
     private readonly string[] _ids = { "default", "minimal", "replacement" };
     private readonly string[] _titles = { Tr("默认方案"), Tr("轻量方案"), Tr("替换示例") };
     private readonly string[] _details =
@@ -46,18 +47,21 @@ internal sealed class BundlePicker : Border
     private readonly ComboBox _draft;
     private readonly Button _apply;
     private readonly Button _reset;
+    private readonly Button _copy;
     private readonly TextBlock _status;
     private bool _attached;
     private bool _busy;
+    private bool _copying;
     private int _active = -1;
 
     internal BundlePicker() : this(CompositionHost.Current, (title, text) =>
         Dlg.Confirm(title, text, Tr("应用方案"))) { }
 
-    internal BundlePicker(CompositionHost host, Func<string, string, Task<bool>> confirm)
+    internal BundlePicker(CompositionHost host, Func<string, string, Task<bool>> confirm, Func<string, Task>? copy = null)
     {
         _host = host;
         _confirm = confirm;
+        _copyToClipboard = copy ?? CopyToClipboard;
         Name = "CompositionProfilePicker";
         _draft = Kit.Combo(_titles, width: 162);
         _draft.Name = "CompositionProfileDraft";
@@ -66,14 +70,17 @@ internal sealed class BundlePicker : Border
         _apply.Name = "ApplyCompositionProfile";
         _reset = Kit.Btn(Tr("恢复默认方案"), BtnKind.Chip, async (_, _) => await ApplyAsync(0));
         _reset.Name = "RestoreCompositionProfile";
+        _copy = Kit.Btn(Tr("复制当前方案"), BtnKind.Chip, async (_, _) => await CopyAsync());
+        _copy.Name = "CopyCompositionProfile";
         _status = Kit.Small("");
         _status.Name = "CompositionProfileStatus";
         _status.TextWrapping = TextWrapping.Wrap;
         var row = new WrapPanel();
-        _draft.Margin = _apply.Margin = _reset.Margin = new Thickness(0, 0, 6, 4);
+        _draft.Margin = _apply.Margin = _reset.Margin = _copy.Margin = new Thickness(0, 0, 6, 4);
         row.Children.Add(_draft);
         row.Children.Add(_apply);
         row.Children.Add(_reset);
+        row.Children.Add(_copy);
         Child = Kit.V(2, row, _status);
         _draft.SelectionChanged += (_, _) => UpdateActions();
 #if NETFRAMEWORK
@@ -98,6 +105,7 @@ internal sealed class BundlePicker : Border
     {
         _attached = false;
         _host.Changed -= Changed;
+        UpdateActions();
     }
 
     private void Changed(string _)
@@ -116,22 +124,24 @@ internal sealed class BundlePicker : Border
     {
         _apply.IsEnabled = !_busy && _draft.IsEnabled && _draft.SelectedIndex >= 0 && _draft.SelectedIndex != _active;
         _reset.IsEnabled = !_busy && _draft.IsEnabled && _active != 0;
+        _copy.IsEnabled = _attached && !_busy && !_copying && !_host.SafeMode;
     }
 
-    private void Refresh(string? message = null)
+    private void Refresh(string? message = null, bool keepDraft = false)
     {
         try
         {
             string current = BundleProfiles.Active(_host);
             _active = Array.IndexOf(_ids, current);
-            _draft.SelectedIndex = _active;
+            if (!keepDraft) _draft.SelectedIndex = _active;
             _draft.IsEnabled = !_host.SafeMode && !_busy;
-            _status.Text = message ?? current switch
+            string status = current switch
             {
                 "safe" => Tr("安全模式：仅使用内置默认项，不写入组合配置。"),
                 "pending" => Tr("部分组件暂不可用，已回退到内置实现。"),
                 _ => Tr("当前方案：") + (_active < 0 ? Tr("自定义组合") : _titles[_active])
             };
+            _status.Text = keepDraft && message != null ? status + " · " + message : message ?? status;
         }
         catch (Exception)
         {
@@ -139,6 +149,40 @@ internal sealed class BundlePicker : Border
             _status.Text = Tr("组合资源未通过校验，暂不可切换。");
         }
         UpdateActions();
+    }
+
+    private Task CopyToClipboard(string text)
+    {
+#if NETFRAMEWORK
+        Clipboard.SetText(text);
+        return Task.CompletedTask;
+#else
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard ?? throw new InvalidOperationException();
+        return clipboard.SetTextAsync(text);
+#endif
+    }
+
+    private async Task CopyAsync()
+    {
+        if (!_copy.IsEnabled) return;
+        _copying = true;
+        UpdateActions();
+        string note;
+        try
+        {
+            await _copyToClipboard(_host.ExportJson());
+            note = Tr("已复制");
+        }
+        catch (Exception)
+        {
+            note = Tr("复制失败");
+        }
+        finally
+        {
+            _copying = false;
+            UpdateActions();
+        }
+        if (_attached) Refresh(note, keepDraft: true);
     }
 
     private async Task ApplyAsync(int index)

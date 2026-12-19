@@ -4031,6 +4031,7 @@
  "选择扩展开发文件夹（只链接，不自动重载）": "Choose a development folder (link only, no automatic reload)",
  "zip / 文件夹会复制进 TipCL；开发文件夹只链接，文件变更后需重新检查": "ZIPs and folders are copied into TipCL. Development folders are linked; review changes before use.",
  "组合方案": "Composition profile",
+ "复制当前方案": "Copy current profile",
  "默认方案": "Default profile",
  "轻量方案": "Minimal profile",
  "替换示例": "Replacement demo",
