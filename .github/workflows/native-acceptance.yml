@@ -130,11 +130,16 @@ jobs:
           PY2
         env:
           FIXTURE: ${{ runner.temp }}/home
-      - name: Stage the example plugin package
+      - name: Stage the example and bad plugin packages
         run: |
           cd "$GITHUB_WORKSPACE/plugins/examples/rule-save-presentation"
           zip -q "$RUNNER_TEMP/rule-save-presentation.zip" tipcl-plugin.json
           unzip -l "$RUNNER_TEMP/rule-save-presentation.zip"
+          mkdir -p "$RUNNER_TEMP/badpkg"
+          cp tipcl-plugin.json "$RUNNER_TEMP/badpkg/"
+          printf 'not part of an extension\n' > "$RUNNER_TEMP/badpkg/notes.txt"
+          (cd "$RUNNER_TEMP/badpkg" && zip -q "$RUNNER_TEMP/bad-extra.zip" tipcl-plugin.json notes.txt)
+          unzip -l "$RUNNER_TEMP/bad-extra.zip"
       - name: Drive the native user path
         run: |
           swiftc -O tools/acceptance/macos-drive.swift -o "$RUNNER_TEMP/drive"
@@ -148,6 +153,114 @@ jobs:
           "$RUNNER_TEMP/drive" dump "$APP" > "$RUNNER_TEMP/ax.txt" 2>&1 || true
           tail -20 "$RUNNER_TEMP/app.log" || true
           kill $APP || true
+      - name: Gate 1a · official policy physically removed
+        if: always()
+        run: |
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          mv "$RUNNER_TEMP/app/official-runtime/save-catalog.json" "$RUNNER_TEMP/save-catalog.json.away"
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/g1-rescue.log" 2>&1 &
+          APP=$!
+          trap 'kill -9 $APP 2>/dev/null || true' EXIT
+          sleep 10
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate1-rescue.steps"
+          kill $APP || true
+          wait $APP || true
+          trap - EXIT
+      - name: Gate 1b · official policy restored
+        if: always()
+        run: |
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          if [ -f "$RUNNER_TEMP/save-catalog.json.away" ]; then
+            mv "$RUNNER_TEMP/save-catalog.json.away" "$RUNNER_TEMP/app/official-runtime/save-catalog.json"
+          fi
+          ls -la "$RUNNER_TEMP/app/official-runtime/save-catalog.json"
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/g1-official.log" 2>&1 &
+          APP=$!
+          trap 'kill -9 $APP 2>/dev/null || true' EXIT
+          sleep 10
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate1-official.steps"
+          kill $APP || true
+          wait $APP || true
+          trap - EXIT
+      - name: Gate 4a · installed manifest tampered
+        if: always()
+        run: |
+          set -e
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          MANIFEST="$TIPCL_HOME/plugins/rule-save-presentation/tipcl-plugin.json"
+          cp "$MANIFEST" "$RUNNER_TEMP/tipcl-plugin.json.original"
+          python3 - "$MANIFEST" <<'PY'
+          import json, sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as fh:
+              manifest = json.load(fh)
+          manifest["description"] = manifest["description"] + "（已改动）"
+          with open(path, "w", encoding="utf-8") as fh:
+              json.dump(manifest, fh, ensure_ascii=False, indent=2)
+          PY
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/g4a-tampered.log" 2>&1 &
+          APP=$!
+          trap 'kill -9 $APP 2>/dev/null || true' EXIT
+          sleep 10
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate4a-tampered.steps"
+          kill $APP || true
+          wait $APP || true
+          trap - EXIT
+      - name: Gate 4b · bad ZIP with extra root files
+        if: always()
+        run: |
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          MANIFEST="$TIPCL_HOME/plugins/rule-save-presentation/tipcl-plugin.json"
+          if [ -f "$RUNNER_TEMP/tipcl-plugin.json.original" ]; then
+            cp "$RUNNER_TEMP/tipcl-plugin.json.original" "$MANIFEST"
+          fi
+          chflags nouchg "$TIPCL_HOME/plugins.json" 2>/dev/null || true
+          chmod 644 "$TIPCL_HOME/plugins.json" 2>/dev/null || true
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/g4b-badzip.log" 2>&1 &
+          APP=$!
+          trap 'kill -9 $APP 2>/dev/null || true' EXIT
+          sleep 10
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate4b-badzip.steps"
+          kill $APP || true
+          wait $APP || true
+          trap - EXIT
+      - name: Gate 4c · disable with an immutable plugins.json
+        if: always()
+        run: |
+          set -e
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          chflags nouchg "$TIPCL_HOME/plugins.json" 2>/dev/null || true
+          chmod 644 "$TIPCL_HOME/plugins.json" 2>/dev/null || true
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/g4c-disable.log" 2>&1 &
+          APP=$!
+          trap 'kill -9 $APP 2>/dev/null || true; chflags nouchg "$TIPCL_HOME/plugins.json" 2>/dev/null || true' EXIT
+          sleep 10
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate4c-select.steps"
+          cp "$TIPCL_HOME/plugins.json" "$RUNNER_TEMP/plugins-before-gate4c.json"
+          chmod 555 "$TIPCL_HOME/plugins.json"
+          chflags uchg "$TIPCL_HOME/plugins.json"
+          { echo "--- immutable plugins.json ---"; ls -lO "$TIPCL_HOME/plugins.json"; } > "$RUNNER_TEMP/gate4c-fs-check.txt"
+          xargs "$RUNNER_TEMP/drive" < "$GITHUB_WORKSPACE/tools/acceptance/macos-b01-gate4c-disable.steps"
+          kill $APP || true
+          wait $APP || true
+          chflags nouchg "$TIPCL_HOME/plugins.json" || true
+          chmod 644 "$TIPCL_HOME/plugins.json"
+          cp "$TIPCL_HOME/plugins.json" "$RUNNER_TEMP/plugins-after-gate4c.json"
+          trap - EXIT
+          { echo "--- after failed disable ---"; ls -lO "$TIPCL_HOME/plugins.json";
+            if [ -e "$TIPCL_HOME/plugins.json.tmp" ]; then echo "TMP_PRESENT"; else echo "NO_TMP"; fi;
+            grep -o '"enabled": [a-z]*' "$TIPCL_HOME/plugins.json" | head -1; } >> "$RUNNER_TEMP/gate4c-fs-check.txt"
+          cat "$RUNNER_TEMP/gate4c-fs-check.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -156,6 +269,10 @@ jobs:
             /tmp/b01-*.png
             ${{ runner.temp }}/ax.txt
             ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/g1-*.log
+            ${{ runner.temp }}/g4*.log
+            ${{ runner.temp }}/gate4c-fs-check.txt
+            ${{ runner.temp }}/plugins-*.json
             ${{ runner.temp }}/home/*.json
             ${{ runner.temp }}/home/plugin-logs/*.log
           if-no-files-found: warn

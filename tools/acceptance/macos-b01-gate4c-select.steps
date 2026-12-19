@@ -1,0 +1,1 @@
+sleep 2000 click 819 213 sleep 3000 click 644 282 sleep 2500 click 640 522 sleep 3000 click 703 213 sleep 2500 click 1035 303 sleep 4500 shot /tmp/b01-g4c-plugin-selected-saves.png key 53 none sleep 2000 click 819 213 sleep 2500 click 644 282 sleep 2500

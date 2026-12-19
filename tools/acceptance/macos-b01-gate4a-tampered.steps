@@ -1,0 +1,1 @@
+sleep 2000 click 819 213 sleep 3000 click 644 282 sleep 3000 shot /tmp/b01-g4a-tampered-card.png
