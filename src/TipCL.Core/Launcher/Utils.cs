@@ -848,7 +848,9 @@ public static class Utils
 		throw new PyException("FileExistsError", "No usable temporary file name found");
 	}
 
-	public static void WriteJson(string path, object data)
+	public static void WriteJson(string path, object data) => WriteJson(path, data, allowDirectWrite: true);
+
+	internal static void WriteJson(string path, object data, bool allowDirectWrite)
 	{
 		PPath pPath = new PPath(path);
 		EnsureDir(pPath.Parent);
@@ -913,6 +915,7 @@ public static class Utils
 					}
 				}
 			}
+			if (!allowDirectWrite) throw lastError ?? new IOException("WriteJson failed: " + Py.ReprStr(path));
 			// 兜底：不经过 tmp，直接写目标路径（损失原子性，但比整个操作失败好；适合缓存类文件）
 			try
 			{

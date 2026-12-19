@@ -14,6 +14,7 @@ using Modules = TipCL.Core.Plugins.BusinessServices;
 using CompositionHost = TipCL.Core.Plugins.CompositionHost;
 using VersionBrowsePlan = TipCL.Core.Plugins.VersionBrowsePlan;
 using GameLocationPlan = TipCL.Core.Plugins.GameLocationPlan;
+using FirstRunSettings = TipCL.Core.Plugins.FirstRunSettings;
 
 namespace TipCL.Core;
 
@@ -4134,10 +4135,13 @@ public partial class BackendApi
 		{
 			d.Update(other);
 		}
+		bool firstRunCommit = extra?.Get(FirstRunSettings.CommitArgument) is true;
 		if (extra != null)
 		{
-			d.Update(extra);
+			foreach (var entry in extra)
+				if (entry.Key != FirstRunSettings.CommitArgument) d[entry.Key] = entry.Value;
 		}
+		if (firstRunCommit) FirstRunSettings.Validate(d);
 		if (d.TryGetValue("instances_dir", out var directory) && Equals(directory, CONFIG.Get("instances_dir")))
 			d.Remove("instances_dir");
 		using var location = d.ContainsKey("instances_dir") ? CompositionHost.Current.Acquire(GameLocationPlan.Capability) : null;
@@ -4478,8 +4482,13 @@ public partial class BackendApi
 			}
 			pyDict["plugin_mirrors"] = mirrors;
 		}
-		CONFIG.Update(pyDict);
-		CONFIG.Save();
+		var config = CONFIG;
+		if (firstRunCommit) FirstRunSettings.Commit(config, pyDict);
+		else
+		{
+			config.Update(pyDict);
+			config.Save();
+		}
 		if (pyDict.ContainsKey("ui_dark") || pyDict.ContainsKey("theme_color"))
 		{
 			// 插件网页端跟随主题（DESIGN §4 theme.changed）

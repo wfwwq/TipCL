@@ -36,17 +36,22 @@ public static class FirstRunWizard
 		("none", I18n.L("不隔离"))
 	};
 
+	// Both callers run on the UI dispatcher; share the session through its final save.
+	private static Task? _active;
+
 	public static async Task MaybeShowAsync()
 	{
 		if (CompositionHost.Current.Pending.Contains(FirstRunPlan.Capability))
 			await (PluginManager.Instance?.InitialProviders ?? Task.CompletedTask);
-		if (await AppServices.Client.TryCallAsync("get_setting", new { key = "first_run", @default = false }, fallback: false))
-			await ShowAsync(initial: true);
+		await ShowAsync(initial: true);
 	}
 
 	public static Task ShowAsync() => ShowAsync(initial: false);
 
-	private static async Task ShowAsync(bool initial)
+	private static Task ShowAsync(bool initial) => _active is { IsCompleted: false } current
+		? current : (_active = ShowCoreAsync(initial));
+
+	private static async Task ShowCoreAsync(bool initial)
 	{
 		var registry = CompositionHost.Current;
 		var plan = FirstRunPlan.Current(registry);
@@ -62,9 +67,10 @@ public static class FirstRunWizard
 		if (!Active()) return;
 		if (settings == null)
 		{
-			AppServices.Toast(I18n.L("向导没能打开"), I18n.L("区块不可用"), ToastKind.Warning);
+			if (!initial) AppServices.Toast(I18n.L("向导没能打开"), I18n.L("区块不可用"), ToastKind.Warning);
 			return;
 		}
+		if (initial && (!settings.TryGetValue("first_run", out var firstRun) || firstRun.ValueKind != JsonValueKind.True)) return;
 		TextBox gameDir = Ui.Input(I18n.L("游戏目录"), (Str("game_dir").Length > 0) ? Str("game_dir") : Str("root"));
 		Button el = Ui.Btn(I18n.L("浏览…"), BtnKind.Chip, delegate
 		{
@@ -233,10 +239,8 @@ public static class FirstRunWizard
 			// 向导"跳过"要记住别再问:写失败必须提示,否则下次开还会弹(用户会以为按钮没生效)
 			await api.MutateAsync("save_settings", new
 			{
-				data = new
-				{
-					first_run = false
-				}
+				data = new { first_run = false },
+				first_run_commit = true
 			}, I18n.L("保存失败"));
 			return;
 		}
@@ -265,7 +269,7 @@ public static class FirstRunWizard
 			if (model.Length > 0 && model != previousModel) data["ai_model"] = model;
 			if (key.Length > 0) data["ai_api_key"] = key;
 		}
-		await api.CallAsync<object>("save_settings", new { data });
+		if (!await api.MutateAsync("save_settings", new { data, first_run_commit = true }, I18n.L("保存失败"))) return;
 		AppServices.Toast(I18n.L("向导已完成"), "", ToastKind.Success);
 		if (AppServices.Window?.GetPage("settings") is SettingsPage settingsPage)
 		{

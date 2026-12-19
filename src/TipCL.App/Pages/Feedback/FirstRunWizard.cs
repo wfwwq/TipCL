@@ -228,8 +228,7 @@ public static class FirstRunWizard
         if (finished == null || !Active()) return;
         if (finished == false)
         {
-            if (await api.TryCallAsync<PyDict>("save_settings", null, new { data = new { first_run = false } }) == null)
-                ToastHost.Show(I18nCore.Tr("保存失败"), I18nCore.Tr("启动向导"), ToastKind.Warning);
+            await SaveAsync(new { first_run = false });
             return;
         }
 
@@ -256,8 +255,16 @@ public static class FirstRunWizard
             if (model.Length > 0 && model != previousModel) data["ai_model"] = model;
             if (key.Length > 0) data["ai_api_key"] = key;
         }
-        await api.CallAsync<object>("save_settings", new { data });
-        ToastHost.Show(I18nCore.Tr("向导已完成"), "", ToastKind.Success);
+        if (await SaveAsync(data))
+            ToastHost.Show(I18nCore.Tr("向导已完成"), "", ToastKind.Success);
+
+        async Task<bool> SaveAsync(object settings)
+        {
+            if (await api.TryCallAsync<PyDict>("save_settings", null, new { data = settings, first_run_commit = true }) != null)
+                return true;
+            ToastHost.Show(I18nCore.Tr("保存失败"), I18nCore.Tr("启动向导"), ToastKind.Warning);
+            return false;
+        }
 
         void Show(int i)
         {
