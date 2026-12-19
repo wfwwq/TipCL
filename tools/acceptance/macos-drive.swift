@@ -70,6 +70,20 @@ while index < args.count {
         key(code, flags)
         print("KEY \(code) \(args[index + 2])")
         index += 3
+    } else if cmd == "display", index + 2 < args.count, let w = Int(args[index + 1]), let h = Int(args[index + 2]) {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &displays, &count)
+        for display in displays {
+            let modes = (CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode]) ?? []
+            if let mode = modes.first(where: { $0.width == w && $0.height == h }) {
+                CGDisplaySetDisplayMode(display, mode, nil)
+                print("DISPLAY \(w)x\(h)")
+                break
+            }
+        }
+        index += 3
     } else if cmd == "type", index + 1 < args.count {
         typeText(args[index + 1])
         print("TYPE \(args[index + 1])")

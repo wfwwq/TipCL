@@ -1,1 +1,1 @@
-sleep 15000 shot /tmp/b01-p0.png click 450 338 sleep 2000 shot /tmp/b01-p1.png click 241 116 sleep 2500 shot /tmp/b01-p2.png click 573 211 sleep 4500 shot /tmp/b01-p3.png
+sleep 12000 shot /tmp/b01-d0.png display 1440 900 sleep 3000 shot /tmp/b01-d1.png
