@@ -962,7 +962,7 @@ public sealed class InProcessApi : IApi
                     Py.Or(args.Get("title"), ""),
                     Py.Or(args.Get("text"), args.Get("body")),
                     args.Get("contact"),
-                    Py.Or(args.Get("include_sysinfo"), true),
+                    IncludeFeedbackSystemInfo(args),
                     args.Get("crash"));
             case "feedback_history":
                 return Feedback.History();
@@ -1465,7 +1465,7 @@ public sealed class InProcessApi : IApi
                 string cat = Py.Or(args.Get("category"), "other") as string ?? "other";
                 PyDict r = Feedback.Submit(cat, Py.Or(args.Get("title"), ""),
                     Py.Or(args.Get("body"), args.Get("text")), args.Get("contact"),
-                    Py.Or(args.Get("include_sysinfo"), true));
+                    IncludeFeedbackSystemInfo(args));
                 return PyDict.Of("ok", true,
                     "message", Py.Or(r.Get("message"), I18nCore.Tr("已提交")),
                     "id", Py.Or(r.Get("id"), ""));
@@ -1890,6 +1890,9 @@ public sealed class InProcessApi : IApi
             return Crashes.Count > 0 ? Crashes[Crashes.Keys.Last()] : new PyDict();
         }
     }
+
+    // Only an explicit opt-out changes the existing feedback default.
+    internal static bool IncludeFeedbackSystemInfo(PyDict args) => args.Get("include_sysinfo") is not false;
 
     private static object LocalizeArticle(object article)
     {

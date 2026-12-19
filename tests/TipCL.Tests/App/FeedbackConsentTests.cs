@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using TipCL.App.Common;
+using TipCL.Core;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -11,6 +12,15 @@ namespace TipCL.Tests.App;
 /// </summary>
 public class FeedbackConsentTests
 {
+    [Fact]
+    public void FeedbackArgumentsKeepTheSystemInfoOptOut()
+    {
+        Assert.False(InProcessApi.IncludeFeedbackSystemInfo(InProcessApi.ToDict(new { include_sysinfo = false })));
+        Assert.True(InProcessApi.IncludeFeedbackSystemInfo(InProcessApi.ToDict(new { include_sysinfo = true })));
+        Assert.True(InProcessApi.IncludeFeedbackSystemInfo(InProcessApi.ToDict(null)));
+        Assert.True(InProcessApi.IncludeFeedbackSystemInfo(PyDict.Of("include_sysinfo", null)));
+    }
+
     [Fact]
     public void ParseRaw_MatchesWindowsCaseTable()
     {
