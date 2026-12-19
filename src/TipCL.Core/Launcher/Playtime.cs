@@ -93,6 +93,10 @@ public static partial class Playtime
 
 	public static void ClearPlaytime(object instance_name, object version_id)
 	{
+		// A version-only request must never become a whole-ledger clear.
+		if (!Py.Truthy(instance_name) && Py.Truthy(version_id))
+			throw new ValueError(I18nCore.Tr("选择实例"));
+
 		lock (_lock)
 		{
 			PyDict pyDict = _load();

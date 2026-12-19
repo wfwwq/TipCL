@@ -150,6 +150,32 @@ public sealed class PlaytimeSummaryTests : IDisposable
         Assert.Throws<ValueError>(() => PluginManifest.Parse(json.Replace(original, replacement)));
     }
 
+    [Fact]
+    public void ClearingAVersionRequiresAnInstanceAndPreservesOtherScopes()
+    {
+        byte[] original = Seed();
+        Assert.Throws<ValueError>(() => Playtime.ClearPlaytime(null, "v1"));
+        Assert.Throws<ValueError>(() => Playtime.ClearPlaytime("", "v1"));
+        Assert.Equal(original, File.ReadAllBytes(Ledger));
+
+        Playtime.ClearPlaytime("alpha", "missing");
+        Assert.Equal(original, File.ReadAllBytes(Ledger));
+        Playtime.ClearPlaytime("alpha", "v1");
+
+        PyDict Instances() => Assert.IsType<PyDict>(Assert.IsType<PyDict>(Utils.ReadJson(Ledger))["instances"]);
+        var alpha = Assert.IsType<PyDict>(Instances()["alpha"]);
+        Assert.Equal(2280L, alpha["total"]);
+        Assert.False(Assert.IsType<PyDict>(alpha["versions"]).ContainsKey("v1"));
+        Assert.DoesNotContain(Assert.IsType<List<object>>(alpha["sessions"]).Cast<PyDict>(),
+            session => Py.S(session.Get("version")) == "v1");
+        Assert.Equal(3000L, Assert.IsType<PyDict>(Instances()["beta"])["total"]);
+
+        Playtime.ClearPlaytime("alpha", "");
+        Assert.Equal(new[] { "beta", "gamma" }, Instances().Keys);
+        Playtime.ClearPlaytime("", "");
+        Assert.Empty(Instances());
+    }
+
 #if WPF_CLIENT_TESTS
     [Fact]
     public void PhysicalDefaultAndColdApprovedViewDriveTheWpfBackendWithoutChangingRawData()
