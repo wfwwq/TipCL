@@ -156,7 +156,7 @@ jobs:
             /tmp/b01-*.png
             ${{ runner.temp }}/ax.txt
             ${{ runner.temp }}/app.log
-            ${{ runner.temp }}/home/plugins.json
+            ${{ runner.temp }}/home/*.json
             ${{ runner.temp }}/home/plugin-logs/*.log
           if-no-files-found: warn
 
