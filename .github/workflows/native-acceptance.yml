@@ -68,18 +68,23 @@ jobs:
           screencapture -x "$RUNNER_TEMP/saves.png" || echo CAPTURE_FAIL
           ls -la "$RUNNER_TEMP"/*.png || true
           kill $APP || true
-          # Gate 1 on the macOS artifact: the official policy must be independently removable.
-          mv official-runtime/save-catalog.json "$RUNNER_TEMP/save-catalog.json.bak"
-          ./TipCL.App --composition doctor > "$RUNNER_TEMP/doctor-removed.json" 2>&1 || true
-          mv "$RUNNER_TEMP/save-catalog.json.bak" official-runtime/save-catalog.json
-          tail -5 "$RUNNER_TEMP/doctor-removed.json" || true
+          # Gate 1 on the macOS artifact: the official save display program is a separate,
+          # removable file, and a preset must not inherit it after removal.
+          python3 "$GITHUB_WORKSPACE/tools/verify-composition.py" --target avalonia \
+            --host "$RUNNER_TEMP/app/TipCL.App" --saves-preset publisher > "$RUNNER_TEMP/doctor-publisher.json"
+          cp -R "$RUNNER_TEMP/app" "$RUNNER_TEMP/app-missing"
+          rm "$RUNNER_TEMP/app-missing/official-runtime/save-catalog.json"
+          python3 "$GITHUB_WORKSPACE/tools/verify-composition.py" --target avalonia \
+            --host "$RUNNER_TEMP/app-missing/TipCL.App" --saves-preset missing > "$RUNNER_TEMP/doctor-missing.json"
+          grep -E '"mode"|"platform"|"nativeProcess"' "$RUNNER_TEMP"/doctor-*.json || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-native-b01
           path: |
             ${{ runner.temp }}/saves.png
-            ${{ runner.temp }}/doctor-removed.json
+            ${{ runner.temp }}/doctor-publisher.json
+            ${{ runner.temp }}/doctor-missing.json
             ${{ runner.temp }}/app.log
           if-no-files-found: warn
 
@@ -125,6 +130,11 @@ jobs:
           PY2
         env:
           FIXTURE: ${{ runner.temp }}/home
+      - name: Stage the example plugin package
+        run: |
+          cd "$GITHUB_WORKSPACE/plugins/examples/rule-save-presentation"
+          zip -q "$RUNNER_TEMP/rule-save-presentation.zip" tipcl-plugin.json
+          unzip -l "$RUNNER_TEMP/rule-save-presentation.zip"
       - name: Drive the native user path
         run: |
           swiftc -O tools/acceptance/macos-drive.swift -o "$RUNNER_TEMP/drive"
