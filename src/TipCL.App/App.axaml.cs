@@ -76,6 +76,18 @@ public partial class App : Application
                 // M4-H P4:首启向导 + 反馈同意门(照 Windows 启动顺序);--smoke 时不打扰无头截图。
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
                     _ = win.RunStartupPromptsAsync();
+                // 桌面快捷方式 / 脚本入口:--open-saves <实例> [版本] 直接打开与界面同一条存档管理窗口。
+                if (Session.OpenSavesCommand.TryParse(Environment.GetCommandLineArgs(), out var opensInstance, out var opensVersion))
+                {
+                    Common.AppLog.Info("--open-saves 请求: " + opensInstance + " / " + (opensVersion ?? ""));
+                    void OpenSavesOnce(object? sender, EventArgs args)
+                    {
+                        win.Opened -= OpenSavesOnce;
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            _ = Pages.Version.SaveManagerDialog.ShowAsync(opensInstance, opensVersion, null, win));
+                    }
+                    win.Opened += OpenSavesOnce;
+                }
                 // 内置 AI 网关有两条线(国际出口走 CF 线、大陆出口走直连线),该走哪条按**出口 IP 归属**择优。
                 // 探测放后台(多来源并发问,结论缓存 30 分钟),别拖住启动;--smoke 无头截图不做任何联网动作。
                 if (!Environment.GetCommandLineArgs().Contains("--smoke"))
