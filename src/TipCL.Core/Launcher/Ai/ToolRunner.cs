@@ -788,19 +788,16 @@ public sealed partial class ToolRunner
     {
         string def = Py.S(TipCL.Core.Launcher.Instances.EffectiveDefault());
         var instances = new List<object>();
-        foreach (object raw in Instances.ListInstances())
+        foreach (string name in Instances.ListInstances())
         {
-            PyDict item = Py.D(raw);
-            string name = Py.S(Py.Or(item.Get("name"), item.Get("id")));
-            if (name.Length == 0)
-            {
-                continue;
-            }
             var inst = new Instance(name);
+            long mods;
+            try { mods = Mods.ListInstanceMods(inst).Count; }
+            catch (DirectoryNotFoundException) when (inst.IsExternal) { mods = 0; }
             instances.Add(PyDict.Of(
                 "name", name,
                 "versions", (long)inst.InstalledIds().Count,
-                "mods", (long)Mods.ListInstanceMods(inst).Count,
+                "mods", mods,
                 "is_default", name == def));
         }
         return PyDict.Of(

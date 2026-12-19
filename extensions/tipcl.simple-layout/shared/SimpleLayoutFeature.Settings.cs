@@ -225,16 +225,31 @@ internal sealed partial class SimpleLayoutFeature
         change.Set(results.MaxHeight, double.PositiveInfinity, value => results.MaxHeight = value);
         void Update()
         {
-            bool searching = !string.IsNullOrWhiteSpace(query.Text);
+            bool searching = results.IsVisible && !string.IsNullOrWhiteSpace(query.Text);
             listRow.Height = searching ? initialForm : initialList;
             formRow.Height = searching ? new GridLength(0) : initialForm;
             body.IsHitTestVisible = !searching;
         }
         void Changed(object? sender, TextChangedEventArgs e) => Update();
+#if NETFRAMEWORK
+        void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => Update();
+        results.IsVisibleChanged += VisibilityChanged;
+#else
+        void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Element.IsVisibleProperty) Update();
+        }
+        results.PropertyChanged += VisibilityChanged;
+#endif
         bool hit = body.IsHitTestVisible;
         change.OnUndo(() =>
         {
             query.TextChanged -= Changed;
+#if NETFRAMEWORK
+            results.IsVisibleChanged -= VisibilityChanged;
+#else
+            results.PropertyChanged -= VisibilityChanged;
+#endif
             listRow.Height = initialList;
             formRow.Height = initialForm;
             body.IsHitTestVisible = hit;

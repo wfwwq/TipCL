@@ -11,7 +11,9 @@ using TipCL.App.Common;
 using TipCL.App.Pages.Settings;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 using TipCL.Presentation;
+using TipCL.Tests.Core;
 using Xunit;
 using Ui = TipCL.App.Ui.Ui;
 
@@ -30,6 +32,7 @@ public sealed class CompactSettingsTests
         if (withEditor) packs.Add(typeof(global::TipCL.Extensions.LayoutPack).Assembly);
         using var offline = TestNetworkIsolation.Fake(_ => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
         var previous = SynchronizationContext.Current;
+        var previousHook = PluginHooks.OnFailure;
         SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
         var state = (Utils.ROOT, I18nCore.CurrentLang, Ui.IsDark, ThemeService.CurrentColor, ThemeService.CurrentBackground);
         var window = new Window { Width = width, Height = 560 };
@@ -59,6 +62,11 @@ public sealed class CompactSettingsTests
             Assert.True(LayoutStoreV2.Save(layout));
             var before = File.ReadAllText(LayoutStoreV2.FilePath);
             using var scope = ExtensionScope.Use(packs.ToArray());
+            string profile = Path.Combine(store.Dir, "composition.json");
+            var host = new CompositionHost(profile);
+            using var composition = CompositionHost.UseForTests(host);
+            using var defaults = new DefaultServiceBundle(host);
+            using var plugins = new PluginHost(new PluginDirs(store.Dir));
             var page = new SettingsPage();
             T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
             T Find<T>(string name) where T : Control =>
@@ -142,6 +150,30 @@ public sealed class CompactSettingsTests
             Assert.Equal(before, File.ReadAllText(LayoutStoreV2.FilePath));
             Assert.False(Field<DispatcherTimer?>("_saveTimer")?.IsEnabled == true);
             Assert.Equal(config, File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null);
+
+            SettingsProviderTests.Install(plugins, host);
+            Tick();
+            Search("hydrate");
+            Assert.Single(results);
+            var searchResults = Field<ScrollViewer>("_searchResults");
+            var searchGrid = Assert.IsType<Grid>(searchResults.Parent);
+            var form = Assert.Single(searchGrid.Children, child => Grid.GetRow(child) == 2);
+            Assert.True(searchResults.IsEffectivelyVisible);
+            Assert.False(form.IsHitTestVisible);
+            plugins.SetEnabled(SettingsProviderTests.Id, false);
+            string unresolved = File.ReadAllText(profile);
+            var grants = File.ReadAllBytes(plugins.Dirs.StateFile);
+            Tick();
+            window.UpdateLayout();
+            Assert.False(searchResults.IsEffectivelyVisible);
+            Assert.True(form.IsHitTestVisible && form.Bounds.Height > 0);
+            Assert.Equal("hydrate", query.Text);
+            Assert.Equal("never-index-this", secret.Text);
+            Assert.Contains(SettingsProviderTests.Cap, host.Pending);
+            Assert.Equal(unresolved, File.ReadAllText(profile));
+            Assert.Equal(grants, File.ReadAllBytes(plugins.Dirs.StateFile));
+            Assert.Equal(config, File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null);
+
             using (ExtensionScope.Use(withEditor ? new[] { typeof(global::TipCL.Extensions.LayoutPack).Assembly } : Array.Empty<Assembly>()))
             {
                 SimpleLayoutHost.Refresh(window);
@@ -157,6 +189,7 @@ public sealed class CompactSettingsTests
         }
         finally
         {
+            PluginHooks.OnFailure = previousHook;
             window.Close();
             Tick();
             Utils.SetRoot(state.ROOT);
