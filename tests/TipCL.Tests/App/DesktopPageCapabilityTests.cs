@@ -1,3 +1,8 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Input;
+using TipCL.App.Pages.Launch;
+using TipCL.Tests.Core;
 using System.Net;
 using System.Reflection;
 using Avalonia.Controls;
@@ -191,6 +196,90 @@ public sealed class DesktopPageCapabilityTests
         Assert.IsType<VersionManagePage>(window.CurrentPage);
         Assert.Contains("community.test.gone", File.ReadAllText(
             System.IO.Path.Combine(Utils.ROOT, "composition.json")));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstanceDetailLaunchCarriesItsVersionIntoTheNativePage(bool reviewed) => Exercise(
+        _ => new CompositionHost(), (host, window) =>
+    {
+        const string older = "Older workspace", target = "Detail workspace";
+        const string oldVersion = "1.20.2", targetVersion = "1.19.4";
+        const string id = "route-test", capability = "page.launch", provider = "community." + id;
+
+        var home = Utils.ROOT;
+        Config.CONFIG.Set("instances_dir", Path.Combine(home, "game"));
+        foreach (var (name, versions) in new[] { (older, new[] { oldVersion }), (target, new[] { targetVersion, "1.21.1" }) })
+        {
+            var instance = new Instance(name);
+            instance.Create();
+            foreach (var version in versions)
+            {
+                var path = Path.Combine(instance.VersionsDir(), version);
+                Directory.CreateDirectory(path);
+                File.WriteAllText(Path.Combine(path, version + ".json"),
+                    "{\"id\":\"" + version + "\",\"type\":\"release\",\"libraries\":[]}");
+            }
+        }
+
+        void Wait(Func<bool> predicate, string reason)
+        {
+            Assert.True(SpinWait.SpinUntil(() => { Tick(); return predicate(); }, TimeSpan.FromSeconds(5)), reason);
+        }
+
+        bool Selected(string name, string version) => window.CurrentPage is LaunchPage page &&
+            Equals(name, Field<ComboBox>(page, "_inst").SelectedItem) &&
+            Equals(version, Field<ComboBox>(page, "_ver").SelectedItem);
+
+        window.PreferLaunch(older, oldVersion);
+        Wait(() => Selected(older, oldVersion), "warm native launch selection");
+        using var plugins = new PluginHost(new PluginDirs(home));
+        if (reviewed)
+        {
+            const string manifest = """
+                {"id":"route-test","version":"1.0.0","runtime":"declarative","name":"Route test",
+                 "permissions":["page.launch"],"contributes":{"providers":[{"capability":"page.launch","title":"Reviewed launch",
+                 "cards":[{"title":"Library","text":"Open the instance library","route":"library"}]}]}}
+                """;
+            ReviewedPlan.Install(plugins, host, id, capability, ReviewedPlan.Package(home, id, manifest));
+            Wait(() => window.CurrentPage is PresentationPage, "reviewed launch mounted");
+        }
+
+        window.Navigate("library");
+        var library = Assert.IsType<LibraryPage>(window.CurrentPage);
+        TextBlock? row = null;
+        Wait(() => (row = library.GetVisualDescendants().OfType<TextBlock>()
+            .FirstOrDefault(x => x.Text == target && x.Bounds.Width > 0)) != null, "rendered fixture folder");
+        var item = Assert.IsType<TextBlock>(row);
+        var point = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Tick();
+
+        void Press(Control root, string label)
+        {
+            var button = root.GetVisualDescendants().OfType<Button>()
+                .Single(x => AutomationProperties.GetName(x) == I18nCore.Tr(label));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Tick();
+        }
+
+        Press(library, "实例详情");
+        var detail = Assert.IsType<InstanceDetailPage>(library.Content);
+        Assert.Equal(target, detail.PageTitle);
+        var selector = Field<ComboBox>(detail, "_verBox");
+        bool MatchesVersion(object option) =>
+            option is string label && (label == targetVersion || label.StartsWith(targetVersion + " · ", StringComparison.Ordinal));
+        Wait(() => selector.Items.Count == 2 && selector.Items.Cast<object>().Any(MatchesVersion), "detail versions loaded");
+        selector.SelectedItem = selector.Items.Cast<object>().Single(MatchesVersion);
+        Press(detail, "启动");
+        Wait(() => Selected(target, targetVersion), "exact native preselection after detail click");
+        Assert.Equal(reviewed ? provider : "tipcl.launch", host.Provider(capability));
+        window.Navigate("tasks");
+        window.Navigate("launch");
+        if (reviewed) Assert.IsType<PresentationPage>(window.CurrentPage);
+        else Assert.IsType<LaunchPage>(window.CurrentPage);
     });
 
     [Fact]

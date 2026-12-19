@@ -433,8 +433,12 @@ public sealed class InstanceDetailPage : PageBase
 
     private async Task LaunchNowAsync()
     {
+        string version = CurrentVersion;
         await LibraryPage.SetDefaultInstanceAsync(_inst);
-        LibraryPage.NavRequested?.Invoke("launch");
+        if (TopLevel.GetTopLevel(this) is TipCL.App.Shell.MainWindow window)
+            window.PreferLaunch(_inst, version);
+        else
+            LibraryPage.NavRequested?.Invoke("launch");
         Toast(I18nCore.Tr("启动"), "启动链路（preflight/launch_game）在 M3 落地", ToastKind.Info);
     }
 
