@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TipCL.Core;
+using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
 using Xunit;
 
@@ -13,6 +14,7 @@ namespace TipCL.Tests.Core;
 /// rewritten, the projection changes only after selection, safe mode ignores the
 /// selection, and revoking the provider fails closed until the user resets it.
 /// </summary>
+[Collection(GlobalStateCollection.Name)]
 public sealed class ScopeCatalogFavoritesAcceptanceTests : IDisposable
 {
     private const string Cap = CatalogFavoritesPlan.Capability;
@@ -38,6 +40,71 @@ public sealed class ScopeCatalogFavoritesAcceptanceTests : IDisposable
 
     private static string[] Names(CatalogFavoritesPlan plan) =>
         plan.Present(Rows()).Cast<PyDict>().Select(row => Py.S(row["name"])).ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MalformedSavedRowsDoNotBlockListingOrCancellingValidFavorites(bool sorted)
+    {
+        const string opaque = "legacy non-object fixture";
+        var saved = new List<object>
+        {
+            opaque,
+            PyDict.Of("kind", "mod", "source", "modrinth", "id", "a", "name", "Zeta"),
+            PyDict.Of("kind", "mod", "source", "curseforge", "id", 42L, "name", "Remove both"),
+            null!,
+            PyDict.Of("kind", "world", "source", "curseforge", "id", 42L, "name", "alpha"),
+            PyDict.Of("source", "curseforge", "id", 42L, "name", "legacy"),
+            PyDict.Of("kind", "mod", "source", "CURSEFORGE", "id", 42L, "name", "Remove again"),
+            PyDict.Of("kind", "mod", "source", "modrinth", "id", "42", "name", "Bravo")
+        };
+        var original = Utils.ROOT;
+        try
+        {
+            Utils.SetRoot(_home);
+            Config.Reset();
+            var config = Config.DEFAULT_CONFIG.Copy();
+            config["catalog_favorites"] = saved;
+            Utils.WriteJson(Config.CONFIG_FILE, config);
+            _ = Config.CONFIG; // Complete initial config migrations before the byte comparison.
+            var host = new CompositionHost(Profile);
+            using var scope = CompositionHost.UseForTests(host);
+            using var bundle = new DefaultServiceBundle(host);
+            Assert.True(CatalogFavoritesPlan.Default.Available);
+            using var adapter = host.RegisterAdapter<CatalogFavoritesPlan>(Cap, Provider, Rules(), "1.0.0", [], [Cap]);
+            if (sorted) host.Select(Cap, Provider);
+
+            static string[] NamesOf(List<object> rows) => rows.Select(row => Py.S(Assert.IsType<PyDict>(row)["name"])).ToArray();
+            var before = File.ReadAllBytes(Config.CONFIG_FILE);
+            Assert.Equal(sorted ? new[] { "alpha", "Remove again", "Remove both", "Bravo", "Zeta", "legacy" }
+                : new[] { "Zeta", "Remove both", "alpha", "legacy", "Remove again", "Bravo" }, NamesOf(CatalogFavorites.List()));
+            Assert.Equal(before, File.ReadAllBytes(Config.CONFIG_FILE));
+
+            var key = PyDict.Of("kind", "mod", "source", "CuRsEfOrGe", "id", 42L);
+            var expected = sorted ? new[] { "alpha", "Bravo", "Zeta", "legacy" } : new[] { "Zeta", "alpha", "legacy", "Bravo" };
+            Assert.Equal(expected, NamesOf(CatalogFavorites.Toggle(key)));
+            var persisted = File.ReadAllBytes(Config.CONFIG_FILE);
+            Config.Reset();
+            Assert.Equal(expected, NamesOf(CatalogFavorites.List()));
+            Assert.Equal(PyJson.Dumps(saved.Where((_, index) => index != 2 && index != 6).ToList()),
+                PyJson.Dumps(Config.CONFIG.Get("catalog_favorites")));
+            Assert.Equal(persisted, File.ReadAllBytes(Config.CONFIG_FILE));
+
+            if (sorted)
+            {
+                adapter.Dispose();
+                Assert.Contains(Cap, host.Pending);
+                Assert.Throws<InvalidOperationException>(() => CatalogFavorites.List());
+                Assert.Throws<InvalidOperationException>(() => CatalogFavorites.Toggle(key));
+                Assert.Equal(persisted, File.ReadAllBytes(Config.CONFIG_FILE));
+            }
+        }
+        finally
+        {
+            Utils.SetRoot(original);
+            Config.Reset();
+        }
+    }
 
     [Fact]
     public void ASelectedRuleReordersTheProjectionAndRevokesWithoutMutatingStoredRows()

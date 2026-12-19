@@ -42,8 +42,8 @@ public sealed class CatalogFavoritesPlan
     // Sort a projection only. Changing the active provider must never reorder the stored list.
     internal List<object> Present(List<object> rows)
     {
-        if (_order.Length == 0 && !_legacyLast) return rows;
-        IEnumerable<PyDict> result = rows.Cast<PyDict>();
+        // A non-object in saved data is not a favorite; omit it without removing it from storage.
+        IEnumerable<PyDict> result = rows.OfType<PyDict>();
         foreach (string field in _order.Reverse())
             result = result.OrderBy(row => Py.S(row[field]), StringComparer.OrdinalIgnoreCase);
         if (_legacyLast) result = result.OrderBy(row => !Py.Truthy(row["kind"]));
