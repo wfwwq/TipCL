@@ -115,6 +115,12 @@ while index < args.count {
         typeText(args[index + 1])
         print("TYPE \(args[index + 1])")
         index += 2
+    } else if cmd == "clip", index + 1 < args.count {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(args[index + 1], forType: .string)
+        print("CLIP \(args[index + 1])")
+        index += 2
     } else if cmd == "sleep", index + 1 < args.count, let ms = UInt32(args[index + 1]) {
         usleep(ms * 1000)
         index += 2
