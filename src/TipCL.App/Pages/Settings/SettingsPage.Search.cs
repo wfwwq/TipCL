@@ -409,6 +409,13 @@ public sealed partial class SettingsPage
     private bool CurrentSearch() => IsLoaded && _searchPlan.Available &&
         _displayedEpoch == Volatile.Read(ref _searchEpoch) && ReferenceEquals(_searchPlan, SettingsSearchPlan.Current(_searchHost));
 
+    internal bool FocusSettingsSearch()
+    {
+        if (!CurrentSearch() || !_settingsSearch.Focus()) return false;
+        _settingsSearch.SelectAll();
+        return true;
+    }
+
     private void RevealSearchResult(SearchTarget target, int revision)
     {
         if (revision == _searchRevision && CurrentSearch())
@@ -427,8 +434,7 @@ public sealed partial class SettingsPage
         int index = _resultButtons.FindIndex(b => b.IsKeyboardFocusWithin);
         if (shortcut && e.Key == Key.F)
         {
-            _settingsSearch.Focus();
-            _settingsSearch.SelectAll();
+            FocusSettingsSearch();
         }
         else if (!input && index < 0) return;
         else if (e.Key == Key.Escape && !string.IsNullOrEmpty(_settingsSearch.Text)) ResetSearch(true);

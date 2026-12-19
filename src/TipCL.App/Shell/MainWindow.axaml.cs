@@ -478,6 +478,16 @@ public partial class MainWindow : Window
         // 焦点在输入框里时,组合键一律让给控件自己(Ctrl+K 在 AI 输入框/搜索框里是打字语境,
         // 抢走会让用户打不出字)。Esc 本窗口不处理,天然放行。
         if (IsTextEntry(e.Source as Control)) return;
+        // After a shell navigation shortcut, focus can still be outside the page.
+        // Leave the Settings page's own key handler in charge while it has focus.
+        if (e.Key == Key.F && e.KeyModifiers is (KeyModifiers.Control or KeyModifiers.Meta)
+            && !TipCL.App.Common.Dlg.AnyOpen
+            && CurrentPage is Pages.Settings.SettingsPage { IsKeyboardFocusWithin: false } settings
+            && settings.FocusSettingsSearch())
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.KeyModifiers != KeyModifiers.Control) return;
 
         // Ctrl+1..9 = 按顶栏「当前可见页签」的顺序切第 N 个 —— Windows VisibleFlatOrder 的等价物
