@@ -45,3 +45,14 @@ Source base `1a40729`; intervening `ced933e` touches only macOS acceptance steps
 - **D partial.** Two independent managed reset/save failure and revoke/fallback tests passed on both bases. Separate process startup checks 5/5: safe mode, disable and uninstall fall back without rewriting the selection. Reset does not revoke the grant. Native platform evidence is still open.
 
 Candidate Core SHA-256 `3fb26961c131645e20cd95bb11470d63b4b8156a025240d6e870db023ec5c6e9`, App `7e379e43d7b880781bac1e8176fcb1dc37dec5fe4088c74cda4d0d92ac355066`, WPF contextual `e0414a267a27a1f5c049e41ba9dcbe9a2022d30dda04fe494d5b8a9841316fec`. Strict count remains **0/123**.
+
+## S03 — settings search, grouping and focus (AW), 2026-12-20 UTC+08
+
+Source base `8bbb49c`; parent `dd679e2` changes only the other contributor's macOS driver and is preserved. When a focused search result disappears on a live provider change, the existing results view now hands focus back to its query box, or to the visible restore button if search became unavailable. It does not take focus from a settings editor. No new document/value indexing, data permissions, or settings write behavior.
+
+- **A partial.** Actual 8bbb49c Linux executable 12/12 independent cold-process policy checks and 38/38 shipped managed UI checks: 4,289-byte official rule file physically present, missing, pin-invalid and restored; search is Off without it and ordinary Settings remains usable. Exact Windows AV archive contains same sidecar; not native execution.
+- **B partial.** Ordinary actual controls, verified local installation/confirmation and selection: 5/5 milestones in AV managed mode. The provider changes aliases, ranking and section-vs-editor focus, not settings values, grouping labels, protected row inventory or writes. Synthetic config unchanged.
+- **C partial.** Actual keyboard baseline reproduced loss of result focus. Candidate focused recovery, no focus steal and reset/revoke path passed, plus prior two zh_CN/en width cases. WPF shared-source contextual build: 584 inputs, zero errors. Native Windows/Linux search has not been executed under this candidate; existing native harness source and Linux smoke are not evidence.
+- **D partial.** Independent candidate ran 3/3 physical official modes for Escape, detach, reset write failure/retry, stale result and untouched synthetic configuration, and the focused revoke red-to-green check. These are managed controls.
+
+Candidate AV App SHA-256 `a97cef2b1a29ec709c9ab096b7e54431a74e2a73094509af34a6e62c34be1537`, unchanged Core `3fb26961c131645e20cd95bb11470d63b4b8156a025240d6e870db023ec5c6e9`. Strict count remains **0/123**.

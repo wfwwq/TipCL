@@ -298,8 +298,30 @@ public sealed class SettingsSearchTests
             Assert.Same(page._views[0], page._view.Content);
             Assert.False(mem.IsKeyboardFocusWithin);
 
+            void FocusFirstResult()
+            {
+                window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Tick();
+                Assert.True(Assert.Single(rows).IsKeyboardFocusWithin);
+            }
+            if (stock)
+            {
+                Query("hydrate");
+                FocusFirstResult();
+                host.Select(SettingsProviderTests.Cap, null);
+                Tick();
+                Assert.True(search.IsKeyboardFocusWithin, "Replacing a focused result must return focus to search.");
+                Assert.Equal("hydrate", search.Text);
+                Assert.Empty(rows);
+                Assert.True(mem.Focus());
+                host.Select(SettingsProviderTests.Cap, SettingsProviderTests.Owner);
+                Tick();
+                Assert.True(mem.IsKeyboardFocusWithin, "Reindexing must not steal focus from an editor.");
+            }
             page.Select(3);
             Query("hydrate");
+            FocusFirstResult();
             var stale = Assert.Single(rows);
             plugins.SetEnabled(SettingsProviderTests.Id, false);
             string unresolved = File.ReadAllText(profile);
@@ -313,7 +335,11 @@ public sealed class SettingsSearchTests
             Assert.Contains(SettingsProviderTests.Cap, host.Pending);
             Assert.Equal(unresolved, File.ReadAllText(profile));
             Assert.Equal(stock, Recovery()?.IsEffectivelyVisible ?? false);
-            if (stock) Click(Recovery()!);
+            if (stock)
+            {
+                Assert.True(Recovery()!.IsKeyboardFocusWithin, "Revoking a focused result must hand focus to visible recovery.");
+                Click(Recovery()!);
+            }
             Tick();
             Assert.Equal(stock, search.IsEffectivelyVisible);
             Assert.False(Recovery()?.IsEffectivelyVisible ?? false);
@@ -360,6 +386,153 @@ public sealed class SettingsSearchTests
             home.Delete(true);
         }
     });
+
+    [Fact]
+    public void SearchDismissAndFailedRestorePreserveSettingsAndRejectDetachedResults() => TestApp.Run(() =>
+    {
+        using var packs = ExtensionScope.Use();
+        var previous = SynchronizationContext.Current;
+        var original = Utils.ROOT;
+        var oldFailure = PluginHooks.OnFailure;
+        var oldNetwork = HttpHandlerHook.Wrap;
+        var directory = Directory.CreateTempSubdirectory("tipcl-search-dismiss-");
+        var window = new Window { Width = 980, Height = 560 };
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+            HttpHandlerHook.Wrap = (_, _) => new SearchOffline();
+            Net.ResetClients();
+            Utils.SetRoot(directory.FullName);
+            Config.Reset();
+            const string synthetic = "-DTipclTestProperty=quiet-canary-value";
+            Config.CONFIG.Set("default_jvm_args", synthetic);
+            Config.CONFIG.Save();
+            byte[] settings = File.ReadAllBytes(Config.CONFIG_FILE);
+            string profile = Path.Combine(directory.FullName, "composition.json");
+            var host = new CompositionHost(profile);
+            using var scope = CompositionHost.UseForTests(host);
+            using var defaults = new DefaultServiceBundle(host);
+            using var plugins = new PluginHost(new PluginDirs(directory.FullName));
+            plugins.Runtime.Locate = _ => throw new InvalidOperationException("A search plan cannot launch a runtime.");
+            SettingsProviderTests.Install(plugins, host);
+            var page = new SettingsPage();
+            T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var search = Field<TextBox>("_settingsSearch");
+            var rows = Field<List<Button>>("_resultButtons");
+            var list = Field<ScrollViewer>("_searchResults");
+            var proxy = Field<CheckBox>("_proxy");
+            var restore = Field<Button>("_restoreSearch");
+            var jvm = Field<TextBox>("_jvm");
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void Query(string text)
+            {
+                search.Focus();
+                search.Text = text;
+                Tick();
+            }
+
+            window.Content = page;
+            window.Show();
+            Until(() => page.IsEnabled && Field<bool>("_loaded"));
+            Assert.Equal(synthetic, jvm.Text);
+            Query(synthetic);
+            Assert.Empty(rows);
+            KeyDown(search, Key.Escape);
+            Assert.Empty(search.Text!);
+            Assert.False(list.IsVisible);
+
+            page.Select(3);
+            Query("hydrate");
+            var old = Assert.Single(rows);
+            KeyDown(search, Key.Down);
+            Assert.True(old.IsKeyboardFocusWithin);
+            KeyDown(old, Key.Escape);
+            Assert.False(list.IsVisible);
+            Assert.Same(page._views[3], page._view.Content);
+
+            Query("hydrate");
+            var detached = Assert.Single(rows);
+            window.Content = null;
+            window.UpdateLayout();
+            Until(() => !page.IsLoaded);
+            Click(detached);
+            Assert.Same(page._views[3], page._view.Content);
+            window.Content = page;
+            window.UpdateLayout();
+            Until(() => page.IsLoaded && search.IsEffectivelyVisible);
+            Query("hydrate");
+            Assert.NotSame(detached, Assert.Single(rows));
+            Click(detached);
+            Tick();
+            Assert.Same(page._views[3], page._view.Content);
+            Assert.False(proxy.IsKeyboardFocusWithin);
+
+            var revoked = Assert.Single(rows);
+            plugins.SetEnabled(SettingsProviderTests.Id, false);
+            Click(revoked);
+            Tick();
+            Assert.Same(page._views[3], page._view.Content);
+            Assert.False(list.IsVisible);
+            Assert.Empty(rows);
+            Assert.Contains(SettingsProviderTests.Cap, host.Pending);
+            byte[] selectedProfile = File.ReadAllBytes(profile);
+            byte[] permissions = File.ReadAllBytes(plugins.Dirs.StateFile);
+            bool hasDefault = SettingsSearchPlan.Default.Available;
+            Assert.Equal(hasDefault, restore.IsEffectivelyVisible);
+            if (hasDefault)
+            {
+                using (new FileStream(profile + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    Click(restore);
+                    Tick();
+                    Assert.True(restore.IsEffectivelyVisible);
+                    Assert.False(search.IsEffectivelyVisible);
+                    Assert.Equal(selectedProfile, File.ReadAllBytes(profile));
+                }
+                Click(restore);
+                Tick();
+                Assert.DoesNotContain(SettingsProviderTests.Cap, host.Pending);
+                Assert.True(search.IsEffectivelyVisible);
+                Assert.False(restore.IsEffectivelyVisible);
+                Query(synthetic);
+                Assert.Empty(rows);
+                KeyDown(search, Key.Escape);
+                Query("proxy");
+                Click(Assert.Single(rows));
+                Tick();
+                Assert.True(proxy.IsKeyboardFocusWithin);
+            }
+            else
+            {
+                Assert.False(search.IsEffectivelyVisible);
+                Assert.Equal(selectedProfile, File.ReadAllBytes(profile));
+            }
+            Assert.Equal(permissions, File.ReadAllBytes(plugins.Dirs.StateFile));
+            Assert.Equal(synthetic, jvm.Text);
+            Assert.Equal(settings, File.ReadAllBytes(Config.CONFIG_FILE));
+            Assert.False(Field<DispatcherTimer?>("_saveTimer")?.IsEnabled == true);
+            Assert.False(plugins.Runtime.HostRunning);
+        }
+        finally
+        {
+            window.Close();
+            Tick();
+            Utils.SetRoot(original);
+            Config.Reset();
+            PluginHooks.OnFailure = oldFailure;
+            HttpHandlerHook.Wrap = oldNetwork;
+            Net.ResetClients();
+            SynchronizationContext.SetSynchronizationContext(previous);
+            directory.Delete(true);
+        }
+    });
+
+    private sealed class SearchOffline : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { RequestMessage = request });
+    }
 
     [Fact]
     public void LanguagePlanRebindsLivePreviewAndPersistsOnlyUserSelections() => TestApp.Run(() =>

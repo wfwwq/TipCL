@@ -348,9 +348,18 @@ public sealed partial class SettingsPage
     {
         int revision = ++_searchRevision;
         _displayedEpoch = Volatile.Read(ref _searchEpoch);
+        bool resultHadFocus = _resultButtons.Any(button => button.IsKeyboardFocusWithin);
         _searchPlan = SettingsSearchPlan.Current(_searchHost);
+        bool canRestore = CanRestoreSearchDefault();
         ShowSearchElement(_searchBar, _searchPlan.Available);
-        ShowSearchElement(_restoreSearch, CanRestoreSearchDefault());
+        ShowSearchElement(_restoreSearch, canRestore);
+        // Don't strand keyboard users when the focused result is replaced, or
+        // move focus away from a settings editor that did not own that result.
+        if (resultHadFocus)
+        {
+            if (_searchPlan.Available) _settingsSearch.Focus();
+            else if (canRestore) _restoreSearch.Focus();
+        }
         _firstMatch = null;
         _resultButtons.Clear();
         _searchList.Children.Clear();
