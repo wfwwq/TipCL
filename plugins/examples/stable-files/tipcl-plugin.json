@@ -18,7 +18,8 @@
         ],
         "unknownLabels": "exclude",
         "retryUnfiltered": false,
-        "visibleRows": 64
+        "visibleRows": 64,
+      "details": ["tags", "updated", "summary"]
       }
     ]
   }

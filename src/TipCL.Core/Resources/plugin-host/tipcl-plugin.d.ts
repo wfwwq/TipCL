@@ -477,6 +477,7 @@ export interface CatalogFilesProvider {
   retryUnfiltered: boolean;
   /** Integer, 1–200. Does not truncate API results. */
   visibleRows: number;
+  details?: Array<"summary" | "author" | "tags" | "updated">;
 }
 export interface CatalogExportProvider {
   capability: 'service.catalog.export';

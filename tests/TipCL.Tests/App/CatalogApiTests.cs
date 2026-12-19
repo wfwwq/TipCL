@@ -255,6 +255,77 @@ public class CatalogApiTests : IDisposable
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProjectDetailsDialogUsesOnlySelectedSectionsOfTheExistingRow(bool alternate)
+    {
+        var home = Directory.CreateTempSubdirectory("tipcl-project-detail-");
+        const string id = "stable-files";
+        const string summary = "Already loaded summary";
+        const string author = "Existing author";
+        const string tags = "Installed category";
+        string profile = Path.Combine(home.FullName, "composition.json");
+        var registry = new TipCL.Core.Plugins.CompositionHost(profile);
+        try
+        {
+            await TipCL.Tests.Core.ReviewedPlan.WithManager(registry, home.FullName, async manager =>
+            {
+                if (alternate)
+                    TipCL.Tests.Core.ReviewedPlan.Install(manager, registry, id, TipCL.Core.Plugins.CatalogFilesPlan.Capability,
+                        TipCL.Tests.Core.ReviewedPlan.Package(home.FullName, id));
+                int requests = 0;
+                await TestApp.RunAsync(async () =>
+                {
+                    using var scope = TipCL.Core.Plugins.CompositionHost.UseForTests(registry);
+                    using var offline = TestNetworkIsolation.Fake(_ =>
+                    {
+                        System.Threading.Interlocked.Increment(ref requests);
+                        return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.BadRequest);
+                    });
+                    var owner = new Window();
+                    var previous = Dlg.Owner;
+                    try
+                    {
+                        owner.Show();
+                        Dlg.Owner = owner;
+                        var item = new CatalogItem { Name = "Sample", Description = summary, Author = author,
+                            Tags = new() { tags }, Updated = "2026-01-01" };
+                        string text = await Inspect(item);
+                        Assert.Contains(summary, text);
+                        Assert.Contains(tags, text);
+                        Assert.Equal(!alternate, text.Contains(author, StringComparison.Ordinal));
+                        Assert.Equal(!alternate, text.IndexOf(summary, StringComparison.Ordinal) < text.IndexOf(tags, StringComparison.Ordinal));
+                        Assert.Equal(summary, item.Description);
+                        Assert.Equal(author, item.Author);
+                        Assert.Equal(tags, Assert.Single(item.Tags));
+                        Assert.Equal(I18nCore.Tr("暂无内容"), await Inspect(new CatalogItem { Name = "Unavailable metadata" }));
+                    }
+                    finally
+                    {
+                        owner.Close();
+                        Dlg.Owner = previous;
+                    }
+
+                    async Task<string> Inspect(CatalogItem item)
+                    {
+                        var task = CatalogPage.ShowProjectDetailsAsync(item);
+                        var dialog = Assert.Single(owner.OwnedWindows);
+                        string text = dialog.GetLogicalDescendants().OfType<TextBlock>()
+                            .Select(element => element.Text ?? "").Single(value => value.Contains(summary, StringComparison.Ordinal) ||
+                                value == I18nCore.Tr("暂无内容"));
+                        Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), button => button.IsDefault)
+                            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await task.WaitAsync(TimeSpan.FromSeconds(5));
+                        return text;
+                    }
+                });
+                Assert.Equal(0, requests);
+            });
+        }
+        finally { home.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData("empty")]
     [InlineData("widen")]
     [InlineData("choose")]

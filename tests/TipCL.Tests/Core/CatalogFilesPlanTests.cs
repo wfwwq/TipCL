@@ -125,7 +125,7 @@ public sealed class CatalogFilesPlanTests : IDisposable
         await ReviewedPlan.WithManager(host, _home, async _ =>
         {
             var stock = CatalogFilesPlan.Current(host);
-            Assert.Equal(ReviewedPlan.Expected("catalog-files", "4EB802EEE4300D894F59C55EADD9F3F58BA46B6C6D8EF9AB51972E8E23D70F78"), stock.Kind);
+            Assert.Equal(ReviewedPlan.Expected("catalog-files", "D8DE33E6DDE655E404F2A4AE0244FBA710BFACD210A00AD06246249E4BFAF933"), stock.Kind);
             if (!stock.Available)
             {
                 await Assert.ThrowsAsync<InvalidOperationException>(() => List());
@@ -223,6 +223,8 @@ public sealed class CatalogFilesPlanTests : IDisposable
     [InlineData("\"visibleRows\": 64", "\"visibleRows\": 1.2")]
     [InlineData("\"unknownLabels\": \"exclude\"", "\"url\": \"https://example.invalid/\"")]
     [InlineData("\"runtime\": \"declarative\"", "\"runtime\": \"node\", \"main\": \"a.js\"")]
+    [InlineData("\"tags\", \"updated\", \"summary\"", "\"author\", \"author\"")]
+    [InlineData("\"tags\", \"updated\", \"summary\"", "\"url\"")]
     public void InvalidRankingAndDownloadOverridesAreRejected(string from, string to)
     {
         var sample = File.ReadAllText(ReviewedPlan.Sample(Id));

@@ -48,7 +48,7 @@ ZIP 根目录只放一个 UTF-8 编码的 `tipcl-plugin.json`，最大 64 KiB；
 
 [收藏整理示例](../../plugins/examples/sorted-favorites/tipcl-plugin.json)使用 `order` 指定 `source`、`name`、`kind` 的排序优先级，各字段最多一次，空数组保留保存顺序。`legacy` 取 `inline` 或 `last`，后者让旧版未分类条目排在最后。`insert` 取 `first` 或 `last`，仅影响用户新加的收藏，不重写已有顺序。旧条目保留原样，安装前必须确认类型。
 
-[稳定版本优先示例](../../plugins/examples/stable-files/tipcl-plugin.json)为 Modrinth 和 CurseForge 的版本列表提供规则。`order` 可按优先级排列 `release`、`downloads`、`date`，字段不可重复；空数组保留来源顺序。`retryUnfiltered: false` 禁止 Modrinth 查询为空时放宽条件，并对返回结果再次匹配所选版本和加载器。`unknownLabels` 取 `include` 或 `exclude`，决定在已选筛选条件下是否保留缺少对应标签的条目。`visibleRows` 取 1 到 200 的整数，仅限制两端选择框的可见行数，不截断 API。只有可见文件能被“安装所选”提交，用户仍可明确选择“安装最新”。
+[稳定版本优先示例](../../plugins/examples/stable-files/tipcl-plugin.json)为 Modrinth 和 CurseForge 的版本列表提供规则。`order` 可按优先级排列 `release`、`downloads`、`date`，字段不可重复；空数组保留来源顺序。`retryUnfiltered: false` 禁止 Modrinth 查询为空时放宽条件，并对返回结果再次匹配所选版本和加载器。`unknownLabels` 取 `include` 或 `exclude`，决定在已选筛选条件下是否保留缺少对应标签的条目。`visibleRows` 取 1 到 200 的整数，仅限制两端选择框的可见行数，不截断 API。只有可见文件能被“安装所选”提交，用户仍可明确选择“安装最新”。 可选的 `details` 按顺序选择 `summary`、`author`、`tags`、`updated` 中互不重复的字段；省略时按上述顺序，空数组隐藏全部字段。详情只显示目录返回的已有纯文本，不请求网页，不允许扩展读取内容、提供地址或改写文件选择。
 
 [分装导出示例](../../plugins/examples/parcel-export/tipcl-plugin.json)演示单件与批量导出。必须为模组、光影、资源包、数据包和世界各声明一种 `as`（原样复制 `copy` 或压缩 `zip`），世界与目录始终用 ZIP。每类可加由英文字母、数字、短横线和下划线组成的 1–24 字符前缀；同名编号 `collision` 例如 `" ({n})"`，不覆盖旧文件。设 `duplicates` 为 `once` 可合并同一批次中的重复请求；设 `rememberDestination` 为 `false` 可忽略上次的导出目录，且不更新它。实际选择的目录始终优先。
 

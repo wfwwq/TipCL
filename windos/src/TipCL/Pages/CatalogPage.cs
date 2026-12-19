@@ -688,11 +688,17 @@ public sealed class CatalogPage : PageBase
 			e.Handled = true;
 			PageBase.Run(() => InstallAsync(item, install), I18n.L("安装失败"));
 		};
-		Grid grid = Ui.G(null, "Auto,*,Auto,Auto");
+		Button details = Ui.Btn(I18n.L("详情"), BtnKind.Ghost, (_, e) =>
+		{
+			e.Handled = true;
+			PageBase.Run(() => ShowProjectDetailsAsync(item), I18n.L("读取失败"));
+		});
+		Grid grid = Ui.G(null, "Auto,*,Auto,Auto,Auto");
 		grid.Add(thumbTile.M(0.0, 0.0, 12.0), 0);
 		grid.Add(sPanel2.VCenter(), 0, 1);
-		grid.Add(toggleButton.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 2);
-		grid.Add(install.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 3);
+		grid.Add(details.VCenter(), 0, 2);
+		grid.Add(toggleButton.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 3);
+		grid.Add(install.VCenter().M(8.0, 0.0, 0.0, 0.0), 0, 4);
 		Border obj = (string.IsNullOrWhiteSpace(item.ProjectUrl) ? Ui.RowCard(grid, null, 13.0) : Ui.RowCard(grid, delegate(object _, MouseButtonEventArgs e)
 		{
 			if (!IsFromChildButton(e.OriginalSource as DependencyObject))
@@ -704,6 +710,13 @@ public sealed class CatalogPage : PageBase
 		TipCL.Presentation.SimpleLayoutHost.Bind(obj, "catalog.result", sPanel2, toggleButton, install);
 		Motion.HoverLift(obj, 1.004, 1.0, 16.0);
 		return obj;
+	}
+
+	private static Task ShowProjectDetailsAsync(CatalogItem item)
+	{
+		var plan = CatalogFilesPlan.Require();
+		string details = plan.DescribeProject(item.Description, item.Author, item.Tags, item.Updated);
+		return Dlg.Alert(item.Name, details.Length == 0 ? I18n.L("暂无内容") : details);
 	}
 
 	private static bool IsFromChildButton(DependencyObject? src)

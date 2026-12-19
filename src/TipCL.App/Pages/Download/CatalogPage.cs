@@ -678,12 +678,19 @@ public sealed class CatalogPage : PageBase
             Run(() => InstallAsync(item), I18nCore.Tr("安装失败"));
         };
 
-        var grid = UiClass.G(null, "Auto,*,Auto,Auto");
+        var details = U.Btn(I18nCore.Tr("详情"), BtnKind.Ghost, (_, e) =>
+        {
+            e.Handled = true;
+            Run(() => ShowProjectDetailsAsync(item), I18nCore.Tr("读取失败"));
+        });
+        details.VerticalAlignment = VerticalAlignment.Center;
+        var grid = UiClass.G(null, "Auto,*,Auto,Auto,Auto");
         grid.Add(thumb, 0, 0);
         grid.Add(col, 0, 1);
+        grid.Add(details, 0, 2);
         star.Mk(8, 0, 0, 0);
-        grid.Add(star, 0, 2);
-        grid.Add(install, 0, 3);
+        grid.Add(star, 0, 3);
+        grid.Add(install, 0, 4);
 
         var rowCard = UiClass.RowCard(grid, null, 13);
         TipCL.Presentation.SimpleLayoutHost.Bind(rowCard, "catalog.result", col, star, install);
@@ -700,6 +707,13 @@ public sealed class CatalogPage : PageBase
             Motion.HoverLift(rowCard, 1.004);
         }
         return rowCard;
+    }
+
+    internal static Task ShowProjectDetailsAsync(CatalogItem item)
+    {
+        var plan = CatalogFilesPlan.Require();
+        string details = plan.DescribeProject(item.Description, item.Author, item.Tags, item.Updated);
+        return Dlg.Alert(item.Name, details.Length == 0 ? I18nCore.Tr("暂无内容") : details);
     }
 
     private Control ModRow(ModEntry m, string inst, string ver, Func<bool> current)
