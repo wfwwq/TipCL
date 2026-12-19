@@ -2,6 +2,7 @@
 // to live setting rows only, never text input, choices, memory, paths or credentials.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using TipCL.Core.Launcher;
 using TipCL.Core.Plugins;
@@ -27,6 +28,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using TipCL.App.Common;
 using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
 using UiFactory = TipCL.App.Ui.Ui;
@@ -90,6 +92,7 @@ public sealed partial class SettingsPage
     private Button _clearSearch = null!;
     private readonly CompositionHost _searchHost = CompositionHost.Current;
     private Grid _searchBar = null!;
+    private Button _restoreSearch = null!;
     private SettingsSearchPlan _searchPlan = SettingsSearchPlan.Off;
     private int _searchRevision, _searchEpoch, _displayedEpoch;
     private SearchTarget? _firstMatch;
@@ -263,6 +266,13 @@ public sealed partial class SettingsPage
         Grid.SetColumn(_clearSearch, 1);
         bar.Children.Add(_clearSearch);
         root.Children.Add(bar);
+        string restore = SearchLabel.Tr("搜索设置").Text + ": " + SearchLabel.Tr("恢复默认").Text;
+        _restoreSearch = UiFactory.Btn(restore, BtnKind.Normal, (_, _) => RestoreSearchDefault());
+        _restoreSearch.Name = "RestoreSettingsSearch";
+        _restoreSearch.Margin = bar.Margin;
+        _restoreSearch.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetName(_restoreSearch, restore);
+        root.Children.Add(_restoreSearch);
         Grid.SetRow(_searchResults, 1);
         root.Children.Add(_searchResults);
         Grid.SetRow(body, 2);
@@ -319,12 +329,28 @@ public sealed partial class SettingsPage
 #endif
     }
 
+    private bool CanRestoreSearchDefault() =>
+        !_searchHost.SafeMode && SettingsSearchPlan.Default.Available
+        && _searchHost.Pending.Contains(SettingsSearchPlan.Capability);
+
+    private void RestoreSearchDefault()
+    {
+        if (!IsLoaded || !CanRestoreSearchDefault()) return;
+        try { _searchHost.Select(SettingsSearchPlan.Capability, null); }
+        catch (Exception ex) when (ex is InvalidOperationException || ex is IOException
+            || ex is InvalidDataException || ex is UnauthorizedAccessException)
+        {
+            Toast(SearchLabel.Tr("无法切换此功能").Text, kind: ToastKind.Warning);
+        }
+    }
+
     private void RefreshSearch()
     {
         int revision = ++_searchRevision;
         _displayedEpoch = Volatile.Read(ref _searchEpoch);
         _searchPlan = SettingsSearchPlan.Current(_searchHost);
         ShowSearchElement(_searchBar, _searchPlan.Available);
+        ShowSearchElement(_restoreSearch, CanRestoreSearchDefault());
         _firstMatch = null;
         _resultButtons.Clear();
         _searchList.Children.Clear();

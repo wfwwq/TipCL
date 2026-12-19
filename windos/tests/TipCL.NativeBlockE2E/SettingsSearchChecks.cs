@@ -20,11 +20,13 @@ namespace TipCL.NativeBlockE2E;
 internal static class SettingsSearchChecks
 {
     private const string Id = "rule-settings-search", Cap = SettingsSearchPlan.Capability;
+    private const string Other = "service.instances", OtherProvider = "tipcl.instances.sorted";
 
     internal static void Run(string zip, string mode)
     {
         var host = CompositionHost.Current;
         using var defaults = new DefaultServiceBundle(host);
+        host.Select(Other, OtherProvider);
         bool stock = mode == "publisher";
         Require(stock || mode == "missing" || mode == "corrupt", "unknown sidecar mode");
         Require(File.Exists(Path.Combine(AppContext.BaseDirectory, "official-runtime", "settings-search.json")) ==
@@ -35,6 +37,7 @@ internal static class SettingsSearchChecks
         {
             var page = new SettingsPage();
             var search = Field<TextBox>(page, "_settingsSearch");
+            var recover = Field<Button>(page, "_restoreSearch");
             var hits = Field<List<Button>>(page, "_resultButtons");
             var memory = Field<Slider>(page, "_mem");
             var draft = Field<TextBox>(page, "_cfKey");
@@ -47,7 +50,7 @@ internal static class SettingsSearchChecks
             window.Show();
             Require(window.IsActive || window.Activate(), "a foreground interactive desktop is required");
             Pump();
-            Require(page.IsLoaded && search.IsVisible == stock, "initial WPF search visibility");
+            Require(page.IsLoaded && search.IsVisible == stock && !recover.IsVisible, "initial WPF search visibility");
             string? Snapshot() => File.Exists(Config.CONFIG_FILE) ? File.ReadAllText(Config.CONFIG_FILE) : null;
             var before = Snapshot();
             double initialMemory = memory.Value;
@@ -61,7 +64,7 @@ internal static class SettingsSearchChecks
             }
             host.Select(Cap, "community." + Id);
             Pump();
-            Require(search.IsVisible && !memory.IsKeyboardFocusWithin, "stale default focus after replacement");
+            Require(search.IsVisible && !recover.IsVisible && !memory.IsKeyboardFocusWithin, "stale default focus after replacement");
             Query("xmx");
             Require(hits.Count == 0, "default alias leaked into community search");
             Click(nav[3]);
@@ -73,13 +76,21 @@ internal static class SettingsSearchChecks
             Query("hydrate");
             var old = hits.Single();
             manager.SetEnabled(Id, false);
+            string unresolved = host.ExportJson();
+            var permissions = manager.Granted(Id).ToArray();
             Click(old); // before the queued render/refresh, exercise the stale WPF control
             Pump();
             Require(Tab() == 3 && search.Text == "hydrate" && !search.IsVisible && hits.Count == 0,
                 "stale result navigated or unresolved selection stayed visible");
-            host.Select(Cap, null);
+            Require(recover.IsVisible == stock && host.Pending.Contains(Cap) && host.ExportJson() == unresolved,
+                "unresolved WPF selection changed before elected recovery");
+            if (stock) Click(recover);
             Pump();
-            Require(search.IsVisible == stock && hits.Count == 0, "clear selection did not restore available default");
+            Require(search.IsVisible == stock && !recover.IsVisible && hits.Count == 0,
+                "elected recovery did not restore the available WPF default");
+            Require(host.Pending.Contains(Cap) != stock && host.Provider(Other) == OtherProvider
+                && permissions.SequenceEqual(manager.Granted(Id)) && !manager.State.Get(Id).Enabled && !manager.HostRunning,
+                "WPF recovery changed an unrelated selection or plugin state");
             if (stock)
             {
                 Query("xmx");

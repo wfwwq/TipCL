@@ -239,10 +239,13 @@ public sealed class SettingsSearchTests
         {
             Utils.SetRoot(home.FullName);
             Config.Reset();
-            var host = new CompositionHost(Path.Combine(home.FullName, "composition.json"));
+            string profile = Path.Combine(home.FullName, "composition.json");
+            var host = new CompositionHost(profile);
             using var scope = CompositionHost.UseForTests(host);
             using var services = new DefaultServiceBundle(host);
             using var plugins = new PluginHost(new PluginDirs(home.FullName));
+            const string otherProvider = "tipcl.instances.sorted";
+            host.Select(BusinessServices.Instances, otherProvider);
             var page = new SettingsPage();
             T Field<T>(string name) => (T)typeof(SettingsPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
             var search = Field<TextBox>("_settingsSearch");
@@ -260,7 +263,10 @@ public sealed class SettingsSearchTests
             void Query(string text) { search.Focus(); search.Text = text; Tick(); }
             void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             bool stock = SettingsSearchPlan.Default.Available;
+            Button? Recovery() => page.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(b => b.Name == "RestoreSettingsSearch");
             Assert.Equal(stock, search.IsEffectivelyVisible);
+            Assert.False(Recovery()?.IsEffectivelyVisible ?? false);
             if (stock)
             {
                 Query("xmx");
@@ -271,6 +277,7 @@ public sealed class SettingsSearchTests
             Tick();
             Assert.False(mem.IsKeyboardFocusWithin);
             Assert.True(search.IsEffectivelyVisible);
+            Assert.False(Recovery()?.IsEffectivelyVisible ?? false);
             Query("Java");
             Assert.DoesNotContain(rows, b => AutomationProperties.GetName(b)!.Contains("Java  ›"));
             Assert.Contains(rows, b => AutomationProperties.GetName(b) == "Java");
@@ -295,17 +302,34 @@ public sealed class SettingsSearchTests
             Query("hydrate");
             var stale = Assert.Single(rows);
             plugins.SetEnabled(SettingsProviderTests.Id, false);
+            string unresolved = File.ReadAllText(profile);
+            var permissions = File.ReadAllBytes(plugins.Dirs.StateFile);
             Click(stale);
             Tick();
             Assert.Same(page._views[3], page._view.Content);
             Assert.Equal("hydrate", search.Text);
             Assert.False(search.IsEffectivelyVisible);
             Assert.Empty(rows);
-            host.Select(SettingsProviderTests.Cap, null);
+            Assert.Contains(SettingsProviderTests.Cap, host.Pending);
+            Assert.Equal(unresolved, File.ReadAllText(profile));
+            Assert.Equal(stock, Recovery()?.IsEffectivelyVisible ?? false);
+            if (stock) Click(Recovery()!);
             Tick();
             Assert.Equal(stock, search.IsEffectivelyVisible);
+            Assert.False(Recovery()?.IsEffectivelyVisible ?? false);
             Assert.Equal("hydrate", search.Text);
             Assert.Empty(rows);
+            Assert.Equal(otherProvider, host.Provider(BusinessServices.Instances));
+            Assert.Equal(permissions, File.ReadAllBytes(plugins.Dirs.StateFile));
+            Assert.False(plugins.StateStore.Get(SettingsProviderTests.Id).Enabled);
+            Assert.False(plugins.Runtime.HostRunning);
+            Assert.Equal(stock ? CompositionProfile.Parse(unresolved).With(SettingsProviderTests.Cap, null).Export()
+                : unresolved, File.ReadAllText(profile));
+            var reopened = new CompositionHost(profile);
+            using var reopenedDefaults = new DefaultServiceBundle(reopened);
+            Assert.Equal(otherProvider, reopened.Provider(BusinessServices.Instances));
+            Assert.Equal(!stock, reopened.Pending.Contains(SettingsProviderTests.Cap));
+            Assert.Equal(stock, SettingsSearchPlan.Current(reopened).Available);
             if (stock)
             {
                 Query("默认内存");
