@@ -142,7 +142,7 @@ public class AiI18nResidueAppTests
             accZh = VersionSetupDialog.NoAccountLabel;
         });
         Assert.Equal(new[] { "跟随全局", "关闭(共用实例目录)", "隔离存档", "隔离全部", "隔离 Mod 与配置" }, isoZh);
-        Assert.Equal(new[] { "跟随实例 / 全局", "自动", "G1(通用)", "ZGC(大内存)", "Serial(老电脑)", "不指定" }, gcZh);
+        Assert.Equal(new[] { "跟随实例 / 全局", "自动", "G1(通用)", "调优 G1", "ZGC(大内存)", "Serial(老电脑)", "不指定" }, gcZh);
         Assert.Equal(new[] { "截图", "崩溃报告", "日志" }, mediaZh);
         Assert.Equal("(不绑定)", accZh);
 

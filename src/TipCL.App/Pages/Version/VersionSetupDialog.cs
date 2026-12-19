@@ -24,8 +24,8 @@ public static class VersionSetupDialog
     private static readonly string[] IsoValues = { "", "none", "saves", "all", "mods" };
     // AI2-i18n-ux:第 0 项「跟随实例 / 全局」= 不在版本层设 GC(写空串)。以前未设置时下拉默认选「自动」,
     // 一保存就把 gc="auto" 写进版本设置,版本层优先于实例层 ⇒ tune_jvm / 实例设置里的 GC 从此失效。
-    private static string[] GcLabels => new[] { I18nCore.Tr("跟随实例 / 全局"), I18nCore.Tr("自动"), I18nCore.Tr("G1(通用)"), I18nCore.Tr("ZGC(大内存)"), I18nCore.Tr("Serial(老电脑)"), I18nCore.Tr("不指定") };
-    private static readonly string[] GcValues = { "", "auto", "g1", "zgc", "serial", "none" };
+    private static string[] GcLabels => new[] { I18nCore.Tr("跟随实例 / 全局"), I18nCore.Tr("自动"), I18nCore.Tr("G1(通用)"), I18nCore.Tr("调优 G1"), I18nCore.Tr("ZGC(大内存)"), I18nCore.Tr("Serial(老电脑)"), I18nCore.Tr("不指定") };
+    private static readonly string[] GcValues = { "", "auto", "g1", "g1_tuned", "zgc", "serial", "none" };
 
     /// <summary>「绑定账号」下拉第 0 项(不绑定);保存时按 SelectedIndex 判,不比文字。</summary>
     internal static string NoAccountLabel => I18nCore.Tr("(不绑定)");
@@ -55,8 +55,8 @@ public static class VersionSetupDialog
         var iso = UiClass.Combo(isoLabels, isoLabels[initialIsolation]);
         var mem = UiClass.Input(MemoryPlaceholder, Py.Truthy(data.Get("memory_mb")) ? Py.Str(data.Get("memory_mb")) : "");
         var jvm = UiClass.Input("-XX:+UseG1GC ...", Py.S(data.Get("jvm_args")));
-        string gcVal = Py.S(data.Get("gc"));
-        var gc = UiClass.Combo(gcLabels, gcLabels[Math.Max(0, Array.IndexOf(GcValues, gcVal))]);
+        int initialGc = Math.Max(0, Array.IndexOf(GcValues, Py.S(data.Get("gc"))));
+        var gc = UiClass.Combo(gcLabels, gcLabels[initialGc]);
         var server = UiClass.Input(I18nCore.Tr("进游戏直连的服务器"), Py.S(data.Get("server")));
         var port = UiClass.Input("25565", Py.S(data.Get("port")));
         var pre = UiClass.Input(I18nCore.Tr("启动前执行的命令"), Py.S(data.Get("pre_launch")));
@@ -101,7 +101,6 @@ public static class VersionSetupDialog
         var payload = new Dictionary<string, object?>
         {
             ["jvm_args"] = jvm.Text ?? "",
-            ["gc"] = GcValues[Math.Max(0, gc.SelectedIndex)],
             ["server"] = server.Text ?? "",
             ["port"] = port.Text ?? "",
             ["pre_launch"] = pre.Text ?? "",
@@ -121,6 +120,8 @@ public static class VersionSetupDialog
         };
         if (iso.SelectedIndex >= 0 && iso.SelectedIndex != initialIsolation)
             payload["isolation"] = IsoValues[iso.SelectedIndex];
+        if (gc.SelectedIndex >= 0 && gc.SelectedIndex != initialGc)
+            payload["gc"] = GcValues[gc.SelectedIndex];
         try
         {
             await api.CallAsync<object>("save_version_settings", new { instance, version, data = payload });
