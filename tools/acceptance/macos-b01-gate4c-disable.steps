@@ -1,1 +1,1 @@
-click 913 408 sleep 1000 shot /tmp/b01-g4c-disable-fail-toast.png sleep 700 shot /tmp/b01-g4c-disable-fail-card.png click 703 213 sleep 2500 click 1035 303 sleep 4500 shot /tmp/b01-g4c-plugin-still-active-saves.png
+displaymax sleep 3000 click 913 408 sleep 1000 shot /tmp/b01-g4c-disable-fail-toast.png sleep 700 shot /tmp/b01-g4c-disable-fail-card.png click 703 213 sleep 2500 click 1035 303 sleep 4500 shot /tmp/b01-g4c-plugin-still-active-saves.png
