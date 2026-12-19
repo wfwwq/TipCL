@@ -60,27 +60,11 @@ jobs:
           export TIPCL_HOME="$RUNNER_TEMP/home"
           export TIPCL_NO_GAMEDIR_SCAN=1
           cd "$RUNNER_TEMP/app"
-          ./TipCL.App > "$RUNNER_TEMP/app.log" 2>&1 &
+          ./TipCL.App --open-saves B01-Fixture-Alpha > "$RUNNER_TEMP/app.log" 2>&1 &
           APP=$!
           sleep 20
-          echo "--- app log ---"; tail -20 "$RUNNER_TEMP/app.log" || true
-          screencapture -x "$RUNNER_TEMP/main.png" || echo CAPTURE_FAIL
-          brew install cliclick >/dev/null 2>&1 || true
-          osascript -e 'tell application "System Events" to set frontmost of process "TipCL.App" to true' 2>&1 || echo FRONT_FAIL
-          cliclick c:447,336 || echo CLICLICK1_FAIL
-          sleep 2
-          cliclick c:400,400 2>&1 || echo CLICLICK0_FAIL
-          sleep 1
-          cliclick c:211,117 2>&1 || echo CLICLICK2_FAIL
-          sleep 1
-          cliclick c:211,117 2>&1 || echo CLICLICK2B_FAIL
-          sleep 3
-          screencapture -x "$RUNNER_TEMP/after-tab.png" || echo CAPTURE2_FAIL
-          cliclick c:210,350 || echo CLICLICK3_FAIL
-          sleep 2
-          cliclick c:475,220 || echo CLICLICK4_FAIL
-          sleep 4
-          screencapture -x "$RUNNER_TEMP/saves.png" || echo CAPTURE3_FAIL
+          echo "--- app log ---"; tail -30 "$RUNNER_TEMP/app.log" || true
+          screencapture -x "$RUNNER_TEMP/saves.png" || echo CAPTURE_FAIL
           ls -la "$RUNNER_TEMP"/*.png || true
           kill $APP || true
       - uses: actions/upload-artifact@v4
@@ -88,8 +72,6 @@ jobs:
         with:
           name: macos-native-b01
           path: |
-            ${{ runner.temp }}/main.png
-            ${{ runner.temp }}/after-tab.png
             ${{ runner.temp }}/saves.png
             ${{ runner.temp }}/app.log
           if-no-files-found: warn
