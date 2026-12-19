@@ -141,7 +141,7 @@ public class AiI18nResidueAppTests
             mediaZh = SavesDialog.MediaLabels;
             accZh = VersionSetupDialog.NoAccountLabel;
         });
-        Assert.Equal(new[] { "跟随全局", "关闭(共用实例目录)", "隔离存档", "隔离全部" }, isoZh);
+        Assert.Equal(new[] { "跟随全局", "关闭(共用实例目录)", "隔离存档", "隔离全部", "隔离 Mod 与配置" }, isoZh);
         Assert.Equal(new[] { "跟随实例 / 全局", "自动", "G1(通用)", "ZGC(大内存)", "Serial(老电脑)", "不指定" }, gcZh);
         Assert.Equal(new[] { "截图", "崩溃报告", "日志" }, mediaZh);
         Assert.Equal("(不绑定)", accZh);
@@ -154,6 +154,9 @@ public class AiI18nResidueAppTests
             texts.AddRange(SavesDialog.MediaLabels);
             texts.Add(VersionSetupDialog.NoAccountLabel);
             I18nUxCjk.AssertNone(texts, "版本设置 / 存档对话框的下拉");
+            Assert.Equal(new[] { "Follow global", "Off (share the instance folder)", "Isolate worlds", "Isolate everything", "Isolate mods and config" },
+                VersionSetupDialog.IsoChoices.Labels);
+            Assert.Equal(new[] { "", "none", "saves", "all", "mods" }, VersionSetupDialog.IsoChoices.Values);
             Assert.Equal(new[] { "Screenshots", "Crash Reports", "Logs" }, SavesDialog.MediaLabels);
             // 取值与文案的条数一致(保存按下标取值)
             Assert.Equal(VersionSetupDialog.IsoChoices.Values.Length, VersionSetupDialog.IsoChoices.Labels.Length);
