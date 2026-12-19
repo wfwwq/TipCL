@@ -151,7 +151,9 @@ public static class Servers
 		{
 			if (list[i] is PyDict s)
 			{
-				list2.Add(_normalize(s, i));
+				var row = _normalize(s, i);
+				row["bookmark_guard"] = true;
+				list2.Add(row);
 			}
 		}
 		return list2;
@@ -217,7 +219,44 @@ public static class Servers
 		throw new TypeError("'<' not supported between instances of '" + Py.TypeName(index) + "' and 'int'");
 	}
 
+	// This is a compare-only guard, not a new mutation permission. Compare the
+	// same normalized row that this mutation reads, never a second listing.
+	internal static PyDict ExpectedBookmark(object value)
+	{
+		if (value is not PyDict expected || expected.Get("name") is not string ||
+			expected.Get("ip") is not string || expected.Get("port") is not long ||
+			expected.Get("description") is not string)
+			throw BookmarkChanged();
+		return expected;
+	}
+
+	internal static Instance BookmarkInstance(object name)
+	{
+		if (name is not string requested || requested.Length == 0)
+			throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+		var instance = new Instance(requested);
+		if (instance.name != requested || !LocalFs.IsDir(instance.path))
+			throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+		return instance;
+	}
+
+	private static ServerError BookmarkChanged() =>
+		new ServerError(I18nCore.Tr("服务器书签已变更，请刷新列表后重试。"));
+
+	private static void CheckBookmark(object loaded, long index, PyDict expected)
+	{
+		if (expected == null) return;
+		if (loaded is not PyDict saved) throw BookmarkChanged();
+		var row = _normalize(saved, index);
+		if (!Equals(row["name"], expected["name"]) || !Equals(row["ip"], expected["ip"]) ||
+			!Equals(row["port"], expected["port"]) || !Equals(row["description"], expected["description"]))
+			throw BookmarkChanged();
+	}
+
 	public static PyDict UpdateServer(Instance instance, object index, PyDict kwargs)
+		=> UpdateServer(instance, index, kwargs, null);
+
+	internal static PyDict UpdateServer(Instance instance, object index, PyDict kwargs, PyDict expected)
 	{
 		List<object> list = _read_servers(instance);
 		long num = IndexArg(index);
@@ -248,6 +287,7 @@ public static class Servers
 			{
 				throw new ServerError(Py.Fmt("服务器数据损坏: {0}", index));
 			}
+			CheckBookmark(pyDict, num, expected);
 			kwargs = kwargs ?? new PyDict();
 			if (kwargs.ContainsKey("name"))
 			{
@@ -292,6 +332,9 @@ public static class Servers
 	}
 
 	public static void DeleteServer(Instance instance, object index)
+		=> DeleteServer(instance, index, null);
+
+	internal static void DeleteServer(Instance instance, object index, PyDict expected)
 	{
 		List<object> list = _read_servers(instance);
 		long num = IndexArg(index);
@@ -318,6 +361,7 @@ public static class Servers
 			{
 				throw new TypeError("list indices must be integers or slices, not float");
 			}
+			CheckBookmark(list[(int)num], num, expected);
 			list.RemoveAt((int)num);
 			_write_servers(instance, list);
 			return;

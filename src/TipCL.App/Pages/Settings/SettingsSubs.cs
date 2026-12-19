@@ -478,15 +478,24 @@ internal sealed class ServersView : SettingsSubView
         public string Ip = "";
         public int Port = 25565;
         public string Description = "";
+        internal object Expected => new { name = Name, ip = Ip, port = Port, description = Description };
     }
 
     private readonly ComboBox _inst = UiClass.Combo(null, null, 200);
     private readonly StackPanel _list = UiClass.V(9);
     private readonly TextBlock _count = UiClass.Muted("");
     private bool _sync;
+    private int _reloadGeneration;
+    private readonly Func<string, Task<List<object>?>> _read;
 
-    public ServersView() : base("settings:servers", I18nCore.Tr("服务器"), I18nCore.Tr("直接写进实例的 servers.dat，进游戏就能看到"))
+    public ServersView() : this(instance =>
+        Api.TryCallAsync<List<object>>("list_servers", new List<object>(), new { instance }))
     {
+    }
+
+    internal ServersView(Func<string, Task<List<object>?>> read) : base("settings:servers", I18nCore.Tr("服务器"), I18nCore.Tr("直接写进实例的 servers.dat，进游戏就能看到"))
+    {
+        _read = read;
         var add = UiClass.Btn(I18nCore.Tr("添加服务器"), BtnKind.Primary, (_, _) => Run(() => EditAsync(null, -1)));
         // [audit/B] 导入 / 导出原来只弹「后端 M3 接入」的假提示,而 IApi 的 import_servers / export_servers
         // 早就接上了(Core 的 Servers.ImportServersTxt / ExportServersTxt)—— 这里把入口真正接上。
@@ -522,9 +531,14 @@ internal sealed class ServersView : SettingsSubView
 
     private async Task ReloadAsync()
     {
+        int generation = ++_reloadGeneration;
         string inst = KeyOf();
-        if (string.IsNullOrEmpty(inst)) return;
-        var rows = await Api.TryCallAsync<List<object>>("list_servers", new List<object>(), new { instance = inst });
+        bool Current() => generation == _reloadGeneration && inst == KeyOf();
+        _list.Children.Clear();
+        _count.Text = "";
+        if (inst.Length == 0) return;
+        var rows = await _read(inst);
+        if (!Current()) return;
         var servers = rows?.Select(r =>
         {
             var d = Py.D(r);
@@ -536,7 +550,6 @@ internal sealed class ServersView : SettingsSubView
                 Description = Py.S(d.Get("description")),
             };
         }).ToList() ?? new List<ServerRow>();
-        _list.Children.Clear();
         _count.Text = $"{servers.Count} 个";
         if (rows == null)
             _list.Children.Add(UiClass.Pane(UiClass.Small(I18nCore.Tr("服务器列表读不出来(servers.dat 可能损坏或还没生成)，当前为空态展示")), "B.Paper2", 8, 10));
@@ -555,13 +568,17 @@ internal sealed class ServersView : SettingsSubView
                 UiClass.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true),
                 UiClass.Small($"{r.Ip}:{r.Port}" + (string.IsNullOrWhiteSpace(r.Description) ? "" : "  ·  " + r.Description))).VCenter(), 0, 1);
             var ops = UiClass.H(6,
-                UiClass.Btn(I18nCore.Tr("编辑"), BtnKind.Chip, (_, _) => Run(() => EditAsync(r, idx))),
+                UiClass.Btn(I18nCore.Tr("编辑"), BtnKind.Chip, (_, _) => Run(() => EditAsync(r, idx, inst, Current))),
                 UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(async () =>
                 {
-                    if (await Dlg.Confirm(I18nCore.Tr("删除服务器"), r.Name, I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true))
+                    if (Current() && await Dlg.Confirm(I18nCore.Tr("删除服务器"), r.Name,
+                        I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true) && Current())
                     {
-                        await Api.CallAsync<object?>("delete_server", new { instance = KeyOf(), index = idx });
-                        await ReloadAsync();
+                        try
+                        {
+                            await Api.CallAsync<object?>("delete_server", new { instance = inst, index = idx, expected = r.Expected });
+                        }
+                        finally { if (Current()) await ReloadAsync(); }
                     }
                 })));
             row.Add(ops.VCenter(), 0, 2);
@@ -632,20 +649,28 @@ internal sealed class ServersView : SettingsSubView
         }
     }
 
-    private async Task EditAsync(ServerRow? row, int index)
+    private async Task EditAsync(ServerRow? row, int index, string? rowInstance = null, Func<bool>? current = null)
     {
-        string inst = KeyOf();
-        if (string.IsNullOrEmpty(inst)) return;
+        string inst = rowInstance ?? KeyOf();
+        if (inst.Length == 0 || current?.Invoke() == false) return;
         var name = UiClass.Input(I18nCore.Tr("显示名"), row?.Name ?? "");
         var ip = UiClass.Input("mc.example.com", row?.Ip ?? "");
         var port = UiClass.Input("25565", (row?.Port ?? 25565).ToString());
         var desc = UiClass.Input(I18nCore.Tr("备注（可空）"), row?.Description ?? "");
-        if (!await Dlg.Ask(row == null ? I18nCore.Tr("添加服务器") : I18nCore.Tr("编辑服务器"), UiClass.V(8, name, ip, port, desc), I18nCore.Tr("保存"))) return;
+        if (!await Dlg.Ask(row == null ? I18nCore.Tr("添加服务器") : I18nCore.Tr("编辑服务器"), UiClass.V(8, name, ip, port, desc), I18nCore.Tr("保存")) ||
+            current?.Invoke() == false) return;
         int p = int.TryParse(port.Text?.Trim(), out var v) ? v : 25565;
         if (row != null)
-            await Api.CallAsync<object?>("update_server", new { instance = inst, index, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
-        else
-            await Api.CallAsync<object?>("add_server", new { instance = inst, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
+        {
+            try
+            {
+                await Api.CallAsync<object?>("update_server", new { instance = inst, index, expected = row.Expected,
+                    name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
+            }
+            finally { if (current?.Invoke() != false) await ReloadAsync(); }
+            return;
+        }
+        await Api.CallAsync<object?>("add_server", new { instance = inst, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
         await ReloadAsync();
     }
 }

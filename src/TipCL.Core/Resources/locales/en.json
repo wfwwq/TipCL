@@ -1323,6 +1323,7 @@
  "服务器": "Servers",
  "服务器 {0} 已添加": "Server {0} added",
  "服务器 ID / 链接": "Server ID / link",
+ "服务器书签已变更，请刷新列表后重试。": "This server bookmark has changed. Refresh the list and try again.",
  "服务器列表": "Server list",
  "服务器列表 (*.txt)|*.txt": "Server list (*.txt)|*.txt",
  "服务器列表 (*.txt)|*.txt|全部文件|*.*": "Server list (*.txt)|*.txt|All files|*.*",

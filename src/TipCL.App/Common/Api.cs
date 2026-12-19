@@ -906,11 +906,17 @@ public sealed class InProcessApi : IApi
                 foreach (string k in new[] { "name", "ip", "port", "description", "icon", "hidden" })
                     if (args.Get(k) != null)
                         kw[k] = args.Get(k);
-                return Servers.UpdateServer(Inst(), args.Get("index"), kw);
+                var expected = args.ContainsKey("expected") ? Servers.ExpectedBookmark(args.Get("expected")) : null;
+                return Servers.UpdateServer(expected == null ? Inst() : Servers.BookmarkInstance(args.Get("instance")),
+                    args.Get("index"), kw, expected);
             }
             case "delete_server":
-                Servers.DeleteServer(Inst(), args.Get("index"));
+            {
+                var expected = args.ContainsKey("expected") ? Servers.ExpectedBookmark(args.Get("expected")) : null;
+                Servers.DeleteServer(expected == null ? Inst() : Servers.BookmarkInstance(args.Get("instance")),
+                    args.Get("index"), expected);
                 return PyDict.Of("ok", true);
+            }
             case "import_servers":
                 return Servers.ImportServersTxt(Inst(), args.Get("text"));
             case "export_servers":

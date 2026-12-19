@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -17,6 +18,7 @@ public sealed class ServersPage : PageBase
 	private readonly TextBlock _count = Ui.Muted("");
 
 	private readonly TextBlock _lan = Ui.Small("");
+	private int _reloadGeneration;
 
 	public override string Title => I18n.L("服务器");
 
@@ -68,7 +70,11 @@ public sealed class ServersPage : PageBase
 
 	private async Task ReloadAsync()
 	{
+		int generation = ++_reloadGeneration;
 		string inst = _inst.Str();
+		bool Current() => generation == _reloadGeneration && inst == _inst.Str();
+		_list.Children.Clear();
+		_count.Text = "";
 		if (string.IsNullOrEmpty(inst))
 		{
 			return;
@@ -77,7 +83,7 @@ public sealed class ServersPage : PageBase
 		{
 			instance = inst
 		}, new List<ServerRow>())) ?? new List<ServerRow>();
-		_list.Children.Clear();
+		if (!Current()) return;
 		_count.Text = I18n.L("{0} 个", list.Count);
 		if (list.Count == 0)
 		{
@@ -96,19 +102,19 @@ public sealed class ServersPage : PageBase
 				PageBase.Run(() => JoinAsync(r));
 			}, "\ue768"), Ui.Btn(I18n.L("编辑"), BtnKind.Chip, delegate
 			{
-				PageBase.Run(() => EditAsync(r, idx));
+				PageBase.Run(() => EditAsync(r, idx, inst, Current));
 			}), Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
 			{
 				PageBase.Run(async delegate
 				{
-					if (await Dlg.Confirm(I18n.L("删除服务器"), r.Name, I18n.L("删除"), I18n.L("取消"), danger: true))
+					if (Current() && await Dlg.Confirm(I18n.L("删除服务器"), r.Name,
+						I18n.L("删除"), I18n.L("取消"), danger: true) && Current())
 					{
-						await PageBase.Api.CallAsync("delete_server", new
-						{
-							instance = inst,
-							index = idx
-						});
-						await ReloadAsync();
+						var args = new Dictionary<string, object> { ["instance"] = inst, ["index"] = idx };
+						// An older external bridge has no marker; keep its existing request shape.
+						if (r.BookmarkGuard) args["expected"] = r.Expected;
+						try { await PageBase.Api.CallAsync("delete_server", args); }
+						finally { if (Current()) await ReloadAsync(); }
 					}
 				});
 			})).VCenter(), 0, 2);
@@ -162,29 +168,30 @@ public sealed class ServersPage : PageBase
 		}
 	}
 
-	private async Task EditAsync(ServerRow? row, int index)
+	private async Task EditAsync(ServerRow? row, int index, string? rowInstance = null, Func<bool>? current = null)
 	{
-		string inst = _inst.Str();
+		string inst = rowInstance ?? _inst.Str();
+		if (string.IsNullOrEmpty(inst) || current?.Invoke() == false) return;
 		TextBox name = Ui.Input(I18n.L("显示名"), row?.Name ?? "");
 		TextBox ip = Ui.Input("mc.example.com", row?.Ip ?? "");
 		TextBox port = Ui.Input("25565", (row?.Port ?? 25565).ToString());
 		TextBox desc = Ui.Input(I18n.L("备注（可空）"), row?.Description ?? "");
 		SPanel body = Ui.V(8.0, name, ip, port, desc);
-		if (await Dlg.Ask((row == null) ? I18n.L("添加服务器") : I18n.L("编辑服务器"), body, I18n.L("保存")))
+		if (await Dlg.Ask((row == null) ? I18n.L("添加服务器") : I18n.L("编辑服务器"), body, I18n.L("保存")) && current?.Invoke() != false)
 		{
 			int result;
 			int port2 = (int.TryParse(port.Text?.Trim(), out result) ? result : 25565);
 			if (row != null)
 			{
-				await PageBase.Api.CallAsync("update_server", new
+				var args = new Dictionary<string, object>
 				{
-					instance = inst,
-					index = index,
-					name = (name.Text?.Trim() ?? ""),
-					ip = (ip.Text?.Trim() ?? ""),
-					port = port2,
-					description = (desc.Text?.Trim() ?? "")
-				});
+					["instance"] = inst, ["index"] = index, ["name"] = name.Text?.Trim() ?? "",
+					["ip"] = ip.Text?.Trim() ?? "", ["port"] = port2, ["description"] = desc.Text?.Trim() ?? ""
+				};
+				if (row.BookmarkGuard) args["expected"] = row.Expected;
+				try { await PageBase.Api.CallAsync("update_server", args); }
+				finally { if (current?.Invoke() != false) await ReloadAsync(); }
+				return;
 			}
 			else
 			{

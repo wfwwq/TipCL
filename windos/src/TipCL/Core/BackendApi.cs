@@ -3841,12 +3841,15 @@ public partial class BackendApi
 
 	public object update_server(object instance, object index, [VarKw] PyDict kwargs = null)
 	{
-		return Servers.UpdateServer(_instance(instance), index, kwargs);
+		var expected = kwargs?.ContainsKey("expected") == true ? Servers.ExpectedBookmark(kwargs.Get("expected")) : null;
+		return Servers.UpdateServer(expected == null ? _instance(instance) : Servers.BookmarkInstance(instance),
+			index, kwargs, expected);
 	}
 
-	public object delete_server(object instance, object index)
+	public object delete_server(object instance, object index, [Def(null)] object expected = null)
 	{
-		Servers.DeleteServer(_instance(instance), index);
+		var bookmark = expected == null ? null : Servers.ExpectedBookmark(expected);
+		Servers.DeleteServer(bookmark == null ? _instance(instance) : Servers.BookmarkInstance(instance), index, bookmark);
 		return null;
 	}
 
