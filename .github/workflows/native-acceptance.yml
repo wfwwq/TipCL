@@ -29,7 +29,7 @@ jobs:
           python3 - <<'PY'
           import gzip, json, os, struct
           def tag(t,n,p): return bytes([t])+struct.pack('>H',len(n.encode()))+n.encode()+p
-          def comp(d): return b''.join(tag(k,v[0],v[1]) for k,v in d.items())+b'\x00'
+          def comp(d): return b''.join(tag(v[0],k,v[1]) for k,v in d.items())+b'\x00'
           def s(v):
               e=v.encode(); return (0x08, struct.pack('>H',len(e))+e)
           def i(v): return (0x03, struct.pack('>i',v))
