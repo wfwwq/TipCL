@@ -1247,7 +1247,7 @@ public sealed class InProcessApi : IApi
 
             // —— 版本设置(隔离 / 内存 / JVM / 直连 / 绑定账号 / 隐藏)——
             case "get_version_settings":
-                return VersionSettings.Load(Inst(), args.Get("version"));
+                return VersionSettings.Load(Inst(), args.Get("version"), forEdit: args.Get("for_edit") is true);
             case "save_version_settings":
             {
                 PyDict saved = VersionSettings.Save(Inst(), args.Get("version"), Py.D(args.Get("data")));
@@ -2004,9 +2004,7 @@ public sealed class InProcessApi : IApi
                     var inst = new Instance(Py.S(instance));
                     if (Py.Truthy(version))
                     {
-                        PyDict st = VersionSettings.Load(inst, version);
-                        st["jvm_args"] = "";
-                        VersionSettings.Save(inst, version, st);
+                        VersionSettings.Save(inst, version, PyDict.Of("jvm_args", ""));
                     }
                 }
                 catch (Exception) { }
