@@ -325,9 +325,9 @@ public class DownloadManager
 			}
 		}
 		tracker.StartFile(key, name, list[0], size);
-		NotifyProgress(force: true);
 		try
 		{
+			NotifyProgress(force: true);
 			bool skipped;
 			lock (Downloader.PathLock(text))
 			{
@@ -1034,7 +1034,15 @@ public class DownloadManager
 			}
 		}
 		tracker.BeginBatch(message, count, num);
-		NotifyProgress(force: true);
+		try
+		{
+			NotifyProgress(force: true);
+		}
+		catch (TaskCancelled)
+		{
+			tracker.EndBatch(ok: false, "已取消");
+			throw;
+		}
 		bool flag = false;
 		try
 		{

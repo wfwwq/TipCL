@@ -26,6 +26,60 @@ public sealed class TransferPlanTests
     private const string Id = "rule-transfer", Cap = "service.download.transfer";
     private const int MiB = 1 << 20;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InitialCancellationClosesTrackingAndAllowsTheNextCachedBatch(bool batch)
+    {
+        var root = Directory.CreateTempSubdirectory("tipcl-cancel-progress-");
+        string oldRoot = Utils.ROOT;
+        try
+        {
+            Utils.SetRoot(root.FullName);
+            Config.Reset();
+            var host = new CompositionHost();
+#if WPF_CLIENT_TESTS
+            using var scope = ReviewedPlan.Scope(host);
+#else
+            using var scope = CompositionHost.UseForTests(host);
+#endif
+            string dest = Path.Combine(root.FullName, "artifact.txt");
+            string url = new Uri(Path.Combine(root.FullName, "unused-source.txt")).AbsoluteUri;
+            byte[] cached = Enumerable.Range(1, 64).Select(value => (byte)value).ToArray();
+            File.WriteAllBytes(dest, cached);
+            byte[] partial = [8, 5, 3];
+            File.WriteAllBytes(dest + ".part", partial);
+            var cancel = new TaskCancelled();
+            var manager = new DownloadManager(threads: 2, on_progress: (_, _, _) => throw cancel);
+            DownloadTask[] tasks = [new(url, dest, size: cached.Length)];
+            var failure = Assert.Throws<TaskCancelled>(() =>
+            {
+                if (batch) manager.DownloadAll(tasks);
+                else manager.Download(url, dest, size: cached.Length, expand: false);
+            });
+            Assert.Same(cancel, failure);
+            Assert.False(manager.tracker.Watching());
+            Assert.Equal("fail", manager.tracker.Snapshot().phase);
+            Assert.Equal(cached, File.ReadAllBytes(dest));
+            Assert.Equal(partial, File.ReadAllBytes(dest + ".part"));
+
+            manager.on_progress = null;
+            Assert.True(manager.DownloadAll(tasks)); // Exact-size local cache hit; no transport is needed.
+            Assert.False(manager.tracker.Watching());
+            var final = manager.tracker.Snapshot();
+            Assert.Equal("done", final.phase);
+            Assert.Equal(1, final.files_done);
+            Assert.Equal(cached.Length, final.bytes_done);
+            Assert.Equal(partial, File.ReadAllBytes(dest + ".part"));
+        }
+        finally
+        {
+            Utils.SetRoot(oldRoot);
+            Config.Reset();
+            root.Delete(true);
+        }
+    }
+
     [Fact]
     public async Task ReviewedTransferControlsRealInstallAndStopsRevokedBatchBeforePublication()
     {
