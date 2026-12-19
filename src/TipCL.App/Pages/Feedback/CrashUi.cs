@@ -56,7 +56,16 @@ public static class CrashUi
         foreach (object item in Py.ListOr(report.Get("actions")))
         {
             if (item is not PyDict act) continue;
-            var b = UiClass.Btn(Py.S(act.Get("label")), BtnKind.Soft);
+            string? id = act.Get("id") as string;
+            bool guidance = id is "repair_version" or "need_java" or "open_gpu_hint";
+            // Unlike WPF, these two Avalonia commands only explain the manual next step.
+            string label = id switch
+            {
+                "repair_version" => $"{I18nCore.Tr("查看")}: {I18nCore.Tr("修复版本")}",
+                "need_java" => $"{I18nCore.Tr("查看")}: {I18nCore.Tr("下载 Java")} {Py.S(Py.Or(act.Get("major"), 17L))}",
+                _ => Py.S(act.Get("label")),
+            };
+            var b = UiClass.Btn(label, BtnKind.Soft);
             b.Margin = new Avalonia.Thickness(0, 0, 7, 7);
             b.Click += (_, _) => _ = RunAsync(async () =>
             {
@@ -65,8 +74,10 @@ public static class CrashUi
                 {
                     PyDict? res = await api.CallAsync<PyDict>("apply_crash_action", new { action = act, report });
                     bool ok = res != null && Py.Truthy(res.Get("ok"));
-                    ToastHost.Show(ok ? I18nCore.Tr("已处理") : I18nCore.Tr("没能处理"), res == null ? "" : Py.S(res.Get("message")),
-                        ok ? ToastKind.Success : ToastKind.Warning);
+                    string resultTitle = !ok ? I18nCore.Tr("没能处理") :
+                        guidance ? I18nCore.Tr("建议操作") : I18nCore.Tr("已处理");
+                    ToastHost.Show(resultTitle, res == null ? "" : Py.S(res.Get("message")),
+                        !ok ? ToastKind.Warning : guidance ? ToastKind.Info : ToastKind.Success);
                 }
                 finally
                 {

@@ -1058,6 +1058,30 @@ public static partial class Mods
 		throw new ModError("无法识别的 CurseForge 链接");
 	}
 
+	// Explicit picker input is never a URL or a project slug if its file disappears.
+	private static string RequireLocalContentFile(object source)
+	{
+		string path = Py.Str(source);
+		if (!LocalFs.IsFile(path))
+			throw new ModError(I18nCore.Tr("文件不存在：") + new PPath(path).Name);
+		return path;
+	}
+
+	internal static PyDict InstallLocalMod(Instance instance, object source, string mods_dir)
+	{
+		var path = new PPath(RequireLocalContentFile(source));
+		instance.EnsureStandardDirs();
+		return CopyLocalMod(path, _resolve_mods_dir(instance, mods_dir));
+	}
+
+	private static PyDict CopyLocalMod(PPath path, string directory)
+	{
+		if (Py.Lower(path.Suffix) != ".jar")
+			throw new ModError("本地文件只支持 .jar 模组");
+		LocalFs.Copy2(path.ToString(), PPath.Join(directory, path.Name));
+		return PyDict.Of("source", "file", "files", Py.L(path.Name));
+	}
+
 	public static PyDict InstallModFromSource(DownloadManager dm, object source, Instance instance, object mc_version = null, string loader = null, Action<string, long, long> on_progress = null, object version_id = null, string mods_dir = null)
 	{
 		instance.EnsureStandardDirs();
@@ -1086,16 +1110,8 @@ public static partial class Mods
 			}
 			throw new ModError("无法识别的链接：支持 Modrinth 模组链接、CurseForge 文件页链接、.jar 直链");
 		}
-		PPath pPath = new PPath(text2);
 		if (LocalFs.IsFile(text2))
-		{
-			if (Py.Lower(pPath.Suffix) != ".jar")
-			{
-				throw new ModError("本地文件只支持 .jar 模组");
-			}
-			LocalFs.Copy2(pPath.ToString(), PPath.Join(text, pPath.Name));
-			return PyDict.Of("source", "file", "files", Py.L(pPath.Name));
-		}
+			return CopyLocalMod(new PPath(text2), text);
 		return InstallModrinthMod(dm, text2, instance, mc_version, loader, on_progress, use_mirror: true, version_id, text);
 	}
 
@@ -1218,6 +1234,9 @@ public static partial class Mods
 	public static PyDict InstallContentFromSource(DownloadManager dm, Instance instance, string subdir, PyDict extra = null, Action<string, long, long> on_progress = null, object version_id = null)
 	{
 		extra = extra ?? new PyDict();
+		var path = Py.Truthy(extra["path"])
+			? new PPath(PPath.Norm(RequireLocalContentFile(extra["path"])))
+			: null;
 		instance.EnsureStandardDirs();
 		string text = ContentDir(instance, subdir, version_id);
 		Utils.EnsureDir(text);
@@ -1226,13 +1245,10 @@ public static partial class Mods
 		{
 			obj = null;
 		}
-		object o = extra["path"];
-		if (Py.Truthy(o) && LocalFs.IsFile(Py.Str(o)))
+		if (path != null)
 		{
-			PPath pPath = new PPath(PPath.Norm(Py.Str(o)));
-			string text3 = PPath.Join(text, pPath.Name);
-			LocalFs.Copy2(pPath.ToString(), text3);
-			return PyDict.Of("source", "file", "files", Py.L(new PPath(text3).Name));
+			LocalFs.Copy2(path.ToString(), PPath.Join(text, path.Name));
+			return PyDict.Of("source", "file", "files", Py.L(path.Name));
 		}
 		object o2 = extra["url"];
 		if (Py.Truthy(o2) && Py.Str(o2).StartsWith("http", StringComparison.Ordinal))

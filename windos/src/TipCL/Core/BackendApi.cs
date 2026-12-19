@@ -1589,7 +1589,8 @@ public partial class BackendApi
 		{
 			object o = Py.Or(pyDict["path"], pyDict["url"]);
 			ctx.Log("安装模组: " + Py.Str(o));
-			Mods.InstallModFromSource(downloadManager, Py.Str(o), instance2, null, null, on_progress, version_id, modsDir);
+			if (Py.Truthy(pyDict["path"])) Mods.InstallLocalMod(instance2, o, modsDir);
+			else Mods.InstallModFromSource(downloadManager, Py.Str(o), instance2, null, null, on_progress, version_id, modsDir);
 		}
 		else if (text.StartsWith("curse", StringComparison.Ordinal) && Py.Truthy(pyDict["id"]))
 		{
