@@ -1,1 +1,1 @@
-sleep 12000 shot /tmp/b01-e0.png click 450 338 sleep 1500 modes displaymax sleep 2500 shot /tmp/b01-e1.png
+sleep 12000 click 450 338 sleep 1500 displaymax sleep 3000 click 703 213 sleep 3000 shot /tmp/b01-f1.png
