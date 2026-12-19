@@ -65,8 +65,17 @@ jobs:
           sleep 20
           echo "--- app log ---"; tail -20 "$RUNNER_TEMP/app.log" || true
           screencapture -x "$RUNNER_TEMP/main.png" || echo CAPTURE_FAIL
-          ls -la "$RUNNER_TEMP/main.png" || true
-          osascript -e 'tell application "System Events" to get name of every process whose background only is false' || echo OSA_FAIL
+          osascript -e 'tell application "System Events" to click at {447, 336}' || echo CLICK1_FAIL
+          sleep 2
+          osascript -e 'tell application "System Events" to click at {211, 117}' || echo CLICK2_FAIL
+          sleep 3
+          screencapture -x "$RUNNER_TEMP/after-tab.png" || echo CAPTURE2_FAIL
+          osascript -e 'tell application "System Events" to click at {210, 350}' || echo CLICK3_FAIL
+          sleep 2
+          osascript -e 'tell application "System Events" to click at {475, 220}' || echo CLICK4_FAIL
+          sleep 4
+          screencapture -x "$RUNNER_TEMP/saves.png" || echo CAPTURE3_FAIL
+          ls -la "$RUNNER_TEMP"/*.png || true
           kill $APP || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -74,5 +83,7 @@ jobs:
           name: macos-native-b01
           path: |
             ${{ runner.temp }}/main.png
+            ${{ runner.temp }}/after-tab.png
+            ${{ runner.temp }}/saves.png
             ${{ runner.temp }}/app.log
           if-no-files-found: warn
