@@ -61,6 +61,14 @@ public sealed partial class SettingsPage
     private bool LanguageChanged(string code) => !string.IsNullOrEmpty(code) && code != _lang0 &&
         _languagePlan?.Available == true && ReferenceEquals(_languagePlan, LanguagePlan.Current(_languageHost));
 
+    // Preview chrome describes this page, not the language of the example.
+    private string PreviewText(string key) =>
+#if NETFRAMEWORK
+        TipCL.Services.I18n.L(key);
+#else
+        I18nCore.Tr(key, _renderedLanguage);
+#endif
+
     private async Task ReloadLanguagesAsync()
     {
         int revision = ++_languageRevision;
@@ -72,7 +80,7 @@ public sealed partial class SettingsPage
         if (!plan.Available)
         {
             _languagePlan = plan;
-            _langPreview.Text = I18nCore.Tr("区块不可用");
+            _langPreview.Text = PreviewText("区块不可用");
             return;
         }
         var choices = await Api.TryCallAsync<Dictionary<string, string>>("available_languages");
@@ -112,7 +120,7 @@ public sealed partial class SettingsPage
             Api.TryCallAsync<string>("translate", args: new { key, lang }, fallback: key)));
         if (revision != _previewRevision || !ReferenceEquals(plan, LanguagePlan.Current(_languageHost))) return;
         string sample = string.Join(" · ", examples);
-        _langPreview.Text = lang == _renderedLanguage ? I18nCore.Tr("预览：") + sample
-            : I18nCore.Tr("切换后界面会变成：") + sample + I18nCore.Tr("（重启后全量生效）");
+        _langPreview.Text = lang == _renderedLanguage ? PreviewText("预览：") + sample
+            : PreviewText("切换后界面会变成：") + sample + PreviewText("（重启后全量生效）");
     }
 }

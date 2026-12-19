@@ -1832,9 +1832,8 @@ public sealed partial class SettingsPage : PageBase
 		bool langChanged = LanguageChanged(lang);
 		if (langChanged)
 		{
-			// 语言是写操作:失败要告诉用户(原来 TryCallAsync 吞掉 = 选了语言没反应)
-			langChanged = await PageBase.Api.MutateAsync("set_language", new { lang }, I18n.L("切换语言失败"));
-			if (langChanged) _lang0 = lang;
+			await PageBase.Api.CallAsync<object>("set_language", new { lang });
+			_lang0 = lang;
 		}
 		Extras.ThemeColor = _color;
 		Extras.Background = KeyOf(_bg);

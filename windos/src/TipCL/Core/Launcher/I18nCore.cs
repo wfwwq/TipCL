@@ -115,9 +115,17 @@ public static class I18nCore
 	{
 		using var lease = CompositionHost.Current.Acquire(LanguagePlan.Capability);
 		string code = NormalizeSelection(lang);
-		Config.CONFIG.Set("language", code);
-		Config.CONFIG.Save();
-		_current_lang = code;
+		var config = Config.CONFIG;
+		lock (config._lock)
+		{
+			// The editor and restart prompt must only see a confirmed locale.
+			var next = config.data.Copy();
+			next["language"] = code;
+			Utils.WriteJson(Config.CONFIG_FILE, next);
+			config.data = next;
+			config.revision++;
+			_current_lang = code;
+		}
 	}
 
 	public static void InitLanguage(string requested = null)

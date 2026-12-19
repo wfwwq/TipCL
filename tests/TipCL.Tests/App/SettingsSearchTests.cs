@@ -576,7 +576,7 @@ public sealed class SettingsSearchTests
             if (stock)
             {
                 Assert.Equal(1, choices.SelectedIndex);
-                Assert.Contains("Settings · Launch Game · Download Tasks", preview.Text);
+                Assert.Equal("Preview: Settings · Launch Game · Download Tasks", preview.Text);
                 Assert.DoesNotContain(I18nCore.Tr("（重启后全量生效）"), preview.Text);
             }
             var before = File.ReadAllBytes(Config.CONFIG_FILE);
@@ -601,14 +601,17 @@ public sealed class SettingsSearchTests
             plugins.SetEnabled(id, false);
             Until(() => !choices.IsEnabled);
             Assert.DoesNotContain("实例库 · 下载 · 模组 · 设置", preview.Text);
+            var unavailable = preview.Text;
             host.Select(LanguagePlan.Capability, null);
             Tick();
             if (stock)
             {
                 Until(() => preview.Text?.Contains("设置 · 启动游戏 · 下载任务") == true);
                 Assert.Equal(0, choices.SelectedIndex);
-                Assert.Contains(I18nCore.Tr("（重启后全量生效）"), preview.Text);
+                Assert.StartsWith("After switching, the UI will read: ", preview.Text);
+                Assert.EndsWith("(fully applies after restart)", preview.Text);
             }
+            Assert.Equal("Block unavailable", unavailable);
             Assert.Equal(stock, choices.IsEnabled);
             Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
             Assert.Equal(0, requests);
