@@ -1,0 +1,78 @@
+name: native-acceptance
+
+on:
+  push:
+    branches: ["architecture/plugin-first-rebuild-1217"]
+    paths:
+      - ".github/workflows/native-acceptance.yml"
+  workflow_dispatch:
+
+jobs:
+  macos-b01:
+    name: macOS native B01 browse
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish osx-arm64
+        run: |
+          dotnet publish src/TipCL.App/TipCL.App.csproj -c Release -r osx-arm64 \
+            --self-contained true -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/app"
+          ls "$RUNNER_TEMP/app" | head
+          ls "$RUNNER_TEMP/app/official-runtime" | wc -l
+      - name: Synthetic fixture
+        run: |
+          python3 - <<'PY'
+          import gzip, json, os, struct
+          def tag(t,n,p): return bytes([t])+struct.pack('>H',len(n.encode()))+n.encode()+p
+          def comp(d): return b''.join(tag(k,v[0],v[1]) for k,v in d.items())+b'\x00'
+          def s(v):
+              e=v.encode(); return (0x08, struct.pack('>H',len(e))+e)
+          def i(v): return (0x03, struct.pack('>i',v))
+          def by(v): return (0x01, struct.pack('>b',v))
+          def lng(v): return (0x04, struct.pack('>q',v))
+          def world(path,title,version,mode,diff,dv,last,seed=None):
+              data={'LevelName':s(title),'Version':(0x0A,comp({'Name':s(version)})),
+                    'GameType':i(mode),'Difficulty':by(diff),'DataVersion':i(dv),'LastPlayed':lng(last)}
+              if seed is not None:
+                  data['WorldGenSettings']=(0x0A,comp({'seed':lng(seed)})); data['allowCommands']=by(1)
+              root=(0x0A,comp({'Data':(0x0A,comp(data))}))
+              payload=bytes([0x0A])+struct.pack('>H',0)+root[1]
+              os.makedirs(path,exist_ok=True); open(os.path.join(path,'level.dat'),'wb').write(gzip.compress(payload,mtime=int(last/1000)))
+              ts=last/1000.0; os.utime(path,(ts,ts))
+          home=os.environ['FIXTURE']
+          os.makedirs(home,exist_ok=True)
+          json.dump({'first_run':False,'feedback_consent':True,'instances_dir':'game'},open(os.path.join(home,'config.json'),'w'))
+          inst=os.path.join(home,'game','B01-Fixture-Alpha'); os.makedirs(inst,exist_ok=True)
+          json.dump({'name':'B01-Fixture-Alpha','mc_version':None,'modpack':None,'java':'auto'},open(os.path.join(inst,'.instance.json'),'w'))
+          world(os.path.join(inst,'saves','orchard'),'Orchard Ledger','Fixture One',0,1,3955,1730000000000)
+          world(os.path.join(inst,'saves','ridge'),'Ridge Ledger','Fixture One',2,2,4050,1733000000000)
+          print('fixture ok', home)
+          PY
+        env:
+          FIXTURE: ${{ runner.temp }}/home
+      - name: Launch native window and capture
+        run: |
+          export TIPCL_HOME="$RUNNER_TEMP/home"
+          export TIPCL_NO_GAMEDIR_SCAN=1
+          cd "$RUNNER_TEMP/app"
+          ./TipCL.App > "$RUNNER_TEMP/app.log" 2>&1 &
+          APP=$!
+          sleep 20
+          echo "--- app log ---"; tail -20 "$RUNNER_TEMP/app.log" || true
+          screencapture -x "$RUNNER_TEMP/main.png" || echo CAPTURE_FAIL
+          ls -la "$RUNNER_TEMP/main.png" || true
+          osascript -e 'tell application "System Events" to get name of every process whose background only is false' || echo OSA_FAIL
+          kill $APP || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-native-b01
+          path: |
+            ${{ runner.temp }}/main.png
+            ${{ runner.temp }}/app.log
+          if-no-files-found: warn
