@@ -173,12 +173,29 @@ while index < args.count {
         usleep(ms * 1000)
         index += 2
     } else if cmd == "shot", index + 1 < args.count {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        task.arguments = ["-x", args[index + 1]]
-        try? task.run()
-        task.waitUntilExit()
-        print("SHOT \(args[index + 1])")
+        let path = args[index + 1] as String
+        var written = false
+        for attempt in 0..<3 {
+            try? FileManager.default.removeItem(atPath: path)
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            task.arguments = ["-x", path]
+            do { try task.run() } catch {
+                print("SHOT_RUN_FAILED \(path) \(error)")
+                break
+            }
+            task.waitUntilExit()
+            // The capture helper can outlive the command briefly; do not let the
+            // next stage kill the session before the PNG is on disk.
+            for _ in 0..<30 {
+                let size = ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.intValue ?? 0
+                if size > 0 { written = true; break }
+                usleep(100000)
+            }
+            if written { break }
+            print("SHOT_RETRY \(path) attempt \(attempt + 1) status \(task.terminationStatus)")
+        }
+        print(written ? "SHOT \(path)" : "SHOT_FAILED \(path)")
         index += 2
     } else if cmd == "dump", index + 1 < args.count, let pid = pid_t(args[index + 1]) {
         var lines: [String] = []
