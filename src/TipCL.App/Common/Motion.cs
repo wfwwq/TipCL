@@ -110,18 +110,23 @@ public static class Motion
         }
     }
 
+    private sealed class ProgressValueTransition : DoubleTransition { }
+
     /// <summary>进度条平滑到目标值（Avalonia ProgressBar.Value 过渡）。</summary>
     public static void Progress(ProgressBar bar, double value)
     {
         if (bar == null) return;
         if (!Enabled)
         {
+            if (bar.Transitions is { } transitions &&
+                transitions.OfType<ProgressValueTransition>().FirstOrDefault() is { } owned)
+                transitions.Remove(owned);
             bar.Value = value;
             return;
         }
         bar.Transitions ??= new Avalonia.Animation.Transitions();
         if (!bar.Transitions.Any(t => t is DoubleTransition d && d.Property == RangeBase.ValueProperty))
-            bar.Transitions.Add(new DoubleTransition
+            bar.Transitions.Add(new ProgressValueTransition
             {
                 Property = RangeBase.ValueProperty,
                 Duration = TimeSpan.FromMilliseconds(220),
