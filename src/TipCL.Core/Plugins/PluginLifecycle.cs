@@ -38,6 +38,7 @@ public sealed class PluginLifecycle
             $"{i.Manifest.Name} ({i.Manifest.Id})  {i.Manifest.Version} · {i.Source}"
             + (i.Verified ? "" : I18nCore.Tr(" [未审核]"))
             + "\n" + I18nCore.Tr("权限：") + string.Join(", ", i.Manifest.Permissions)
+            + (SavePresentationApproval.Required(i.Manifest) ? "\n" + I18nCore.Tr(SavePresentationApproval.Disclosure) : "")
             + (i.Manifest.NpmInstall ? "\nnpm · registry.npmjs.org · SHA-512 · " + I18nCore.Tr("仅锁定依赖，不运行安装脚本") : "")
             + "\nSHA-256: " + i.Hash));
         public void Dispose()
@@ -61,6 +62,7 @@ public sealed class PluginLifecycle
         if (m.HasProviders) r.HostMode = m.IsNode ? "isolated" : "shared";
         r.ManifestHash = ManifestHash(m);
         r.ContentHash = "";
+        r.SavePresentationReceipt = "";
         r.GrantedPermissions.Clear();
     }
 

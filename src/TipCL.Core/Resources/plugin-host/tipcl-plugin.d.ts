@@ -261,6 +261,7 @@ interface RuntimeStep {
   minRequired?: number;
 }
 type SaveOrder = 'name' | 'oldest' | 'newest';
+type SaveViewFact = 'version' | 'mode' | 'difficulty' | 'cheats' | 'lastPlayed' | 'size' | 'owner';
 type SetupStep = 'directory' | 'runtime' | 'import' | 'ai' | 'tips';
 type BackupCompression = 'optimal' | 'fast' | 'store';
 type ModpackArchive = {
@@ -310,7 +311,15 @@ type ProviderSpec =
       order: 'source' | 'name' | 'descending' | 'externalFirst';
       match: LibraryMatch; prioritize: string[];
     }
-  | { capability: 'service.saves'; worlds: SaveOrder; backups: SaveOrder; match: LibraryMatch }
+  | ({ capability: 'service.saves'; worlds: SaveOrder; backups: SaveOrder; match: LibraryMatch } & (
+      { schema?: never; presentation?: never } |
+      {
+        /** Dedicated data-only package. Requires separate presentation review. */
+        schema: 2; requires?: never;
+        /** Each typed fact occurs once across tags and facts; the host retains private fields and actions. */
+        presentation: { groupBy: 'instance' | 'saveScope'; tags: SaveViewFact[]; facts: SaveViewFact[] };
+      }
+    ))
   | {
       /** Dedicated package: no additional permissions. */
       capability: 'service.launch.workflow';

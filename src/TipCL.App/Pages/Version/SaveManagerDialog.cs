@@ -42,6 +42,7 @@ public sealed class SaveManagerDialog
     private readonly string _focusInstance;
     private readonly string _focusVersion;
     private readonly string _focusWorld;
+    private readonly Func<string, string, WorldSummary> _readDetail;
     private List<SaveGroup> _groups = new();
     private SaveGroup? _group;
     private string _world = "";
@@ -51,17 +52,26 @@ public sealed class SaveManagerDialog
     private bool _actionsBusy;
     private Window? _owner;
 
-    private SaveManagerDialog(string? instance, string? version, string? world)
+    private SaveManagerDialog(string? instance, string? version, string? world, Func<string, string, WorldSummary> readDetail)
     {
         _focusInstance = instance ?? "";
         _focusVersion = version ?? "";
         _focusWorld = world ?? "";
+        _readDetail = readDetail;
     }
 
     /// <summary>打开全局存档管理；给了实例 / 版本 / 世界就定位过去。关闭后返回。</summary>
-    public static async Task ShowAsync(string? instance = null, string? version = null, string? world = null, Window? owner = null)
+    public static Task ShowAsync(string? instance = null, string? version = null, string? world = null, Window? owner = null) =>
+        ShowCoreAsync(instance, version, world, owner, (dir, folder) => SaveManager.Describe(dir, folder));
+
+    // Mounted tests use literal fixture facts without the platform process-lock probe.
+    internal static Task ShowForTestsAsync(string instance, string version, string world, Window owner,
+        Func<string, string, WorldSummary> readDetail) => ShowCoreAsync(instance, version, world, owner, readDetail);
+
+    private static async Task ShowCoreAsync(string? instance, string? version, string? world, Window? owner,
+        Func<string, string, WorldSummary> readDetail)
     {
-        var dlg = new SaveManagerDialog(instance, version, world);
+        var dlg = new SaveManagerDialog(instance, version, world, readDetail);
         Dlg.PanelHandle handle = Dlg.OpenPanel(I18nCore.Tr("存档管理"), dlg.Build(), 1080, owner);
         dlg._owner = handle.Window;
         // 插件启停 / 动作注册变化时重画（世界行动作槽跟着增减），与原 SavesDialog 一致
@@ -198,18 +208,19 @@ public sealed class SaveManagerDialog
             UpdateBatch();
             return;
         }
-        foreach (var inst in _groups.GroupBy(g => g.Instance))
+        foreach (var section in BusinessServices.SaveCatalog.Presentation.Groups(_groups))
         {
-            int total = inst.Sum(g => g.Worlds.Count);
+            int total = section.Groups.Sum(g => g.Worlds.Count);
             var head = UiClass.G(null, "*,Auto");
-            head.Add(UiClass.Txt(inst.Key, 13.5, bold: true).Trim().VCenter(), 0, 0);
+            head.Add(UiClass.Txt(section.Title, 13.5, bold: true).Trim().VCenter(), 0, 0);
             head.Add(UiClass.Small(total.ToString(CultureInfo.InvariantCulture)).VCenter(), 0, 1);
             _tree.Children.Add(head.Mk(4, 8, 4, 2));
-            foreach (SaveGroup g in inst)
+            foreach (SaveGroup g in section.Groups)
             {
                 var worlds = g.Worlds.Where(w => Matches(g, w, q)).ToList();
                 if (q.Length > 0 && worlds.Count == 0) continue;
-                _tree.Children.Add(UiClass.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).Mk(10, 4, 4, 2));
+                if (section.ShowNested)
+                    _tree.Children.Add(UiClass.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).Mk(10, 4, 4, 2));
                 if (worlds.Count == 0) _tree.Children.Add(UiClass.Muted(I18nCore.Tr("还没有存档")).Mk(14, 0, 0, 4));
                 foreach (string w in worlds)
                 {
@@ -298,29 +309,26 @@ public sealed class SaveManagerDialog
             return;
         }
         _detail.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
-        WorldSummary s = await Task.Run(() => SaveManager.Describe(g.GameDir, folder));
-        if (_closed || token != _detailToken) return;
+        var presentation = BusinessServices.SaveCatalog.Presentation;
+        WorldSummary s = await Task.Run(() => _readDetail(g.GameDir, folder));
+        if (_closed || token != _detailToken || !ReferenceEquals(presentation, BusinessServices.SaveCatalog.Presentation)) return;
         bool renamed = !_cache.TryGetValue(CheckKey(g, folder), out WorldSummary? old) || old.DisplayName != s.DisplayName;
         _cache[CheckKey(g, folder)] = s;
         if (renamed) RenderTree();
         if (token != _detailToken) return;
         var size = UiClass.Small(I18nCore.Tr("计算中…"));
-        RenderDetail(g, s, size);
+        RenderDetail(g, s, size, presentation);
         long bytes = await Task.Run(() => SaveManager.DirSize(s.Path));
         s.Bytes = bytes;
         if (!_closed && token == _detailToken) size.Text = GlobalModsDialog.SizeText(bytes);
     }
 
-    private void RenderDetail(SaveGroup g, WorldSummary s, TextBlock size)
+    private void RenderDetail(SaveGroup g, WorldSummary s, TextBlock size, SaveViewPlan presentation)
     {
         _detail.Children.Clear();
         var tags = UiClass.H(6);
-        if (s.VersionName.Length > 0) tags.Children.Add(UiClass.Tag(s.VersionName));
-        string mode = SaveManager.GameModeText(s);
-        if (mode.Length > 0) tags.Children.Add(UiClass.Tag(mode));
-        string diff = SaveManager.DifficultyText(s.Difficulty);
-        if (diff.Length > 0) tags.Children.Add(UiClass.Tag(diff));
-        if (s.Cheats) tags.Children.Add(UiClass.Tag(I18nCore.Tr("允许作弊")));
+        foreach (SaveViewFact fact in presentation.Tags)
+            if (DetailValue(g, s, size, fact, tag: true) is { } value) tags.Children.Add(value);
         if (s.Locked) tags.Children.Add(UiClass.Tag(I18nCore.Tr("游戏正在使用"), "B.Danger"));
         var head = UiClass.G(null, "Auto,*");
         head.Add(Icon(s.IconPath, 72), 0, 0);
@@ -342,11 +350,10 @@ public sealed class SaveManagerDialog
         });
         copySeed.IsVisible = s.Seed.Length > 0;
         var info = UiClass.V(6,
-            UiClass.Field(I18nCore.Tr("种子"), UiClass.H(6, UiClass.Mono(s.Seed.Length > 0 ? s.Seed : I18nCore.Tr("未知")).VCenter(), copySeed), null, 96),
-            UiClass.Field(I18nCore.Tr("最后游玩"), UiClass.Small(FormatTime(s.LastPlayedMs)), null, 96),
-            UiClass.Field(I18nCore.Tr("大小"), size, null, 96),
-            UiClass.Field(I18nCore.Tr("所属"), UiClass.Small(g.Instance + " · " + g.Label).Trim(), null, 96),
-            UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96));
+            UiClass.Field(I18nCore.Tr("种子"), UiClass.H(6, UiClass.Mono(s.Seed.Length > 0 ? s.Seed : I18nCore.Tr("未知")).VCenter(), copySeed), null, 96));
+        foreach (SaveViewFact fact in presentation.Facts)
+            if (DetailValue(g, s, size, fact, tag: false) is { } value) info.Children.Add(value);
+        info.Children.Add(UiClass.Field(I18nCore.Tr("位置"), UiClass.Small(s.Path).Wrap(), null, 96));
         TipCL.Presentation.SimpleLayoutHost.Bind(info, "aux.world-info");
         _detail.Children.Add(info);
         _detail.Children.Add(UiClass.Sep());
@@ -389,6 +396,32 @@ public sealed class SaveManagerDialog
         }, I18nCore.Tr("读取失败"));
         _detail.Children.Add(UiClass.Txt(I18nCore.Tr("操作"), 13, bold: true));
         _detail.Children.Add(Actions(g, s));
+    }
+
+    private static Control? DetailValue(SaveGroup g, WorldSummary s, TextBlock size, SaveViewFact fact, bool tag)
+    {
+        if (fact == SaveViewFact.Size)
+        {
+            if (!tag) return UiClass.Field(I18nCore.Tr("大小"), size, null, 96);
+            var badge = UiClass.Tag("");
+            badge.Child = size;
+            return badge;
+        }
+        (string label, string text) = fact switch
+        {
+            SaveViewFact.Version => (I18nCore.Tr("版本"), s.VersionName),
+            SaveViewFact.Mode => ("", SaveManager.GameModeText(s)),
+            SaveViewFact.Difficulty => ("", SaveManager.DifficultyText(s.Difficulty)),
+            SaveViewFact.Cheats => ("", s.Cheats ? I18nCore.Tr("允许作弊") : ""),
+            SaveViewFact.LastPlayed => (I18nCore.Tr("最后游玩"), FormatTime(s.LastPlayedMs)),
+            SaveViewFact.Owner => (I18nCore.Tr("所属"), g.Instance + " · " + g.Label),
+            _ => ("", ""),
+        };
+        if (text.Length == 0) return null;
+        if (tag) return UiClass.Tag(text);
+        var value = UiClass.Small(text);
+        if (fact == SaveViewFact.Owner) value.Trim();
+        return label.Length == 0 ? value : UiClass.Field(label, value, null, 96);
     }
 
     private Control Actions(SaveGroup g, WorldSummary s)

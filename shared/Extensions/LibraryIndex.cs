@@ -75,18 +75,27 @@ internal sealed class SaveIndex
     internal static readonly SaveIndex Rescue = new("rescue", "name", "name", "exact");
     internal static readonly SaveIndex Standard = OfficialPlan.Load(
         Path.Combine(AppContext.BaseDirectory, "official-runtime", "save-catalog.json"),
-        "bcc675d545dd2243a4a8cc965de91b19d42751561dc564837cf08556169f5ffa", spec => ProviderManifest.SaveRules(spec, "publisher"), Rescue);
+        "c9a94be3b15112388f140d63bb6f672b9d1d3be5ff247a69ea503313e6cd3f35", spec => ProviderManifest.SaveRules(spec, "publisher"), Rescue);
     internal static readonly SaveIndex Latest = new("preset", "newest", "newest", "phrase");
 
     internal string Kind { get; }
     private readonly string _worlds, _backups, _match;
+    private readonly SaveViewPlan? _presentation;
 
-    internal SaveIndex(string kind, string worlds, string backups, string match)
+    internal bool HasOwnPresentation => _presentation != null;
+
+    // Legacy manifests still control list order/filter only; they do not acquire
+    // control over the separate publisher display program.
+    internal SaveViewPlan Presentation => _presentation ??
+        (Kind == "rescue" ? SaveViewPlan.Rescue : Standard._presentation ?? SaveViewPlan.Rescue);
+
+    internal SaveIndex(string kind, string worlds, string backups, string match, SaveViewPlan? presentation = null)
     {
         Kind = kind;
         _worlds = worlds;
         _backups = backups;
         _match = match;
+        _presentation = presentation;
     }
 
     internal bool Includes(string text, string query) => LibraryFilter.Matches(_match, text, query);
@@ -110,6 +119,68 @@ internal sealed class SaveIndex
 
 }
 
+// A renderer interprets these closed host field IDs. No extension receives
+// the underlying summaries, paths, identities, seed, controls or callbacks.
+internal enum SaveViewFact { Version, Mode, Difficulty, Cheats, LastPlayed, Size, Owner }
+
+internal sealed class SaveViewSection
+{
+    internal string Title { get; }
+    internal bool ShowNested { get; }
+    internal IReadOnlyList<SaveGroup> Groups { get; }
+
+    internal SaveViewSection(string title, bool showNested, IEnumerable<SaveGroup> groups) =>
+        (Title, ShowNested, Groups) = (title, showNested, Array.AsReadOnly(groups.ToArray()));
+}
+
+internal sealed class SaveViewPlan
+{
+    internal static readonly SaveViewPlan Rescue = new(true, Array.Empty<SaveViewFact>(), new[]
+    {
+        SaveViewFact.Version, SaveViewFact.Mode, SaveViewFact.Difficulty, SaveViewFact.Cheats,
+        SaveViewFact.LastPlayed, SaveViewFact.Size, SaveViewFact.Owner
+    });
+    private readonly bool _byScope;
+    internal IReadOnlyList<SaveViewFact> Tags { get; }
+    internal IReadOnlyList<SaveViewFact> Facts { get; }
+
+    internal SaveViewPlan(bool byScope, IEnumerable<SaveViewFact> tags, IEnumerable<SaveViewFact> facts) =>
+        (_byScope, Tags, Facts) = (byScope, Array.AsReadOnly(tags.ToArray()), Array.AsReadOnly(facts.ToArray()));
+
+    // The host supplies the already-validated scopes. Flattening can only place
+    // one existing scope in each section, not merge saves or invent a target.
+    internal IEnumerable<SaveViewSection> Groups(IEnumerable<SaveGroup> groups) => _byScope
+        ? groups.Select(group => new SaveViewSection(group.Instance + " · " + group.Label, false, new[] { group }))
+        : groups.GroupBy(group => group.Instance).Select(scopes => new SaveViewSection(scopes.Key, true, scopes));
+}
+
+internal enum ProviderReviewPurpose { None, SavePresentationV2 }
+
+internal static class SavePresentationApproval
+{
+    internal const string Disclosure = "此版本还会调整存档分组，以及标签和详情字段的展示。它不会读取你的存档、种子或路径，也不能执行存档操作。";
+    internal const string MissingReview = "需要重新确认新版存档分组和详情展示权限。";
+
+    internal static bool Required(PluginManifest manifest) =>
+        manifest.HasProviders && ProviderManifest.Read(manifest.Raw).Any(item => item.Value is SaveIndex { HasOwnPresentation: true });
+
+    // Host-specific binding to the normal verifier's existing exact digest,
+    // not a permission name or a receipt from another desktop host.
+    internal static string Receipt(PluginRecord record)
+    {
+#if NETFRAMEWORK
+        string digest = record.ViewReceipt;
+        return digest.Length == 44 ? "wpf-save-presentation-v2:" + digest : "";
+#else
+        string digest = record.ContentHash;
+        return digest.Length == 64 ? "av-save-presentation-v2:" + digest : "";
+#endif
+    }
+
+    internal static bool Matches(PluginRecord record) =>
+        record.SavePresentationReceipt.Length > 0 && record.SavePresentationReceipt == Receipt(record);
+}
+
 public static partial class ProviderManifest
 {
     private static string LibraryMatch(PyDict spec) => spec.Get("match") is "phrase" or "prefix" or "tokens" or "exact"
@@ -129,11 +200,46 @@ public static partial class ProviderManifest
 
     internal static SaveIndex SaveRules(PyDict spec, string source)
     {
-        Fields(spec, "capability", "requires", "worlds", "backups", "match");
+        bool v2 = spec.Get("schema") is 2L;
+        if (v2)
+            Fields(spec, "capability", "requires", "worlds", "backups", "match", "schema", "presentation");
+        else
+            Fields(spec, "capability", "requires", "worlds", "backups", "match");
         if (spec.Get("capability") is not BusinessServices.Saves ||
             spec.Get("worlds") is not ("name" or "oldest" or "newest") ||
             spec.Get("backups") is not ("name" or "oldest" or "newest"))
             throw Error("invalid save order");
-        return new SaveIndex(source, (string)spec["worlds"], (string)spec["backups"], LibraryMatch(spec));
+        var presentation = v2 ? SavePresentation(Object(spec.Get("presentation"))) : null;
+        return new SaveIndex(source, (string)spec["worlds"], (string)spec["backups"], LibraryMatch(spec), presentation);
+    }
+
+    private static SaveViewPlan SavePresentation(PyDict spec)
+    {
+        Fields(spec, "groupBy", "tags", "facts");
+        var byScope = spec.Get("groupBy") switch
+        {
+            "instance" => false,
+            "saveScope" => true,
+            _ => throw Error("invalid save grouping")
+        };
+        if (!spec.ContainsKey("tags") || !spec.ContainsKey("facts"))
+            throw Error("missing save presentation sections");
+
+        static SaveViewFact Fact(object value) => value switch
+        {
+            "version" => SaveViewFact.Version,
+            "mode" => SaveViewFact.Mode,
+            "difficulty" => SaveViewFact.Difficulty,
+            "cheats" => SaveViewFact.Cheats,
+            "lastPlayed" => SaveViewFact.LastPlayed,
+            "size" => SaveViewFact.Size,
+            "owner" => SaveViewFact.Owner,
+            _ => throw Error("invalid save detail field")
+        };
+        var tags = Items(spec.Get("tags"), 7).Select(Fact).ToArray();
+        var facts = Items(spec.Get("facts"), 7).Select(Fact).ToArray();
+        if (tags.Length + facts.Length != 7 || tags.Concat(facts).Distinct().Count() != 7)
+            throw Error("each save detail field must appear once");
+        return new SaveViewPlan(byScope, tags, facts);
     }
 }

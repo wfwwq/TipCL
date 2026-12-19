@@ -399,6 +399,8 @@ public sealed partial class PluginMarket
 			ctx?.Progress(2L, 5L, I18nCore.Tr("等待确认权限"));
 			string action = isUpdate ? "update" : "install";
 			PyDict extra = PyDict.Of("name", m.Name, "version", m.Version, "author", m.Author, "runtime", m.Runtime, "source", opt.Source);
+            // Inform installation too; only the separate host enable prompt grants this purpose.
+            if (m.IsDeclarative && SavePresentationApproval.Required(m)) extra["savePresentationV2"] = true;
 			if (!_mgr.ConfirmPermissions(m.Id, m.Permissions, newPerms, opt.Verified, action, extra))
 			{
 				throw new TaskCancelled();
@@ -567,7 +569,11 @@ public sealed partial class PluginMarket
             r.Enabled = !m.IsDeclarative;
 			r.Version = m.Version;
             r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
-            if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
+            if (m.IsDeclarative)
+            {
+                r.ViewReceipt = viewReceipt;
+                r.SavePresentationReceipt = "";
+            }
 			r.DevPath = "";
 			r.Market = opt.Market ?? "";
 			r.InstalledAt = PluginManager.NowText();
@@ -595,6 +601,11 @@ public sealed partial class PluginMarket
 						r.Market = restored.Market;
 						r.GrantedPermissions = restored.GrantedPermissions;
 						r.Enabled = restored.Enabled;
+                        if (m.IsDeclarative)
+                        {
+                            r.ViewReceipt = restored.ViewReceipt;
+                            r.SavePresentationReceipt = restored.SavePresentationReceipt;
+                        }
 					});
 				}
 				_mgr.Discover();

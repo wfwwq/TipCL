@@ -259,6 +259,8 @@ public static partial class ProviderManifest
             {
                 if (!inert) throw Error("library rules require a data-only package");
                 def.Value = key == BusinessServices.Instances ? InstanceRules(spec, "rules") : SaveRules(spec, "rules");
+                if (def.Value is SaveIndex { HasOwnPresentation: true } && (grants.Count != 1 || def.Requires.Length != 0))
+                    throw Error("expected a dedicated data-only save presentation");
             }
             else if (key == LaunchPresentation.Capability)
             {

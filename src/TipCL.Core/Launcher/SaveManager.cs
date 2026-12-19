@@ -186,7 +186,11 @@ public static partial class SaveManager
 
     // ————— 详情 —————
 
-    public static WorldSummary Describe(string gameDir, string folder, bool computeSize = false)
+    public static WorldSummary Describe(string gameDir, string folder, bool computeSize = false) =>
+        DescribeWithLockProbe(gameDir, folder, dir => WorldInUse.Check(dir, null, out _), computeSize);
+
+    internal static WorldSummary DescribeWithLockProbe(string gameDir, string folder,
+        Func<string, bool> lockProbe, bool computeSize = false)
     {
         string dir = SaveSafety.Child(System.IO.Path.Combine(gameDir, "saves"), folder);
         WorldSummary s = new WorldSummary { Folder = folder, Path = dir, GameDir = gameDir };
@@ -201,7 +205,7 @@ public static partial class SaveManager
         {
             s.Error = ex.Message;
         }
-        try { s.Locked = WorldInUse.Check(dir, null, out _); } catch (Exception) { s.Locked = true; }
+        try { s.Locked = lockProbe(dir); } catch (Exception) { s.Locked = true; }
         s.WorldId = Rollback.Companion.WorldId.TryRead(dir) ?? "";
         try { PlayerPack.Timeline?.Describe(s); } catch (Exception) { }
         if (computeSize) s.Bytes = DirSize(dir);

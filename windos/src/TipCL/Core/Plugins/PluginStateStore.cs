@@ -24,6 +24,16 @@ public sealed class PluginRecord
         set => _review["manifestHash"] = value;
     }
 
+    internal string SavePresentationReceipt
+    {
+        get => Source == "wpf-view" ? Py.S(_review.Get("savePresentationReceipt")) : "";
+        set
+        {
+            if (value.Length == 0) _review.Remove("savePresentationReceipt");
+            else _review["savePresentationReceipt"] = value;
+        }
+    }
+
     internal bool ManagedElsewhere => Py.Truthy(_review.Get("managed")) ||
 		Py.Truthy(_review.Get("requiresConsent")) || Py.S(_review.Get("contentHash")).Length > 0 ||
 		Py.S(_review.Get("hostMode")) == "isolated";
@@ -84,7 +94,7 @@ public sealed class PluginRecord
 			Config = (d.Get("config") as PyDict)?.Copy() ?? new PyDict(),
 			Settings = (d.Get("settings") as PyDict)?.Copy() ?? new PyDict()
 		};
-		foreach (string key in new[] { "managed", "requiresConsent", "manifestHash", "contentHash", "pinnedVersion", "hostMode" })
+		foreach (string key in new[] { "managed", "requiresConsent", "manifestHash", "contentHash", "pinnedVersion", "hostMode", "savePresentationReceipt" })
 			if (d.ContainsKey(key)) record._review[key] = d[key];
 		return record;
 	}
@@ -250,6 +260,24 @@ public sealed class PluginStateStore
 			return r;
 		}
 	}
+
+    // A newly approved presentation must not become live if saving its receipt fails.
+    internal void UpdateSavePresentationReview(string id, Action<PluginRecord> change)
+    {
+        lock (_lock)
+        {
+            if (!_plugins.TryGetValue(id, out var before)) throw new ValueError("Review expired.");
+            var next = PluginRecord.FromDict(id, before.ToDict());
+            change(next);
+            _plugins[id] = next;
+            try { SaveLocked(); }
+            catch
+            {
+                _plugins[id] = before;
+                throw;
+            }
+        }
+    }
 
 	public bool Remove(string id)
 	{

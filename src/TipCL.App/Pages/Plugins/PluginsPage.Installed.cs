@@ -153,6 +153,7 @@ public sealed partial class PluginsPage
                 Permissions = m.Permissions,
                 Granted = rec?.GrantedPermissions ?? new List<string>(),
                 ReviewedContentHash = rec?.ContentHash ?? "",
+                RequestsSavePresentation = SavePresentationApproval.Required(m),
                 // 状态必须问宿主:此前这里写死 "stopped",扩展真的在跑(或崩了)也一直显示「已停止」。
                 State = LiveState(id),
                 Error = rec?.Source == "wpf-view" ? I18nCore.Tr("请使用安装此扩展的 WPF 版管理它。") : LiveError(id),
@@ -257,7 +258,8 @@ public sealed partial class PluginsPage
                 var record = _store.Get(p.Id);
                 var requested = EffectivePermissionsOf(p.Permissions, p.Runtime, true);
                 bool approve = on && (record?.RequiresConsent != false ||
-                    requested.Except(record.GrantedPermissions).Any());
+                    requested.Except(record.GrantedPermissions).Any() ||
+                    (p.RequestsSavePresentation && !SavePresentationApproval.Matches(record)));
                 if (approve && !await ConfirmEnableAsync(p, requested))
                 {
                     reverting = true;
@@ -266,7 +268,8 @@ public sealed partial class PluginsPage
                     return;
                 }
                 var r = await Task.Run(() => approve
-                    ? PluginRuntime.Host.ApproveAndEnable(p.Id, requested, p.ReviewedContentHash)
+                    ? PluginRuntime.Host.ApproveAndEnable(p.Id, requested, p.ReviewedContentHash,
+                        p.RequestsSavePresentation ? ProviderReviewPurpose.SavePresentationV2 : ProviderReviewPurpose.None)
                     : PluginRuntime.SetEnabled(p.Id, on));
                 if (on && !Py.Truthy(r.Get("runnable")))
                 {
@@ -468,6 +471,8 @@ public sealed partial class PluginsPage
             body.Children.Add(U.Pane(U.Txt(I18nCore.Tr("这个扩展会拿到完整的电脑权限(文件、网络、运行程序)。只启用你信任的来源。"), 12.5, bold: false, "B.Danger").Wrap(), "B.DangerSoft", 10, 10));
         }
         body.Children.Add(U.Muted(I18nCore.Tr("启用后它会拿到这些权限：")));
+        if (p.RequestsSavePresentation)
+            body.Children.Add(U.Muted(I18nCore.Tr(SavePresentationApproval.Disclosure)).Wrap());
         body.Children.Add(new ScrollViewer
         {
             Content = PluginPermsView.List(requested),

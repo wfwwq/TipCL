@@ -133,6 +133,7 @@ public sealed class PluginInfo
     public List<string> Permissions = new List<string>();
     public List<string> Granted = new List<string>();
     internal string ReviewedContentHash = "";
+    internal bool RequestsSavePresentation;
     public bool HasSettings;
     public string DevPath = "";
     public bool UpdateAvailable;

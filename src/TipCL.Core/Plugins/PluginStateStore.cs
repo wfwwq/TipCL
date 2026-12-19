@@ -22,6 +22,7 @@ public sealed class PluginRecord
     public bool RequiresConsent;
     public string ManifestHash = "";
     public string ContentHash = "";
+    internal string SavePresentationReceipt = "";
 	public string HostMode = "shared";
 
 	/// <summary>market | local | dev</summary>
@@ -64,6 +65,7 @@ public sealed class PluginRecord
         d["requiresConsent"] = RequiresConsent;
         d["manifestHash"] = ManifestHash;
         d["contentHash"] = ContentHash;
+        if (SavePresentationReceipt.Length > 0) d["savePresentationReceipt"] = SavePresentationReceipt;
         d["pinnedVersion"] = PinnedVersion;
 		d["hostMode"] = HostMode;
 		return d;
@@ -82,6 +84,7 @@ public sealed class PluginRecord
             RequiresConsent = Py.Truthy(d.Get("requiresConsent")),
             ManifestHash = Py.S(d.Get("manifestHash")),
             ContentHash = Py.S(d.Get("contentHash")),
+            SavePresentationReceipt = d.Get("savePresentationReceipt") as string ?? "",
 			HostMode = Py.S(d.Get("hostMode")) == "isolated" ? "isolated" : "shared",
 			Source = Py.Or(d.Get("source"), "local") as string ?? "local",
 			DevPath = Py.S(d.Get("devPath")),
@@ -254,6 +257,26 @@ public sealed class PluginStateStore
 			return r;
 		}
 	}
+
+    internal void CommitSavePresentationApproval(PluginRecord reviewed)
+    {
+        lock (_lock)
+        {
+            if (reviewed == null || !SavePresentationApproval.Matches(reviewed) ||
+                !_plugins.TryGetValue(reviewed.Id, out var previous) || !previous.Managed ||
+                previous.Source != reviewed.Source || previous.Version != reviewed.Version ||
+                previous.ManifestHash != reviewed.ManifestHash || previous.ContentHash != reviewed.ContentHash)
+                throw new InvalidOperationException("The reviewed view changed before approval could be saved.");
+
+            var next = PluginRecord.FromDict(reviewed.Id, previous.ToDict());
+            next.GrantedPermissions = reviewed.GrantedPermissions.Distinct().ToList();
+            next.RequiresConsent = false;
+            next.SavePresentationReceipt = reviewed.SavePresentationReceipt;
+            _plugins[reviewed.Id] = next;
+            try { SaveLocked(); }
+            catch { _plugins[reviewed.Id] = previous; throw; }
+        }
+    }
 
     internal void CommitViewConfig(PluginRecord expected, PyDict next)
     {

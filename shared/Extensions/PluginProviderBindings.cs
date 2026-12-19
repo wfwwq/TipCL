@@ -64,7 +64,11 @@ internal sealed class PluginProviderBindings
                 case LoaderChoicePlan loaders: Offer(loaders); break;
                 case NewsPolicy news: Offer<INewsPolicy>(news); break;
                 case InstanceIndex instances: Offer(instances); break;
-                case SaveIndex saves: Offer(saves); break;
+                case SaveIndex saves:
+                    if (saves.HasOwnPresentation && !SavePresentationApproval.Matches(r))
+                        throw new ValueError(I18nCore.Tr(SavePresentationApproval.MissingReview));
+                    Offer(saves);
+                    break;
                 case BackupPlan saveBackup: Offer(saveBackup); break;
                 case RestorePlan saveRestore: Offer(saveRestore); break;
                 case InstanceCopyPlan instanceCopy: Offer(instanceCopy); break;

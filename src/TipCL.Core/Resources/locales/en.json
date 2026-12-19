@@ -5288,6 +5288,8 @@
  "提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。": "Controls export formats, naming, duplicate handling and whether to remember the destination. It can't read files or paths.",
  "提供启动检查时间和版本提醒规则，不能下载、安装或绕过确认。": "Controls when to check for updates at startup and how to show reminders. It can't download, install or bypass confirmation.",
  "提供存档和备份的列表排序、筛选规则，不能读取或修改存档。": "Sorts and filters world and backup lists. It can't read or change worlds.",
+ "此版本还会调整存档分组，以及标签和详情字段的展示。它不会读取你的存档、种子或路径，也不能执行存档操作。": "This version also controls how worlds are grouped and how tags and details are arranged. It cannot read your worlds, seeds, or paths, or perform any world actions.",
+ "需要重新确认新版存档分组和详情展示权限。": "Review the new world grouping and detail presentation before enabling this extension.",
  "提供实例排序和实例库筛选规则，不能读取目录或更改实例。": "Sorts and filters the instance library. It can't read folders or change instances.",
  "提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。": "Controls how favorites are sorted, older entries are shown and new entries are inserted. It can't read favorites or install or delete files.",
  "提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。": "Controls catalog file filters, sorting and result limits. It can't read search terms or open download links.",

@@ -1,0 +1,24 @@
+{
+  "id": "rule-save-presentation",
+  "name": "按存档隔离分组",
+  "version": "1.0.0",
+  "description": "按共享与独立存档分组。把游戏模式和作弊状态留作标签，在详情中优先显示大小和最近游玩。",
+  "runtime": "declarative",
+  "permissions": ["service.saves"],
+  "contributes": {
+    "providers": [
+      {
+        "capability": "service.saves",
+        "schema": 2,
+        "worlds": "newest",
+        "backups": "oldest",
+        "match": "tokens",
+        "presentation": {
+          "groupBy": "saveScope",
+          "tags": ["mode", "cheats"],
+          "facts": ["size", "lastPlayed", "version", "difficulty", "owner"]
+        }
+      }
+    ]
+  }
+}

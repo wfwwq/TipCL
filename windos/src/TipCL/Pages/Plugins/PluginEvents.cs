@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using TipCL.Core.Plugins;
 using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
@@ -235,6 +236,30 @@ public static class PluginConfirm
 		{
 			added = J.StrList(p, "added");
 		}
+        var purpose = runtime == "declarative" && action is "install" or "update" &&
+            J.TryGet(p, "savePresentationV2", out var presentation) && presentation.ValueKind == JsonValueKind.True
+            ? ProviderReviewPurpose.SavePresentationV2 : ProviderReviewPurpose.None;
+        return ShowPrompt(name, version, action, runtime, verified, perms, added, purpose);
+    }
+
+    internal static async Task<bool> ShowSavePresentationAsync(PluginManifest reviewed, Func<bool> isCurrent)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted || !SavePresentationApproval.Required(reviewed))
+            return false;
+        return await dispatcher.InvokeAsync(() =>
+        {
+            if (AppServices.Window?.IsLoaded != true || Dlg.Host == null || !isCurrent())
+                return Task.FromResult(false);
+            return ShowPrompt(reviewed.Name, reviewed.Version, "enable", "declarative", false,
+                PluginPerms.Effective(reviewed.Permissions, "declarative"), reviewed.Permissions,
+                ProviderReviewPurpose.SavePresentationV2);
+        }).Task.Unwrap().ConfigureAwait(false);
+    }
+
+    private static Task<bool> ShowPrompt(string name, string version, string action, string runtime, bool verified,
+        List<string> perms, List<string> added, ProviderReviewPurpose purpose)
+    {
 		string title = action switch
 		{
 			"update" => I18n.L("更新扩展"),
@@ -260,6 +285,8 @@ public static class PluginConfirm
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
 		};
 		body.Children.Add(sv);
+        if (purpose == ProviderReviewPurpose.SavePresentationV2)
+            body.Children.Add(Ui.Small(I18n.L(SavePresentationApproval.Disclosure)).Wrap());
 		body.MinWidth = 420.0;
 		string ok = action switch
 		{

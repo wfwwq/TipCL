@@ -12,7 +12,8 @@ public sealed partial class PluginHost
 
     // The same id, version and grant list can describe a *different* package
     // by the time a user responds to the prompt. Bind it to the displayed receipt.
-    internal PyDict ApproveAndEnable(string id, IList<string> grantedPermissions, string expectedContentHash)
+    internal PyDict ApproveAndEnable(string id, IList<string> grantedPermissions, string expectedContentHash,
+        ProviderReviewPurpose purpose = ProviderReviewPurpose.None)
     {
         lock (PluginLifecycle.Gate)
         {
@@ -32,24 +33,41 @@ public sealed partial class PluginHost
                 throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             if (approved?.ContentHash.Length > 0 && approved.ContentHash != PluginLifecycle.ContentHash(_dirs.PluginDir(id)))
                 throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            bool reviewPresentation = SavePresentationApproval.Required(m);
+            string presentationReceipt = reviewPresentation ? SavePresentationApproval.Receipt(approved) : "";
+            if (reviewPresentation && (purpose != ProviderReviewPurpose.SavePresentationV2 ||
+                string.IsNullOrEmpty(expectedContentHash) || presentationReceipt.Length == 0))
+                throw new ValueError(I18nCore.Tr(SavePresentationApproval.MissingReview));
+            if (!reviewPresentation && purpose != ProviderReviewPurpose.None)
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             foreach (var dependency in m.Dependencies)
                 if (_store.Get(dependency.Key)?.Enabled != true || !IsRunning(dependency.Key)
                     || !SemVer.Satisfies(_store.Get(dependency.Key).Version, dependency.Value))
                     throw new ValueError(I18nCore.Tr("请先启用依赖：") + dependency.Key);
+            PluginRecord preview = null;
             if (m.HasProviders)
             {
-                var preview = PluginRecord.FromDict(id, approved.ToDict());
+                preview = PluginRecord.FromDict(id, approved.ToDict());
                 preview.GrantedPermissions = grantedPermissions.ToList();
+                if (reviewPresentation)
+                {
+                    preview.RequiresConsent = false;
+                    preview.SavePresentationReceipt = presentationReceipt;
+                }
                 Runtime.Providers.Preflight(m, preview);
             }
-            _store.Update(id, r =>
-            {
-                r.Managed = true;
-                r.Version = m.Version;
-                r.ManifestHash = PluginLifecycle.ManifestHash(m);
-                r.GrantedPermissions = m.Permissions.Distinct().ToList();
-                r.RequiresConsent = false;
-            });
+            if (reviewPresentation)
+                _store.CommitSavePresentationApproval(preview);
+            else
+                _store.Update(id, r =>
+                {
+                    r.Managed = true;
+                    r.Version = m.Version;
+                    r.ManifestHash = PluginLifecycle.ManifestHash(m);
+                    r.GrantedPermissions = m.Permissions.Distinct().ToList();
+                    r.SavePresentationReceipt = "";
+                    r.RequiresConsent = false;
+                });
             return SetEnabled(id, true, grantedPermissions);
         }
     }

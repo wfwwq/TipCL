@@ -1,6 +1,12 @@
 {
   "capability": "service.saves",
+  "schema": 2,
   "worlds": "name",
   "backups": "newest",
-  "match": "phrase"
+  "match": "phrase",
+  "presentation": {
+    "groupBy": "instance",
+    "tags": ["version", "mode", "difficulty", "cheats"],
+    "facts": ["lastPlayed", "size", "owner"]
+  }
 }

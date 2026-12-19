@@ -18,6 +18,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Plugins;
 using TipCL.Models;
 using TipCL.Services;
 
@@ -54,11 +55,12 @@ public sealed class SaveManagerDialog
 	private readonly string _focusWorld;
 
 	private int _detailToken;
+	private int _reloadToken;
+	private bool _closed;
+	private SaveIndex _catalog = BusinessServices.SaveCatalog;
 
 	/// <summary>从版本行进来时只显示这一组（实例 + 版本 / 共享存档）；点「查看全部」清掉。</summary>
 	private bool _lockToFocus;
-
-	private string _lockKey = "";
 
 	private readonly SPanel _lockBar = Ui.H(8.0);
 
@@ -68,15 +70,14 @@ public sealed class SaveManagerDialog
 		_focusInstance = instance ?? "";
 		_focusVersion = version ?? "";
 		_focusWorld = world ?? "";
-		_lockToFocus = lockToFocus && _focusInstance.Length > 0;
+		_lockToFocus = lockToFocus;
 	}
 
 	/// <summary>打开全局存档管理；给了实例 / 版本 / 世界就定位过去。</summary>
 	public static async Task ShowAsync(string? instance = null, string? version = null, string? world = null)
 	{
 		SaveManagerDialog dlg = new SaveManagerDialog(instance, version, world);
-		Dlg.Panel(I18n.L("存档管理"), dlg.Build(), DialogWidth(), null, dismissable: true);
-		await dlg.ReloadAsync(true);
+		await dlg.OpenAsync(I18n.L("存档管理"));
 	}
 
 	/// <summary>按版本打开（实例库版本行的存档按钮）：只显示这个版本的存档；没开隔离时就是实例共享存档。</summary>
@@ -84,8 +85,33 @@ public sealed class SaveManagerDialog
 	{
 		// 没开隔离的版本用的是实例共享 saves（分组 VersionId 为空串）
 		SaveManagerDialog dlg = new SaveManagerDialog(instance, isolated ? version : "", null, lockToFocus: true);
-		Dlg.Panel(I18n.L("存档管理") + " · " + version, dlg.Build(), DialogWidth(), null, dismissable: true);
-		await dlg.ReloadAsync(true);
+		await dlg.OpenAsync(I18n.L("存档管理") + " · " + version);
+	}
+
+	private async Task OpenAsync(string title)
+	{
+		var composition = CompositionHost.Current;
+		var body = Build();
+		void Changed(string capability)
+		{
+			if (capability != BusinessServices.Saves || body.Dispatcher.HasShutdownStarted) return;
+			body.Dispatcher.BeginInvoke(new Action(() =>
+			{
+				if (!_closed) PageBase.Run(() => ReloadAsync(false, preserveSelection: true), I18n.L("读取失败"));
+			}));
+		}
+		void Close()
+		{
+			if (_closed) return;
+			_closed = true;
+			_reloadToken++;
+			_detailToken++;
+			composition.Changed -= Changed;
+		}
+		var layer = Dlg.Panel(title, body, DialogWidth(), Close, dismissable: true);
+		layer.Root.Unloaded += (_, _) => Close();
+		composition.Changed += Changed;
+		await ReloadAsync(true);
 	}
 
 	private static double DialogWidth()
@@ -95,6 +121,11 @@ public sealed class SaveManagerDialog
 	}
 
 	private static string CheckKey(SaveGroup g, string folder) => g.Key + "\n" + folder;
+
+	private bool InScope(SaveGroup group) => !_lockToFocus ||
+		(group.Instance == _focusInstance && group.VersionId == _focusVersion);
+
+	private IEnumerable<SaveGroup> ScopedGroups() => _groups.Where(InScope);
 
 	// ————— 布局 —————
 
@@ -110,7 +141,7 @@ public sealed class SaveManagerDialog
 		}, "\ue8b5");
 		Button media = Ui.Btn(I18n.L("截图 / 日志"), BtnKind.Chip, delegate
 		{
-			SaveGroup g = _group ?? _groups.FirstOrDefault();
+			SaveGroup? g = _group is { } selected && InScope(selected) ? selected : ScopedGroups().FirstOrDefault();
 			if (g != null)
 			{
 				PageBase.Run(() => SavesDialog.ShowClassicAsync(g.Instance, g.VersionId));
@@ -178,16 +209,16 @@ public sealed class SaveManagerDialog
 	private void RenderLockBar()
 	{
 		_lockBar.Children.Clear();
-		if (_lockKey.Length == 0)
+		if (!_lockToFocus)
 		{
 			_lockBar.Visibility = Visibility.Collapsed;
 			return;
 		}
-		SaveGroup? g = _groups.FirstOrDefault((SaveGroup x) => x.Key == _lockKey);
-		string label = (g == null) ? _focusVersion : (g.Instance + " · " + g.Label);
+		SaveGroup? g = ScopedGroups().FirstOrDefault();
+		string label = g != null ? g.Instance + " · " + g.Label
+			: (_focusVersion.Length > 0 ? _focusVersion : _focusInstance);
 		Button all = Ui.Btn(I18n.L("查看全部存档"), BtnKind.Ghost, delegate
 		{
-			_lockKey = "";
 			_lockToFocus = false;
 			RenderLockBar();
 			RenderTree();
@@ -200,37 +231,48 @@ public sealed class SaveManagerDialog
 
 	// ————— 数据 —————
 
-	private async Task ReloadAsync(bool applyFocus)
+	private async Task ReloadAsync(bool applyFocus, bool preserveSelection = false)
 	{
+		if (_closed) return;
+		int token = ++_reloadToken;
+		_detailToken++;
+		_detail.Children.Clear();
 		_tree.Children.Clear();
 		_tree.Children.Add(Ui.Skeleton(18.0));
 		_tree.Children.Add(Ui.Skeleton(18.0));
-		_groups = await Task.Run(() => SaveManager.Groups());
+		SaveIndex catalog = BusinessServices.SaveCatalog;
+		var groups = await Task.Run(() => SaveManager.Groups());
+		if (_closed || token != _reloadToken || !ReferenceEquals(catalog, BusinessServices.SaveCatalog)) return;
+
+		_catalog = catalog;
+		_groups = groups;
 		SaveGroup? keep = _group;
 		_group = null;
-		if (applyFocus && _focusInstance.Length > 0)
+		if (_lockToFocus)
 		{
-			_group = _groups.FirstOrDefault((SaveGroup g) => g.Instance == _focusInstance && g.VersionId == _focusVersion)
-				?? _groups.FirstOrDefault((SaveGroup g) => g.Instance == _focusInstance);
-			_world = (_group != null && _group.Worlds.Contains(_focusWorld)) ? _focusWorld : (_group?.Worlds.FirstOrDefault() ?? "");
+			_group = ScopedGroups().FirstOrDefault();
+			if (_group == null || (preserveSelection && keep?.Key != _group.Key))
+				_world = "";
+			else if (applyFocus || !_group.Worlds.Contains(_world))
+				_world = applyFocus && _group.Worlds.Contains(_focusWorld) ? _focusWorld
+					: (preserveSelection ? "" : _group.Worlds.FirstOrDefault() ?? "");
+		}
+		else if (applyFocus && _focusInstance.Length > 0)
+		{
+			_group = _groups.FirstOrDefault(g => g.Instance == _focusInstance && g.VersionId == _focusVersion)
+				?? _groups.FirstOrDefault(g => g.Instance == _focusInstance);
+			_world = _group != null && _group.Worlds.Contains(_focusWorld) ? _focusWorld : _group?.Worlds.FirstOrDefault() ?? "";
 		}
 		else if (keep != null)
 		{
-			_group = _groups.FirstOrDefault((SaveGroup g) => g.Key == keep.Key);
-			if (_group != null && !_group.Worlds.Contains(_world))
-			{
-				_world = _group.Worlds.FirstOrDefault() ?? "";
-			}
+			_group = _groups.FirstOrDefault(g => g.Key == keep.Key);
+			if (_group == null || !_group.Worlds.Contains(_world))
+				_world = preserveSelection ? "" : _group?.Worlds.FirstOrDefault() ?? "";
 		}
-		if (_group == null)
+		if (!_lockToFocus && _group == null && !preserveSelection)
 		{
-			_group = _groups.FirstOrDefault((SaveGroup g) => g.Worlds.Count > 0) ?? _groups.FirstOrDefault();
+			_group = _groups.FirstOrDefault(g => g.Worlds.Count > 0) ?? _groups.FirstOrDefault();
 			_world = _group?.Worlds.FirstOrDefault() ?? "";
-		}
-		// 已经不存在的勾选去掉
-		if (_lockToFocus && applyFocus && _group != null && _group.Instance == _focusInstance)
-		{
-			_lockKey = _group.Key;
 		}
 		RenderLockBar();
 		RenderTree();
@@ -242,37 +284,32 @@ public sealed class SaveManagerDialog
 		_tree.Children.Clear();
 		string q = (_search.Text ?? "").Trim();
 		var visible = new HashSet<string>(StringComparer.Ordinal);
-		if (_groups.Count == 0)
+		var scopes = ScopedGroups().ToList();
+		if (scopes.Count == 0)
 		{
-			_tree.Children.Add(Ui.Empty("\ue74e", I18n.L("还没有实例"), I18n.L("先在实例库里添加或新建一个实例")));
+			_tree.Children.Add(_lockToFocus ? Ui.Muted(I18n.L("这个版本还没有存档"))
+				: Ui.Empty("\ue74e", I18n.L("还没有实例"), I18n.L("先在实例库里添加或新建一个实例")));
 			_checked.Clear();
 			UpdateBatch();
 			return;
 		}
-		foreach (IGrouping<string, SaveGroup> inst in _groups.GroupBy((SaveGroup g) => g.Instance))
+		foreach (var section in _catalog.Presentation.Groups(scopes))
 		{
-			if (_lockKey.Length > 0 && !inst.Any((SaveGroup g) => g.Key == _lockKey))
-			{
-				continue;
-			}
-			int total = inst.Sum((SaveGroup g) => g.Worlds.Count);
+			int total = section.Groups.Sum(g => g.Worlds.Count);
 			Grid head = Ui.G(null, "Auto,*,Auto");
 			head.Add(Ui.Glyph("\ue8b7", 13.0, "B.InkMuted").VCenter().M(0.0, 0.0, 6.0, 0.0), 0);
-			head.Add(Ui.Txt(inst.Key, 13.5, bold: true).Trim().VCenter(), 0, 1);
+			head.Add(Ui.Txt(section.Title, 13.5, bold: true).Trim().VCenter(), 0, 1);
 			head.Add(Ui.Small(total.ToString(CultureInfo.InvariantCulture)).VCenter(), 0, 2);
 			_tree.Children.Add(head.M(4.0, 8.0, 4.0, 2.0));
-			foreach (SaveGroup g in inst)
+			foreach (SaveGroup g in section.Groups)
 			{
-				if (_lockKey.Length > 0 && g.Key != _lockKey)
-				{
-					continue;
-				}
 				List<string> worlds = g.Worlds.Where((string w) => Matches(g, w, q)).ToList();
 				if (q.Length > 0 && worlds.Count == 0)
 				{
 					continue;
 				}
-				_tree.Children.Add(Ui.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).M(10.0, 4.0, 4.0, 2.0));
+				if (section.ShowNested)
+					_tree.Children.Add(Ui.Small(g.Label + " · " + g.Worlds.Count.ToString(CultureInfo.InvariantCulture)).M(10.0, 4.0, 4.0, 2.0));
 				if (worlds.Count == 0)
 				{
 					_tree.Children.Add(Ui.Muted(I18n.L("还没有存档")).M(14.0, 0.0, 0.0, 4.0));
@@ -298,9 +335,8 @@ public sealed class SaveManagerDialog
 
 	private bool Matches(SaveGroup g, string folder, string q)
 	{
-		var filter = TipCL.Core.Plugins.BusinessServices.SaveCatalog;
-		return filter.Includes(folder, q) ||
-			(_cache.TryGetValue(CheckKey(g, folder), out var world) && filter.Includes(world.LevelName, q));
+		return _catalog.Includes(folder, q) ||
+			(_cache.TryGetValue(CheckKey(g, folder), out var world) && _catalog.Includes(world.LevelName, q));
 	}
 
 	private UIElement WorldRow(SaveGroup g, string folder)
@@ -350,7 +386,7 @@ public sealed class SaveManagerDialog
 	private List<(SaveGroup Group, string Folder)> CheckedItems()
 	{
 		List<(SaveGroup, string)> list = new List<(SaveGroup, string)>();
-		foreach (SaveGroup g in _groups)
+		foreach (SaveGroup g in ScopedGroups())
 		{
 			foreach (string w in g.Worlds)
 			{
@@ -367,9 +403,10 @@ public sealed class SaveManagerDialog
 
 	private async Task ShowDetailAsync()
 	{
+		if (_closed) return;
 		int token = ++_detailToken;
 		_detail.Children.Clear();
-		SaveGroup? g = _group;
+		SaveGroup? g = _group is { } selected && InScope(selected) ? selected : null;
 		string folder = _world;
 		if (g != null && folder.Length == 0 && g.Worlds.Count > 0)
 		{
@@ -410,24 +447,8 @@ public sealed class SaveManagerDialog
 	{
 		_detail.Children.Clear();
 		SPanel tags = Ui.H(6.0);
-		if (s.VersionName.Length > 0)
-		{
-			tags.Children.Add(Ui.Tag(s.VersionName));
-		}
-		string mode = SaveManager.GameModeText(s);
-		if (mode.Length > 0)
-		{
-			tags.Children.Add(Ui.Tag(mode));
-		}
-		string diff = SaveManager.DifficultyText(s.Difficulty);
-		if (diff.Length > 0)
-		{
-			tags.Children.Add(Ui.Tag(diff));
-		}
-		if (s.Cheats)
-		{
-			tags.Children.Add(Ui.Tag(I18n.L("允许作弊")));
-		}
+		foreach (var fact in _catalog.Presentation.Tags)
+			if (DetailValue(g, s, size, fact, tag: true) is { } value) tags.Children.Add(value);
 		if (s.Locked)
 		{
 			tags.Children.Add(Ui.Tag(I18n.L("游戏正在使用"), "B.Danger"));
@@ -454,11 +475,10 @@ public sealed class SaveManagerDialog
 		});
 		copySeed.Show(s.Seed.Length > 0);
 		SPanel info = Ui.V(6.0,
-			Ui.Field(I18n.L("种子"), Ui.H(6.0, Ui.Mono((s.Seed.Length > 0) ? s.Seed : I18n.L("未知")).VCenter(), copySeed), null, 96.0),
-			Ui.Field(I18n.L("最后游玩"), Ui.Small(FormatTime(s.LastPlayedMs)), null, 96.0),
-			Ui.Field(I18n.L("大小"), size, null, 96.0),
-			Ui.Field(I18n.L("所属"), Ui.Small(g.Instance + " · " + g.Label).Trim(), null, 96.0),
-			Ui.Field(I18n.L("位置"), Ui.Small(s.Path).Wrap(), null, 96.0));
+			Ui.Field(I18n.L("种子"), Ui.H(6.0, Ui.Mono((s.Seed.Length > 0) ? s.Seed : I18n.L("未知")).VCenter(), copySeed), null, 96.0));
+		foreach (var fact in _catalog.Presentation.Facts)
+			if (DetailValue(g, s, size, fact, tag: false) is { } value) info.Children.Add(value);
+		info.Children.Add(Ui.Field(I18n.L("位置"), Ui.Small(s.Path).Wrap(), null, 96.0));
 		TipCL.Presentation.SimpleLayoutHost.Bind(info, "aux.world-info");
 		_detail.Children.Add(info);
 		_detail.Children.Add(Ui.Sep());
@@ -469,6 +489,29 @@ public sealed class SaveManagerDialog
 		}
 		_detail.Children.Add(Ui.Txt(I18n.L("操作"), 13.0, bold: true));
 		_detail.Children.Add(Actions(g, s));
+	}
+
+	private static UIElement? DetailValue(SaveGroup group, WorldSummary summary, TextBlock size, SaveViewFact fact, bool tag)
+	{
+		if (fact == SaveViewFact.Size)
+		{
+			if (!tag) return Ui.Field(I18n.L("大小"), size, null, 96.0);
+			var badge = Ui.Tag("");
+			badge.Child = size;
+			return badge;
+		}
+
+		(string label, string value) = fact switch
+		{
+			SaveViewFact.Version => (I18n.L("版本"), summary.VersionName),
+			SaveViewFact.Mode => ("", SaveManager.GameModeText(summary)),
+			SaveViewFact.Difficulty => ("", SaveManager.DifficultyText(summary.Difficulty)),
+			SaveViewFact.Cheats => ("", summary.Cheats ? I18n.L("允许作弊") : ""),
+			SaveViewFact.LastPlayed => (I18n.L("最后游玩"), FormatTime(summary.LastPlayedMs)),
+			SaveViewFact.Owner => (I18n.L("所属"), group.Instance + " · " + group.Label),
+			_ => ("", "")
+		};
+		return value.Length == 0 ? null : tag ? Ui.Tag(value) : Ui.Field(label, Ui.Small(value).Trim(), null, 96.0);
 	}
 
 	private UIElement Actions(SaveGroup g, WorldSummary s)
@@ -742,6 +785,7 @@ public sealed class SaveManagerDialog
 
 	private async Task ImportAsync()
 	{
+		if (_lockToFocus && !ScopedGroups().Any()) return;
 		SaveGroup? target = _group;
 		if (target == null || _groups.Count > 1)
 		{

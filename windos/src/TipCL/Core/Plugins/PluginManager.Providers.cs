@@ -134,8 +134,12 @@ public sealed partial class PluginManager
         var preview = PluginRecord.FromDict(p.Id, record.ToDict());
         var receipt = record.ViewReceipt;
         preview.GrantedPermissions = m.Permissions.ToList();
+        bool presentation = SavePresentationApproval.Required(m);
+        bool prompt = !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions)
+            || (presentation && !SavePresentationApproval.Matches(record));
+        if (presentation && prompt)
+            preview.SavePresentationReceipt = SavePresentationApproval.Receipt(preview);
         Providers.Preflight(m, preview);
-        bool prompt = !new HashSet<string>(m.Permissions).SetEquals(record.GrantedPermissions);
         var ticket = new object();
         bool IsCurrent() => _pendingViewReviews.TryGetValue(p.Id, out var current) && current == ticket;
         void Apply()
@@ -143,15 +147,21 @@ public sealed partial class PluginManager
             lock (_loadLock)
             {
                 if (prompt && !IsCurrent()) return;
-                if (_shuttingDown || Get(p.Id) != p || State.Get(p.Id)?.ViewReceipt != receipt) return;
-                ReviewedView(p, State.Get(p.Id));
-                Providers.Preflight(m, preview);
-                State.Update(p.Id, r =>
+                var current = State.Get(p.Id);
+                if (_shuttingDown || Get(p.Id) != p || current?.ViewReceipt != receipt) return;
+                var reviewed = ReviewedView(p, current);
+                if (presentation && !prompt && !SavePresentationApproval.Matches(current)) return;
+                Providers.Preflight(reviewed, preview);
+                void Enable(PluginRecord r)
                 {
                     if (r.ViewReceipt != receipt || r.Source != "wpf-view") throw new ValueError("Review expired.");
                     r.Enabled = true;
-                    r.GrantedPermissions = m.Permissions.ToList();
-                });
+                    r.GrantedPermissions = reviewed.Permissions.ToList();
+                    if (presentation && prompt)
+                        r.SavePresentationReceipt = SavePresentationApproval.Receipt(r);
+                }
+                if (presentation && prompt) State.UpdateSavePresentationReview(p.Id, Enable);
+                else State.Update(p.Id, Enable);
                 MountView(p);
                 EmitChanged();
             }
@@ -164,12 +174,22 @@ public sealed partial class PluginManager
         if (_pendingViewReviews.ContainsKey(p.Id))
             return PyDict.Of("ok", true, "pending", true, "state", p.State);
         _pendingViewReviews[p.Id] = ticket;
-        ThreadPool.QueueUserWorkItem(_ =>
+        ThreadPool.QueueUserWorkItem(async _ =>
         {
             try
             {
-                if (ConfirmPermissions(p.Id, m.Permissions, m.Permissions, false, "enable",
-                    PyDict.Of("runtime", "declarative", "name", m.Name, "version", m.Version))) Apply();
+                // Only the host's actual WPF permission modal can acknowledge this
+                // additional purpose. The generic plugins_confirm waiter is V1 only.
+                bool approved = presentation
+                    ? await TipCL.Pages.Plugins.PluginConfirm.ShowSavePresentationAsync(m, () =>
+                    {
+                        lock (_loadLock)
+                            return !_shuttingDown && IsCurrent() && Get(p.Id) == p
+                                && State.Get(p.Id)?.ViewReceipt == receipt;
+                    }).ConfigureAwait(false)
+                    : ConfirmPermissions(p.Id, m.Permissions, m.Permissions, false, "enable",
+                        PyDict.Of("runtime", "declarative", "name", m.Name, "version", m.Version));
+                if (approved) Apply();
             }
             catch (Exception ex)
             {
