@@ -50,7 +50,10 @@ public sealed class GameLocationPlan
         bool exists = Directory.Exists(full);
         if (!exists && (!_create || File.Exists(full)))
             throw new InstanceError(I18nCore.Tr("游戏目录无效") + ": " + full);
-        return (path.IsAbsolute ? path.ToString() : requested, full, exists);
+        string stored = path.IsAbsolute ? path.ToString() : requested;
+        // The legacy config loader interprets this old relative key as a request to migrate.
+        if (Py.Strip(stored) == "instances") stored = full;
+        return (stored, full, exists);
     }
 
     public string Preview(string requested, string current, bool libraries, bool assets)

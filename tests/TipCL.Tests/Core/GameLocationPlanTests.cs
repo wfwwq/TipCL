@@ -138,6 +138,48 @@ public sealed class GameLocationPlanTests
         }
     }
 
+#if !WPF_CLIENT_TESTS
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewlyChosenLegacyFolderNameStaysAtTheConfirmedLocation(bool saveSettings)
+    {
+        string previous = Utils.ROOT;
+        var folder = Directory.CreateTempSubdirectory("tipcl-game-location-legacy-");
+        try
+        {
+            Utils.SetRoot(folder.FullName);
+            Config.Reset();
+            var host = new CompositionHost(Path.Combine(folder.FullName, "composition.json"));
+            using var scope = CompositionHost.UseForTests(host);
+            using var services = new DefaultServiceBundle(host);
+            if (!GameLocationPlan.Current(host).Available) return; // Separate fault cases exercise unavailable defaults.
+
+            string selected = Directory.CreateDirectory(Path.Combine(folder.FullName, "instances")).FullName;
+            string marker = Path.Combine(selected, "fixture.txt");
+            File.WriteAllText(marker, "preserve selected location");
+            var api = InProcessApi.Instance;
+            if (saveSettings)
+                await api.CallAsync<PyDict>("save_settings", new { data = new { instances_dir = "instances" } });
+            else
+                Assert.Equal(selected, await api.CallAsync<string>("set_game_dir", new { path = "instances" }));
+
+            byte[] saved = File.ReadAllBytes(Config.CONFIG_FILE);
+            Config.Reset();
+            Assert.Equal(selected, await api.CallAsync<string>("game_root_path"));
+            Assert.Equal("preserve selected location", File.ReadAllText(marker));
+            Assert.False(Directory.Exists(Path.Combine(folder.FullName, ".minecraft")));
+            Assert.Equal(saved, File.ReadAllBytes(Config.CONFIG_FILE));
+        }
+        finally
+        {
+            Utils.SetRoot(previous);
+            Config.Reset();
+            folder.Delete(true);
+        }
+    }
+#endif
+
     [Theory]
     [InlineData("\"create\": false", "\"create\": 1")]
     [InlineData("\"versions\"", "\"assets\"")]
