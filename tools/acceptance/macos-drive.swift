@@ -35,6 +35,46 @@ func typeText(_ text: String) {
     }
 }
 
+// The open panel is an out-of-process AppKit service; it ignores CGEvent unicode
+// payloads, so type with the US hardware keycodes a real keyboard would send.
+let keyMap: [Character: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+    "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+    "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
+    "n": 45, "m": 46, ".": 47, " ": 49, "`": 50
+]
+
+func typeKeys(_ text: String) {
+    for ch in text {
+        let lower = Character(ch.lowercased())
+        guard let code = keyMap[lower] else { continue }
+        var flags: CGEventFlags = []
+        if ch != lower || ch == "_" { flags.insert(.maskShift) }
+        let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+        down.flags = flags
+        down.post(tap: .cghidEventTap)
+        usleep(12000)
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)!
+        up.flags = flags
+        up.post(tap: .cghidEventTap)
+        usleep(12000)
+    }
+}
+
+func doubleClick(_ x: Double, _ y: Double) {
+    let p = CGPoint(x: x, y: y)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    usleep(50000)
+    for _ in 0..<2 {
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(40000)
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(70000)
+    }
+}
+
 func attr(_ e: AXUIElement, _ k: String) -> CFTypeRef? {
     var v: CFTypeRef?
     return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil
@@ -115,6 +155,14 @@ while index < args.count {
         typeText(args[index + 1])
         print("TYPE \(args[index + 1])")
         index += 2
+    } else if cmd == "keys", index + 1 < args.count {
+        typeKeys(args[index + 1])
+        print("KEYS \(args[index + 1])")
+        index += 2
+    } else if cmd == "dclick", index + 2 < args.count, let x = Double(args[index + 1]), let y = Double(args[index + 2]) {
+        doubleClick(x, y)
+        print("DCLICK \(x),\(y)")
+        index += 3
     } else if cmd == "clip", index + 1 < args.count {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
