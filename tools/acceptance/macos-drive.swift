@@ -84,6 +84,33 @@ while index < args.count {
             }
         }
         index += 3
+    } else if cmd == "modes" {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &displays, &count)
+        for display in displays {
+            let modes = (CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode]) ?? []
+            print("DISPLAYS \(display) modes=\(modes.count)")
+            for mode in modes { print("MODE \(mode.width)x\(mode.height) \(mode.pixelWidth)x\(mode.pixelHeight)") }
+        }
+        index += 1
+    } else if cmd == "displaymax" {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &displays, &count)
+        for display in displays {
+            let modes = (CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode]) ?? []
+            if let best = modes.filter({ $0.pixelWidth <= $0.width * 1 && $0.height >= 900 }).max(by: { $0.width * $0.height < $1.width * $1.height }) {
+                CGDisplaySetDisplayMode(display, best, nil)
+                print("DISPLAY \(best.width)x\(best.height)")
+            } else if let best = modes.max(by: { $0.width * $0.height < $1.width * $1.height }) {
+                CGDisplaySetDisplayMode(display, best, nil)
+                print("DISPLAY \(best.width)x\(best.height)")
+            }
+        }
+        index += 1
     } else if cmd == "type", index + 1 < args.count {
         typeText(args[index + 1])
         print("TYPE \(args[index + 1])")
