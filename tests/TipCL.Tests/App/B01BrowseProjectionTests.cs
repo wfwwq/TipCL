@@ -21,8 +21,10 @@ public sealed class B01BrowseProjectionTests
 {
     private const string SampleId = "rule-save-presentation";
 
-    [Fact]
-    public Task ApprovedSavePresentationRebindsTheOpenBrowserWithoutChangingTheWorld() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ApprovedSavePresentationRebindsTheOpenBrowserWithoutChangingTheWorld(bool startWithMissingSelection) =>
         TestApp.RunAsync(async () =>
         {
             using var fixture = new B01ReadFixture();
@@ -32,6 +34,12 @@ public sealed class B01BrowseProjectionTests
             using var scope = CompositionHost.UseForTests(host);
             using var defaults = new DefaultServiceBundle(host);
             using var plugins = new PluginHost(new PluginDirs(fixture.Home));
+            if (startWithMissingSelection)
+            {
+                using (host.Register(BusinessServices.Saves, "fixture.b01-unavailable", SaveIndex.Latest))
+                    host.Select(BusinessServices.Saves, "fixture.b01-unavailable");
+                Assert.Contains(BusinessServices.Saves, host.Pending);
+            }
             var beforeTasks = TaskStore.Rows.Select(row => row.Id).ToArray();
             var owner = new Window { Width = 1160, Height = 760 };
             owner.Show();
@@ -43,7 +51,7 @@ public sealed class B01BrowseProjectionTests
                 string flatLabel = B01ReadFixture.InstanceName + " · " + I18nCore.Tr("共享存档（未隔离的版本共用）");
                 string locked = I18nCore.Tr("游戏正在使用");
                 string worldPath = System.IO.Path.Combine(fixture.IsolatedGameDir, "saves", B01ReadFixture.IsolatedFolder);
-                if (SaveIndex.Standard.Kind == "publisher")
+                if (BusinessServices.SaveCatalog.Kind == "publisher")
                 {
                     await Wait(() => TreeLabels(panel).Contains(B01ReadFixture.InstanceName) &&
                         IsBadge(panel, B01ReadFixture.IsolatedVersionLabel), "official group and version tag");
@@ -55,10 +63,13 @@ public sealed class B01BrowseProjectionTests
                     await Wait(() => Has(panel, locked) && Has(panel, worldPath), "host emergency detail still visible");
                 }
 
+                Assert.Equal(!BusinessServices.SaveCatalog.Available, CatalogWarningVisible(panel));
                 ApproveSample(fixture, host, plugins);
                 await Wait(() => TreeLabels(panel).Contains(flatLabel) &&
-                    Has(panel, B01ReadFixture.IsolatedVersionLabel) && !IsBadge(panel, B01ReadFixture.IsolatedVersionLabel),
+                    Has(panel, B01ReadFixture.IsolatedVersionLabel) && !IsBadge(panel, B01ReadFixture.IsolatedVersionLabel) &&
+                    IsBadge(panel, I18nCore.Tr("创造")),
                     "approved scope headings and version moved into details");
+                Assert.False(CatalogWarningVisible(panel), "An approved presentation must hide the emergency warning without reopening.");
                 Assert.DoesNotContain(B01ReadFixture.InstanceName, TreeLabels(panel));
                 AssertRowBefore(panel, B01ReadFixture.SameScopeFolder, B01ReadFixture.SharedFolder);
                 Assert.True(IsBadge(panel, I18nCore.Tr("创造")));
@@ -74,6 +85,7 @@ public sealed class B01BrowseProjectionTests
                 await Wait(() => Has(panel, B01ReadFixture.IsolatedVersionLabel) &&
                     !IsBadge(panel, I18nCore.Tr("创造")) && Has(panel, locked) && Has(panel, worldPath),
                     "disabled provider leaves readable emergency facts, not its former badges");
+                Assert.True(CatalogWarningVisible(panel), "Disabling the selected presentation must show the emergency warning without reopening.");
                 Assert.True(Has(panel, B01ReadFixture.IsolatedTitle));
                 Assert.True(Has(panel, B01ReadFixture.IsolatedSeed));
                 AssertRowBefore(panel, B01ReadFixture.SharedFolder, B01ReadFixture.SameScopeFolder);
@@ -84,6 +96,7 @@ public sealed class B01BrowseProjectionTests
                     await Wait(() => TreeLabels(panel).Contains(B01ReadFixture.InstanceName) &&
                         IsBadge(panel, B01ReadFixture.IsolatedVersionLabel) && Has(panel, locked) && Has(panel, worldPath),
                         "explicit reset restores the physically present publisher presentation");
+                Assert.Equal(!BusinessServices.SaveCatalog.Available, CatalogWarningVisible(panel));
                 Assert.Equal(beforeTasks, TaskStore.Rows.Select(row => row.Id).ToArray());
             }
             finally
@@ -171,6 +184,10 @@ public sealed class B01BrowseProjectionTests
         Assert.False(plugins.Runtime.HostRunning);
         host.Select(BusinessServices.Saves, "community." + SampleId);
     }
+
+    private static bool CatalogWarningVisible(Control panel) =>
+        panel.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible &&
+            text.Text == I18nCore.Tr("存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"));
 
     private static bool Has(Control tree, string label) =>
         tree.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == label);

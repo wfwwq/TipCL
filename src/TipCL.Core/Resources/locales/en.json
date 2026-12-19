@@ -5454,5 +5454,6 @@
  "自动回滚备份": "Automatic rollback backup",
  "手动或旧备份": "Manual or legacy backup",
   "官方存档策略缺失，当前是应急展示：分组、标签和排序都已降级。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。": "The official save policy is missing, so this is the emergency view: grouping, tags and ordering are degraded. Restore the default or select an extension that brings its own save presentation in Extensions.",
-  "清单读取失败：扩展清单与安装时不一致，请重新检查安装包。": "Manifest read failed: the installed manifest no longer matches the reviewed one. Review the package again."
+  "清单读取失败：扩展清单与安装时不一致，请重新检查安装包。": "Manifest read failed: the installed manifest no longer matches the reviewed one. Review the package again.",
+  "存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。": "The active save presentation is unavailable. The emergency view is in use, so grouping, tags and ordering may differ. Restore the default or select an extension with its own save presentation in Extensions."
 }

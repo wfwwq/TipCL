@@ -58,6 +58,7 @@ public sealed class SaveManagerDialog
 	private int _reloadToken;
 	private bool _closed;
 	private SaveIndex _catalog = BusinessServices.SaveCatalog;
+	private FrameworkElement? _catalogNotice;
 
 	/// <summary>从版本行进来时只显示这一组（实例 + 版本 / 共享存档）；点「查看全部」清掉。</summary>
 	private bool _lockToFocus;
@@ -203,8 +204,9 @@ public sealed class SaveManagerDialog
 		TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], _batchButtons[3]);
 		var timeline = TimelineUi.Open();
 		var sections = new List<UIElement> { toolbar };
-		if (!TipCL.Core.Plugins.BusinessServices.SaveCatalog.Available)
-			sections.Add(Ui.Pane(Ui.Txt(I18n.L("官方存档策略缺失，当前是应急展示：分组、标签和排序都已降级。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5).Wrap(), "B.WarnSoft"));
+		_catalogNotice = Ui.Pane(Ui.Txt(I18n.L("存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5).Wrap(), "B.WarnSoft");
+		_catalogNotice.Visibility = BusinessServices.SaveCatalog.Available ? Visibility.Collapsed : Visibility.Visible;
+		sections.Add(_catalogNotice);
 		if (timeline != null) sections.Add(timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }));
 		sections.Add(_lockBar);
 		sections.Add(batch);
@@ -247,6 +249,7 @@ public sealed class SaveManagerDialog
 		_tree.Children.Add(Ui.Skeleton(18.0));
 		_tree.Children.Add(Ui.Skeleton(18.0));
 		SaveIndex catalog = BusinessServices.SaveCatalog;
+		if (_catalogNotice != null) _catalogNotice.Visibility = catalog.Available ? Visibility.Collapsed : Visibility.Visible;
 		var groups = await Task.Run(() => SaveManager.Groups());
 		if (_closed || token != _reloadToken || !ReferenceEquals(catalog, BusinessServices.SaveCatalog)) return;
 

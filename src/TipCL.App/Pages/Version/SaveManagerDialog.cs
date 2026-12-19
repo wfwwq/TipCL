@@ -51,6 +51,7 @@ public sealed class SaveManagerDialog
     private bool _closed;
     private bool _actionsBusy;
     private Window? _owner;
+    private Control? _catalogNotice;
 
     private SaveManagerDialog(string? instance, string? version, string? world, Func<string, string, WorldSummary> readDetail)
     {
@@ -153,8 +154,9 @@ public sealed class SaveManagerDialog
         TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], batchDelete);
         var timeline = TimelineUi.Open();
         var sections = new List<Control> { toolbar };
-        if (!BusinessServices.SaveCatalog.Available)
-            sections.Add(UiClass.Pane(UiClass.Txt(I18nCore.Tr("官方存档策略缺失，当前是应急展示：分组、标签和排序都已降级。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5), "B.WarnSoft"));
+        _catalogNotice = UiClass.Pane(UiClass.Txt(I18nCore.Tr("存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5), "B.WarnSoft");
+        _catalogNotice.IsVisible = !BusinessServices.SaveCatalog.Available;
+        sections.Add(_catalogNotice);
         if (timeline != null) sections.Add(timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }));
         sections.Add(batch);
         sections.Add(body);
@@ -177,6 +179,7 @@ public sealed class SaveManagerDialog
         _tree.Children.Clear();
         _tree.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
         var catalog = BusinessServices.SaveCatalog;
+        if (_catalogNotice != null) _catalogNotice.IsVisible = !catalog.Available;
         var groups = await Task.Run(() => SaveManager.Groups());
         if (_closed || token != _reloadToken || !ReferenceEquals(catalog, BusinessServices.SaveCatalog)) return;
         _groups = groups;
