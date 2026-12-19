@@ -414,8 +414,9 @@ public partial class MainWindow : Window
     public void PreferLaunch(string instance, string version = "")
     {
         TipCL.App.Pages.Launch.LaunchPage.Prefer(instance, version);
-        if (CurrentPage is LaunchPage launch) launch.ShellAttach(null);
-        else NavigatePage("launch", original: true, refresh: true);
+        bool alreadyOpen = CurrentPage is LaunchPage;
+        NavigatePage("launch", original: true, refresh: true);
+        if (alreadyOpen && CurrentPage is LaunchPage launch) launch.ShellAttach(null);
     }
 
     /// <summary>是否深色主题。</summary>
@@ -443,7 +444,13 @@ public partial class MainWindow : Window
     {
         if (_closed || (_currentId == id && !refresh)) return;
         var page = original ? _desktopPages.Resolve(id, true) : GetPage(id);
-        if (page is null || ReferenceEquals(page, PageHost.Content)) return;
+        if (page is null) return;
+        if (ReferenceEquals(page, PageHost.Content))
+        {
+            if (original) _desktopPages.RecordVisit(id, original: true);
+            return;
+        }
+        _desktopPages.RecordVisit(id, original);
         if (PageHost.Content is TipCL.App.Common.PageBase prev) prev.ShellDetach();
         _currentId = id;
         PageHost.Content = page;

@@ -73,7 +73,6 @@ internal sealed class DesktopPages : IDisposable
 
     internal PageBase? Resolve(string id, bool original = false)
     {
-        if (_current() != _originalVisit) _originalVisit = null;
         var fallback = DesktopPageBundle.Find(id);
         if (fallback == null || _disposed) return null;
         if (original) return _native(fallback);
@@ -95,12 +94,7 @@ internal sealed class DesktopPages : IDisposable
                     ReferenceEquals(_host.Resolve<IPageProvider>(key), selected);
                 page = new PresentationPage(id, data, _host.Provider(key) ?? "",
                     route => { if (Active()) _navigate(route); },
-                    () =>
-                    {
-                        if (!Active()) return;
-                        _openOriginal(id);
-                        _originalVisit = id;
-                    },
+                    () => { if (Active()) _openOriginal(id); },
                     () => { if (Active()) _host.Select(key, null); });
             }
         }
@@ -112,6 +106,9 @@ internal sealed class DesktopPages : IDisposable
         _replacements[id] = (selected, page);
         return page;
     }
+
+    // Only a committed shell visit owns the route; lookups must not change it.
+    internal void RecordVisit(string id, bool original) => _originalVisit = original ? id : null;
 
     internal static bool SafeRoute(string route) => route is "launch" or "library" or "download"
         or "tasks" or "instance" or "multiplayer" or "ai";

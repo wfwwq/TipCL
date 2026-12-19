@@ -818,10 +818,13 @@ public partial class MainWindow : Window
 	{
 		if (_currentId == id && !refresh) return;
 		var page = original ? GetOriginalPage(id) : GetPage(id);
-		if (page == null || ReferenceEquals(page, _current))
+		if (page == null) return;
+		if (ReferenceEquals(page, _current))
 		{
+			if (original) _desktopPages.RecordVisit(id, original: true);
 			return;
 		}
+		_desktopPages.RecordVisit(id, original);
 		bool forward = NavOrderIndex(id) >= NavOrderIndex(_currentId);
 		if (_currentId == "account" && _bridgeReady)
 		{

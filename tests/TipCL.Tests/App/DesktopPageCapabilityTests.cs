@@ -9,10 +9,14 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TipCL.App.Common;
+using TipCL.App.Common.Plugins;
+using TipCL.App.Pages.Ai;
 using TipCL.App.Pages.Library;
 using TipCL.App.Pages.Version;
 using TipCL.App.Shell;
+using TipCL.Core;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using TipCL.Core.Plugins;
 using TipCL.Presentation;
 using Xunit;
@@ -204,7 +208,8 @@ public sealed class DesktopPageCapabilityTests
     {
         const string older = "Older workspace", target = "Detail workspace";
         const string oldVersion = "1.20.2", targetVersion = "1.19.4";
-        const string id = "route-test", capability = "page.launch", provider = "community." + id;
+        const string id = "route-test", nextId = "route-next", capability = "page.launch";
+        const string originalTitle = "Reviewed launch", nextTitle = "Another reviewed launch";
 
         var home = Utils.ROOT;
         Config.CONFIG.Set("instances_dir", Path.Combine(home, "game"));
@@ -236,13 +241,10 @@ public sealed class DesktopPageCapabilityTests
         using var plugins = new PluginHost(new PluginDirs(home));
         if (reviewed)
         {
-            const string manifest = """
-                {"id":"route-test","version":"1.0.0","runtime":"declarative","name":"Route test",
-                 "permissions":["page.launch"],"contributes":{"providers":[{"capability":"page.launch","title":"Reviewed launch",
-                 "cards":[{"title":"Library","text":"Open the instance library","route":"library"}]}]}}
-                """;
-            ReviewedPlan.Install(plugins, host, id, capability, ReviewedPlan.Package(home, id, manifest));
-            Wait(() => window.CurrentPage is PresentationPage, "reviewed launch mounted");
+            window.Navigate("tasks"); // Finish the warm native visit before opening provider A.
+            InstallPage(plugins, host, home, id, capability, originalTitle);
+            window.Navigate("launch");
+            Wait(() => window.CurrentPage is PresentationPage page && page.PageTitle == originalTitle, "reviewed launch mounted");
         }
 
         window.Navigate("library");
@@ -267,12 +269,80 @@ public sealed class DesktopPageCapabilityTests
         selector.SelectedItem = selector.Items.Cast<object>().Single(MatchesVersion);
         Press(detail, "启动");
         Wait(() => Selected(target, targetVersion), "exact native preselection after detail click");
-        Assert.Equal(reviewed ? provider : "tipcl.launch", host.Provider(capability));
+        Assert.Equal(reviewed ? "community." + id : "tipcl.launch", host.Provider(capability));
+        var nativeLaunch = Assert.IsType<LaunchPage>(window.CurrentPage);
+
+        InstallPage(plugins, host, home, nextId, capability, nextTitle);
+        Tick();
+        Assert.Equal("community." + nextId, host.Provider(capability));
+        Assert.Same(nativeLaunch, window.CurrentPage);
+        Assert.True(Selected(target, targetVersion), "provider change must not displace an explicit launch workspace");
+
         window.Navigate("tasks");
         window.Navigate("launch");
-        if (reviewed) Assert.IsType<PresentationPage>(window.CurrentPage);
-        else Assert.IsType<LaunchPage>(window.CurrentPage);
+        Assert.Equal(nextTitle, Assert.IsType<PresentationPage>(window.CurrentPage).PageTitle);
     });
+
+    [Fact]
+    public void PluginChatFocusKeepsTheLoadedChatAcrossPageReplacement() => Exercise(
+        _ => new CompositionHost(), (host, window) =>
+    {
+        const string capability = "page.ai";
+        string home = Utils.ROOT, previousFile = Store.StoreFileOverride;
+        string? previousSessions = Store.SessionsDir;
+        try
+        {
+            Store.StoreFileOverride = Path.Combine(home, "ai_chats.json");
+            Store.SessionsDir = Path.Combine(home, "cache", "ai_sessions");
+            var data = Store.Load();
+            string originalId = Py.S(data.Get("active_id"));
+            string targetId = Py.S(Store.NewChat(data).Get("id"));
+            Store.UpsertMessages(data, targetId, new List<object>
+            {
+                PyDict.Of("role", "user", "content", "Synthetic question"),
+                PyDict.Of("role", "assistant", "content", "Synthetic answer"),
+            });
+            Store.SetActive(data, originalId);
+            using var plugins = new PluginHost(new PluginDirs(home));
+            InstallPage(plugins, host, home, "chat-start", capability, "Reviewed chat start");
+            window.Navigate("ai");
+            Tick();
+            Assert.Equal("Reviewed chat start", Assert.IsType<PresentationPage>(window.CurrentPage).PageTitle);
+
+            new PluginUiBackend().OpenChat("fixture-caller", targetId, "");
+            Tick();
+            var ai = Assert.IsType<AiPage>(window.CurrentPage);
+            Assert.Equal(targetId, ai.ChatIdForTest);
+            Assert.Equal(2, ai.BubbleCountForTest);
+
+            InstallPage(plugins, host, home, "chat-next", capability, "Reviewed chat next");
+            Tick();
+            Assert.Equal("community.chat-next", host.Provider(capability));
+            Assert.Same(ai, window.CurrentPage);
+            Assert.Equal(targetId, ai.ChatIdForTest);
+            Assert.Equal(2, ai.BubbleCountForTest);
+            window.Navigate("tasks");
+            window.Navigate("ai");
+            Assert.Equal("Reviewed chat next", Assert.IsType<PresentationPage>(window.CurrentPage).PageTitle);
+        }
+        finally
+        {
+            window.Navigate("tasks");
+            Store.StoreFileOverride = previousFile;
+            Store.SessionsDir = previousSessions;
+        }
+    });
+
+    private static void InstallPage(PluginHost plugins, CompositionHost host, string home,
+        string id, string capability, string title)
+    {
+        string manifest = $$$"""
+            {"id":"{{{id}}}","version":"1.0.0","runtime":"declarative","name":"Route test",
+             "permissions":["{{{capability}}}"],"contributes":{"providers":[{"capability":"{{{capability}}}","title":"{{{title}}}",
+             "cards":[{"title":"Library","text":"Open the instance library","route":"library"}]}]}}
+            """;
+        ReviewedPlan.Install(plugins, host, id, capability, ReviewedPlan.Package(home, id, manifest));
+    }
 
     [Fact]
     public void ASaveLeaseDoesNotBlockAnUnrelatedPageSwitch() => Exercise(
