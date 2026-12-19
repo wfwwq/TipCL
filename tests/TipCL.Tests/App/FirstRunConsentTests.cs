@@ -98,6 +98,7 @@ public sealed class FirstRunConsentTests
             Assert.True(host.StateStore.Get(id).RequiresConsent);
             Assert.Empty(host.StateStore.Get(id).GrantedPermissions);
             Assert.False(host.IsRunning(id));
+            Assert.False(host.Runtime.IsLoaded(id));
             Assert.Null(ProviderButton());
             Console.WriteLine("PASS ordinary local trust and install review; cancellation leaves no package; installation grants nothing");
 
@@ -107,7 +108,10 @@ public sealed class FirstRunConsentTests
             Assert.Null(ProviderButton());
             await Enable(accept: true);
             Assert.Equal(new[] { cap }, host.StateStore.Get(id).GrantedPermissions);
-            Assert.False(host.Runtime.HostRunning);
+            // The shared host can already serve unrelated extensions. This reviewed rule binds as data only.
+            Assert.True(host.Runtime.Providers.Bound(id));
+            Assert.False(host.Runtime.IsLoaded(id));
+            Assert.Equal(0, Volatile.Read(ref node));
             Press(Assert.IsType<Button>(ProviderButton()));
             await Spin(() => FirstRunPlan.Current(registry).Kind == "rules");
             Assert.Equal(before, File.ReadAllBytes(path));
