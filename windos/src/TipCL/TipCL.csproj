@@ -30,6 +30,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../../src/TipCL.Core/Launcher/Mirrors.cs" Link="Core/Launcher/Mirrors.cs" />
     <Compile Include="../../../src/TipCL.Core/Launcher/ExportPack.cs" Link="Core/Launcher/ExportPack.cs" />
     <Compile Include="../../../src/TipCL.Core/Launcher/ModpackSource.cs" Link="Core/Launcher/ModpackSource.cs" />
     <Compile Include="../../../src/TipCL.Core/Launcher/ModpackDistribution.cs" Link="Core/Launcher/ModpackDistribution.cs" />

@@ -75,10 +75,16 @@ public static class Mirrors
 
 	public static List<string> GithubCandidates(string url)
 	{
+#if NETFRAMEWORK
+		// WPF keeps its established mirror-first order when proxies are enabled.
+		List<string> list = new List<string>();
+		HashSet<string> hashSet = new HashSet<string>();
+#else
 		// 官方地址永远排第一：默认直连 GitHub，第三方 ghproxy 只在直连失败后作为可选回退。
 		// 旧顺序把 5 个镜像排在最前面，镜像挂掉时每个都要等满读超时才轮到官方地址。
 		List<string> list = new List<string> { url };
 		HashSet<string> hashSet = new HashSet<string> { url };
+#endif
 		foreach (string prefix in Prefixes())
 		{
 			string candidate = prefix + url;
@@ -87,6 +93,9 @@ public static class Mirrors
 				list.Add(candidate);
 			}
 		}
+#if NETFRAMEWORK
+		if (hashSet.Add(url)) list.Add(url);
+#endif
 		return list;
 	}
 
