@@ -230,6 +230,34 @@ public sealed class JavaRuntimePlanTests : IDisposable
     }
 #else
     [Fact]
+    public async Task LegacyEnglishAutoIsAutomaticForPreviewAndReplayInChinese()
+    {
+        string originalLanguage = I18nCore.CurrentLang;
+        try
+        {
+            I18nCore.CurrentLang = "zh_CN";
+            var game = InstallFixtures();
+            var host = new CompositionHost(Profile);
+            using var scope = CompositionHost.UseForTests(host);
+            using var services = new DefaultServiceBundle(host);
+            var api = new InProcessApi();
+            var args = PyDict.Of("instance", game.name, "version", Version, "account", "Fixture",
+                "java", "Auto", "memory_mb", 1024L);
+            Assert.Equal(_near, (await api.CallAsync<List<object>>("build_launch_command", args))![0]);
+            if (!OperatingSystem.IsWindows()) // This fixture's child is a POSIX shell script.
+            {
+                var silent = new SilentApi();
+                await TipCL.App.Common.Launch.LaunchCore.RunAsync(new TaskProgress("java-auto", silent),
+                    default, silent, args);
+                Assert.Equal("21", Assert.Single(File.ReadAllLines(Transcript)));
+            }
+            args["java"] = _exact;
+            Assert.Equal(_exact, (await api.CallAsync<List<object>>("build_launch_command", args))![0]);
+        }
+        finally { I18nCore.CurrentLang = originalLanguage; }
+    }
+
+    [Fact]
     public async Task PhysicalDefaultAndColdCliUseTheReviewedRuntimeWithoutFallbackOnRevocation()
     {
         var game = InstallFixtures();

@@ -353,7 +353,7 @@ internal sealed class JavaView : SettingsSubView
         string label = await Api.TryCallAsync<string>("instance_java_label", "", new { name = inst }) ?? "";
         _instJava.Text = stored.Length == 0
             ? ""
-            : "当前记录:" + label + (stored == label ? "" : $"({stored})");
+            : "当前记录:" + label + (stored == Instances.JAVA_AUTO || stored == label ? "" : $"({stored})");
     }
 
     private async Task SaveJavaAsync()

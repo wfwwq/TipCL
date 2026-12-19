@@ -306,7 +306,7 @@ public sealed class InstanceDetailPage : PageBase
                     LibraryPage.OpenInFileManager(Directory.Exists(dir) ? dir : InstancePath(), I18nCore.Tr("打开失败"));
                 }, 16);
                 string sub = JoinParts(IsolationLabelOf(id) is { Length: > 0 } lb ? lb : "共享（大锅饭）",
-                    string.IsNullOrWhiteSpace(java) ? "" : "Java " + java);
+                    string.IsNullOrWhiteSpace(java) ? "" : "Java " + (java == Instances.JAVA_AUTO ? I18nCore.Tr(Instances.JAVA_AUTO) : java));
                 rows.Add(Row(id, sub, open));
             }
         }

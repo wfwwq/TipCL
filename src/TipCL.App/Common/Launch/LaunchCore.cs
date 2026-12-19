@@ -76,13 +76,10 @@ public static class LaunchCore
         ct.ThrowIfCancellationRequested();
         using var workflowLease = Modules.Hold(LaunchWorkflow.Capability);
         var workflow = LaunchWorkflow.Require();
-        object javaPref = args.Get("java");
-        string javaExe = "";
-        if (Py.Truthy(javaPref) && !Py.Eq(javaPref, I18nCore.Tr("自动选择")) && !Py.Eq(javaPref, "auto") && !Py.Eq(javaPref, "default") && !Py.Eq(javaPref, ""))
-            javaExe = Py.Str(javaPref);
+        string javaPreference = Instances.JavaPreferenceValue(args.Get("java"));
 
         Instance inst = InstancesApi.EnsureInstance(args.Get("instance"));
-        PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), javaExe);
+        PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), javaPreference);
         var items = Py.ListOr(Py.Or(pre.Get("items"), new List<object>())).Cast<PyDict>().ToList();
         foreach (string notice in LaunchDisplay.Notices(display, items)) Log(notice);
         if (!Py.Truthy(pre.Get("ok", true)))
@@ -131,7 +128,7 @@ public static class LaunchCore
 
         var (prep, javaPath, versionJson, versionJson0, javaPlan) = LaunchPreparation.Run(
             workflow, inst, version, settings, ArgList(args.Get("extra_game_args")), memoryMb,
-            args.Get("java"), Log, ct.ThrowIfCancellationRequested,
+            javaPreference, Log, ct.ThrowIfCancellationRequested,
             () => progress.Report(I18nCore.Tr("检查 Java"), 1, 4), () => MakeDownloader(progress, ct));
         memoryMb = Py.Or(prep["memory_mb"], memoryMb);
         var extraGameArgs = (List<object>)prep["extra_game_args"];
@@ -437,8 +434,8 @@ public static class LaunchCore
     /// <summary>归一化 Java 偏好：名字 → exe 路径；找不到原样返回（对齐 normalize_java_pref）。</summary>
     public static object NormalizeJavaPref(object java)
     {
-        if (!Py.Truthy(java) || Py.Eq(java, I18nCore.Tr("自动选择")) || Py.Eq(java, "auto") || Py.Eq(java, "default"))
-            return I18nCore.Tr("自动选择");
+        if (Instances.JavaPreferenceValue(java) == Instances.JAVA_AUTO)
+            return Instances.JAVA_AUTO;
         foreach (PyDict j in Java.AllJavas())
         {
             if (Py.Eq(j.Get("name"), java) || Py.Eq(j.Get("exe"), java))

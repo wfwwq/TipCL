@@ -192,42 +192,9 @@ public class Instance
 		Utils.WriteJson(Meta_Path, pyDict);
 	}
 
-	public string JavaPref()
-	{
-		object obj = Meta()["java"];
-		if (obj == null)
-		{
-			return "自动选择";
-		}
-		string text = Py.Strip(Py.Str(obj));
-		if (text == null || text.Length != 0)
-		{
-			switch (text)
-			{
-			case "自动选择":
-			case "auto":
-			case "default":
-				break;
-			default:
-				return text;
-			}
-		}
-		return "自动选择";
-	}
+	public string JavaPref() => Instances.JavaPreferenceValue(Py.SS(Meta()["java"]));
 
-	public void SetJavaPref(object value)
-	{
-		string text = Py.Strip(Py.S(value));
-		if (text.Length == 0)
-		{
-			text = "自动选择";
-		}
-		if (text == "auto" || text == "default")
-		{
-			text = "自动选择";
-		}
-		SetMeta("java", text);
-	}
+	public void SetJavaPref(object value) => SetMeta("java", Instances.JavaPreferenceValue(Py.SS(value)));
 
 	public string VersionsDir()
 	{

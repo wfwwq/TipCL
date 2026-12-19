@@ -13,6 +13,14 @@ public static class Instances
 
 	public const string JAVA_AUTO = "自动选择";
 
+	// The automatic preference is stored independently of its UI label.
+	// Older English clients also used the displayed value "Auto" on disk and over RPC.
+	internal static string JavaPreferenceValue(object value)
+	{
+		string text = Py.S(value);
+		return text is "" or "auto" or "Auto" or "default" ? JAVA_AUTO : text;
+	}
+
 	private const int _MAX_INSTANCE_NAME = 48;
 
 	private static readonly Regex _ILLEGAL_NAME = new Regex("[\\\\/:*?\"<>|\\x00-\\x1f]");

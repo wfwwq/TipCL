@@ -93,6 +93,33 @@ public class ApiContractsTests : IDisposable
         Assert.Empty(rows3!);
     });
 
+    [Theory]
+    [InlineData("en", "Auto")]
+    [InlineData("zh_CN", "自动选择")]
+    public Task AutomaticJavaIsAStoredValueNotATranslatedPath(string language, string label) => TestApp.RunAsync(async () =>
+    {
+        string oldLanguage = I18nCore.CurrentLang;
+        try
+        {
+            I18nCore.CurrentLang = language;
+            var instance = new Instance(_inst);
+            instance.SetMeta("java", "Auto"); // Value saved by older English clients.
+            Assert.Equal(Instances.JAVA_AUTO, await _api.CallAsync<string>("get_instance_java", new { name = _inst }));
+            Assert.Equal(label, await _api.CallAsync<string>("instance_java_label", new { name = _inst }));
+            Assert.Equal("Auto", instance.Meta()["java"]); // Display must not rewrite existing data.
+            var choices = await _api.CallAsync<List<object>>("java_combo_options", new { instance = _inst, scan_system = false });
+            var automatic = Assert.Single(choices!.OfType<PyDict>(), option => Py.S(option.Get("value")) == Instances.JAVA_AUTO);
+            Assert.Equal(label, automatic.Get("label"));
+            Assert.DoesNotContain(choices.OfType<PyDict>(), option => Py.S(option.Get("value")) == "Auto");
+            await _api.CallAsync<object>("set_instance_java", new { name = _inst, java = automatic.Get("value") });
+            Assert.Equal(Instances.JAVA_AUTO, instance.Meta()["java"]);
+            string explicitPath = Path.Combine(instance.path, "Auto", "bin", "java");
+            instance.SetJavaPref(explicitPath);
+            Assert.Equal(explicitPath, await _api.CallAsync<string>("get_instance_java", new { name = _inst }));
+        }
+        finally { I18nCore.CurrentLang = oldLanguage; }
+    });
+
     [Fact]
     public void Java_ListAndDefault_RoundTrip() => TestApp.RunAsync(async () =>
     {
