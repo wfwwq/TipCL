@@ -64,7 +64,8 @@ public sealed class InstanceDetailPage : PageBase
 		{
 			if (Win?.GetOriginalPage("launch") is LaunchPage lp)
 			{
-				Run(() => lp.LaunchNowAsync(_inst));
+				string version = CurrentVersion;
+				Run(() => lp.LaunchNowAsync(_inst, version.Length > 0 ? version : null));
 			}
 		}, "\ue768");
 		Grid head = Ui.G(null, "Auto,*,Auto");
