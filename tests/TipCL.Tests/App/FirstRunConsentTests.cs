@@ -174,13 +174,19 @@ public sealed class FirstRunConsentTests
                     .Where(k => beforeKeys.GetValueOrDefault(k) != afterKeys.GetValueOrDefault(k)).OrderBy(k => k));
             }
 
-            Button? ProviderButton() => page.GetLogicalDescendants().OfType<Button>().SingleOrDefault(b =>
+            IEnumerable<T> FixtureCardControls<T>() where T : Control => page.GetLogicalDescendants().OfType<TextBlock>()
+                .Where(label => Equals(ToolTip.GetTip(label), id))
+                .Select(label => label.GetLogicalAncestors().OfType<Border>().FirstOrDefault())
+                .OfType<Border>()
+                .SelectMany(card => card.GetLogicalDescendants().OfType<T>());
+
+            Button? ProviderButton() => FixtureCardControls<Button>().SingleOrDefault(b =>
                 AutomationProperties.GetAutomationId(b) == "provider." + cap);
 
             async Task Enable(bool accept)
             {
-                await Spin(() => page.GetLogicalDescendants().OfType<CheckBox>().Any(b => b.IsEffectivelyVisible && b.IsEnabled));
-                var sw = Assert.Single(page.GetLogicalDescendants().OfType<CheckBox>(), b => b.IsEffectivelyVisible && b.IsEnabled);
+                await Spin(() => FixtureCardControls<CheckBox>().Any(b => b.IsEffectivelyVisible && b.IsEnabled));
+                var sw = Assert.Single(FixtureCardControls<CheckBox>(), b => b.IsEffectivelyVisible && b.IsEnabled);
                 Assert.False(sw.IsChecked == true);
                 Press(sw);
                 var review = await Panel();
