@@ -42,6 +42,14 @@ public sealed partial class ExtensionPackTests
         Assert.False(store.Status(pack.Id).Installed);
         var next = new ExtensionMarket(store, data);
         Assert.True(next.Connected);
+        Assert.True(next.OfflineReady);
+        File.Delete(archive);
+        Assert.True(next.Connected);
+        Assert.False(next.OfflineReady);
+        Assert.Throws<InvalidDataException>(() => next.Connect(catalog));
+        Assert.True(next.Connected);
+        File.Copy(path, archive);
+        Assert.True(next.OfflineReady);
         File.AppendAllText(catalog, " ");
         await Assert.ThrowsAsync<InvalidDataException>(() => next.InstallAsync(pack.Id));
         File.WriteAllBytes(catalog, data);

@@ -39,7 +39,7 @@ public sealed class ExtensionMarket
     {
         get
         {
-            try { return Connected && Directory.Exists(SelectedDirectory()); }
+            try { return Connected && HasOfflineArchives(SelectedDirectory()); }
             catch (InvalidDataException) { return false; }
         }
     }
@@ -144,11 +144,15 @@ public sealed class ExtensionMarket
         }
     }
 
+    // Probe only the finite, pinned filenames; never scan or open archives to render readiness.
+    private bool HasOfflineArchives(string directory) =>
+        Listings.Any(p => File.Exists(Path.Combine(directory, p.FileName)));
+
     public void Connect(string path)
     {
         string full = Path.GetFullPath(path);
         string directory = CheckedDirectory(full);
-        if (!Listings.Any(p => File.Exists(Path.Combine(directory, p.FileName)))) throw Mismatch();
+        if (!HasOfflineArchives(directory)) throw Mismatch();
         // Save only a local location. Re-check its bytes every time; never auto-install.
         ExtensionPackStore.WriteAtomic(_sourceFile, Encoding.UTF8.GetBytes(full));
     }
