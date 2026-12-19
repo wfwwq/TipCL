@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -18,6 +19,7 @@ using TipCL.App.Pages.Layout;
 using TipCL.App.Ui;
 using TipCL.Core.Launcher;
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 // 命名空间 TipCL.App.Pages.* 下 `Ui` 会被解析成命名空间而非类，用别名指到类（B0 同款约定）
 using UiClass = TipCL.App.Ui.Ui;
 
@@ -235,7 +237,59 @@ public sealed class LibraryPage : PageBase
     private int _loadGeneration;
     private int _versionGeneration;
 
-    protected override void OnActivate() => Run(LoadAsync);
+    private CompositionHost? _instanceProviderHost;
+    private int _providerRefreshPending;
+    private bool _providerRefreshRunning;
+
+    protected override void OnActivate()
+    {
+        if (_instanceProviderHost == null)
+        {
+            _instanceProviderHost = CompositionHost.Current;
+            _instanceProviderHost.Changed += InstanceProviderChanged;
+        }
+        Run(LoadAsync);
+    }
+
+    protected override void OnDeactivate()
+    {
+        if (_instanceProviderHost == null) return;
+        _instanceProviderHost.Changed -= InstanceProviderChanged;
+        _instanceProviderHost = null;
+        ++_loadGeneration;
+        ++_versionGeneration;
+    }
+
+    private void InstanceProviderChanged(string capability)
+    {
+        if (capability != BusinessServices.Instances || Interlocked.Exchange(ref _providerRefreshPending, 1) != 0)
+            return;
+        QueueInstanceProviderRefresh();
+    }
+
+    private void QueueInstanceProviderRefresh() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (!_providerRefreshRunning) Run(RefreshInstanceProviderAsync);
+    });
+
+    private async Task RefreshInstanceProviderAsync()
+    {
+        _providerRefreshRunning = true;
+        try
+        {
+            // A switch may notify more than once or arrive while a disk read is
+            // in progress. Keep at most one pending reload of the latest policy.
+            while (Interlocked.Exchange(ref _providerRefreshPending, 0) != 0 && _instanceProviderHost != null)
+                await LoadAsync();
+        }
+        finally
+        {
+            _providerRefreshRunning = false;
+            // Don't strand a pending notification if a refresh threw after the
+            // queued dispatcher callback saw that another refresh was running.
+            if (Volatile.Read(ref _providerRefreshPending) != 0) QueueInstanceProviderRefresh();
+        }
+    }
 
     /// <summary>F5（外壳全局快捷键）刷新实例库：重新拉实例与版本列表。</summary>
     public override Task RefreshAsync() => LoadAsync();

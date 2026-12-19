@@ -282,6 +282,47 @@ public sealed class LocalWorkflowProviderTests : IDisposable
 
 #if !WPF_CLIENT_TESTS
     [Fact]
+    public Task ActiveLibrarySidebarRefreshesWhenItsInstanceProviderChanges() => TestApp.RunAsync(async () =>
+    {
+        using var session = new Session(_home);
+        Instances.CreateUniqueInstance("Alpha");
+        Instances.CreateUniqueInstance("SMP Sea");
+        Config.CONFIG.Save();
+        byte[] config = File.ReadAllBytes(Config.CONFIG_FILE);
+
+        var page = new LibraryPage();
+        page.ShellAttach(null);
+        try
+        {
+            var folders = (StackPanel)typeof(LibraryPage)
+                .GetField("_folders", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+            var standard = new[] { "game", "Alpha", "SMP Sea" };
+            var community = new[] { "game", "SMP Sea", "Alpha" };
+            string[] RenderedNames() => folders.Children.Select(row => row.GetLogicalDescendants()
+                .OfType<TextBlock>().Single(text => standard.Contains(text.Text)).Text!).ToArray();
+
+            async Task WaitFor(string[] expected)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (!expected.SequenceEqual(RenderedNames()) && watch.Elapsed < TimeSpan.FromSeconds(5))
+                    await Task.Delay(10);
+                Assert.Equal(expected, RenderedNames());
+            }
+
+            await WaitFor(standard);
+            session.Install(Library, InstancesKey, SavesKey);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            await WaitFor(community);
+            session.Disable(Library);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            await WaitFor(standard);
+            Assert.Equal(config, File.ReadAllBytes(Config.CONFIG_FILE));
+            Assert.Equal("Alpha", Instances.EffectiveDefault());
+        }
+        finally { page.ShellDetach(); }
+    });
+
+    [Fact]
     public Task LibrarySearchTextBoxUsesSelectedRulesThenDropsThemOnRevoke() => TestApp.RunAsync(async () =>
     {
         using var session = new Session(_home);
