@@ -1489,16 +1489,16 @@ public sealed class InProcessApi : IApi
 
             // 崩溃报告:进程内最近若干份(照 Windows BackendApi._crashes)
             case "get_crash":
-                return GetCrash(Py.S(args.Get("task_id")));
+                return GetCrash(args.Get("task_id"));
             case "export_crash_report":
             {
-                PyDict rep = GetCrash(Py.S(args.Get("task_id")));
+                PyDict rep = GetCrash(args.Get("task_id"));
                 if (rep.Count == 0) throw new LaunchError(I18nCore.Tr("没有可导出的错误报告"));
                 return Crash.ExportReport(rep, Py.Truthy(args.Get("dest")) ? Py.Str(args.Get("dest")) : null!);
             }
             case "open_crash_file":
             {
-                object path = Py.Or(args.Get("path"), GetCrash(Py.S(args.Get("task_id"))).Get("direct_file") ?? "");
+                object path = Py.Or(args.Get("path"), GetCrash(args.Get("task_id")).Get("direct_file") ?? "");
                 if (!Py.Truthy(path)) throw new LaunchError(I18nCore.Tr("没有可打开的日志文件"));
                 if (!Crash.OpenPath(path)) throw new LaunchError(Py.Fmt(I18nCore.Tr("无法打开: {0}"), path));
                 return path;
@@ -1507,7 +1507,7 @@ public sealed class InProcessApi : IApi
                 return ApplyCrashAction(Py.D(args.Get("action")), Py.D(args.Get("report")));
             case "submit_crash_report":
             {
-                PyDict rep = GetCrash(Py.S(args.Get("task_id")));
+                PyDict rep = GetCrash(args.Get("task_id"));
                 if (rep.Count == 0) throw new LaunchError(I18nCore.Tr("没有可上传的崩溃报告"));
                 PyDict r = Feedback.SubmitCrash(rep);
                 return PyOr(r.Get("message"), I18nCore.Tr("已上传"));
@@ -1888,13 +1888,17 @@ public sealed class InProcessApi : IApi
         }
     }
 
-    private static PyDict GetCrash(string taskId)
+    private static PyDict GetCrash(object? taskId)
     {
         lock (CrashGate)
-        {
-            if (taskId.Length > 0 && Crashes.TryGetValue(taskId, out var hit)) return hit;
-            return Crashes.Count > 0 ? Crashes[Crashes.Keys.Last()] : new PyDict();
-        }
+            return SelectCrashReport(Crashes, taskId);
+    }
+
+    internal static PyDict SelectCrashReport(Dictionary<string, PyDict> reports, object? taskId)
+    {
+        if (taskId is not null and not "")
+            return reports.TryGetValue(Py.Str(taskId), out var report) ? report : new PyDict();
+        return reports.Count > 0 ? reports[reports.Keys.Last()] : new PyDict();
     }
 
     // Only an explicit opt-out changes the existing feedback default.

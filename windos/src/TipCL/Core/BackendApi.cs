@@ -1954,21 +1954,14 @@ public partial class BackendApi
 	public object get_crash([Def("")] object task_id = null)
 	{
 		lock (_crashes)
-		{
-			if (Py.Truthy(task_id))
-			{
-				string key = TaskKey(task_id);
-				if (_crashes.ContainsKey(key))
-				{
-					return _crashes[key];
-				}
-			}
-			if (_crashes.Count > 0)
-			{
-				return _crashes[_crashes.Keys[_crashes.Count - 1]];
-			}
-		}
-		return new PyDict();
+			return SelectCrashReport(_crashes, task_id);
+	}
+
+	internal static object SelectCrashReport(PyDict reports, object taskId)
+	{
+		if (taskId is not null and not "")
+			return reports.Get(TaskKey(taskId)) ?? new PyDict();
+		return reports.Count > 0 ? reports[reports.Keys[reports.Count - 1]] : new PyDict();
 	}
 
 	public PyDict wait_task(object task_id, [Def(1800L)] object timeout = null, object cancelled = null)

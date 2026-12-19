@@ -18,6 +18,24 @@ public sealed class WpfLaunchWorkflowTests
     private const string Owner = "community." + Id;
     private const string Version = "1.20.1";
 
+    [Fact]
+    public void CrashReportSelectionPreservesTaskKeysAndRequiresAnExactMatch()
+    {
+        var first = PyDict.Of("marker", "first");
+        var latest = PyDict.Of("marker", "latest");
+        var reports = PyDict.Of(Py.HashKey(7L), first, Py.HashKey("task-b"), latest);
+        var select = typeof(BackendApi).GetMethod("SelectCrashReport", BindingFlags.NonPublic | BindingFlags.Static)!;
+        PyDict Read(object taskId) => Assert.IsType<PyDict>(select.Invoke(null, new object[] { reports, taskId }));
+
+        Assert.Same(first, Read(7L));
+        Assert.Same(first, Read("7"));
+        Assert.Same(latest, Read("task-b"));
+        Assert.Same(latest, Read(""));
+        Assert.Same(latest, Read(null));
+        Assert.Empty(Read("missing"));
+        Assert.Empty(Read(0L));
+    }
+
     internal static IDisposable Scope(CompositionHost host) =>
         (IDisposable)typeof(CompositionHost).GetMethod("UseForTests",
             BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { host })!;

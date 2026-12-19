@@ -142,6 +142,22 @@ public class FeedbackApiTests
     });
 
     [Fact]
+    public void CrashReportSelectionUsesLatestOnlyWhenNoTaskWasSpecified()
+    {
+        var first = PyDict.Of("marker", "first");
+        var latest = PyDict.Of("marker", "latest");
+        var reports = new Dictionary<string, PyDict> { ["task-a"] = first, ["task-b"] = latest };
+
+        Assert.Same(first, InProcessApi.SelectCrashReport(reports, "task-a"));
+        Assert.Same(latest, InProcessApi.SelectCrashReport(reports, "task-b"));
+        Assert.Same(latest, InProcessApi.SelectCrashReport(reports, ""));
+        Assert.Same(latest, InProcessApi.SelectCrashReport(reports, null));
+        Assert.Empty(InProcessApi.SelectCrashReport(reports, "missing"));
+        Assert.Empty(InProcessApi.SelectCrashReport(reports, 0L));
+        Assert.Empty(InProcessApi.SelectCrashReport(new Dictionary<string, PyDict>(), null));
+    }
+
+    [Fact]
     public void GetCrash_WithoutReports_ReturnsEmptyDict() => TestApp.RunAsync(async () =>
     {
         var rep = await _api.CallAsync<PyDict>("get_crash", new { task_id = "task-not-exist" });
