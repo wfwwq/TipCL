@@ -27,7 +27,7 @@ internal static class LibraryFilter
 /// <summary>The root stays first. An extension can rank the inventory, not hide or manufacture an instance.</summary>
 internal sealed class InstanceIndex
 {
-    internal static readonly InstanceIndex Rescue = new("rescue", "source", "exact", Array.Empty<string>());
+    internal static readonly InstanceIndex Rescue = new("rescue", "source", "phrase", Array.Empty<string>());
     internal static readonly InstanceIndex Standard = OfficialPlan.Load(
         Path.Combine(AppContext.BaseDirectory, "official-runtime", "instance-library.json"),
         "f609003f502979aa4bd94ca1ba8f131e863d551cf6cbe691cd57a922c970e2f3", spec => ProviderManifest.InstanceRules(spec, "publisher"), Rescue);
@@ -72,7 +72,7 @@ internal sealed class InstanceIndex
 /// <summary>The classic list and the grouped save manager use the same immutable ordering rules.</summary>
 internal sealed class SaveIndex
 {
-    internal static readonly SaveIndex Rescue = new("rescue", "name", "name", "exact");
+    internal static readonly SaveIndex Rescue = new("rescue", "name", "name", "phrase");
     internal static readonly SaveIndex Standard = OfficialPlan.Load(
         Path.Combine(AppContext.BaseDirectory, "official-runtime", "save-catalog.json"),
         "c9a94be3b15112388f140d63bb6f672b9d1d3be5ff247a69ea503313e6cd3f35", spec => ProviderManifest.SaveRules(spec, "publisher"), Rescue);
@@ -83,6 +83,10 @@ internal sealed class SaveIndex
     private readonly SaveViewPlan? _presentation;
 
     internal bool HasOwnPresentation => _presentation != null;
+
+    // A preset or legacy choice without its own display program still needs the
+    // official catalog. Without it the only remaining presentation is the rescue one.
+    internal bool Available => HasOwnPresentation || (Kind != "rescue" && Standard.HasOwnPresentation);
 
     // Legacy manifests still control list order/filter only; they do not acquire
     // control over the separate publisher display program.

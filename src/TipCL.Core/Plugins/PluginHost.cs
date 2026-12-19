@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
 
@@ -258,12 +259,18 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = PluginManifest.LoadDir(dir);
         if (m.Id != id) throw new ValueError("Extension identity does not match its folder.");
 		PluginRecord r = _store.Get(id);
-		bool enabled = r?.Enabled == true && !r.RequiresConsent && r.Source != "wpf-view";
-        if (r?.Managed == true && r.ManifestHash != PluginLifecycle.ManifestHash(m)) enabled = false;
+		string tampered = r?.Managed == true && r.ManifestHash != PluginLifecycle.ManifestHash(m)
+			? I18nCore.Tr("清单读取失败：扩展清单与安装时不一致，请重新检查安装包。") : "";
+		bool enabled = tampered.Length == 0 && r?.Enabled == true && !r.RequiresConsent && r.Source != "wpf-view";
 		bool dev = r?.Source == "dev";
 		string state;
 		string error = "";
-		if (!enabled)
+		if (tampered.Length > 0)
+        {
+            state = "error";
+            error = tampered;
+        }
+		else if (!enabled)
         {
             // The crash circuit-breaker may disable startup while a useful cause is still known.
             state = MemoryState(id, out _, out string failure) && !string.IsNullOrEmpty(failure)

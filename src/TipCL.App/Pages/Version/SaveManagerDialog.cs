@@ -152,8 +152,13 @@ public sealed class SaveManagerDialog
         TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.workspace", right);
         TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], batchDelete);
         var timeline = TimelineUi.Open();
-        return timeline == null ? UiClass.V(10, toolbar, batch, body)
-            : UiClass.V(10, toolbar, timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }), batch, body);
+        var sections = new List<Control> { toolbar };
+        if (!BusinessServices.SaveCatalog.Available)
+            sections.Add(UiClass.Pane(UiClass.Txt(I18nCore.Tr("官方存档策略缺失，当前是应急展示：分组、标签和排序都已降级。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5), "B.WarnSoft"));
+        if (timeline != null) sections.Add(timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }));
+        sections.Add(batch);
+        sections.Add(body);
+        return UiClass.V(10, sections.ToArray());
 
         static ScrollViewer Scroll(Control inner) => new()
         {
@@ -171,8 +176,9 @@ public sealed class SaveManagerDialog
         _detailToken++;
         _tree.Children.Clear();
         _tree.Children.Add(UiClass.Muted(I18nCore.Tr("读取中…")));
+        var catalog = BusinessServices.SaveCatalog;
         var groups = await Task.Run(() => SaveManager.Groups());
-        if (_closed || token != _reloadToken) return;
+        if (_closed || token != _reloadToken || !ReferenceEquals(catalog, BusinessServices.SaveCatalog)) return;
         _groups = groups;
         SaveGroup? keep = _group;
         _group = null;

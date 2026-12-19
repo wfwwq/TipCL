@@ -291,6 +291,31 @@ public class PluginHostTests : IDisposable
 	}
 
 	[Fact]
+	public void TamperedManagedManifestShowsAReadFailure()
+	{
+		Install("hello-node", NodeManifest);
+		var store = new PluginStateStore(_dirs.StateFile);
+		store.Update("hello-node", delegate (PluginRecord r) { r.Managed = true; r.ManifestHash = "stale"; });
+		var info = _host.Discover().Single((TipCL.Core.Plugins.PluginInstanceInfo i) => i.Id == "hello-node");
+		Assert.False(info.Enabled);
+		Assert.Equal("error", info.State);
+		Assert.Contains("清单读取失败", info.Error);
+	}
+
+	[Fact]
+	public void FailedStateWriteKeepsTheRecordAndLeavesNoTempFile()
+	{
+		var store = new PluginStateStore(_dirs.StateFile);
+		store.Update("hello-node", delegate (PluginRecord r) { r.Version = "1.0.0"; r.Enabled = true; });
+		File.Delete(_dirs.StateFile);
+		Directory.CreateDirectory(_dirs.StateFile);
+		Assert.ThrowsAny<IOException>(() => store.Update("hello-node", delegate (PluginRecord r) { r.Enabled = false; r.GrantedPermissions.Add("service.saves"); }));
+		Assert.False(File.Exists(_dirs.StateFile + ".tmp"));
+		Assert.True(store.Get("hello-node").Enabled);
+		Assert.Empty(store.Get("hello-node").GrantedPermissions);
+	}
+
+	[Fact]
 	public void DevSourcePluginShowsDevState()
 	{
 		Install("dev-p", NodeManifest);

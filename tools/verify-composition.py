@@ -288,6 +288,56 @@ def probe_version_browse(host, target, mode):
             "versionBrowseSha256": payload, "nativeProcess": True, "nativeDesktopUi": False}
 
 
+def probe_saves_preset(host, target, mode):
+    """doctor must not call a preset healthy when its official display program is gone."""
+    platform = native_platform()
+    check(target != "wpf" or platform == "windows", "Native WPF process verification requires Windows")
+    check(host.is_file(), "Supply the built native launcher or its Avalonia .dll with dependencies")
+    launcher = ["dotnet", str(host)] if host.suffix.lower() == ".dll" else [str(host)]
+    capability = "service.saves"
+    catalog = host.parent / "official-runtime" / "save-catalog.json"
+    if mode == "missing":
+        check(not os.path.lexists(catalog), "The missing case needs a prepared host without the save catalog")
+    else:
+        check(catalog.is_file() and not catalog.is_symlink(), "Expected the official save catalog")
+    binary = hashlib.sha256(host.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="tipcl-saves-preset-") as directory:
+        env = dict(os.environ, TIPCL_HOME=directory, TIPCL_NO_GAMEDIR_SCAN="1", TIPCL_SAFE_MODE="0",
+                   DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1")
+
+        def run(*args, status=0):
+            result = subprocess.run(launcher + ["--composition", *args], env=env,
+                                    capture_output=True, cwd=directory, timeout=45)
+            check(result.returncode == status,
+                  f"{args[0]} returned {result.returncode}, expected {status}")
+            report = decode(result.stdout.decode("utf-8-sig"))
+            check(report["target"] == target and report["platform"] == platform,
+                  "Unexpected desktop/platform from actual entry point")
+            return report
+
+        available = mode == "publisher"
+        baseline = run("doctor", status=0 if available else 1)
+        check(baseline["healthy"] == available, "Unexpected baseline composition health")
+        check(baseline["runtime"]["saveCatalog"] == ("publisher" if available else "rescue"),
+              "Baseline save catalog runtime kind is wrong")
+        run("select", capability, "tipcl.saves.latest")
+        report = run("doctor", status=0 if available else 1)
+        check(report["selected"][capability] == "tipcl.saves.latest", "Preset selection did not stick")
+        check(report["runtime"]["saveCatalog"] == ("preset" if available else "rescue"),
+              "A preset without its official display program must report the rescue catalog")
+        check(report["healthy"] == available,
+              "A preset keeps inheriting a display program it does not own")
+        check(report["missing"] == ([] if available else [capability]),
+              "Wrong diagnostic for a preset without its official display program")
+        run("revoke", capability)
+        restored = run("doctor", status=0 if available else 1)
+        check(restored["healthy"] == available and restored["runtime"]["saveCatalog"] == ("publisher" if available else "rescue"),
+              "Revoking the preset did not restore the official catalog")
+    check(hashlib.sha256(host.read_bytes()).hexdigest() == binary, "Launcher bytes changed")
+    return {"target": target, "platform": platform, "mode": mode, "hostSha256": binary,
+            "nativeProcess": True, "nativeDesktopUi": False}
+
+
 def pack_verified(path, report):
     """Deliver only inert profiles from the verified checkout, never the fixture home."""
     target = report["target"]
@@ -372,11 +422,18 @@ def main():
     parser.add_argument("--tour", type=Path, help="New directory for the optional Avalonia navigation and rollback test")
     parser.add_argument("--versions-only", choices=("publisher", "missing", "corrupt"),
                         help="Run only the native version-browser process probe on a prepared stage")
+    parser.add_argument("--saves-preset", choices=("publisher", "missing"),
+                        help="Run only the preset-vs-official save display probe on a prepared stage")
     args = parser.parse_args()
     if args.versions_only and (args.check_locks or args.tour or args.bundle_out or not args.host or not args.target):
         parser.error("--versions-only requires a built --host and --target with no other mode")
     if args.versions_only:
         print(json.dumps(probe_version_browse(args.host.resolve(), args.target, args.versions_only), indent=2))
+        return
+    if args.saves_preset:
+        if not args.host or not args.target:
+            parser.error("--saves-preset requires a built --host and --target")
+        print(json.dumps(probe_saves_preset(args.host.resolve(), args.target, args.saves_preset), indent=2))
         return
     if args.tour and (args.check_locks or args.target != "avalonia" or not args.host):
         parser.error("--tour requires --target avalonia and a built --host")

@@ -202,8 +202,14 @@ public sealed class SaveManagerDialog
 		TipCL.Presentation.SimpleLayoutHost.Bind(body, "aux.workspace", right);
 		TipCL.Presentation.SimpleLayoutHost.Bind(batch, "aux.batch", _batchButtons[1], _batchButtons[2], _batchButtons[3]);
 		var timeline = TimelineUi.Open();
-		return timeline == null ? Ui.V(10.0, toolbar, _lockBar, batch, body)
-			: Ui.V(10.0, toolbar, timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }), _lockBar, batch, body);
+		var sections = new List<UIElement> { toolbar };
+		if (!TipCL.Core.Plugins.BusinessServices.SaveCatalog.Available)
+			sections.Add(Ui.Pane(Ui.Txt(I18n.L("官方存档策略缺失，当前是应急展示：分组、标签和排序都已降级。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。"), 12.5).Wrap(), "B.WarnSoft"));
+		if (timeline != null) sections.Add(timeline.Bar(() => { _cache.Clear(); return ShowDetailAsync(); }));
+		sections.Add(_lockBar);
+		sections.Add(batch);
+		sections.Add(body);
+		return Ui.V(10.0, sections.ToArray());
 	}
 
 	private void RenderLockBar()

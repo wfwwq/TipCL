@@ -218,14 +218,23 @@ public sealed class PluginStateStore
 		PyDict root = PyDict.Of("version", 1L, "plugins", plugins, "providers", _providers.Select((ProviderRecord p) => (object)p.ToDict()).ToList());
 		Directory.CreateDirectory(Path.GetDirectoryName(_path));
 		string tmp = _path + ".tmp";
-		File.WriteAllText(tmp, PyJson.Dumps(root, 2, ensureAscii: false), new UTF8Encoding(false));
-		if (File.Exists(_path))
+		try
 		{
-			File.Replace(tmp, _path, null);
+			File.WriteAllText(tmp, PyJson.Dumps(root, 2, ensureAscii: false), new UTF8Encoding(false));
+			if (File.Exists(_path))
+			{
+				File.Replace(tmp, _path, null);
+			}
+			else
+			{
+				File.Move(tmp, _path);
+			}
 		}
-		else
+		catch
 		{
-			File.Move(tmp, _path);
+			// A failed atomic write must not leave the would-be grants in a readable temp file.
+			try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+			throw;
 		}
 	}
 
@@ -250,13 +259,25 @@ public sealed class PluginStateStore
 	{
 		lock (_lock)
 		{
-			if (!_plugins.TryGetValue(id, out PluginRecord r))
+			bool created = !_plugins.TryGetValue(id, out PluginRecord r);
+			if (created)
 			{
 				r = new PluginRecord { Id = id };
-				_plugins[id] = r;
 			}
+			PyDict before = r.ToDict();
+			_plugins[id] = r;
 			change?.Invoke(r);
-			SaveLocked();
+			try
+			{
+				SaveLocked();
+			}
+			catch
+			{
+				// A failed write must leave the live store exactly as the file left it.
+				if (created) _plugins.Remove(id);
+				else _plugins[id] = PluginRecord.FromDict(id, before);
+				throw;
+			}
 			return r;
 		}
 	}

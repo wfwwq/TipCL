@@ -185,7 +185,7 @@ internal static class BundleCommand
             CatalogExportPlan.Capability => !exports.Available,
             ModpackExportPolicy.Capability => modpack.Kind == "off",
             BusinessServices.Instances => instances.Kind == "rescue",
-            BusinessServices.Saves => saves.Kind == "rescue",
+            BusinessServices.Saves => !saves.Available,
             BackupPlan.Capability => saveBackup.Kind == "rescue",
             RestorePlan.Capability => saveRestore.Kind == "rescue",
             InstanceCopyPlan.Capability => instanceCopy.Kind == "rescue",
@@ -198,8 +198,9 @@ internal static class BundleCommand
             WorldDatapackPlan.Capability => worldDatapack.Kind == "rescue",
             _ => false
         };
+        // A selected alternative can lose its prerequisite default provider; that is
+        // an unavailable choice even though the offer itself is an adapter.
         var failed = offers.Where(x => x.Selected && !pending.Contains(x.Capability) &&
-            (x.IsDefault || !x.IsAdapter && (x.Capability == DownloadSearchPolicy.Capability || x.Capability == BusinessServices.Transfer)) &&
             Unavailable(x.Capability)).Select(x => x.Capability);
         var missing = BundleProfiles.Get("default").Choices.Keys.Where(x => !selected.ContainsKey(x))
             .Concat(failed).ToArray();
@@ -239,7 +240,7 @@ internal static class BundleCommand
                 settingsSearch = settings.Kind, news = news?.Mode.ToString(), newsPlan = NewsPolicy.Current(host).Kind, search = search.Source.ToString(), searchPlan = search.Kind,
                 // Typed probes on synthetic data only; never read actual instances or queue downloads.
                 transferPlan = transfer.Kind, probeWorkers = transfer.WorkerCount(4, 8),
-                instanceLibrary = instances.Kind, saveCatalog = saves.Kind,
+                instanceLibrary = instances.Kind, saveCatalog = saves.Available ? saves.Kind : "rescue",
                 saveBackup = saveBackup.Kind, saveRestore = saveRestore.Kind,
                 instanceCopy = instanceCopy.Kind, instanceRepair = instanceRepair.Kind,
                 worldImport = worldImport.Kind,
