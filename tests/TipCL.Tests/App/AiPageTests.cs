@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using TipCL.App.Common;
 using TipCL.App.Common.Ai;
 using TipCL.App.Pages.Ai;
@@ -16,6 +18,40 @@ namespace TipCL.Tests.App;
 /// </summary>
 public class AiPageTests
 {
+    [Fact]
+    public void NegativeVisionKeepsTextAndDoesNotInspectPendingImages()
+    {
+        const string text = "  user text, including literal.png  ";
+        int reads = 0, encodes = 0;
+        IEnumerable<string> Pending()
+        {
+            reads++;
+            yield return "pending-label.png";
+        }
+
+        var content = AiImageInput.ComposeUserContent(text, Pending(), false, _ => { encodes++; return "symbol"; });
+        Assert.Equal(text, Assert.IsType<string>(content));
+        Assert.Equal(0, reads);
+        Assert.Equal(0, encodes);
+    }
+
+    [Fact]
+    public void ImagePathNotesOnlyDescribeSuccessfullyComposedImageBlocks()
+    {
+        const string text = "keep original text";
+        var labels = new[] { "included-label.png", "omitted-label.png", "included-label.jpg" };
+        var content = AiImageInput.ComposeUserContent(text, labels, true,
+            label => label == "omitted-label.png" ? "" : "symbol");
+        var blocks = Assert.IsType<List<object>>(content).Cast<PyDict>().ToArray();
+        string note = Py.S(blocks[0].Get("text"));
+        Assert.StartsWith(text, note);
+        Assert.Contains("included-label.png", note);
+        Assert.DoesNotContain("omitted-label.png", note);
+        Assert.DoesNotContain("included-label.jpg", note);
+        Assert.Equal(new[] { "text", "image_url", "image_url" }, blocks.Select(block => Py.S(block.Get("type"))));
+        Assert.Equal(text, AiImageInput.ComposeUserContent(text, labels, true, _ => ""));
+    }
+
     [Fact]
     public void AiPage_Constructs() => TestApp.Run(() =>
     {

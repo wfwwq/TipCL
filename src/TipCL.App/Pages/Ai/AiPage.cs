@@ -699,21 +699,12 @@ public sealed partial class AiPage : PageBase
         object content = text;
         if (_images.Count > 0)
         {
-            // AI-acct-layout-mp:模型看得到图但不知道文件在哪,把 png 附件的本地路径附在文字后面(set_skin 要用)
-            string attachNote = AcctLayoutMpTools.AttachmentNote(_images.Paths);
-            content = text + attachNote;
-            List<object> imageBlocks = _images.Paths.Select(Images.EncodeFile).Where(x => x.Length > 0).Cast<object>().ToList();
-            if (imageBlocks.Count > 0)
+            bool supported = AiImageInput.VisionSupported(out string reason);
+            if (!supported)
             {
-                if (!AiImageInput.VisionSupported(out string reason))
-                {
-                    ToastHost.Show(I18nCore.Tr("当前模型可能看不了图"), "图片会被省略。" + reason, ToastKind.Warning);
-                }
-                else
-                {
-                    content = Images.BuildUserContent(text + attachNote, imageBlocks);
-                }
+                ToastHost.Show(I18nCore.Tr("当前模型可能看不了图"), "图片会被省略。" + reason, ToastKind.Warning);
             }
+            content = AiImageInput.ComposeUserContent(text, _images.Paths, supported, Images.EncodeFile);
             _images.Clear();
         }
         _history.Add(PyDict.Of("role", "user", "content", content));

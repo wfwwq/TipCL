@@ -174,6 +174,24 @@ internal sealed class AiImageInput
         });
     }
 
+    internal static object ComposeUserContent(string text, IEnumerable<string> paths,
+        bool visionSupported, Func<string, string> encode)
+    {
+        if (!visionSupported) return text;
+
+        var blocks = new List<object>();
+        var included = new List<string>();
+        foreach (string path in paths)
+        {
+            string block = encode(path);
+            if (block.Length == 0) continue;
+            blocks.Add(block);
+            included.Add(path);
+        }
+        // A path note is useful to set_skin only for an image actually attached.
+        return Images.BuildUserContent(text + AcctLayoutMpTools.AttachmentNote(included), blocks);
+    }
+
     /// <summary>当前模型看不看得懂图(Core 的 VisionCaps);拿不准按「能看」处理。</summary>
     public static bool VisionSupported(out string reason)
     {

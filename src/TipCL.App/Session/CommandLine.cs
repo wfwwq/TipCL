@@ -90,6 +90,8 @@ internal static class CommandLine
                     break;
                 case "launch":
                 case "run":
+                    // Once a launch verb was read, its first positional value may be a literal version ID.
+                    if (launch && version.Length == 0) version = a;
                     launch = true;
                     break;
                 case "--username":
