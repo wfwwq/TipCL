@@ -1,0 +1,88 @@
+diff --git a/shared/Extensions/CatalogExport.cs b/shared/Extensions/CatalogExport.cs
+--- a/shared/Extensions/CatalogExport.cs
++++ b/shared/Extensions/CatalogExport.cs
+@@ -88,7 +88,7 @@
+                     Saves.ExportSave(instance, name, temp, version);
+                     break;
+                 default:
+-                    throw new ExportError(I18nCore.Tr("无效的导出格式。"));
++                    throw new ExportError(I18nCore.Tr("导出结果格式错误"));
+             }
+             File.Move(temp, final);
+             return PPath.Join(folder, Path.GetFileName(final));
+@@ -108,7 +108,7 @@
+         {
+             // A provider chooses only whether to preserve the actual source leaf.
+             if (entryRoot.Length == 0 || entryRoot.IndexOf('\\') >= 0)
+-                throw new ExportError(I18nCore.Tr("无效的导出目录名称。"));
++                throw new ExportError(I18nCore.Tr("游戏目录无效"));
+             entryRoot += "/";
+             zip.CreateEntry(entryRoot).LastWriteTime = Time(source);
+         }
+diff --git a/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs b/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
+--- a/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
++++ b/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
+@@ -20,6 +20,9 @@
+     private readonly string _home = Directory.CreateTempSubdirectory("tipcl-parcel-").FullName;
+     private readonly string _previousRoot = Utils.ROOT;
+     private readonly PyDict _original = Config.CONFIG.data.Copy();
++#if !WPF_CLIENT_TESTS
++    private readonly Action<string, string, string, PyDict>? _originalHook = PluginHooks.OnFailure;
++#endif
+     private string Output => Path.Combine(_home, "out");
+     private string Profile => Path.Combine(_home, "composition.json");
+ 
+@@ -43,6 +46,9 @@
+     {
+         Utils.SetRoot(_previousRoot);
+         Config.CONFIG.data = _original;
++#if !WPF_CLIENT_TESTS
++        PluginHooks.OnFailure = _originalHook;
++#endif
+         Directory.Delete(_home, true);
+     }
+ 
+@@ -137,9 +143,18 @@
+         var host = new CompositionHost(Profile);
+         await ReviewedPlan.WithManager(host, _home, async manager =>
+         {
+-            string stock = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
+-            Assert.Equal("Named-Pack.zip", Path.GetFileName(stock));
+-            CheckZip(stock, "pack.mcmeta", "test metadata");
++            string? stock = null;
++            if (CatalogExportPlan.Default.Available)
++            {
++                stock = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
++                Assert.Equal("Named-Pack.zip", Path.GetFileName(stock));
++                CheckZip(stock, "pack.mcmeta", "test metadata");
++            }
++            else
++            {
++                await Assert.ThrowsAsync<ExportError>(() => Call<string>("export_content", Request("Named-Pack", kind: "resourcepack")));
++                Assert.False(Directory.Exists(Output));
++            }
+ 
+             ReviewedPlan.Install(manager, host, rooted, Cap, ReviewedPlan.Package(_home, rooted, PyJson.Dumps(manifest)));
+             string single = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
+@@ -163,9 +178,18 @@
+             string savedWorld = await Call<string>("export_content", Request("Home", kind: "world"));
+             CheckZip(savedWorld, "Home/level.dat", "world");
+             host.Select(Cap, null);
+-            string restored = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
+-            CheckZip(restored, "pack.mcmeta", "test metadata");
+-            CheckZip(stock, "pack.mcmeta", "test metadata");
++            if (stock != null)
++            {
++                string restored = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
++                CheckZip(restored, "pack.mcmeta", "test metadata");
++                CheckZip(stock, "pack.mcmeta", "test metadata");
++            }
++            else
++            {
++                var published = Directory.GetFiles(Output).OrderBy(x => x).ToArray();
++                await Assert.ThrowsAsync<ExportError>(() => Call<string>("export_content", Request("Named-Pack", kind: "resourcepack")));
++                Assert.Equal(published, Directory.GetFiles(Output).OrderBy(x => x));
++            }
+             Assert.Equal("test metadata", File.ReadAllText(Path.Combine(pack, "pack.mcmeta")));
+         });
+     }

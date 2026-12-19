@@ -1,0 +1,856 @@
+diff --git a/bundles/desktop/avalonia.lock.json b/bundles/desktop/avalonia.lock.json
+--- a/bundles/desktop/avalonia.lock.json
++++ b/bundles/desktop/avalonia.lock.json
+@@ -7,8 +7,8 @@
+     "linux"
+   ],
+   "profiles": {
+-    "default": "df0f8f7de4f4b9c34f1736f503e19777a444513bf38bcd6005aa90d8aa98f8da",
+-    "minimal": "7554f382ff81584d456374b40189f8e6e169757cab65f2ebf2338b2a0c06bddb",
+-    "replacement": "93a975d8a75d343a3c93c3c1f976e34952dae525935e779e5ea6781d2a71a29d"
++    "default": "12f3da37d0179681883591d8ecead971135df511bf414c927dcfeba87bdb446e",
++    "minimal": "85752f7d23bf2725397a147936f973ed9bc780e642cd378404934fe43f0378c4",
++    "replacement": "5c644fa9ff0bf2e6601da137f6ef99472ea3a367a5655a43bc479aebf614b976"
+   }
+ }
+diff --git a/bundles/desktop/default.json b/bundles/desktop/default.json
+--- a/bundles/desktop/default.json
++++ b/bundles/desktop/default.json
+@@ -32,6 +32,7 @@
+         "service.mods.global": "tipcl.mods.global@1.0.0",
+         "service.catalog.manage": "tipcl.catalog.manage@1.0.0",
+         "service.market.browse": "tipcl.market.browse@1.0.0",
++        "service.market.discovery": "tipcl.market.discovery@1.0.0",
+         "service.catalog.favorites": "tipcl.catalog.favorites@1.0.0",
+         "service.catalog.files": "tipcl.catalog.files@1.0.0",
+         "service.catalog.export": "tipcl.catalog.export@1.0.0",
+diff --git a/bundles/desktop/minimal.json b/bundles/desktop/minimal.json
+--- a/bundles/desktop/minimal.json
++++ b/bundles/desktop/minimal.json
+@@ -32,6 +32,7 @@
+         "service.mods.global": "tipcl.mods.global@1.0.0",
+         "service.catalog.manage": "tipcl.catalog.manage@1.0.0",
+         "service.market.browse": "tipcl.market.browse@1.0.0",
++        "service.market.discovery": "tipcl.market.discovery@1.0.0",
+         "service.catalog.favorites": "tipcl.catalog.favorites@1.0.0",
+         "service.catalog.files": "tipcl.catalog.files@1.0.0",
+         "service.catalog.export": "tipcl.catalog.export@1.0.0",
+diff --git a/bundles/desktop/replacement.json b/bundles/desktop/replacement.json
+--- a/bundles/desktop/replacement.json
++++ b/bundles/desktop/replacement.json
+@@ -32,6 +32,7 @@
+         "service.mods.global": "tipcl.mods.global@1.0.0",
+         "service.catalog.manage": "tipcl.catalog.manage@1.0.0",
+         "service.market.browse": "tipcl.market.browse@1.0.0",
++        "service.market.discovery": "tipcl.market.discovery@1.0.0",
+         "service.catalog.favorites": "tipcl.catalog.favorites@1.0.0",
+         "service.catalog.files": "tipcl.catalog.files@1.0.0",
+         "service.catalog.export": "tipcl.catalog.export@1.0.0",
+diff --git a/bundles/desktop/wpf.lock.json b/bundles/desktop/wpf.lock.json
+--- a/bundles/desktop/wpf.lock.json
++++ b/bundles/desktop/wpf.lock.json
+@@ -5,8 +5,8 @@
+     "windows"
+   ],
+   "profiles": {
+-    "default": "df0f8f7de4f4b9c34f1736f503e19777a444513bf38bcd6005aa90d8aa98f8da",
+-    "minimal": "7554f382ff81584d456374b40189f8e6e169757cab65f2ebf2338b2a0c06bddb",
+-    "replacement": "93a975d8a75d343a3c93c3c1f976e34952dae525935e779e5ea6781d2a71a29d"
++    "default": "12f3da37d0179681883591d8ecead971135df511bf414c927dcfeba87bdb446e",
++    "minimal": "85752f7d23bf2725397a147936f973ed9bc780e642cd378404934fe43f0378c4",
++    "replacement": "5c644fa9ff0bf2e6601da137f6ef99472ea3a367a5655a43bc479aebf614b976"
+   }
+ }
+diff --git a/official/market-discovery/default.json b/official/market-discovery/default.json
+new file mode 100644
+--- /dev/null
++++ b/official/market-discovery/default.json
+@@ -0,0 +1,5 @@
++{
++  "search": "metadata-phrase",
++  "communitySections": ["overview", "permissions", "changes"],
++  "officialSections": ["overview", "package"]
++}
+diff --git a/plugins/examples/wordwise-market/README.md b/plugins/examples/wordwise-market/README.md
+new file mode 100644
+--- /dev/null
++++ b/plugins/examples/wordwise-market/README.md
+@@ -0,0 +1,8 @@
++# 按词搜索扩展
++
++这是只包含顶层 `tipcl-plugin.json` 的声明式示例。将它打包成 ZIP，从启动器扩展页本地安装，明确批准 `service.market.discovery`，再在组合面板选择该服务。安装和启用不自动选中该提供者。
++
++- 匹配由启动器对已有公开名称、ID、作者、简介或标签执行。例如名称是 `Sample Utility`、作者是 `Other Author`，可以搜索 `Sample Author`，不要求这两个词出现在同一字段。
++- 社区条目详情先展示「需要的权限」；介绍和更新日志原样可访问。官方条目的来源、兼容性、包信息与安装按原逻辑显示。
++- 这个示例没有程序入口。它接收不到输入的查询或条目内容，也不能配置来源、读取文件、访问网络、变更权限或发起安装。推荐排序继续由独立的 `service.market.browse` 规则处理。
++- 停用或卸载选中的提供者会保留待决选择，并只按名称与 ID 搜索；撤销选择后恢复官方搜索。如果官方规则文件也不可用，则继续提供名称和 ID 搜索和完整详情。
+diff --git a/plugins/examples/wordwise-market/tipcl-plugin.json b/plugins/examples/wordwise-market/tipcl-plugin.json
+new file mode 100644
+--- /dev/null
++++ b/plugins/examples/wordwise-market/tipcl-plugin.json
+@@ -0,0 +1,16 @@
++{
++  "id": "wordwise-market",
++  "name": "按词搜索扩展",
++  "version": "1.0.0",
++  "description": "每个词可以匹配不同的公开字段；打开社区扩展详情时先看权限说明。",
++  "runtime": "declarative",
++  "permissions": ["service.market.discovery"],
++  "contributes": {
++    "providers": [{
++      "capability": "service.market.discovery",
++      "search": "metadata-words",
++      "communitySections": ["permissions", "overview", "changes"],
++      "officialSections": ["overview", "package"]
++    }]
++  }
++}
+diff --git a/shared/ExtensionUi/BundleCommand.cs b/shared/ExtensionUi/BundleCommand.cs
+--- a/shared/ExtensionUi/BundleCommand.cs
++++ b/shared/ExtensionUi/BundleCommand.cs
+@@ -124,6 +124,7 @@
+         var management = CatalogManagementPlan.Current(host);
+         var globalMods = GlobalModPlan.Current(host);
+         var marketBrowse = MarketBrowsePlan.Current(host);
++        var marketDiscovery = MarketDiscoveryPlan.Current(host);
+         var favorites = CatalogFavoritesPlan.Current(host);
+         var files = CatalogFilesPlan.Current(host);
+         var exports = CatalogExportPlan.Current(host);
+@@ -180,6 +181,7 @@
+             CatalogManagementPlan.Capability => !management.Available,
+             GlobalModPlan.Capability => !globalMods.Available,
+             MarketBrowsePlan.Capability => marketBrowse.Kind == "rescue",
++            MarketDiscoveryPlan.Capability => marketDiscovery.Kind == "rescue",
+             CatalogFavoritesPlan.Capability => !favorites.Available,
+             CatalogFilesPlan.Capability => !files.Available,
+             CatalogExportPlan.Capability => !exports.Available,
+@@ -230,6 +232,7 @@
+                 catalogManagement = management.Kind,
+                 globalMods = globalMods.Kind,
+                 marketBrowse = marketBrowse.Kind,
++                marketDiscovery = marketDiscovery.Kind,
+                 catalogFavorites = favorites.Kind, catalogFiles = files.Kind, catalogExport = exports.Kind, modpackExport = modpack.Kind,
+                 loaderChoice = loaders.Kind, versionBrowse = versionBrowse.Kind, assetOrder = assetOrder.Kind,
+                 probeVersions = versionBrowse.Project(PyDict.Of(
+diff --git a/shared/ExtensionUi/PluginsPage.Catalog.cs b/shared/ExtensionUi/PluginsPage.Catalog.cs
+--- a/shared/ExtensionUi/PluginsPage.Catalog.cs
++++ b/shared/ExtensionUi/PluginsPage.Catalog.cs
+@@ -83,13 +83,12 @@
+             }
+         }
+ 
+-        public bool Matches(string query)
++        public bool Matches(MarketDiscoveryPlan discovery, string query)
+         {
+-            if (query.Length == 0) return true;
+-            IEnumerable<string> terms = new[] { Name, Id, Author, Description, Summary }.Concat(Tags);
++            IEnumerable<string> terms = new[] { Author, Description, Summary }.Concat(Tags);
+             if (Pack != null)
+                 terms = terms.Concat(new[] { Pack.Name, Pack.NameEn, Pack.Description, Pack.DescriptionEn }).Concat(Pack.Capabilities);
+-            return terms.Any(s => s.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
++            return discovery.Matches(query, Name, Id, terms);
+         }
+ 
+         public ExtensionPackStatus PackStatus { get; } = null!;
+@@ -102,7 +101,7 @@
+     private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(
+         p => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
+ 
+-    private string? _marketSection;
++    private MarketDetailSection? _marketSection;
+     private readonly ContentControl _marketDetail = new ContentControl { Focusable = false };
+     private readonly UniformGrid _marketGrid = new UniformGrid { Columns = 1, Margin = new Thickness(-5, 0, -5, 0) };
+     private readonly CompositionHost _marketComposition = CompositionHost.Current;
+@@ -121,7 +120,7 @@
+         void Redraw() { if (attached && _tab == Tab.Market) RenderMarket(); }
+         void Changed(string key)
+         {
+-            if (key != MarketBrowsePlan.Capability) return;
++            if (key is not (MarketBrowsePlan.Capability or MarketDiscoveryPlan.Capability)) return;
+ #if NETFRAMEWORK
+             Dispatcher.BeginInvoke(new Action(Redraw));
+ #else
+@@ -229,7 +228,8 @@
+         var all = OfficialMarket.Listings.Select(p => new Listing(InstalledStore.Status(p.Id)))
+             .Concat(_market.Select(m => new Listing(m, reserved))).ToList();
+         var query = (_search.Text ?? "").Trim();
+-        var matches = all.Where(r => (_compatibleOnly.IsChecked != true || r.Compatible) && r.Matches(query)).ToList();
++        var discovery = MarketDiscoveryPlan.Current(_marketComposition);
++        var matches = all.Where(r => (_compatibleOnly.IsChecked != true || r.Compatible) && r.Matches(discovery, query)).ToList();
+         RenderTags(all, matches);
+         var plan = MarketBrowsePlan.Current(_marketComposition);
+         var rows = matches.Where(r => _tag.Length == 0 || r.Tags.Contains(_tag, StringComparer.OrdinalIgnoreCase))
+@@ -468,12 +468,12 @@
+         return U.Pane(facts, "B.Paper2", padding: 5);
+     }
+ 
+-    private Panel MarketSections(params (string Key, Panel? Body)[] sections)
++    private Panel MarketSections(bool official, params (MarketDetailSection Key, Panel? Body)[] sections)
+     {
+         var strip = new WrapPanel();
+         var content = new ContentControl { Focusable = false };
+-        var choices = new List<(string Key, Button Selector, Panel Body)>();
+-        void Select(string key)
++        var choices = new List<(MarketDetailSection Key, Button Selector, Panel Body)>();
++        void Select(MarketDetailSection key)
+         {
+             _marketSection = key;
+             foreach (var (id, selector, body) in choices)
+@@ -485,10 +485,17 @@
+                 selector.Content = U.Txt((string)selector.Tag!, 13, isSelected, isSelected ? "B.AccentText" : "B.InkSoft");
+             }
+         }
+-        foreach (var (key, body) in sections)
++        var discovery = MarketDiscoveryPlan.Current(_marketComposition);
++        foreach (var (key, body) in sections.OrderBy(row => discovery.SectionOrder(official, row.Key)))
+         {
+             if (body == null || body.Children.Count == 0) continue;
+-            var title = Tr(key);
++            var title = Tr(key switch
++            {
++                MarketDetailSection.Overview => "介绍",
++                MarketDetailSection.Permissions => "需要的权限",
++                MarketDetailSection.Changes => "更新日志",
++                _ => "包信息"
++            });
+             var button = U.Btn(title, BtnKind.Ghost, delegate { Select(key); });
+             button.Tag = title;
+             button.Padding = new Thickness(10, 7, 10, 7);
+@@ -497,7 +504,7 @@
+             choices.Add((key, button, body));
+         }
+         if (choices.Count == 0) return U.V(0);
+-        Select(choices.FirstOrDefault(choice => choice.Key == _marketSection).Key ?? choices[0].Key);
++        Select(_marketSection is { } active && choices.Any(choice => choice.Key == active) ? active : choices[0].Key);
+         return U.V(8, strip, U.Card(content, 16));
+     }
+ 
+@@ -554,10 +561,10 @@
+ #else
+         permissions.Children.Add(PluginPermsView.List(EffectivePermissionsOf(m.Permissions, m.Runtime, m.Verified)));
+ #endif
+-        body.Children.Add(MarketSections(
+-            ("介绍", overview),
+-            ("需要的权限", permissions),
+-            ("更新日志", string.IsNullOrWhiteSpace(m.Changelog) ? null : U.V(8, U.Txt(m.Changelog).Wrap()))));
++        body.Children.Add(MarketSections(false,
++            (MarketDetailSection.Overview, overview),
++            (MarketDetailSection.Permissions, permissions),
++            (MarketDetailSection.Changes, string.IsNullOrWhiteSpace(m.Changelog) ? null : U.V(8, U.Txt(m.Changelog).Wrap()))));
+     }
+ 
+     // Do not fetch a third-party icon, screenshot or README on view. Only an
+diff --git a/shared/ExtensionUi/PluginsPage.InstalledPacks.cs b/shared/ExtensionUi/PluginsPage.InstalledPacks.cs
+--- a/shared/ExtensionUi/PluginsPage.InstalledPacks.cs
++++ b/shared/ExtensionUi/PluginsPage.InstalledPacks.cs
+@@ -215,6 +215,7 @@
+         "service.settings.search" => Tr("搜索设置"),
+         "service.catalog.manage" => Tr("已装内容管理"),
+         "service.mods.global" => Tr("全局模组"),
++        MarketDiscoveryPlan.Capability => Tr("扩展市场搜索与详情"),
+         "service.market.browse" => Tr("扩展市场排序"),
+         "service.catalog.favorites" => Tr("目录收藏"),
+         "service.catalog.files" => Tr("目录版本选择"),
+diff --git a/shared/ExtensionUi/PluginsPage.Packs.cs b/shared/ExtensionUi/PluginsPage.Packs.cs
+--- a/shared/ExtensionUi/PluginsPage.Packs.cs
++++ b/shared/ExtensionUi/PluginsPage.Packs.cs
+@@ -272,7 +272,7 @@
+         if (pack.Capabilities.Count > 0) package.Children.Add(U.Muted(string.Join(" · ", pack.Capabilities)).Wrap());
+         if (pack.Sha256.Length == 64) package.Children.Add(U.Small("SHA-256: " + pack.Sha256).Wrap());
+         if (download != null) package.Children.Add(U.Small(download.AbsoluteUri).Wrap());
+-        body.Children.Add(MarketSections(("介绍", overview), ("包信息", package)));
++        body.Children.Add(MarketSections(true, (MarketDetailSection.Overview, overview), (MarketDetailSection.Package, package)));
+     }
+ 
+     private async Task ConnectCatalogAsync()
+diff --git a/shared/Extensions/CompositionHost.cs b/shared/Extensions/CompositionHost.cs
+--- a/shared/Extensions/CompositionHost.cs
++++ b/shared/Extensions/CompositionHost.cs
+@@ -259,6 +259,8 @@
+                 implementation is CatalogManagementPlan { Kind: "rules" },
+             GlobalModPlan.Capability => typeof(T) == typeof(GlobalModPlan) &&
+                 implementation is GlobalModPlan { Kind: "rules" },
++            MarketDiscoveryPlan.Capability => typeof(T) == typeof(MarketDiscoveryPlan) &&
++                implementation is MarketDiscoveryPlan { Kind: "rules" },
+             MarketBrowsePlan.Capability => typeof(T) == typeof(MarketBrowsePlan) &&
+                 implementation is MarketBrowsePlan { Kind: "rules" },
+             CatalogFavoritesPlan.Capability => typeof(T) == typeof(CatalogFavoritesPlan) &&
+diff --git a/shared/Extensions/ExtensionHost.targets b/shared/Extensions/ExtensionHost.targets
+--- a/shared/Extensions/ExtensionHost.targets
++++ b/shared/Extensions/ExtensionHost.targets
+@@ -41,6 +41,9 @@
+     <Content Include="$(MSBuildThisFileDirectory)../../official/catalog-files/default.json"
+              Link="official-runtime/catalog-files.json" CopyToOutputDirectory="PreserveNewest"
+              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
++    <Content Include="$(MSBuildThisFileDirectory)../../official/market-discovery/default.json"
++             Link="official-runtime/market-discovery.json" CopyToOutputDirectory="PreserveNewest"
++             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+     <Content Include="$(MSBuildThisFileDirectory)../../official/market-browse/default.json"
+              Link="official-runtime/market-browse.json" CopyToOutputDirectory="PreserveNewest"
+              CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+diff --git a/shared/Extensions/MarketDiscoveryPlan.cs b/shared/Extensions/MarketDiscoveryPlan.cs
+new file mode 100644
+--- /dev/null
++++ b/shared/Extensions/MarketDiscoveryPlan.cs
+@@ -0,0 +1,79 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++
++namespace TipCL.Core.Plugins;
++
++internal enum MarketDetailSection { Overview, Permissions, Changes, Package }
++
++/// <summary>Data-only policy over display labels and trusted section identifiers.
++/// The host renders content, retains provenance and executes all actions.</summary>
++internal sealed class MarketDiscoveryPlan
++{
++    internal const string Capability = "service.market.discovery";
++    private static readonly MarketDetailSection[] Community = { MarketDetailSection.Overview, MarketDetailSection.Permissions, MarketDetailSection.Changes };
++    private static readonly MarketDetailSection[] Official = { MarketDetailSection.Overview, MarketDetailSection.Package };
++    private static readonly MarketDiscoveryPlan Rescue = new("rescue", "identity-phrase", Community, Official);
++    internal static readonly MarketDiscoveryPlan Publisher = OfficialPlan.Load(
++        Path.Combine(AppContext.BaseDirectory, "official-runtime", "market-discovery.json"),
++        "2c0ebf2fecbce8670932ba570c02c2979c92567a3e3f1d6449e4f95643ba2f8e", spec => ProviderManifest.MarketDiscoveryRules(spec, "publisher"), Rescue);
++
++    internal static MarketDiscoveryPlan Current(CompositionHost host) =>
++        host.ResolveKeepingPending(Capability, Publisher, Rescue);
++
++    internal string Kind { get; }
++    private readonly string _search;
++    private readonly MarketDetailSection[] _community, _official;
++
++    internal MarketDiscoveryPlan(string kind, string search, MarketDetailSection[] community, MarketDetailSection[] official)
++    {
++        Kind = kind;
++        _search = search;
++        _community = community;
++        _official = official;
++    }
++
++    internal bool Matches(string query, string displayName, string id, IEnumerable<string> metadata)
++    {
++        if (query.Length == 0) return true;
++        var values = new[] { displayName, id }.AsEnumerable();
++        if (_search != "identity-phrase") values = values.Concat(metadata);
++        if (_search != "metadata-words")
++            return values.Any(value => value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
++        // Matching stays inside the renderer; packages offer only this mode flag.
++        var words = query.Split((char[]?)null, 17, StringSplitOptions.RemoveEmptyEntries);
++        return words.Length < 17 && words.All(word =>
++            values.Any(value => value.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0));
++    }
++
++    internal int SectionOrder(bool official, MarketDetailSection section) =>
++        Array.IndexOf(official ? _official : _community, section);
++}
++
++public static partial class ProviderManifest
++{
++    internal static MarketDiscoveryPlan MarketDiscoveryRules(PyDict spec, string source)
++    {
++        Fields(spec, "capability", "search", "communitySections", "officialSections");
++        string search = Text(spec.Get("search"), 24);
++        if (search is not ("metadata-words" or "metadata-phrase")) throw Error("unknown market search policy");
++
++        MarketDetailSection[] Sections(string name, string[] expected)
++        {
++            var list = Items(spec.Get(name), expected.Length).OfType<string>().ToArray();
++            if (list.Length != expected.Length || !new HashSet<string>(list, StringComparer.Ordinal).SetEquals(expected))
++                throw Error("market sections must be complete and unique");
++            return list.Select(key => key switch
++            {
++                "overview" => MarketDetailSection.Overview,
++                "permissions" => MarketDetailSection.Permissions,
++                "changes" => MarketDetailSection.Changes,
++                _ => MarketDetailSection.Package
++            }).ToArray();
++        }
++        return new MarketDiscoveryPlan(source, search,
++            Sections("communitySections", new[] { "overview", "permissions", "changes" }),
++            Sections("officialSections", new[] { "overview", "package" }));
++    }
++}
+diff --git a/shared/Extensions/PluginProviderBindings.cs b/shared/Extensions/PluginProviderBindings.cs
+--- a/shared/Extensions/PluginProviderBindings.cs
++++ b/shared/Extensions/PluginProviderBindings.cs
+@@ -52,6 +52,7 @@
+                 case SettingsSearchPlan settings: Offer(settings); break;
+                 case CatalogManagementPlan management: Offer(management); break;
+                 case GlobalModPlan global: Offer(global); break;
++                case MarketDiscoveryPlan discovery: Offer(discovery); break;
+                 case MarketBrowsePlan market: Offer(market); break;
+                 case CatalogFavoritesPlan favorites: Offer(favorites); break;
+                 case CatalogFilesPlan files: Offer(files); break;
+diff --git a/shared/Extensions/ProviderManifest.cs b/shared/Extensions/ProviderManifest.cs
+--- a/shared/Extensions/ProviderManifest.cs
++++ b/shared/Extensions/ProviderManifest.cs
+@@ -18,7 +18,7 @@
+         .Concat(new[] { "slot.launch.news", "slot.download.sources", "service.download.search", "service.news",
+             StartupUpdatePlan.Capability, SettingsSearchPlan.Capability, BusinessServices.Instances,
+             BusinessServices.Saves, LaunchPresentation.Capability, LaunchWorkflow.Capability, CatalogExportPlan.Capability, ModpackExportPolicy.Capability,
+-            MarketBrowsePlan.Capability,
++            MarketBrowsePlan.Capability, MarketDiscoveryPlan.Capability,
+             CatalogFilesPlan.Capability, CatalogFavoritesPlan.Capability, LanguagePlan.Capability,
+             FirstRunPlan.Capability, BusinessServices.Transfer, LoaderChoicePlan.Capability, VersionBrowsePlan.Capability, AssetOrderPlan.Capability, BackupPlan.Capability, RestorePlan.Capability,
+             BusinessServices.Catalog, InstanceCopyPlan.Capability, InstanceRepairPlan.Capability, WorldImportPlan.Capability,
+@@ -40,6 +40,7 @@
+         LaunchWorkflow.Capability => I18nCore.Tr("编排启动准备顺序，可停用 Java 自动下载、全局模组复制、自动进服及预设脚本。不接收账号、路径或指令。"),
+         ModpackExportPolicy.Capability => I18nCore.Tr("提供整合包压缩和可选内容的规则，不读取文件、路径或分发许可。"),
+         CatalogExportPlan.Capability => I18nCore.Tr("提供内容导出格式、命名、批量去重与目标记忆规则，不读取文件和路径。"),
++        MarketDiscoveryPlan.Capability => I18nCore.Tr("调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。"),
+         MarketBrowsePlan.Capability => I18nCore.Tr("只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。"),
+         CatalogFilesPlan.Capability => I18nCore.Tr("提供目录文件筛选、排序与展示条数规则，不读取搜索词或访问下载链接。"),
+         CatalogFavoritesPlan.Capability => I18nCore.Tr("提供收藏排序、旧条目展示和新条目插入规则，不读取收藏、安装或删除文件。"),
+@@ -285,6 +286,11 @@
+                 if (!inert) throw Error("catalog files require a data-only package");
+                 def.Value = FileRules(spec, "rules");
+             }
++            else if (key == MarketDiscoveryPlan.Capability)
++            {
++                if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only marketplace discovery policy");
++                def.Value = MarketDiscoveryRules(spec, "rules");
++            }
+             else if (key == MarketBrowsePlan.Capability)
+             {
+                 if (!inert || grants.Count != 1) throw Error("expected a dedicated data-only market ranking");
+diff --git a/shared/Extensions/ServiceDefaults.cs b/shared/Extensions/ServiceDefaults.cs
+--- a/shared/Extensions/ServiceDefaults.cs
++++ b/shared/Extensions/ServiceDefaults.cs
+@@ -43,6 +43,7 @@
+             Bind(BusinessServices.Catalog, "tipcl.catalog", CatalogIndex.Standard);
+             Bind(CatalogManagementPlan.Capability, "tipcl.catalog.manage", CatalogManagementPlan.Default);
+             Bind(GlobalModPlan.Capability, "tipcl.mods.global", GlobalModPlan.Default);
++            Bind(MarketDiscoveryPlan.Capability, "tipcl.market.discovery", MarketDiscoveryPlan.Publisher);
+             Bind(MarketBrowsePlan.Capability, "tipcl.market.browse", MarketBrowsePlan.Default);
+             Bind(CatalogFavoritesPlan.Capability, "tipcl.catalog.favorites", CatalogFavoritesPlan.Default);
+             Bind(CatalogFilesPlan.Capability, "tipcl.catalog.files", CatalogFilesPlan.Default);
+diff --git a/src/TipCL.Core/Resources/locales/en.json b/src/TipCL.Core/Resources/locales/en.json
+--- a/src/TipCL.Core/Resources/locales/en.json
++++ b/src/TipCL.Core/Resources/locales/en.json
+@@ -5432,6 +5432,8 @@
+  "独立数据包": "Isolated data packs",
+  "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "Changes only the display order in the extension marketplace. It cannot read searches, access the network, change sources or install extensions.",
+  "推荐排序": "Recommended order",
++ "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。": "Changes how public extension-listing text matches and how detail tabs are ordered. It cannot read queries, change sources, access the network or install extensions.",
++ "扩展市场搜索与详情": "Extension market search and details",
+  "扩展市场排序": "Extension market ordering",
+  "声明式": "Declarative",
+  "已保留同名备份，请更换导出文件名。": "The existing backup was kept. Choose another export filename.",
+diff --git a/src/TipCL.Core/Resources/locales/zh_CN.json b/src/TipCL.Core/Resources/locales/zh_CN.json
+--- a/src/TipCL.Core/Resources/locales/zh_CN.json
++++ b/src/TipCL.Core/Resources/locales/zh_CN.json
+@@ -5432,6 +5432,8 @@
+  "独立数据包": "独立数据包",
+  "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。",
+  "推荐排序": "推荐排序",
++ "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。": "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。",
++ "扩展市场搜索与详情": "扩展市场搜索与详情",
+  "扩展市场排序": "扩展市场排序",
+  "声明式": "声明式",
+  "已保留同名备份，请更换导出文件名。": "已保留同名备份，请更换导出文件名。",
+diff --git a/tests/TipCL.Tests/App/CompositionAcceptanceMatrixTests.cs b/tests/TipCL.Tests/App/CompositionAcceptanceMatrixTests.cs
+--- a/tests/TipCL.Tests/App/CompositionAcceptanceMatrixTests.cs
++++ b/tests/TipCL.Tests/App/CompositionAcceptanceMatrixTests.cs
+@@ -51,7 +51,7 @@
+         "service.game.location", "service.install.assets", "service.install.loader",
+         "service.instances", "service.instances.copy", "service.instances.repair",
+         "service.java.runtime", "service.language", "service.launch", "service.launch.account",
+-        "service.launch.workflow", "service.market.browse", "service.modpack.export",
++        "service.launch.workflow", "service.market.browse", "service.market.discovery", "service.modpack.export",
+         "service.mods.global", "service.news", "service.playtime", "service.playtime.summary",
+         "service.saves", "service.saves.backup", "service.saves.backup.remove", "service.saves.copy",
+         "service.saves.datapack", "service.saves.export", "service.saves.import",
+diff --git a/tests/TipCL.Tests/App/MarketDiscoveryAdapterTests.cs b/tests/TipCL.Tests/App/MarketDiscoveryAdapterTests.cs
+new file mode 100644
+--- /dev/null
++++ b/tests/TipCL.Tests/App/MarketDiscoveryAdapterTests.cs
+@@ -0,0 +1,209 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Http;
++using System.Text.Json;
++using Avalonia;
++using Avalonia.Automation;
++using Avalonia.Controls;
++using Avalonia.Headless;
++using Avalonia.Interactivity;
++using Avalonia.Threading;
++using Avalonia.VisualTree;
++using TipCL.App.Pages.Plugins;
++using TipCL.App.Common;
++using TipCL.Core;
++using TipCL.Core.Launcher;
++using TipCL.Core.Plugins;
++using TipCL.Tests.Core;
++using Xunit;
++
++namespace TipCL.Tests.App;
++
++[Collection(GlobalStateCollection.Name)]
++public sealed class MarketDiscoveryAdapterTests
++{
++    private const string Id = "wordwise-market", Cap = MarketDiscoveryPlan.Capability, Owner = "community." + Id;
++
++    [Fact]
++    public void DeclarationCannotRequestOtherCapabilitiesOrProvideActions()
++    {
++        const string cap = "\"service.market.discovery\"";
++        var sample = File.ReadAllText(ReviewedPlan.Sample(Id));
++        Assert.Equal(new[] { Cap }, PluginManifest.Parse(sample).Permissions);
++        Assert.True(PluginPermissions.IsKnown(Cap));
++        var previous = I18nCore.CurrentLang;
++        try
++        {
++            I18nCore.CurrentLang = "en";
++            Assert.Contains("cannot read queries", PluginPermissions.Describe(Cap));
++            Assert.Contains("display order", PluginPermissions.Describe(MarketBrowsePlan.Capability));
++            I18nCore.CurrentLang = "zh_CN";
++            Assert.Contains("不能读取查询", PluginPermissions.Describe(Cap));
++            Assert.Contains("只调整扩展市场的展示顺序", PluginPermissions.Describe(MarketBrowsePlan.Capability));
++        }
++        finally { I18nCore.CurrentLang = previous; }
++        Assert.Throws<ValueError>(() => PluginManifest.Parse(sample.Replace("\"permissions\": [" + cap + "]",
++            "\"permissions\": [" + cap + ", \"service.market.browse\"]")));
++        Assert.Throws<ValueError>(() => PluginManifest.Parse(sample.Replace("\"search\":", "\"url\":")));
++        Assert.Throws<ValueError>(() => PluginManifest.Parse(sample.Replace("\"changes\"", "\"permissions\"")));
++    }
++
++    [Fact]
++    public void ReviewedDiscoveryChangesActualSearchAndFirstDetailWithoutChangingTrustOrRanking() => TestApp.Run(() =>
++    {
++        var priorContext = SynchronizationContext.Current;
++        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
++        using var packs = ExtensionPacks.UseForTests();
++        int requests = 0;
++        using var network = TestNetworkIsolation.Fake(_ =>
++        {
++            Interlocked.Increment(ref requests);
++            return new HttpResponseMessage(HttpStatusCode.BadRequest);
++        });
++        var home = Directory.CreateTempSubdirectory("tipcl-market-discovery-");
++        var prior = Config.CONFIG.data.Copy();
++        var lang = I18nCore.CurrentLang;
++        I18nCore.CurrentLang = "zh_CN";
++        var index = Path.Combine(home.FullName, "local.json");
++        var path = Path.Combine(home.FullName, "composition.json");
++        var window = new Window { Width = 980, Height = 700 };
++        var previousOwner = Dlg.Owner;
++        try
++        {
++            const string listing = "fixture.sample", name = "Sample Utility", author = "Other Author";
++            File.WriteAllText(index, JsonSerializer.Serialize(new
++            {
++                schema = 1,
++                plugins = new[]
++                {
++                    new
++                    {
++                        id = listing, name, author, version = "1.0.0", runtime = "declarative",
++                        summary = "Fixture summary", description = "Fixture overview",
++                        changelog = "Fixture change notes", verified = false,
++                        homepage = "file:///example.invalid", permissions = new[] { "service.market.browse" },
++                        download = new { url = "https://example.invalid/archive.zip", sha256 = new string('0',64) }
++                    }
++                }
++            }));
++            byte[] original = File.ReadAllBytes(index);
++            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
++            Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, false);
++            var host = new CompositionHost(path);
++            ReviewedPlan.WithManager(host, home.FullName, manager =>
++            {
++                var page = new PluginsPage(manager.Dirs, manager.StateStore, new ExtensionPackStore(manager.Dirs, ExtensionPacks.Store.Catalog));
++                page.ShowTab("market");
++                window.Content = page;
++                window.Show();
++                Dlg.Owner = window;
++                IEnumerable<T> Get<T>() where T : Control
++                { window.UpdateLayout(); return page.GetVisualDescendants().OfType<T>(); }
++                bool HasCard() => Get<Button>().Any(b => b.Tag as string == listing);
++                bool Has(string text) => Get<TextBlock>().Any(t => t.Text == text);
++                Button FindAction(string title) => Get<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr(title));
++                void OpenDetail() => Get<Button>().Single(b => b.Tag as string == listing).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++                void Until(Func<bool> ready)
++                {
++                    var clock = Stopwatch.StartNew();
++                    while (!ready() && clock.ElapsedMilliseconds < 6000)
++                    {
++                        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
++                        Dispatcher.UIThread.RunJobs();
++                        Thread.Sleep(10);
++                    }
++                    Assert.True(ready());
++                }
++                Until(HasCard);
++                var query = Get<TextBox>().Single();
++                query.Text = "Sample Author";
++                Until(() => !HasCard());
++                var management = manager.Management();
++                management.Entries = () => throw new InvalidOperationException("Local consent test must remain offline.");
++                using (var plan = management.PrepareLocal(ReviewedPlan.Package(home.FullName, Id))) management.Execute(plan);
++                Assert.True(manager.StateStore.Get(Id).RequiresConsent);
++                Assert.Empty(manager.StateStore.Get(Id).GrantedPermissions);
++                Assert.Throws<InvalidOperationException>(() => host.Select(Cap, Owner));
++                var manifest = manager.Info(Id).Manifest;
++                var request = new PluginInfo { Id = Id, Version = manifest.Version, Name = manifest.Name, Runtime = manifest.Runtime };
++                bool Confirm(bool accept)
++                {
++                    var ask = PluginsPage.ConfirmEnableAsync(request, manifest.Permissions.ToList());
++                    Until(() => window.OwnedWindows.Any());
++                    var dialog = Assert.Single(window.OwnedWindows);
++                    var labels = dialog.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
++                    Assert.Contains(Cap, labels);
++                    Assert.Contains(labels, label => label?.Contains("不能读取查询") == true);
++                    Assert.DoesNotContain(PluginPermissions.System, labels);
++                    Assert.DoesNotContain(MarketBrowsePlan.Capability, labels);
++                    if (accept)
++                    {
++                        var button = dialog.GetVisualDescendants().OfType<Button>()
++                            .Single(b => b.IsDefault && Equals(b.Content, I18nCore.Tr("允许并启用")));
++                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++                    }
++                    else dialog.Close();
++                    Until(() => ask.IsCompleted);
++                    return ask.GetAwaiter().GetResult();
++                }
++                Assert.False(Confirm(false));
++                Assert.False(manager.StateStore.Get(Id).Enabled);
++                Assert.Empty(manager.StateStore.Get(Id).GrantedPermissions);
++                Assert.True(Confirm(true));
++                Assert.Equal("running", manager.ApproveAndEnable(Id, manifest.Permissions).Get("state"));
++                Assert.Equal(new[] { Cap }, manager.StateStore.Get(Id).GrantedPermissions);
++                Assert.Equal("tipcl.market.discovery", host.Provider(Cap));
++                Assert.Equal("tipcl.market.browse", host.Provider(MarketBrowsePlan.Capability));
++                Assert.False(HasCard());
++
++                var installed = manager.Info(Id);
++                var info = new PluginInfo
++                {
++                    Id = installed.Id, Version = installed.Manifest.Version, Enabled = installed.Enabled, State = installed.State,
++                    Granted = manager.StateStore.Get(Id).GrantedPermissions.ToList()
++                };
++                var actions = Assert.IsType<WrapPanel>(PluginsPage.ProviderActions(info, host, () => { }));
++                var choose = Assert.Single(actions.Children.OfType<Button>());
++                Assert.Equal("provider." + Cap, AutomationProperties.GetAutomationId(choose));
++                Assert.Contains("扩展市场搜索与详情", AutomationProperties.GetName(choose));
++                choose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++                Assert.Equal(Owner, host.Provider(Cap));
++                Until(HasCard);
++                OpenDetail();
++                Until(() => FindAction("需要的权限").BorderThickness.Bottom > 0);
++                Assert.False(Has("Fixture overview"));
++                FindAction("介绍").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++                Until(() => Has("Fixture overview"));
++                Assert.Contains(Get<TextBlock>(), t => t.Text?.Contains(I18nCore.Tr("未审核")) == true);
++                Assert.DoesNotContain(Get<TextBlock>(), t => t.Text?.Contains("扩展主页") == true);
++                Assert.True(FindAction("安装").IsEnabled);
++                Assert.False(PluginMarket.AllowUnverified());
++
++                manager.SetEnabled(Id, false);
++                Until(() => MarketDiscoveryPlan.Current(host).Kind == "rescue" && !HasCard() && !Has("Fixture overview"));
++                Assert.Contains(Cap, host.Pending);
++                Assert.Equal("Sample Author", query.Text);
++                query.Text = listing;
++                Until(HasCard);
++                OpenDetail();
++                Until(() => FindAction("介绍").BorderThickness.Bottom > 0);
++                Assert.Equal("tipcl.market.browse", host.Provider(MarketBrowsePlan.Capability));
++                host.Select(Cap, null);
++                Assert.Equal(MarketDiscoveryPlan.Publisher.Kind, MarketDiscoveryPlan.Current(host).Kind);
++                Assert.Equal(original, File.ReadAllBytes(index));
++                Assert.Equal(0, requests);
++                Assert.False(manager.Runtime.HostRunning);
++                return Task.CompletedTask;
++            }).GetAwaiter().GetResult();
++        }
++        finally
++        {
++            window.Close();
++            Dlg.Owner = previousOwner;
++            Config.CONFIG.data = prior;
++            I18nCore.CurrentLang = lang;
++            SynchronizationContext.SetSynchronizationContext(priorContext);
++            home.Delete(recursive:true);
++        }
++    });
++}
+diff --git a/tests/TipCL.Tests/App/MarketDiscoveryPolicyTests.cs b/tests/TipCL.Tests/App/MarketDiscoveryPolicyTests.cs
+new file mode 100644
+--- /dev/null
++++ b/tests/TipCL.Tests/App/MarketDiscoveryPolicyTests.cs
+@@ -0,0 +1,110 @@
++using System.Diagnostics;
++using System.Net;
++using System.Net.Http;
++using System.Text.Json;
++using Avalonia;
++using Avalonia.Automation;
++using Avalonia.Controls;
++using Avalonia.Headless;
++using Avalonia.Interactivity;
++using Avalonia.Threading;
++using Avalonia.VisualTree;
++using TipCL.App.Pages.Plugins;
++using TipCL.Core;
++using TipCL.Core.Launcher;
++using TipCL.Core.Plugins;
++using TipCL.Tests.Core;
++using Xunit;
++
++namespace TipCL.Tests.App;
++
++[Collection(GlobalStateCollection.Name)]
++public sealed class MarketDiscoveryPolicyTests
++{
++    [Fact]
++    public void PresentationDeclarationCannotRemoveRequiredDetailSections()
++    {
++        const string alternate = """
++            {"search":"metadata-words","communitySections":["permissions","overview","changes"],
++             "officialSections":["overview","package"]}
++            """;
++        MarketDiscoveryPlan Parse(string json) => ProviderManifest.MarketDiscoveryRules(Assert.IsType<PyDict>(PyJson.Loads(json)), "rules");
++        var plan = Parse(alternate);
++        Assert.True(plan.Matches("Sample author", "Sample", "example.sample", new[] { "Example author" }));
++        Assert.False(plan.Matches("Sample other", "Sample", "example.sample", new[] { "Example author" }));
++        Assert.True(plan.Matches("example.sample", "Sample", "example.sample", Array.Empty<string>()));
++        Assert.Equal(0, plan.SectionOrder(false, MarketDetailSection.Permissions));
++        Assert.Throws<ValueError>(() => Parse(alternate.Replace("\"permissions\"", "\"overview\"")));
++        Assert.Throws<ValueError>(() => Parse(alternate.Replace("\"permissions\",", "")));
++        Assert.Throws<ValueError>(() => Parse(alternate.Replace("\"metadata-words\"", "\"script\"")));
++    }
++
++    [Fact]
++    public void PhysicallyUnavailableDiscoveryPolicyRetainsIdentityAndRequiredDetails() => TestApp.Run(() =>
++    {
++        var prior = SynchronizationContext.Current;
++        SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
++        using var scope = ExtensionPacks.UseForTests();
++        int outbound = 0;
++        using var offline = TestNetworkIsolation.Fake(_ =>
++        {
++            Interlocked.Increment(ref outbound);
++            return new HttpResponseMessage(HttpStatusCode.BadRequest);
++        });
++        var config = Config.CONFIG.data.Copy();
++        var priorLanguage = I18nCore.CurrentLang;
++        I18nCore.CurrentLang = "zh_CN";
++        string path = Path.GetTempFileName();
++        var window = new Window { Width = 1000, Height = 730 };
++        try
++        {
++            var listing = new
++            {
++                id = "example.sample", name = "Sample", author = "Unique Example Author",
++                summary = "Sample brief", description = "Example project details", changelog = "Example logs",
++                version = "1.0.0", runtime = "declarative", permissions = Array.Empty<string>(),
++                download = new { url = "https://example.invalid/sample.zip", sha256 = new string('0',64) }
++            };
++            File.WriteAllText(path, JsonSerializer.Serialize(new { schema=1, plugins=new[]{ listing } }));
++            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
++            Config.CONFIG.Set(PluginMarket.SettingAllowUnverified, false);
++            var page = new PluginsPage();window.Content = page;page.ShowTab("market");window.Show();
++            IEnumerable<T> Controls<T>() where T: Control { window.UpdateLayout(); return page.GetVisualDescendants().OfType<T>(); }
++            bool HasCard() => Controls<Button>().Any(b => b.Tag as string == listing.id);
++            void Until(Func<bool> ready)
++            {
++                var timer = Stopwatch.StartNew();
++                while (!ready() && timer.ElapsedMilliseconds < 5000)
++                {
++                    AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
++                    Dispatcher.UIThread.RunJobs();
++                    Thread.Sleep(10);
++                }
++                Assert.True(ready());
++            }
++            Until(HasCard);
++            var search = Controls<TextBox>().Single();
++            search.Text = listing.author;
++            string mode = Environment.GetEnvironmentVariable("TIPCL_TEST_MARKET_DISCOVERY") ?? "publisher";
++            Assert.Equal(mode, MarketDiscoveryPlan.Publisher.Kind);
++            Until(() => HasCard() == (mode == "publisher"));
++            search.Text = listing.id;Until(HasCard);
++            Controls<Button>().Single(b => b.Tag as string == listing.id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++            Button FindAction(string text) => Controls<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr(text));
++            _ = FindAction("需要的权限"); _ = FindAction("更新日志"); _ = FindAction("返回");
++            FindAction("更新日志").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++            Until(() => Controls<TextBlock>().Any(t => t.Text == listing.changelog));
++            Assert.Contains(Controls<TextBlock>(), t => t.Text == I18nCore.Tr("声明式"));
++            Assert.False(PluginMarket.AllowUnverified());
++            Assert.Equal(0,outbound);
++        }
++        finally
++        {
++            window.Close();
++            File.Delete(path);
++            Config.CONFIG.data = config;
++            I18nCore.CurrentLang = priorLanguage;
++            SynchronizationContext.SetSynchronizationContext(prior);
++        }
++    });
++}
+diff --git a/tests/TipCL.Tests/Core/BundleProfilesTests.cs b/tests/TipCL.Tests/Core/BundleProfilesTests.cs
+--- a/tests/TipCL.Tests/Core/BundleProfilesTests.cs
++++ b/tests/TipCL.Tests/Core/BundleProfilesTests.cs
+@@ -20,12 +20,13 @@
+         Assert.False(BundleProfiles.Migrate(host));
+         var entries = host.Describe().Where(x => x.IsDefault).ToArray();
+         Assert.Equal(10, entries.Count(x => x.Capability.StartsWith("page.")));
+-        Assert.Equal(41, entries.Count(x => x.Capability.StartsWith("service.")));
++        Assert.Equal(42, entries.Count(x => x.Capability.StartsWith("service.")));
+         Assert.Equal(2, entries.Count(x => x.Capability.StartsWith("slot.")));
+         foreach (var preset in BundleProfiles.All)
+         {
+             Assert.Equal(entries.Length, preset.Choices.Count);
+             Assert.Equal("tipcl.market.browse@1.0.0", preset.Choices[MarketBrowsePlan.Capability]);
++            Assert.Equal("tipcl.market.discovery@1.0.0", preset.Choices[MarketDiscoveryPlan.Capability]);
+             BundleProfiles.Apply(host, preset.Id);
+             foreach (var pair in preset.Choices)
+                 Assert.Equal(pair.Value, host.Provider(pair.Key) + "@" + host.Version(pair.Key));
+diff --git a/tools/verify-composition.py b/tools/verify-composition.py
+--- a/tools/verify-composition.py
++++ b/tools/verify-composition.py
+@@ -20,7 +20,7 @@
+           "tasks", "download", "plugins"}
+ SERVICES = {"download.search", "download.versions", "settings.search", "update.notice", "news", "download.transfer", "catalog",
+             "auth.status", "instances", "saves", "playtime", "launch", "ai", "launch.workflow", "catalog.export", "modpack.export",
+-            "market.browse", "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
++            "market.browse", "market.discovery", "catalog.files", "catalog.favorites", "language", "first.run", "install.loader", "install.assets", "saves.backup",
+             "saves.restore", "instances.copy", "instances.repair", "saves.import", "playtime.summary",
+             "launch.account", "java.runtime", "crash.diagnosis", "game.location", "appearance", "saves.copy",
+             "saves.remove", "catalog.manage", "saves.datapack", "mods.global", "saves.export", "saves.backup.remove"}
+@@ -117,7 +117,7 @@
+             check(runtime["versionBrowse"] == "publisher" and
+                   runtime["probeVersions"] == ["variant", "newer", "older"],
+                   "Vanilla browser selected without executing its published ordering")
+-            for policy in ("marketBrowse", "globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
++            for policy in ("marketBrowse", "marketDiscovery", "globalMods", "catalogManagement", "firstRun", "gameLocation", "appearance", "language", "updateNotice", "settingsSearch", "launchDisplay", "launchWorkflow",
+                            "loaderChoice", "assetOrder", "catalogFavorites", "catalogFiles", "catalogExport",
+                            "saveBackup", "saveRestore", "instanceCopy", "instanceRepair", "worldImport", "worldCopy", "worldRemoval", "worldDatapack", "worldExport", "backupRemoval",
+                            "launchAccount", "javaRuntime", "crashDiagnosis", "playtimeFormat", "playtimeSummary"):
+diff --git a/windos/src/TipCL/Resources/locales/en.json b/windos/src/TipCL/Resources/locales/en.json
+--- a/windos/src/TipCL/Resources/locales/en.json
++++ b/windos/src/TipCL/Resources/locales/en.json
+@@ -4289,6 +4289,8 @@
+  "独立数据包": "Isolated data packs",
+  "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "Changes only the display order in the extension marketplace. It cannot read searches, access the network, change sources or install extensions.",
+  "推荐排序": "Recommended order",
++ "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。": "Changes how public extension-listing text matches and how detail tabs are ordered. It cannot read queries, change sources, access the network or install extensions.",
++ "扩展市场搜索与详情": "Extension market search and details",
+  "扩展市场排序": "Extension market ordering",
+  "声明式": "Declarative",
+  "已保留同名备份，请更换导出文件名。": "The existing backup was kept. Choose another export filename.",
+diff --git a/windos/src/TipCL/Resources/locales/zh_CN.json b/windos/src/TipCL/Resources/locales/zh_CN.json
+--- a/windos/src/TipCL/Resources/locales/zh_CN.json
++++ b/windos/src/TipCL/Resources/locales/zh_CN.json
+@@ -4289,6 +4289,8 @@
+  "独立数据包": "独立数据包",
+  "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。": "只调整扩展市场的展示顺序。不读取搜索词、访问网络、更改来源或安装扩展。",
+  "推荐排序": "推荐排序",
++ "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。": "调整如何匹配扩展市场公开文字及详情分区的顺序。不能读取查询、改变市场来源、访问网络或安装扩展。",
++ "扩展市场搜索与详情": "扩展市场搜索与详情",
+  "扩展市场排序": "扩展市场排序",
+  "声明式": "声明式",
+  "已保留同名备份，请更换导出文件名。": "已保留同名备份，请更换导出文件名。",

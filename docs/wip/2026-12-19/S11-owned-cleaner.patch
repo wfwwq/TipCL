@@ -1,0 +1,167 @@
+diff --git a/src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs b/src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs
+--- a/src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs
++++ b/src/TipCL.App/Pages/Settings/SettingsPage.Cards.cs
+@@ -192,20 +192,21 @@
+         _clean.Content = UiClass.Txt(I18nCore.Tr("扫描中..."));
+         var preview = await Api.TryCallAsync<CleanerPreviewStub>("cleaner_preview");
+         _clean.Content = UiClass.Txt(I18nCore.Tr("扫描并清理"));
+-        if (preview == null || preview.Count == 0)
+-        {
+-            // [audit/B] 必然 0 结果时不要把按钮留在可点状态(用户点了只会觉得"没反应"):
+-            // 置灰 + 旁边一行说明;下次扫出东西时会重新启用(见下面).
+-            _clean.IsEnabled = false;
+-            ToolTip.SetTip(_clean, I18nCore.Tr("当前没有可清理的缓存;装过版本、下过东西之后再来"));
+-            _cleanInfo.Text = preview == null
+-                ? I18nCore.Tr("扫描失败:读不到可清理列表")
+-                : I18nCore.Tr("当前没有可清理的缓存");
++        // The button starts a new scan. An empty or failed scan cannot know
++        // whether the next scan would find files.
++        _clean.IsEnabled = true;
++        if (preview == null)
++        {
++            _cleanInfo.Text = I18nCore.Tr("扫描失败:读不到可清理列表");
++            Toast(I18nCore.Tr("清理失败"), _cleanInfo.Text, ToastKind.Warning);
++            return;
++        }
++        if (preview.Count == 0)
++        {
++            _cleanInfo.Text = I18nCore.Tr("当前没有可清理的缓存");
+             Toast(I18nCore.Tr("很干净"), I18nCore.Tr("没有找到可清理的文件"), ToastKind.Success);
+             return;
+         }
+-        _clean.IsEnabled = true;
+-        ToolTip.SetTip(_clean, null);
+         _cleanInfo.Text = $"可清理 {preview.Count} 个文件";
+         if (await Dlg.Confirm(I18nCore.Tr("清理文件"), $"共 {preview.Count} 个文件。删掉的文件下次用到会自动重新下载。", I18nCore.Tr("开始清理"), I18nCore.Tr("取消"), danger: true))
+         {
+diff --git a/src/TipCL.Core/Launcher/Cleaner.cs b/src/TipCL.Core/Launcher/Cleaner.cs
+--- a/src/TipCL.Core/Launcher/Cleaner.cs
++++ b/src/TipCL.Core/Launcher/Cleaner.cs
+@@ -70,6 +70,9 @@
+ 		foreach (object item2 in Instances.ListInstances())
+ 		{
+ 			Instance instance = new Instance(item2);
++			// Linked games belong to their original launcher. Neither preview
++			// nor apply may treat their dependency directories as TipCL cache.
++			if (instance.IsExternal) continue;
+ 			hashSet.UnionWith(_lib_paths(instance));
+ 			string item = new PPath(instance.LibrariesDir()).Resolve().ToString();
+ 			if (!list4.Contains(item))
+diff --git a/tests/TipCL.Tests/App/StorageCleanerTests.cs b/tests/TipCL.Tests/App/StorageCleanerTests.cs
+new file mode 100644
+--- /dev/null
++++ b/tests/TipCL.Tests/App/StorageCleanerTests.cs
+@@ -0,0 +1,113 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Threading.Tasks;
++using Avalonia.Controls;
++using Avalonia.Interactivity;
++using Avalonia.LogicalTree;
++using TipCL.App.Common;
++using TipCL.App.Pages.Settings;
++using TipCL.Core;
++using TipCL.Core.Launcher;
++using Xunit;
++
++namespace TipCL.Tests.App;
++
++[Collection(GlobalStateCollection.Name)]
++public sealed class StorageCleanerTests : IDisposable
++{
++    private readonly string _oldRoot = Utils.ROOT;
++    private readonly string _root = Directory.CreateTempSubdirectory("tipcl-storage-cleaner-").FullName;
++
++    public StorageCleanerTests()
++    {
++        Utils.SetRoot(_root);
++        Config.Reset();
++        Config.CONFIG.Set("instances_dir", Path.Combine(_root, "managed"));
++        Config.CONFIG.Set("shared_libraries", false);
++    }
++
++    public void Dispose()
++    {
++        Utils.SetRoot(_oldRoot);
++        Config.Reset();
++        Directory.Delete(_root, true);
++    }
++
++    private static string Write(string path, string bytes)
++    {
++        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
++        File.WriteAllText(path, bytes);
++        return path;
++    }
++
++    [Fact]
++    public async Task CleanerNeverTreatsLinkedLauncherFilesAsCandidates()
++    {
++        string original = Path.Combine(_root, "other-launcher");
++        Write(Path.Combine(original, "versions", "fixture", "fixture.json"),
++            """{"id":"fixture","type":"release","libraries":[]}""");
++        string outsideLibrary = Write(Path.Combine(original, "libraries", "library.jar"), "original library");
++        string outsidePart = Write(Path.Combine(original, "libraries", "in-progress.part"), "original download");
++        ExternalInstances.Attach(new LauncherCandidate { Root = original, GameDirectory = original, Version = "fixture" });
++        var managed = Instances.CreateUniqueInstance("owned");
++        string owned = Write(Path.Combine(managed.LibrariesDir(), "orphan.jar"), "owned cache");
++
++        var api = InProcessApi.Instance;
++        var preview = (await api.CallAsync<PyDict>("cleaner_preview"))!;
++        var libraries = Assert.IsType<List<object>>(preview.Get("unused_libraries"));
++        Assert.Equal(owned, Py.S(Assert.IsType<PyDict>(Assert.Single(libraries)).Get("path")));
++        Assert.Empty(Assert.IsType<List<object>>(preview.Get("parts")));
++        Assert.Equal("owned cache", File.ReadAllText(owned));
++
++        var result = (await api.CallAsync<PyDict>("cleaner_apply", new { kinds = Py.L("unused_libraries") }))!;
++        Assert.Equal(1L, result.Get("removed"));
++        Assert.False(File.Exists(owned));
++        Assert.Equal("original library", File.ReadAllText(outsideLibrary));
++        Assert.Equal("original download", File.ReadAllText(outsidePart));
++    }
++
++    [Fact]
++    public Task EmptyScanCanBeRetriedAndCancelRemovesNothing() => TestApp.RunAsync(async () =>
++    {
++        var page = new SettingsPage();
++        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
++        var button = (Button)typeof(SettingsPage).GetField("_clean", flags)!.GetValue(page)!;
++        var info = (TextBlock)typeof(SettingsPage).GetField("_cleanInfo", flags)!.GetValue(page)!;
++        // Use the real settings row and modal without starting optional desktop packs.
++        var row = Assert.IsAssignableFrom<Panel>(button.Parent);
++        Assert.IsAssignableFrom<Panel>(row.Parent).Children.Remove(row);
++        var host = new Window { Content = row };
++        var oldOwner = Dlg.Owner;
++        host.Show();
++        Dlg.Owner = host;
++        try
++        {
++            void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
++            async Task Wait(Func<bool> condition)
++            {
++                for (int i = 0; i < 400 && !condition(); i++) await Task.Delay(10);
++                Assert.True(condition());
++            }
++
++            Click(button);
++            await Wait(() => info.Text == I18nCore.Tr("当前没有可清理的缓存"));
++            Assert.True(button.IsEffectivelyEnabled);
++            Assert.Empty(host.OwnedWindows);
++            string cache = Write(Path.Combine(Config.CONFIG.cache_dir, "later.part"), "inert fixture");
++            Click(button);
++            await Wait(() => host.OwnedWindows.Any());
++            var dialog = Assert.Single(host.OwnedWindows);
++            Click(Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), b => b.IsCancel));
++            await Wait(() => !host.OwnedWindows.Any());
++            Assert.Equal("inert fixture", File.ReadAllText(cache));
++        }
++        finally
++        {
++            Dlg.Owner = oldOwner;
++            host.Close();
++        }
++    });
++}

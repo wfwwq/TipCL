@@ -1,0 +1,277 @@
+diff --git a/shared/Extensions/CatalogExport.cs b/shared/Extensions/CatalogExport.cs
+index b50e984a79b257e2ae9001f32c0e1fa5c4b7b091..c09578f04dcb42619f1745c478544abd8ef3e99a 100644
+--- a/shared/Extensions/CatalogExport.cs
++++ b/shared/Extensions/CatalogExport.cs
+@@ -72,12 +72,24 @@ public static partial class ContentExport
+         for (int index = 2; File.Exists(final) || Directory.Exists(final); index++)
+             final = Path.Combine(output, plan.Numbered(result.Name, index));
+ 
+-        string temp = Path.Combine(output, ".tipcl-" + Guid.NewGuid().ToString("N") + (result.Zip ? ".zip" : ".part"));
++        string temp = Path.Combine(output, ".tipcl-" + Guid.NewGuid().ToString("N") + (result.Format == CatalogExportFormat.Copy ? ".part" : ".zip"));
+         try
+         {
+-            if (kind is "world") Saves.ExportSave(instance, name, temp, version);
+-            else if (result.Zip) Archive(temp, source, directory);
+-            else File.Copy(source, temp);
++            switch (result.Format)
++            {
++                case CatalogExportFormat.Copy:
++                    File.Copy(source, temp);
++                    break;
++                case CatalogExportFormat.Zip:
++                case CatalogExportFormat.RootedZip:
++                    Archive(temp, source, directory, result.Format == CatalogExportFormat.RootedZip);
++                    break;
++                case CatalogExportFormat.WorldZip:
++                    Saves.ExportSave(instance, name, temp, version);
++                    break;
++                default:
++                    throw new ExportError(I18nCore.Tr("无效的导出格式。"));
++            }
+             File.Move(temp, final);
+             return PPath.Join(folder, Path.GetFileName(final));
+         }
+@@ -87,11 +99,20 @@ public static partial class ContentExport
+         }
+     }
+ 
+-    private static void Archive(string output, string source, bool directory)
++    private static void Archive(string output, string source, bool directory, bool includeRoot)
+     {
+         using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+         using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+-        Write(source, directory ? "" : Path.GetFileName(source), directory);
++        string entryRoot = directory && !includeRoot ? "" : Path.GetFileName(source);
++        if (includeRoot)
++        {
++            // A provider chooses only whether to preserve the actual source leaf.
++            if (entryRoot.Length == 0 || entryRoot.IndexOf('\\') >= 0)
++                throw new ExportError(I18nCore.Tr("无效的导出目录名称。"));
++            entryRoot += "/";
++            zip.CreateEntry(entryRoot).LastWriteTime = Time(source);
++        }
++        Write(source, entryRoot, directory);
+ 
+         void Write(string path, string entry, bool isDirectory)
+         {
+diff --git a/shared/Extensions/CatalogExportPlan.cs b/shared/Extensions/CatalogExportPlan.cs
+index 6134438503637f965e371545cefa9e2416e3e8cf..93157b4174c18a7c7e396b3944e0496f1c0c5323 100644
+--- a/shared/Extensions/CatalogExportPlan.cs
++++ b/shared/Extensions/CatalogExportPlan.cs
+@@ -7,6 +7,8 @@ using TipCL.Core.Launcher;
+ 
+ namespace TipCL.Core.Plugins;
+ 
++internal enum CatalogExportFormat { Copy, Zip, RootedZip, WorldZip }
++
+ /// <summary>Only the output shape is replaceable. No file, path, destination or write authority goes to a provider.</summary>
+ public sealed class CatalogExportPlan
+ {
+@@ -16,10 +18,10 @@ public sealed class CatalogExportPlan
+     internal bool Remember { get; }
+     private readonly bool _once;
+     private readonly string _collision;
+-    private readonly Dictionary<string, (bool Zip, string Prefix)> _files;
++    private readonly Dictionary<string, (CatalogExportFormat Format, string Prefix)> _files;
+ 
+     internal CatalogExportPlan(string kind, bool remember, bool once, string collision,
+-        Dictionary<string, (bool, string)> files)
++        Dictionary<string, (CatalogExportFormat, string)> files)
+     {
+         Kind = kind;
+         Remember = remember;
+@@ -46,11 +48,16 @@ public sealed class CatalogExportPlan
+ 
+     internal IEnumerable<object> Batch(IEnumerable<object> names) => _once ? names.Distinct() : names;
+ 
+-    internal (bool Zip, string Name) Choose(string kind, string name, bool directory)
++    internal (CatalogExportFormat Format, string Name) Choose(string kind, string name, bool directory)
+     {
+         var rule = _files[kind];
+-        bool zip = directory || rule.Zip;
+-        return (zip, rule.Prefix + name + (zip ? ".zip" : ""));
++        var format = rule.Format switch
++        {
++            CatalogExportFormat.Copy when directory => CatalogExportFormat.Zip,
++            CatalogExportFormat.RootedZip when !directory => CatalogExportFormat.Zip,
++            _ => rule.Format,
++        };
++        return (format, rule.Prefix + name + (format == CatalogExportFormat.Copy ? "" : ".zip"));
+     }
+ 
+     internal string Numbered(string name, int index)
+@@ -71,18 +78,24 @@ public static partial class ProviderManifest
+             throw Error("invalid export options");
+ 
+         var files = Object(spec.Get("files"));
+-        var rules = new Dictionary<string, (bool, string)>(StringComparer.Ordinal);
++        var rules = new Dictionary<string, (CatalogExportFormat, string)>(StringComparer.Ordinal);
+         string[] kinds = { "mod", "datapack", "resourcepack", "shader", "world" };
+         Fields(files, kinds);
+         foreach (string kind in kinds)
+         {
+             var row = Object(files.Get(kind));
+             Fields(row, "as", "prefix");
+-            if (row.Get("as") is not ("zip" or "copy") || kind == "world" && row.Get("as") is not "zip")
+-                throw Error("invalid export format");
++            var format = row.Get("as") switch
++            {
++                "zip" when kind == "world" => CatalogExportFormat.WorldZip,
++                "zip" => CatalogExportFormat.Zip,
++                "copy" when kind != "world" => CatalogExportFormat.Copy,
++                "zip-root" when kind != "world" => CatalogExportFormat.RootedZip,
++                _ => throw Error("invalid export format"),
++            };
+             string prefix = row.ContainsKey("prefix") ? Text(row.Get("prefix"), 24) : "";
+             if (!Regex.IsMatch(prefix, @"\A[A-Za-z0-9_-]*\z")) throw Error("invalid export prefix");
+-            rules.Add(kind, (row.Get("as") is "zip", prefix));
++            rules.Add(kind, (format, prefix));
+         }
+         return new CatalogExportPlan(source, remember, spec.Get("duplicates") is "once", collision, rules);
+     }
+diff --git a/src/TipCL.Core/Resources/plugin-host/tipcl-plugin.d.ts b/src/TipCL.Core/Resources/plugin-host/tipcl-plugin.d.ts
+index 22899074e70fd2e08cefc346d061faa42e38919a..f50fff42446992ff83ebd10dfe38a3ce66b64b72 100644
+--- a/src/TipCL.Core/Resources/plugin-host/tipcl-plugin.d.ts
++++ b/src/TipCL.Core/Resources/plugin-host/tipcl-plugin.d.ts
+@@ -485,7 +485,8 @@ export interface CatalogExportProvider {
+   duplicates: 'once' | 'keep';
+   /** One {n} placeholder and only space, hyphen, underscore or parenthesis delimiters. */
+   collision: string;
+-  files: Record<'mod' | 'shader' | 'resourcepack' | 'datapack', { as: 'copy' | 'zip'; prefix?: string }>
++  /** zip-root preserves the existing top-level folder when the selected item is a directory. */
++  files: Record<'mod' | 'shader' | 'resourcepack' | 'datapack', { as: 'copy' | 'zip' | 'zip-root'; prefix?: string }>
+     & { world: { as: 'zip'; prefix?: string } };
+ }
+ export interface DeclarativeManifest {
+diff --git a/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs b/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
+index b3cd6863b3258706f616924841368f266631a854..298d2a21e607f010edf7421ae81ac0fe8bff8f80 100644
+--- a/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
++++ b/tests/TipCL.Tests/Core/CatalogExportPlanTests.cs
+@@ -110,6 +110,66 @@ public sealed class CatalogExportPlanTests : IDisposable
+         });
+     }
+ 
++    [Fact]
++    public async Task ApprovedProviderMayPreserveTheTopLevelFolderOfDirectoryExports()
++    {
++        const string rooted = "rooted-parcel";
++        var inst = new Instance(Instances.RootName());
++        string pack = Path.Combine(inst.path, "versions", "V", "resourcepacks", "Named-Pack");
++        Directory.CreateDirectory(pack);
++        File.WriteAllText(Path.Combine(pack, "pack.mcmeta"), "test metadata");
++        Directory.CreateDirectory(Path.Combine(pack, "assets"));
++        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(pack)!, "Empty-Pack"));
++        File.WriteAllText(Path.Combine(Path.GetDirectoryName(pack)!, "One.zip"), "test file");
++
++        var manifest = Assert.IsType<PyDict>(PyJson.Loads(File.ReadAllText(ReviewedPlan.Sample(Id))));
++        manifest["id"] = rooted;
++        var contributes = Assert.IsType<PyDict>(manifest.Get("contributes"));
++        var rule = Assert.IsType<PyDict>(Assert.Single(Py.ListOr(contributes.Get("providers"))));
++        var files = Assert.IsType<PyDict>(rule.Get("files"));
++        var resources = Assert.IsType<PyDict>(files.Get("resourcepack"));
++        resources["as"] = "zip-root";
++        var world = Assert.IsType<PyDict>(files.Get("world"));
++        world["as"] = "zip-root";
++        Assert.Throws<ValueError>(() => PluginManifest.Parse(PyJson.Dumps(manifest)));
++        world["as"] = "zip";
++
++        var host = new CompositionHost(Profile);
++        await ReviewedPlan.WithManager(host, _home, async manager =>
++        {
++            string stock = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
++            Assert.Equal("Named-Pack.zip", Path.GetFileName(stock));
++            CheckZip(stock, "pack.mcmeta", "test metadata");
++
++            ReviewedPlan.Install(manager, host, rooted, Cap, ReviewedPlan.Package(_home, rooted, PyJson.Dumps(manifest)));
++            string single = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
++            Assert.Equal("Pack-Named-Pack.zip", Path.GetFileName(single));
++            CheckZip(single, "Named-Pack/pack.mcmeta", "test metadata");
++            using (var archive = ZipFile.OpenRead(single))
++            {
++                Assert.Null(archive.GetEntry("pack.mcmeta"));
++                Assert.NotNull(archive.GetEntry("Named-Pack/assets/"));
++            }
++
++            var batch = await Call<PyDict>("export_contents",
++                Request(new List<object> { "Named-Pack", "Empty-Pack", "One.zip" }, true, "resourcepack"));
++            Assert.Empty(Py.ListOr(batch.Get("failed")));
++            Assert.Equal(3, Py.ListOr(batch.Get("exported")).Count);
++            CheckZip(Path.Combine(Output, "Pack-Named-Pack-2.zip"), "Named-Pack/pack.mcmeta", "test metadata");
++            CheckZip(Path.Combine(Output, "Pack-One.zip.zip"), "One.zip", "test file");
++            using (var archive = ZipFile.OpenRead(Path.Combine(Output, "Pack-Empty-Pack.zip")))
++                Assert.Equal("Empty-Pack/", Assert.Single(archive.Entries).FullName);
++
++            string savedWorld = await Call<string>("export_content", Request("Home", kind: "world"));
++            CheckZip(savedWorld, "Home/level.dat", "world");
++            host.Select(Cap, null);
++            string restored = await Call<string>("export_content", Request("Named-Pack", kind: "resourcepack"));
++            CheckZip(restored, "pack.mcmeta", "test metadata");
++            CheckZip(stock, "pack.mcmeta", "test metadata");
++            Assert.Equal("test metadata", File.ReadAllText(Path.Combine(pack, "pack.mcmeta")));
++        });
++    }
++
+     [Theory]
+     [InlineData("valid")]
+     [InlineData("payload")]
+diff --git a/tests/TipCL.Tests/Core/ScopeCatalogExportAcceptanceTests.cs b/tests/TipCL.Tests/Core/ScopeCatalogExportAcceptanceTests.cs
+index c7221c51484c32cbd987a6624f392799e06e5eee..4c391287b7e40186c3677883a9f09083197442e7 100644
+--- a/tests/TipCL.Tests/Core/ScopeCatalogExportAcceptanceTests.cs
++++ b/tests/TipCL.Tests/Core/ScopeCatalogExportAcceptanceTests.cs
+@@ -29,11 +29,11 @@ public sealed class ScopeCatalogExportAcceptanceTests : IDisposable
+ 
+     private static CatalogExportPlan Rules()
+     {
+-        var files = new Dictionary<string, (bool Zip, string Prefix)>(StringComparer.Ordinal)
++        var files = new Dictionary<string, (CatalogExportFormat Format, string Prefix)>(StringComparer.Ordinal)
+         {
+-            ["mod"] = (true, "Mod-"), ["datapack"] = (true, "Data-"),
+-            ["resourcepack"] = (true, "Res-"), ["shader"] = (true, "Shader-"),
+-            ["world"] = (true, "World-")
++            ["mod"] = (CatalogExportFormat.Zip, "Mod-"), ["datapack"] = (CatalogExportFormat.Zip, "Data-"),
++            ["resourcepack"] = (CatalogExportFormat.Zip, "Res-"), ["shader"] = (CatalogExportFormat.Zip, "Shader-"),
++            ["world"] = (CatalogExportFormat.WorldZip, "World-")
+         };
+         return new CatalogExportPlan("rules", remember: false, once: true, " ({n})", files);
+     }
+@@ -45,7 +45,7 @@ public sealed class ScopeCatalogExportAcceptanceTests : IDisposable
+         using var scope = CompositionHost.UseForTests(host);
+         using var bundle = new DefaultServiceBundle(host);
+         Assert.Equal(Stock, host.Provider(Cap));
+-        Assert.Equal((false, "a.jar"), CatalogExportPlan.Current(host).Choose("mod", "a.jar", false));
++        Assert.Equal((CatalogExportFormat.Copy, "a.jar"), CatalogExportPlan.Current(host).Choose("mod", "a.jar", false));
+         Assert.Equal(2, CatalogExportPlan.Current(host).Batch(new object[] { "a.jar", "a.jar" }).Count());
+         Assert.True(CatalogExportPlan.Current(host).Remember);
+ 
+@@ -53,14 +53,14 @@ public sealed class ScopeCatalogExportAcceptanceTests : IDisposable
+         host.Select(Cap, Provider);
+         Assert.Equal(Provider, host.Provider(Cap));
+         var plan = CatalogExportPlan.Current(host);
+-        Assert.Equal((true, "Mod-a.jar.zip"), plan.Choose("mod", "a.jar", false));
+-        Assert.Equal((true, "World-Home.zip"), plan.Choose("world", "Home", true));
++        Assert.Equal((CatalogExportFormat.Zip, "Mod-a.jar.zip"), plan.Choose("mod", "a.jar", false));
++        Assert.Equal((CatalogExportFormat.WorldZip, "World-Home.zip"), plan.Choose("world", "Home", true));
+         Assert.Single(plan.Batch(new object[] { "a.jar", "a.jar" }));
+         Assert.False(plan.Remember);
+ 
+         host.Select(Cap, null);
+         Assert.Equal(Stock, host.Provider(Cap));
+-        Assert.Equal((false, "a.jar"), CatalogExportPlan.Current(host).Choose("mod", "a.jar", false));
++        Assert.Equal((CatalogExportFormat.Copy, "a.jar"), CatalogExportPlan.Current(host).Choose("mod", "a.jar", false));
+     }
+ 
+     [Fact]
+diff --git a/windos/src/TipCL/Resources/plugin-host/tipcl-plugin.d.ts b/windos/src/TipCL/Resources/plugin-host/tipcl-plugin.d.ts
+index a36df62c0086146b0da4c0eafb340c1a501ff797..6518fa6d2af9c827eca8c5bac5d1b10b9dc4f580 100644
+--- a/windos/src/TipCL/Resources/plugin-host/tipcl-plugin.d.ts
++++ b/windos/src/TipCL/Resources/plugin-host/tipcl-plugin.d.ts
+@@ -455,7 +455,8 @@ export interface CatalogExportProvider {
+   duplicates: 'once' | 'keep';
+   /** One {n} placeholder and only space, hyphen, underscore or parenthesis delimiters. */
+   collision: string;
+-  files: Record<'mod' | 'shader' | 'resourcepack' | 'datapack', { as: 'copy' | 'zip'; prefix?: string }>
++  /** zip-root preserves the existing top-level folder when the selected item is a directory. */
++  files: Record<'mod' | 'shader' | 'resourcepack' | 'datapack', { as: 'copy' | 'zip' | 'zip-root'; prefix?: string }>
+     & { world: { as: 'zip'; prefix?: string } };
+ }
+ export interface DeclarativeManifest {
