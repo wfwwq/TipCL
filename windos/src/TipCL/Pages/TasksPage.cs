@@ -48,6 +48,9 @@ public sealed class TasksPage : PageBase
 
 	private static readonly TimeSpan LogInterval = TimeSpan.FromMilliseconds(100.0);
 
+	private bool _watchingTasks;
+	private int _mountGeneration;
+
 	public override string Title => I18n.L("下载任务");
 
 	public TasksPage()
@@ -67,21 +70,44 @@ public sealed class TasksPage : PageBase
 			new BlockSpec { Id = "list", Title = I18n.L("任务列表"), Content = _list }
 		}).Root;
 		EnableDrop(() => FileDrop.DropContext.None);
-		TaskStore.Added += delegate
+		// The shell may warm this cached page before it is in the visual tree.
+		Loaded += OnTaskPageLoaded;
+		Unloaded += OnTaskPageUnloaded;
+	}
+
+	private void OnTaskPageLoaded(object sender, RoutedEventArgs e)
+	{
+		if (_watchingTasks) return;
+		_watchingTasks = true;
+		TaskStore.Added += OnTaskAdded;
+		TaskStore.Updated += OnTaskUpdated;
+		TaskStore.Cleared += OnTasksCleared;
+		Rebuild();
+	}
+
+	private void OnTaskPageUnloaded(object sender, RoutedEventArgs e)
+	{
+		if (!_watchingTasks) return;
+		_watchingTasks = false;
+		++_mountGeneration;
+		TaskStore.Added -= OnTaskAdded;
+		TaskStore.Updated -= OnTaskUpdated;
+		TaskStore.Cleared -= OnTasksCleared;
+	}
+
+	private void OnTaskAdded(TaskRow _) => PostTaskUpdate(Rebuild);
+
+	private void OnTaskUpdated(TaskRow row) => PostTaskUpdate(() => Sync(row));
+
+	private void OnTasksCleared() => PostTaskUpdate(Rebuild);
+
+	private void PostTaskUpdate(Action update)
+	{
+		int generation = _mountGeneration;
+		base.Dispatcher.BeginInvoke((Action)(() =>
 		{
-			base.Dispatcher.BeginInvoke(new Action(Rebuild));
-		};
-		TaskStore.Updated += delegate(TaskRow r)
-		{
-			base.Dispatcher.BeginInvoke((Action)delegate
-			{
-				Sync(r);
-			});
-		};
-		TaskStore.Cleared += delegate
-		{
-			base.Dispatcher.BeginInvoke(new Action(Rebuild));
-		};
+			if (_watchingTasks && generation == _mountGeneration) update();
+		}));
 	}
 
 	protected override Task LoadAsync()
