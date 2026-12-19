@@ -44,6 +44,8 @@ public sealed class SettingsSearchIngressTests
         var host = new CompositionHost(profile);
         using var scope = CompositionHost.UseForTests(host);
         MainWindow? window = null;
+        var otherWindow = new Window();
+        Dlg.PanelHandle? otherPanel = null;
         try
         {
             SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
@@ -55,6 +57,9 @@ public sealed class SettingsSearchIngressTests
             Config.CONFIG.Save();
             byte[] before = File.ReadAllBytes(Config.CONFIG_FILE);
             Motion.Enabled = false;
+            // Another window's open panel must not suppress search in this one.
+            otherWindow.Show();
+            otherPanel = Dlg.OpenPanel("Unrelated fixture", new Border(), owner: otherWindow);
             window = new MainWindow { Width = compact ? 720 : 1080, Height = compact ? 480 : 670 };
             window.Show();
             Tick();
@@ -75,6 +80,8 @@ public sealed class SettingsSearchIngressTests
             var search = Assert.Single(settings.GetVisualDescendants().OfType<TextBox>(), b => b.Name == "SettingsSearch");
             Assert.Equal(!unavailable, search.IsEffectivelyVisible);
             Assert.False(settings.IsKeyboardFocusWithin);
+            Assert.True(Dlg.AnyOpen);
+            Assert.Empty(window.OwnedWindows);
             Press(PhysicalKey.F, RawInputModifiers.Control);
             Assert.Equal(!unavailable, search.IsKeyboardFocusWithin);
             if (!unavailable)
@@ -103,6 +110,8 @@ public sealed class SettingsSearchIngressTests
         finally
         {
             window?.Close();
+            otherPanel?.Close();
+            otherWindow.Close();
             Tick();
             DesktopPages.Shutdown();
             Motion.Enabled = motion;
