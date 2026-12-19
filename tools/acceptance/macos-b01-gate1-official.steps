@@ -1,1 +1,1 @@
-displaymax sleep 3000 sleep 2000 click 703 213 sleep 3000 click 1035 303 sleep 4500 shot /tmp/b01-g1-official.png
+displaymax sleep 3000 sleep 2000 click 703 213 sleep 3000 click 1035 303 sleep 4500 shot /tmp/b01-g1-official.png sleep 2500

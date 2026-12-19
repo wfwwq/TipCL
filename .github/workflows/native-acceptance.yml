@@ -261,6 +261,12 @@ jobs:
             if [ -e "$TIPCL_HOME/plugins.json.tmp" ]; then echo "TMP_PRESENT"; else echo "NO_TMP"; fi;
             grep -o '"enabled": [a-z]*' "$TIPCL_HOME/plugins.json" | head -1; } >> "$RUNNER_TEMP/gate4c-fs-check.txt"
           cat "$RUNNER_TEMP/gate4c-fs-check.txt"
+      - name: Settle screenshots
+        if: always()
+        run: |
+          sleep 3
+          ls -la /tmp/b01-g*.png || true
+          file /tmp/b01-g*.png || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

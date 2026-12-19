@@ -195,6 +195,9 @@ while index < args.count {
             if written { break }
             print("SHOT_RETRY \(path) attempt \(attempt + 1) status \(task.terminationStatus)")
         }
+        // screencapture can hand the PNG off to a helper; keep this process (and
+        // the window session) alive briefly so the file is complete on disk.
+        if written { usleep(800000) }
         print(written ? "SHOT \(path)" : "SHOT_FAILED \(path)")
         index += 2
     } else if cmd == "dump", index + 1 < args.count, let pid = pid_t(args[index + 1]) {
