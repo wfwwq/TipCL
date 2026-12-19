@@ -1,10 +1,9 @@
 using System;
 using System.IO;
-using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using TipCL.Core;
 using TipCL.Core.Plugins;
-using TipCL.ExtensionUi;
 using TipCL.Tests.Core;
 using Xunit;
 
@@ -47,18 +46,35 @@ public sealed class WpfCatalogCompositionTests
         {
             var host = new CompositionHost(profile, state == "safe");
             using var scope = ReviewedPlan.Scope(host);
-            string[] command = [BundleCommand.Flag, .. args];
-            if (OperatingSystem.IsWindows()) return BundleCommand.Run(command, output, TextWriter.Null);
-            // The same net48 backend runs under Linux; PresentationFramework does not.
+            string[] command = ["--composition", .. args];
+            const BindingFlags staticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
+            var cli = typeof(PluginManager).Assembly.GetType("TipCL.ExtensionUi.BundleCommand", throwOnError: true)!;
+            if (OperatingSystem.IsWindows())
+            {
+                var run = cli.GetMethod("Run", staticPrivate)!.CreateDelegate<Func<string[], TextWriter, TextWriter, int>>();
+                return run(command, output, TextWriter.Null);
+            }
+
+            // Linux can run the net48 command backend, but not the PresentationFramework page bundle.
             using var defaults = new DefaultServiceBundle(host);
-            var bindings = new PluginProviderBindings();
+            var execute = cli.GetMethod("Execute", staticPrivate)!
+                .CreateDelegate<Func<CompositionHost, string[], TextWriter, TextWriter, int>>();
+            var restore = typeof(PluginManager).GetMethod("RestoreCatalogChoices", staticPrivate)!;
+            var bindingsType = restore.GetParameters()[0].ParameterType;
+            // Do not construct bindings in safe mode; they read CompositionHost.Current.
+            var bindings = host.SafeMode ? null : Activator.CreateInstance(bindingsType, nonPublic: true);
             try
             {
-                if (!host.SafeMode) PluginManager.RestoreCatalogChoices(bindings, command);
-                return BundleCommand.Execute(host, command, output, TextWriter.Null);
+                if (bindings != null) restore.Invoke(null, new object[] { bindings, command });
+                return execute(host, command, output, TextWriter.Null);
             }
             catch (InvalidOperationException) { return 1; }
-            finally { bindings.Clear(); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { return 1; }
+            finally
+            {
+                if (bindings != null)
+                    bindingsType.GetMethod("Clear", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(bindings, null);
+            }
         }
 
         var output = new StringWriter();

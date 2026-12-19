@@ -1,4 +1,13 @@
 {
+ "共享缓存中已有不同内容；未覆盖，请先检查。": "The shared cache already contains different content. Nothing was overwritten. Check the cache before continuing.",
+ "共享设置已变化，请重新确认。": "Sharing settings changed. Confirm again.",
+ "新实例已保留完整的本地副本，共享缓存未完成；默认实例未更改。": "The new instance kept a complete local copy. Updating the shared cache did not finish. The default instance was not changed.",
+ "无效的游戏文件路径。": "Invalid game file path.",
+ "版本定义或父版本无效。": "The version definition or its parent version is invalid.",
+ "目标实例已变更，请重新确认。": "The destination instance changed. Please confirm again.",
+ "来源与目标目录相同或互相包含，无需重复导入": "Source and destination overlap. No import needed.",
+ "实例发布已开始，无法取消。": "The imported instance is being finalized and can no longer be canceled.",
+ "正在发布实例": "Finalizing the imported instance",
  "无法离线修复游戏资源：本地资源索引或资源文件缺失、损坏，且没有下载地址。": "Can't repair game assets offline: the local asset index or files are missing or damaged, and no download URL is available.",
  "导出 Modrinth 整合包": "Export Modrinth modpack",
  "整合包文件后缀与所选格式不一致。": "The file extension doesn't match the chosen modpack format.",

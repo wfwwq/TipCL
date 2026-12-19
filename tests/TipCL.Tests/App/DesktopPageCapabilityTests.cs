@@ -1,6 +1,4 @@
-using Avalonia;
 using Avalonia.Automation;
-using Avalonia.Input;
 using TipCL.App.Pages.Launch;
 using TipCL.Tests.Core;
 using System.Net;
@@ -210,6 +208,7 @@ public sealed class DesktopPageCapabilityTests
 
         var home = Utils.ROOT;
         Config.CONFIG.Set("instances_dir", Path.Combine(home, "game"));
+        Config.CONFIG.Set("default_instance", target);
         foreach (var (name, versions) in new[] { (older, new[] { oldVersion }), (target, new[] { targetVersion, "1.21.1" }) })
         {
             var instance = new Instance(name);
@@ -248,14 +247,7 @@ public sealed class DesktopPageCapabilityTests
 
         window.Navigate("library");
         var library = Assert.IsType<LibraryPage>(window.CurrentPage);
-        TextBlock? row = null;
-        Wait(() => (row = library.GetVisualDescendants().OfType<TextBlock>()
-            .FirstOrDefault(x => x.Text == target && x.Bounds.Width > 0)) != null, "rendered fixture folder");
-        var item = Assert.IsType<TextBlock>(row);
-        var point = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Tick();
+        Wait(() => Field<string>(library, "_folder") == target, "library selects its configured default");
 
         void Press(Control root, string label)
         {
