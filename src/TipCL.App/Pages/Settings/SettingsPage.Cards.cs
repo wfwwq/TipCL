@@ -192,20 +192,21 @@ public sealed partial class SettingsPage
         _clean.Content = UiClass.Txt(I18nCore.Tr("扫描中..."));
         var preview = await Api.TryCallAsync<CleanerPreviewStub>("cleaner_preview");
         _clean.Content = UiClass.Txt(I18nCore.Tr("扫描并清理"));
-        if (preview == null || preview.Count == 0)
+        // The button starts a new scan. An empty or failed scan cannot know
+        // whether the next scan would find files.
+        _clean.IsEnabled = true;
+        if (preview == null)
         {
-            // [audit/B] 必然 0 结果时不要把按钮留在可点状态(用户点了只会觉得"没反应"):
-            // 置灰 + 旁边一行说明;下次扫出东西时会重新启用(见下面).
-            _clean.IsEnabled = false;
-            ToolTip.SetTip(_clean, I18nCore.Tr("当前没有可清理的缓存;装过版本、下过东西之后再来"));
-            _cleanInfo.Text = preview == null
-                ? I18nCore.Tr("扫描失败:读不到可清理列表")
-                : I18nCore.Tr("当前没有可清理的缓存");
+            _cleanInfo.Text = I18nCore.Tr("扫描失败:读不到可清理列表");
+            Toast(I18nCore.Tr("清理失败"), _cleanInfo.Text, ToastKind.Warning);
+            return;
+        }
+        if (preview.Count == 0)
+        {
+            _cleanInfo.Text = I18nCore.Tr("当前没有可清理的缓存");
             Toast(I18nCore.Tr("很干净"), I18nCore.Tr("没有找到可清理的文件"), ToastKind.Success);
             return;
         }
-        _clean.IsEnabled = true;
-        ToolTip.SetTip(_clean, null);
         _cleanInfo.Text = $"可清理 {preview.Count} 个文件";
         if (await Dlg.Confirm(I18nCore.Tr("清理文件"), $"共 {preview.Count} 个文件。删掉的文件下次用到会自动重新下载。", I18nCore.Tr("开始清理"), I18nCore.Tr("取消"), danger: true))
         {
