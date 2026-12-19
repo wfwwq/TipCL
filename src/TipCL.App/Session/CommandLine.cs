@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using TipCL.App.Common;
@@ -250,18 +251,42 @@ internal static class CommandLine
         }
     }
 
+    // Composition diagnostics need only a previously selected catalog rule, or the one
+    // package explicitly named by select. Never enumerate the plugin directory or start a runtime.
+    internal static void RestoreCatalogChoices(PluginProviderBindings providers, string[] args)
+    {
+        bool select = args is [_, "select", _, _];
+        if (!select && args is not [_, "list" or "doctor" or "inventory"] and not [_, "revoke", _]) return;
+        foreach (string capability in new[] { BusinessServices.Catalog, VersionBrowsePlan.Capability, LoaderChoicePlan.Capability })
+        {
+            string? id = providers.Host.PendingPackage(capability);
+            if (select && args[2] == capability)
+            {
+                string owner = CompositionProfile.Reference(args[3], out _);
+                const string prefix = "community.";
+                if (owner.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    if (providers.Host.Describe().Any(e => e.IsAdapter && e.Capability == capability && e.Provider == owner)) continue;
+                    id = owner.Substring(prefix.Length);
+                }
+            }
+            if (id != null) RestoreSelected(providers, capability, id, dedicated: true);
+        }
+    }
+
     // Headless launches must never call LoadEnabled/Start: those can execute Node,
     // provision runtimes or change the enabled state. Reuse the installer's receipt check.
-    private static void RestoreSelected(PluginProviderBindings providers, string capability)
+    private static void RestoreSelected(PluginProviderBindings providers, string capability, string? id = null, bool dedicated = false)
     {
-        string? id = providers.Host.PendingPackage(capability);
+        id ??= providers.Host.PendingPackage(capability);
         if (id == null || !PluginManifest.IsValidId(id)) return;
         try
         {
             var dirs = new PluginDirs();
-            var record = new PluginStateStore(dirs.StateFile).Get(id);
+            var record = dedicated ? PluginStateStore.Inspect(dirs.StateFile, id) : new PluginStateStore(dirs.StateFile).Get(id);
             if (record?.Enabled != true || !record.Managed || record.RequiresConsent ||
-                record.Source is "dev" or "wpf-view" || !record.GrantedPermissions.Contains(capability)) return;
+                record.Source is "dev" or "wpf-view" || !record.GrantedPermissions.Contains(capability) ||
+                (dedicated && record.GrantedPermissions.Count != 1)) return;
             string folder = dirs.PluginDir(id);
             ProviderManifest.CheckPackage(folder);
             var manifest = PluginManifest.LoadDir(folder);

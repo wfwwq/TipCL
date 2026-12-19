@@ -135,13 +135,21 @@ public sealed class PluginStateStore
 
 	private readonly List<ProviderRecord> _providers = new List<ProviderRecord>();
 
-	public PluginStateStore(string path)
+	public PluginStateStore(string path) : this(path, backupCorrupt: true) { }
+
+	private PluginStateStore(string path, bool backupCorrupt)
 	{
 		_path = path;
-		Load();
+		Load(backupCorrupt);
 	}
 
-	public void Load()
+	// CLI inspection must never create or replace the desktop recovery copy.
+	internal static PluginRecord Inspect(string path, string id) =>
+		new PluginStateStore(path, backupCorrupt: false).Get(id);
+
+	public void Load() => Load(backupCorrupt: true);
+
+	private void Load(bool backupCorrupt)
 	{
 		lock (_lock)
 		{
@@ -158,6 +166,7 @@ public sealed class PluginStateStore
 			}
 			catch (Exception)
 			{
+				if (!backupCorrupt) return;
 				// 坏文件：备份一下再当空的
 				try
 				{
