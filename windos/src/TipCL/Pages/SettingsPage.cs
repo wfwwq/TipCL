@@ -1817,10 +1817,8 @@ public sealed partial class SettingsPage : PageBase
 		{
 			dictionary2["ai_api_key_clear"] = true;
 		}
-		await PageBase.Api.CallAsync<object>("save_settings", new
-		{
-			data = dictionary2
-		});
+		if (!await PageBase.Api.CallAsync<bool>("save_settings", new { data = dictionary2, report_persistence = true }))
+			throw new IOException(I18n.L("保存失败"));
 		Dictionary<string, JsonElement> dictionary3 = await PageBase.Api.TryCallAsync<Dictionary<string, JsonElement>>("get_settings");
 		if (dictionary3 != null)
 		{

@@ -2460,9 +2460,9 @@ public partial class BackendApi
 		return VersionOps.OpenFolder(_instance(instance), version, which);
 	}
 
-	public object get_version_settings(object instance, object version)
+	public object get_version_settings(object instance, object version, object for_edit = null)
 	{
-		return VersionSettings.Load(_instance_ro(instance), version);
+		return VersionSettings.Load(_instance_ro(instance), version, forEdit: for_edit is true);
 	}
 
 	public object save_version_settings(object instance, object version, object data)
@@ -3146,9 +3146,7 @@ public partial class BackendApi
 				Instance instance = _instance(obj);
 				if (Py.Truthy(obj2))
 				{
-					PyDict pyDict3 = VersionSettings.Load(instance, obj2);
-					pyDict3["jvm_args"] = "";
-					VersionSettings.Save(instance, obj2, pyDict3);
+					VersionSettings.Save(instance, obj2, PyDict.Of("jvm_args", ""));
 				}
 			}
 			catch (Exception)
@@ -4136,10 +4134,12 @@ public partial class BackendApi
 			d.Update(other);
 		}
 		bool firstRunCommit = extra?.Get(FirstRunSettings.CommitArgument) is true;
+		bool reportPersistence = extra?.Get("report_persistence") is true;
 		if (extra != null)
 		{
 			foreach (var entry in extra)
-				if (entry.Key != FirstRunSettings.CommitArgument) d[entry.Key] = entry.Value;
+				if (entry.Key != FirstRunSettings.CommitArgument && entry.Key != "report_persistence")
+					d[entry.Key] = entry.Value;
 		}
 		if (firstRunCommit) FirstRunSettings.Validate(d);
 		if (d.TryGetValue("instances_dir", out var directory) && Equals(directory, CONFIG.Get("instances_dir")))
@@ -4483,11 +4483,12 @@ public partial class BackendApi
 			pyDict["plugin_mirrors"] = mirrors;
 		}
 		var config = CONFIG;
+		bool persisted = true;
 		if (firstRunCommit) FirstRunSettings.Commit(config, pyDict);
 		else
 		{
 			config.Update(pyDict);
-			config.Save();
+			persisted = config.SaveAndReport();
 		}
 		if (pyDict.ContainsKey("ui_dark") || pyDict.ContainsKey("theme_color"))
 		{
@@ -4498,7 +4499,7 @@ public partial class BackendApi
 		{
 			_inst_cache = null;
 		}
-		return null;
+		return reportPersistence ? (object)persisted : null;
 		object G(string k)
 		{
 			return d[k];

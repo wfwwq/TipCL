@@ -174,13 +174,17 @@ public sealed class LauncherConfig
 		return true;
 	}
 
-	public void Save()
+	public void Save() => SaveAndReport();
+
+	// Report this attempt only; the existing runtime update and delayed retry still apply.
+	internal bool SaveAndReport()
 	{
 		lock (_lock)
 		{
 			try
 			{
 				Utils.WriteJson(Config.CONFIG_FILE, data);
+				return true;
 			}
 			catch (Exception ex)
 			{
@@ -199,6 +203,7 @@ public sealed class LauncherConfig
 						Utils.log.Warning("配置重试写入仍失败 %s: %s", Config.CONFIG_FILE, Py.ExcStr(ex2));
 					}
 				});
+				return false;
 			}
 		}
 	}

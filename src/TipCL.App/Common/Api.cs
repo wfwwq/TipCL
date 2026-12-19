@@ -496,9 +496,11 @@ public sealed class InProcessApi : IApi
                 // 照 Windows save_settings:`data` 字典(或散开的 kwargs)合并进配置后**必须落盘**,
                 // 否则设置只在内存里生效,重启即丢。
                 bool firstRunCommit = args.Get(FirstRunSettings.CommitArgument) is true;
+                bool reportPersistence = args.Get("report_persistence") is true;
                 var changes = (args.Get("data") as PyDict)?.Copy() ?? new PyDict();
                 foreach (var kv in args)
-                    if (kv.Key != "data" && kv.Key != FirstRunSettings.CommitArgument) changes[kv.Key] = kv.Value;
+                    if (kv.Key != "data" && kv.Key != FirstRunSettings.CommitArgument && kv.Key != "report_persistence")
+                        changes[kv.Key] = kv.Value;
                 if (firstRunCommit) FirstRunSettings.Validate(changes);
                 // The UI sends these transient flags only after an explicit clear.
                 foreach (string key in new[] { "ai_api_key", "curseforge_api_key" })
@@ -517,6 +519,7 @@ public sealed class InProcessApi : IApi
                 if (location != null) changes["instances_dir"] = GameLocationPlan.Current(CompositionHost.Current)
                     .Resolve(Py.AsStr(directory, "__fspath__")).Stored;
                 var config = Config.CONFIG;
+                bool persisted = true;
                 lock (config._lock)
                 {
                     if (firstRunCommit) FirstRunSettings.Commit(config, changes);
@@ -524,11 +527,11 @@ public sealed class InProcessApi : IApi
                     {
                         Themes.RecordBackgroundChange(config, changes);
                         foreach (var kv in changes) config.Set(kv.Key, kv.Value);
-                        config.Save();
+                        persisted = config.SaveAndReport();
                     }
                 }
                 if (lease != null) I18nCore.CurrentLang = (string)changes["language"];
-                return PyDict.Of("ok", true);
+                return reportPersistence ? PyDict.Of("ok", true, "persisted", persisted) : PyDict.Of("ok", true);
             }
 
             // —— 任务 ——

@@ -188,7 +188,10 @@ public sealed class LauncherConfig
 		return true;
 	}
 
-	public void Save()
+	public void Save() => SaveAndReport();
+
+	// Report this attempt only; the existing runtime update and delayed retry still apply.
+	internal bool SaveAndReport()
 	{
 		lock (_lock)
 		{
@@ -200,13 +203,14 @@ public sealed class LauncherConfig
 				path = Utils.AbsPath(path);
 				resolved = true;
 				Utils.WriteJson(path, data);
+				return true;
 			}
 			catch (Exception ex)
 			{
 				// 配置存盘失败（多实例并发 / 杀软锁文件偶发）不能打断启动或连接流程：
 				// 内存配置照用，2 秒后后台再试一次，仍失败只记日志。
 				Utils.log.Warning("配置写入失败 %s: %s" + (resolved ? "（稍后重试）" : ""), path, Py.ExcStr(ex));
-				if (!resolved) return;
+				if (!resolved) return false;
 				Task.Run(delegate
 				{
 					Thread.Sleep(2000);
@@ -219,6 +223,7 @@ public sealed class LauncherConfig
 						Utils.log.Warning("配置重试写入仍失败 %s: %s", path, Py.ExcStr(ex2));
 					}
 				});
+				return false;
 			}
 		}
 	}

@@ -56,3 +56,16 @@ Source base `8bbb49c`; parent `dd679e2` changes only the other contributor's mac
 - **D partial.** Independent candidate ran 3/3 physical official modes for Escape, detach, reset write failure/retry, stale result and untouched synthetic configuration, and the focused revoke red-to-green check. These are managed controls.
 
 Candidate AV App SHA-256 `a97cef2b1a29ec709c9ab096b7e54431a74e2a73094509af34a6e62c34be1537`, unchanged Core `3fb26961c131645e20cd95bb11470d63b4b8156a025240d6e870db023ec5c6e9`. Strict count remains **0/123**.
+
+S03 CI follow-up: the older Linux check failed two live shortcut regression cases when focus stayed outside Settings. `6dac2d3` now scopes the dialog guard to the current window's visible owned dialogs. A genuine unrelated fixture panel deterministically reproduced the old failure; all three candidate shortcut cases pass, and a real owned confirmation in the current window still blocks focus theft (both compact and normal).
+
+## S04 — settings edits, autosave and layered overrides (AW), 2026-12-20 UTC+08
+
+Product source base `6eb937e`, plus disjoint S03 dialog guard and externally maintained macOS acceptance files preserved. Two scoped fixes: the Settings editor reports success only when the first write was actually confirmed (ordinary delayed retry remains); WPF version edits do not turn an inherited isolation default into a version-level override or rewrite an unchanged explicit selection. The JVM reset submits only its own field. No authority to edit real settings or perform writes is given to packages.
+
+- **A incomplete.** Exact Linux/Windows packages include 38 official sidecars and the optional manifest inventory contains no plug-in owning ordinary settings editing, persistence or layered inheritance. A future bounded autosave scheduling rule would cover timing only, not the complete S04 behavior.
+- **B unavailable for the whole outcome.** Existing adjacent appearance/language/location/wizard rules do not replace general settings editing. Nine real AV synthetic inheritance/reference checks passed, not a substitute-provider award.
+- **C partial.** The original Windows backend reproduced a memory-only version edit pinning previously inherited isolation. Actual local authenticated WPF RPC candidate passed 4/4 for inherited, explicit none, explicit mods, legacy, explicit reset and reload semantics. 584 current WPF source inputs compiled without errors. No native WPF dialog click proof.
+- **D partial.** AV mounted real debounce showed false success on baseline, then candidate correctly signaled failure, kept edit/cache retryable and successfully persisted the same user-entered value after obstruction was cleared. WPF actual local RPC confirms the opted-in immediate result false then true, durable reload, unchanged old caller shape and no persisted internal receipt flag. Ordinary live state/retry are deliberately unchanged; no claim that arbitrary settings changes roll back.
+
+Verified focused candidate fingerprints: AV App `c329491c6b30ed20d090a0d70402e0062ae3e278e8c38b39d8eb7675abd080c3`, AV Core `788728e42c7ad18edaf13463646068c8957e75a834d1240a758e8cb508993ca2`, combined WPF `0af061ab936599b2eacd531ccb3cf8bba72c9e1d2aaa0b007b90f360e460aa68` (SHA-256, pre-disjoint S03 dialog guard on AV). Native evidence and physical replacement remain open. Strict count stays **0/123**.

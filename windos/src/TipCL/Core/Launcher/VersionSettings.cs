@@ -49,45 +49,57 @@ public static class VersionSettings
 	}
 
 	public static PyDict Load(Instance instance, object version_id)
+		=> Load(instance, version_id, forEdit: false);
+
+	internal static PyDict Load(Instance instance, object version_id, bool forEdit)
 	{
-		PyDict dEFAULTS = DEFAULTS;
-		object fileIso = null;
-		if (Utils.ReadJson(_file(instance, version_id)) is PyDict other)
-		{
-			// 先记下版本文件自己的 isolation 再合并；合并后 DEFAULTS 里 truthy 的
-			// "none" 会永远压住全局 default_isolation（隔离默认失效 bug）。
-			fileIso = other.Get("isolation");
-			dEFAULTS.Update(other);
-		}
-		object obj = Py.Or(fileIso, Config.CONFIG.Get("default_isolation"), ISOLATION_NONE);
-		if (!IsIsoLabel(obj))
-		{
-			obj = ISOLATION_NONE;
-		}
-		dEFAULTS["isolation"] = obj;
-		return dEFAULTS;
+		PyDict settings = ReadStored(_file(instance, version_id));
+		object saved = settings.Get("isolation");
+		// Unset uses the editor's "follow global"; an unknown nonempty setting
+		// displays the same safe mode it resolves to at runtime.
+		settings["isolation"] = forEdit && !Py.Truthy(saved)
+			? "" : ResolveIsolation(saved);
+		return settings;
 	}
 
+	private static PyDict ReadStored(string path)
+	{
+		PyDict settings = DEFAULTS;
+		// Do not introduce a version-level override from the runtime defaults.
+		settings.Remove("isolation");
+		if (Utils.ReadJson(path) is PyDict stored)
+			settings.Update(stored);
+		return settings;
+	}
+
+	private static object ResolveIsolation(object value)
+	{
+		value = Py.Or(value, Config.CONFIG.Get("default_isolation"), ISOLATION_NONE);
+		return IsIsoLabel(value) ? value : ISOLATION_NONE;
+	}
 
 	public static PyDict Save(Instance instance, object version_id, object data)
 	{
-		PyDict pyDict = Load(instance, version_id);
+		string path = _file(instance, version_id);
+		PyDict settings = ReadStored(path);
+		bool changesIsolation = false;
 		if (Py.Truthy(data))
 		{
 			if (!(data is PyDict other))
 			{
 				throw new ValueError("dictionary update sequence element #0 has length 1; 2 is required");
 			}
-			pyDict.Update(other);
+			changesIsolation = other.ContainsKey("isolation");
+			settings.Update(other);
 		}
-		// 空/非法值 = 「跟随全局」：把键从文件里删掉回落到全局默认，
-		// 而不是写成显式 "none" 盖住全局设置（版本设置对话框保存会发空值）。
-		if (!IsIsoLabel(pyDict["isolation"]))
-		{
-			pyDict.Remove("isolation");
-		}
-		Utils.WriteJson(_file(instance, version_id), pyDict);
-		return pyDict;
+		// Only an explicit reset removes the saved choice. In particular, an
+		// older unrecognized value must not change the game directory on a partial edit.
+		if (changesIsolation && !IsIsoLabel(settings.Get("isolation")))
+			settings.Remove("isolation");
+		Utils.WriteJson(path, settings);
+		if (!changesIsolation)
+			settings["isolation"] = ResolveIsolation(settings.Get("isolation"));
+		return settings;
 	}
 
 

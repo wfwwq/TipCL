@@ -9,15 +9,16 @@ namespace TipCL.Pages;
 
 public static class VersionSetupDialog
 {
-	private static readonly string[] IsoLabels = new string[4]
+	private static readonly string[] IsoLabels = new string[5]
 	{
 		I18n.L("跟随全局"),
 		I18n.L("关闭（共用实例目录）"),
 		I18n.L("隔离存档"),
-		I18n.L("隔离全部")
+		I18n.L("隔离全部"),
+		I18n.L("隔离 Mod 与配置")
 	};
 
-	private static readonly string[] IsoValues = new string[4] { "", "none", "saves", "all" };
+	private static readonly string[] IsoValues = new string[5] { "", "none", "saves", "all", "mods" };
 
 	private static readonly string[] GcLabels = new string[5]
 	{
@@ -33,10 +34,11 @@ public static class VersionSetupDialog
 	public static async Task ShowAsync(string instance, string version)
 	{
 		BridgeClient api = AppServices.Client;
-		VersionSettingsDto data = (await api.TryCallAsync("get_version_settings", new { instance, version }, new VersionSettingsDto())) ?? new VersionSettingsDto();
+		VersionSettingsDto data = (await api.TryCallAsync("get_version_settings", new { instance, version, for_edit = true }, new VersionSettingsDto())) ?? new VersionSettingsDto();
 		List<string> list = (await api.TryCallAsync("get_accounts", null, new List<string>())) ?? new List<string>();
 		list.Insert(0, I18n.L("（不绑定）"));
-		ComboBox iso = Ui.Combo(IsoLabels, IsoLabels[Math.Max(0, Array.IndexOf<string>(IsoValues, data.Isolation ?? ""))]);
+		int initialIsolation = Math.Max(0, Array.IndexOf(IsoValues, data.Isolation ?? ""));
+		ComboBox iso = Ui.Combo(IsoLabels, IsoLabels[initialIsolation]);
 		TextBox mem = Ui.Input(I18n.L("留空则用全局设置"), data.MemoryMb?.ToString() ?? "");
 		TextBox jvm = Ui.Input("-XX:+UseG1GC …", data.JvmArgs ?? "");
 		ComboBox gc = Ui.Combo(GcLabels, GcLabels[Math.Max(0, Array.IndexOf<string>(GcValues, string.IsNullOrEmpty(data.Gc) ? "auto" : data.Gc))]);
@@ -67,7 +69,8 @@ public static class VersionSetupDialog
 			return;
 		}
 		Dictionary<string, object> dictionary = new Dictionary<string, object>();
-		dictionary["isolation"] = IsoValues[Math.Max(0, iso.SelectedIndex)];
+		if (iso.SelectedIndex >= 0 && iso.SelectedIndex != initialIsolation)
+			dictionary["isolation"] = IsoValues[iso.SelectedIndex];
 		dictionary["jvm_args"] = jvm.Text ?? "";
 		dictionary["gc"] = GcValues[Math.Max(0, gc.SelectedIndex)];
 		dictionary["server"] = server.Text ?? "";

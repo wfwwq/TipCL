@@ -347,7 +347,8 @@ public sealed partial class SettingsPage
 
         if (data.Count > 0)
         {
-            await Api.CallAsync<object?>("save_settings", new { data });
+            var receipt = await Api.CallAsync<PyDict>("save_settings", new { data, report_persistence = true });
+            if (receipt?.Get("persisted") is not true) throw new IOException(I18nCore.Tr("保存失败"));
             // Never copy submitted credentials or one-shot clear flags into the comparison cache.
             data.Remove("curseforge_api_key");
             data.Remove("curseforge_api_key_clear");
