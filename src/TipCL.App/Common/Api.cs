@@ -272,6 +272,9 @@ public sealed class InProcessApi : IApi
             {
                 if (entry.Import is not null) return entry.Import.TryCancel(entry.Token.Cancel);
                 entry.Token.Cancel();
+                // 启动任务的「停止」:取消令牌只让收尾走「已取消」,游戏进程本身还挂在 Wait 上。
+                // 按任务登记表杀掉这一局拉起的进程(未登记时什么也不做),任务才能结束、界面回到可启动态。
+                TipCL.Core.Launcher.Ai.LaunchedGames.StopTask(taskId);
                 return true;
             }
         }

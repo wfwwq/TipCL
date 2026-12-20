@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TipCL.App.Common;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests.App;
@@ -45,6 +46,37 @@ public class ApiCancelTaskTests
     });
 
     [Fact]
+    public Task CancelLaunchTask_KillsRegisteredGameProcess() => TestApp.RunAsync(async () =>
+    {
+        TaskStore.ClearFinished();
+        var proc = new FakeTrackedGame();
+        TaskRow row = await _api.StartTaskAsync("启动游戏", async (_, _) =>
+        {
+            // 模拟 LaunchCore 等游戏退出:只有进程真的被杀掉,工作体才会收尾。
+            while (!proc.Killed) await Task.Delay(10, CancellationToken.None);
+        });
+        LaunchedGames.Register(row.Id, proc, "inst", "ver");
+        try
+        {
+            Assert.True(_api.CancelTask(row.Id));
+            for (int i = 0; i < 100 && !row.Finished; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.True(proc.Killed, "取消启动任务后没有杀掉这一局拉起的游戏进程");
+            Assert.True(row.Finished, "取消后任务没结束");
+            Assert.False(row.Success);
+            Assert.Equal(I18nCore.Tr("已取消"), row.Status);
+        }
+        finally
+        {
+            LaunchedGames.Unregister(row.Id, proc);
+            TaskStore.ClearFinished();
+        }
+    });
+
+    [Fact]
     public Task DownloadErrorUserCancel_IsMarkedCancelled_NotFailed() => TestApp.RunAsync(async () =>
     {
         TaskStore.ClearFinished();
@@ -60,4 +92,12 @@ public class ApiCancelTaskTests
         Assert.Equal(I18nCore.Tr("已取消"), row.Status);
         TaskStore.ClearFinished();
     });
+}
+
+internal sealed class FakeTrackedGame : ITrackedGameProcess
+{
+    public long Pid => 0x5A5A;
+    public bool Killed { get; private set; }
+    public bool HasExited => Killed;
+    public void Kill() => Killed = true;
 }
