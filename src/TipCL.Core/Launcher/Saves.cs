@@ -244,18 +244,21 @@ public static class Saves
 		{
 			return 0;
 		}
-		Regex re = new Regex("^" + Regex.Escape(saveName) + "-\\d{8}-\\d{6}(?:-\\d+)?" + Regex.Escape(ROLLBACK_BACKUP_MARK) + "\\.zip$", RegexOptions.IgnoreCase);
-		List<FileInfo> mine = new DirectoryInfo(backupsDir).GetFiles("*.zip").Where((FileInfo f) => re.IsMatch(f.Name)).OrderByDescending((FileInfo f) => f.LastWriteTimeUtc).ToList();
+		var comparison = SaveSafety.PathComparison;
+		var options = comparison == StringComparison.OrdinalIgnoreCase ? RegexOptions.IgnoreCase | RegexOptions.CultureInvariant : RegexOptions.None;
+		Regex re = new Regex("^" + Regex.Escape(saveName) + "-\\d{8}-\\d{6}(?:-\\d+)?" + Regex.Escape(ROLLBACK_BACKUP_MARK) + "\\.zip$", options);
+		var expired = new DirectoryInfo(backupsDir).GetFiles("*.zip")
+			.Where(f => re.IsMatch(f.Name))
+			.OrderByDescending(f => string.Equals(f.Name, except, comparison))
+			.ThenByDescending(f => f.LastWriteTimeUtc)
+			.ThenBy(f => f.Name, StringComparer.Ordinal)
+			.Skip(keep);
 		int deleted = 0;
-		for (int i = keep; i < mine.Count; i++)
+		foreach (FileInfo file in expired)
 		{
-			if (string.Equals(mine[i].Name, except, StringComparison.OrdinalIgnoreCase))
-			{
-				continue;
-			}
 			try
 			{
-				mine[i].Delete();
+				file.Delete();
 				deleted++;
 			}
 			catch (Exception)

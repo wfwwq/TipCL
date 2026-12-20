@@ -15,7 +15,7 @@ public static class ModUpdate
 	{
 		if (!Py.Truthy(mods_path))
 		{
-			return PPath.Join(instance.path, "mods");
+			return Mods.InstanceModsDir(instance);
 		}
 		return PPath.Norm(mods_path);
 	}
@@ -61,7 +61,7 @@ public static class ModUpdate
 		List<string> list2 = ResolveTarget(instance, mc_version, loader);
 		string mc_version2 = list2[0];
 		string loader2 = list2[1];
-		foreach (PyDict item in (mods_path == null) ? Mods.ListInstanceModEntries(instance) : _entries(text))
+		foreach (PyDict item in Mods.ListModEntriesAt(text))
 		{
 			string text2 = PPath.Join(text, Py.Str(item["filename"]));
 			if (!LocalFs.IsFile(text2) || !Py.Truthy(item["enabled"]))
@@ -259,28 +259,6 @@ public static class ModUpdate
 			text2 = ((list3.Count > 0) ? ((string)list3[0]) : "");
 		}
 		return PyDict.Of("filename", pPath.Name, "name", Py.Or(info["name"], pPath.Stem), "current", Py.Or(pyDict["displayName"], pyDict["fileName"], pPath.Stem), "latest", Py.Or(pyDict2["displayName"], text), "project", Py.Str(obj2), "url", text2, "sha1", "", "size", Py.Or(pyDict2["fileLength"], 0L), "filename_new", text, "source", "curseforge", "file_id", pyDict2["id"], "mc_version", mc_version, "game_versions", ((IEnumerable<object>)Py.ListOr(Py.Or(pyDict2["gameVersions"], new List<object>()))).Select((Func<object, object>)((object g) => Py.Str(g))).ToList());
-	}
-
-	private static List<object> _entries(string folder)
-	{
-		List<object> list = new List<object>();
-		foreach (string item in LocalFs.SortedChildren(folder))
-		{
-			if (LocalFs.IsFile(item))
-			{
-				string name = new PPath(item).Name;
-				string text = Py.Lower(name);
-				if (text.EndsWith(".jar", StringComparison.Ordinal))
-				{
-					list.Add(PyDict.Of("filename", name, "enabled", true));
-				}
-				else if (text.EndsWith(".jar.disabled", StringComparison.Ordinal))
-				{
-					list.Add(PyDict.Of("filename", name, "enabled", false));
-				}
-			}
-		}
-		return list;
 	}
 
 	public static string ApplyUpdate(Instance instance, PyDict row, DownloadManager dm = null, string mods_path = null)

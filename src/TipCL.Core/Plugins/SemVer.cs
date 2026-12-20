@@ -262,14 +262,10 @@ public sealed class SemVer : IComparable<SemVer>
 				toks.Add(t);
 			}
 		}
-		foreach (string tok in toks)
-		{
-			if (!SatisfiesComparator(v, tok))
-			{
-				return false;
-			}
-		}
-		return true;
+		bool matches = true;
+		// Validate the entire set, even if an earlier comparator already excluded v.
+		foreach (string tok in toks) matches &= SatisfiesComparator(v, tok);
+		return matches;
 	}
 
 	private static bool IsBareOp(string t)
@@ -289,7 +285,8 @@ public sealed class SemVer : IComparable<SemVer>
 				break;
 			}
 		}
-		if (c.Length == 0 || c == "*" || c.Equals("x", StringComparison.OrdinalIgnoreCase))
+		if (c.Length == 0) throw new FormatException("missing version");
+		if (c == "*" || c.Equals("x", StringComparison.OrdinalIgnoreCase))
 		{
 			if (op == "<" || op == ">")
 			{
@@ -370,9 +367,7 @@ public sealed class SemVer : IComparable<SemVer>
 		}
 		string core = s;
 		string rest = "";
-		int dash = s.IndexOf('-');
-		int plus = s.IndexOf('+');
-		int cut = dash >= 0 ? dash : plus;
+		int cut = s.IndexOfAny(new[] { '-', '+' });
 		if (cut >= 0)
 		{
 			core = s.Substring(0, cut);

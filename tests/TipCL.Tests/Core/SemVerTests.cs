@@ -146,6 +146,26 @@ public class SemVerTests
         Assert.True(SemVer.IsValidRange("^1.2.3 || ~2.0.0"));
     }
 
+    [Theory]
+    [InlineData(">=")]
+    [InlineData(">=1.0.0 invalid")]
+    [InlineData(">=1.0.0 invalid || >=2.0.0")]
+    public void MalformedComparatorCannotValidateOrMatchThroughAnotherAlternative(string range)
+    {
+        Assert.False(SemVer.IsValidRange(range));
+        Assert.False(SemVer.Satisfies("0.5.0", range));
+        Assert.False(SemVer.Satisfies("2.0.0", range));
+    }
+
+    [Fact]
+    public void RangeWithDottedBuildMetadataMayContainHyphens()
+    {
+        const string range = "=1.2.3+git.24-gabc";
+        Assert.True(SemVer.IsValidRange(range));
+        Assert.True(SemVer.Satisfies("1.2.3", range));
+        Assert.False(SemVer.Satisfies("1.2.4", range));
+    }
+
     [Fact]
     public void CompareTo_NullIsSmallerThanAnything()
     {
