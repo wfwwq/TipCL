@@ -76,52 +76,33 @@ public static class VersionOps
 		}
 	}
 
-	public static string RenameVersion(Instance instance, object old_id0, object new_id0)
-	{
-		ExternalInstances.RequireManaged(instance);
-		string text = SanitizeId(new_id0);
-		string text2 = _checked_id(old_id0);
-		if (text == text2)
-		{
-			return text2;
-		}
-		string text3 = _vdir(instance, text2);
-		string text4 = PPath.Join(instance.VersionsDir(), text);
-		if (LocalFs.Exists(text4))
-		{
-			throw new VersionOpError(Py.Fmt("已存在版本 {0}", text));
-		}
-		LocalFs.CopyTree(text3, text4);
-		try
-		{
-			_rewrite_ids(text4, text2, text);
-			Utils.RemoveTree(text3);
-			return text;
-		}
-		catch (Exception)
-		{
-			Utils.RemoveTree(text4);
-			throw;
-		}
-	}
+	public static string RenameVersion(Instance instance, object old_id0, object new_id0) =>
+		CopyOrRename(instance, old_id0, new_id0, rename: true);
 
-	public static string CopyVersion(Instance instance, object old_id, object new_id0)
+	public static string CopyVersion(Instance instance, object old_id, object new_id0) =>
+		CopyOrRename(instance, old_id, new_id0, rename: false);
+
+	private static string CopyOrRename(Instance instance, object oldId, object requestedId, bool rename)
 	{
 		ExternalInstances.RequireManaged(instance);
-		string text = SanitizeId(new_id0);
-		string src = _vdir(instance, old_id);
-		string text2 = PPath.Join(instance.VersionsDir(), text);
-		if (LocalFs.Exists(text2))
-		{
-			throw new VersionOpError(Py.Fmt("已存在版本 {0}", text));
-		}
+		string newId = SanitizeId(requestedId);
+		string oldName = _checked_id(oldId);
+		if (rename && newId == oldName) return oldName;
+		string src = _vdir(instance, oldName);
+		string dest = PPath.Join(instance.VersionsDir(), newId);
+		if (LocalFs.Exists(dest))
+			throw new VersionOpError(Py.Fmt("已存在版本 {0}", newId));
+
 		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
 		try
 		{
 			LocalFs.CopyTree(src, staging);
-			_rewrite_ids(staging, Py.Str(old_id), text);
-			Directory.Move(PPath.Abs(staging), PPath.Abs(text2));
-			return text;
+			_rewrite_ids(staging, oldName, newId, clearHidden: !rename);
+			if (rename)
+				PublishRenamedCopy(src, staging, dest);
+			else
+				Directory.Move(PPath.Abs(staging), PPath.Abs(dest));
+			return newId;
 		}
 		finally
 		{
@@ -129,7 +110,26 @@ public static class VersionOps
 		}
 	}
 
-	private static void _rewrite_ids(string dest, string old_id, string new_id)
+	private static void PublishRenamedCopy(string src, string staged, string dest)
+	{
+		string original = PPath.Abs(src);
+		string retired = Path.Combine(Path.GetDirectoryName(original), ".tipcl-rename-" + Guid.NewGuid().ToString("N"));
+		Directory.Move(original, retired);
+		try
+		{
+			Directory.Move(PPath.Abs(staged), PPath.Abs(dest));
+		}
+		catch
+		{
+			Directory.Move(retired, original);
+			throw;
+		}
+		// The old visible name is gone. Cleanup must never delete a partially
+		// copied source or remove the newly published version.
+		Utils.RemoveTree(retired);
+	}
+
+	private static void _rewrite_ids(string dest, string old_id, string new_id, bool clearHidden)
 	{
 		foreach (string item in LocalFs.Children(dest))
 		{
@@ -154,7 +154,7 @@ public static class VersionOps
 			Utils.WriteJson(text, pyDict);
 		}
 		string text3 = PPath.Join(dest, "tipcl.json");
-		if (LocalFs.IsFile(text3))
+		if (clearHidden && LocalFs.IsFile(text3))
 		{
 			object obj = Utils.ReadJson(text3, new PyDict());
 			object obj2 = (Py.Truthy(obj) ? obj : new PyDict());

@@ -319,7 +319,9 @@ public sealed class PluginManifest
 			e.Add("id 不能是 host（保留给 Node 宿主）");
 		}
 		string ver = Py.S(d.Get("version"));
-		if (!SemVer.IsValid(ver) || ver.Split('-')[0].Split('.').Length != 3)
+		string[] build = ver.Trim().Split('+');
+		if (!SemVer.IsValid(ver) || build[0].Split('-')[0].Split('.').Length != 3
+			|| build.Length > 2 || (build.Length == 2 && !Regex.IsMatch(build[1], @"\A[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*\z")))
 		{
 			e.Add("version 必须是 semver（如 1.0.0）");
 		}

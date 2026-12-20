@@ -251,6 +251,45 @@ public sealed class FullClientArchiveTests : IDisposable
         Assert.Equal("from pack", File.ReadAllText(Path.Combine(blocked, "settings.txt")));
     }
 
+    [Theory]
+    [InlineData("fileSize")]
+    [InlineData("size")]  // Older TipCL-compatible indexes.
+    public void MrpackPlansDownloadBytesFromTheIndex(string sizeKey)
+    {
+        var inst = new Instance();
+        string id = "offline-" + Guid.NewGuid().ToString("N");
+        string version = PyJson.Dumps(PyDict.Of("id", id, "jar", "seed", "__tipcl_cached_at", Py.Time()));
+        string seed = Directory.CreateDirectory(Path.Combine(inst.VersionsDir(), "seed")).FullName;
+        File.WriteAllText(Path.Combine(seed, "seed.jar"), "inert fixture");
+        // A verified local file avoids HTTP; the declared byte total must already exist at batch start.
+        string file = Path.Combine(inst.path, "pinned.bin");
+        File.WriteAllText(file, "already present package bytes");
+        long bytes = new FileInfo(file).Length;
+        var row = PyDict.Of("path", "pinned.bin", "downloads", Py.L("https://example.invalid/pinned.bin"),
+            "hashes", PyDict.Of("sha1", Utils.Sha1File(file), "sha512", Utils.Sha512File(file)), sizeKey, bytes);
+        string manifest = PyJson.Dumps(PyDict.Of("dependencies", PyDict.Of("minecraft", id), "files", Py.L(row)));
+        string cache = Path.Combine(Utils.ROOT, "cache", "versions", id + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        File.WriteAllText(cache, version);
+        try
+        {
+            var tracker = new DownloadTracker();
+            long planned = -1;
+            var dm = new DownloadManager(tracker: tracker, on_progress: (_, _, _) =>
+            {
+                var state = tracker.Snapshot();
+                if (state.phase == "prepare" && state.filename == "" && state.files_total == 1)
+                    planned = state.bytes_total;
+            });
+            var result = Modpack.InstallMrpack(dm, Zip(("modrinth.index.json", manifest),
+                ("overrides/versions/" + id + "/" + id + ".json", version)), inst);
+            Assert.Equal("modrinth", Py.S(result["source"]));
+            Assert.Equal(bytes, planned);
+            Assert.Equal("already present package bytes", File.ReadAllText(file));
+        }
+        finally { File.Delete(cache); }
+    }
+
     [Fact]
     public void RejectsInvalidOrIncompleteVersionWithoutPublishing()
     {

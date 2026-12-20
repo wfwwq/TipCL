@@ -806,7 +806,7 @@ public static class Modpack
 						throw new ModpackError("整合包文件路径非法: " + Py.Str(o3));
 					}
 					PyDict pyDict4 = Py.DictOr(Py.Or(item["hashes"], new PyDict()));
-					object obj2 = item["size"];
+					object obj2 = item["fileSize"] ?? item["size"];
 					list4.Add(new DownloadTask(Mods.ModrinthDownloadUrls(list6).Cast<object>().ToList(), text15, pyDict4["sha1"] as string, (obj2 == null) ? ((long?)null) : new long?(Py.Int(obj2)), pyDict4["sha512"] as string));
 					if (Py.Truthy(pyDict4["sha512"]))
 					{

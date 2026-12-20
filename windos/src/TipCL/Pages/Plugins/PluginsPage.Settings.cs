@@ -243,8 +243,8 @@ public sealed partial class PluginsPage
 		{
 			List<string> shown = en.Select((string v, int i) => (i < labels.Count && labels[i].Length > 0) ? labels[i] : v).ToList();
 			string cur = (val.ValueKind == JsonValueKind.String) ? (val.GetString() ?? "") : ((val.ValueKind == JsonValueKind.Undefined) ? "" : val.GetRawText());
-			int idx = en.IndexOf(cur);
-			ComboBox combo = Ui.Combo(shown, (idx >= 0) ? shown[idx] : null, 240.0);
+			ComboBox combo = Ui.Combo(shown, width: 240.0);
+			combo.SelectedIndex = en.IndexOf(cur);
 			row.Initial = cur;
 			row.Read = () => (combo.SelectedIndex >= 0 && combo.SelectedIndex < en.Count) ? en[combo.SelectedIndex] : cur;
 			control = combo;

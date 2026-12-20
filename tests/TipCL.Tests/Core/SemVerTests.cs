@@ -157,6 +157,20 @@ public class SemVerTests
         Assert.False(SemVer.Satisfies("2.0.0", range));
     }
 
+    [Theory]
+    [InlineData("1.2.3+build.7", true)]
+    [InlineData("1.2.3+ci.24-local", true)]
+    [InlineData("1.2.3-beta.1+build.7", true)]
+    [InlineData("1.2+build.7", false)]
+    [InlineData("1.2.3+build..7", false)]
+    [InlineData("1.2.3+", false)]
+    public void ManifestVersionRequiresThreeCorePartsIndependentOfBuildMetadata(string version, bool valid)
+    {
+        var manifest = PyDict.Of("id", "sample", "version", version, "runtime", "node", "main", "main.js");
+        if (valid) Assert.Equal(version, PluginManifest.FromDict(manifest).Version);
+        else Assert.Throws<ValueError>(() => PluginManifest.FromDict(manifest));
+    }
+
     [Fact]
     public void RangeWithDottedBuildMetadataMayContainHyphens()
     {

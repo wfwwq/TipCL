@@ -160,7 +160,8 @@ public sealed partial class PluginsPage
         if (en.Count > 0)
         {
             string cur = Py.S(val ?? "");
-            var combo = TipCL.App.Ui.Ui.Combo(en, en.Contains(cur) ? cur : en[0], 240);
+            var combo = TipCL.App.Ui.Ui.Combo(en, width: 240);
+            combo.SelectedIndex = en.IndexOf(cur);
             row.Initial = cur;
             row.Read = () => combo.SelectedItem as string ?? cur;
             control = combo;

@@ -123,6 +123,7 @@ public sealed class LauncherImportTests
         Assert.Equal("", VersionSettings.Load(instance, ImportFixture.Selected).Get("pre_launch"));
         Assert.Throws<InstanceError>(() => VersionSettings.SetIsolation(instance, ImportFixture.Selected, "none"));
         Assert.Throws<InstanceError>(() => VersionOps.RenameVersion(instance, ImportFixture.Selected, "elsewhere"));
+        Assert.Throws<InstanceError>(() => VersionOps.CopyVersion(instance, ImportFixture.Selected, "elsewhere"));
         Assert.Throws<InstanceError>(() => new Installer(instance).UninstallVersion(ImportFixture.Selected));
         Assert.Throws<InstanceError>(() => VersionSettings.GameDir(instance, ImportFixture.Version));
         VersionSettings.Save(instance, ImportFixture.Selected, PyDict.Of("memory_mb", 2048));
