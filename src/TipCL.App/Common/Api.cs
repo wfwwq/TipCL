@@ -583,13 +583,16 @@ public sealed class InProcessApi : IApi
             case "get_java_list":
             {
                 List<object> javas = Py.Truthy(args.Get("scan_system")) ? Java.AllJavas() : Java.ListInstalledJavas();
+                string def = Py.S(Config.CONFIG.Get("default_java", ""));
                 var rows = new List<object>();
                 foreach (PyDict item in javas)
                 {
+                    string exe = Py.S(Py.Or(Py.Or(item.Get("exe"), item.Get("path")), ""));
                     rows.Add(PyDict.Of(
                         "name", Py.Or(item.Get("name"), "Java " + Py.Str(item.Get("major"))),
                         "major", Py.Str(Py.Or(item.Get("major"), "?")),
-                        "path", Py.Or(Py.Or(item.Get("exe"), item.Get("path")), "")));
+                        "path", exe,
+                        "is_default", exe.Length > 0 && exe == def));
                 }
                 return rows;
             }

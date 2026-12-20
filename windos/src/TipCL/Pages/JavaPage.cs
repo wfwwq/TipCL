@@ -344,6 +344,7 @@ public sealed class JavaPage : PageBase
 					}
 				});
 				PageBase.Toast(I18n.L("已设为默认"), j.Name, ToastKind.Success);
+				await ReloadListAsync(scan: false);
 			}, I18n.L("保存失败"));
 		});
 		Button button2 = Ui.Btn(I18n.L("给本实例"), BtnKind.Chip, delegate
@@ -369,7 +370,7 @@ public sealed class JavaPage : PageBase
 		});
 		Grid grid = Ui.G(null, "Auto,*,Auto");
 		grid.Add(border.M(0.0, 0.0, 12.0), 0);
-		grid.Add(Ui.V(2.0, Ui.Txt(j.Name, 13.0, bold: true).Trim(), Ui.Mono(j.Path).Trim()).VCenter(), 0, 1);
+		grid.Add(Ui.V(2.0, Ui.H(6.0, Ui.Txt(j.Name, 13.0, bold: true).Trim(), j.IsDefault ? Ui.Tag(I18n.L("默认"), "B.OnAccentStrong", "B.AccentStrong") : null), Ui.Mono(j.Path).Trim()).VCenter(), 0, 1);
 		grid.Add(Ui.H(6.0, button, button2, button3).VCenter().M(12.0, 0.0, 0.0, 0.0), 0, 2);
 		return Ui.RowCard(grid, null, 11.0);
 	}
