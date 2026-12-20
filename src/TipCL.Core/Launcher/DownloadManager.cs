@@ -370,7 +370,8 @@ public class DownloadManager
 		}
 		string text = abs + ".part";
 		bool flag = sha1 != null || sha256 != null || sha512 != null;
-		bool flag2 = flag || size.HasValue;
+		// When forcing a fresh transfer without a digest, a saved prefix may belong to the previous version.
+		bool flag2 = flag || (!force && size.HasValue);
 		double[] array = Downloader.RequestTimeout(timeout);
 		Exception ex = null;
 		LinkedList<KeyValuePair<string, int>> linkedList = new LinkedList<KeyValuePair<string, int>>();

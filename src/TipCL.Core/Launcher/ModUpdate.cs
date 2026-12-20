@@ -273,7 +273,9 @@ public static class ModUpdate
 		string text2 = Py.Str(Py.Or(row["filename_new"], row["filename"]));
 		string text3 = PPath.Join(text, text2);
 		object obj2 = row["size"];
-		dm.Download(obj, text3, Py.Truthy(row["sha1"]) ? Py.Str(row["sha1"]) : null, Py.Truthy(obj2) ? new long?(Py.Int(obj2)) : ((long?)null));
+		string sha1 = Py.Truthy(row["sha1"]) ? Py.Str(row["sha1"]) : null;
+		// An explicit update may reuse the installed filename and size. Only a digest proves it is already installed.
+		dm.Download(obj, text3, sha1, Py.Truthy(obj2) ? Py.Int(obj2) : (long?)null, force: sha1 == null);
 		if (!LocalFs.IsFile(text3) || LocalFs.Size(text3) <= 0)
 		{
 			throw new RuntimeError("更新包没有正确落地，已保留原文件: " + text2);

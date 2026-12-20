@@ -149,7 +149,7 @@ public static class Saves
 	private static void ZipFolder(string src, string outPath, Action<int, int> onFile)
 	{
 		List<string> list = LocalFs.RglobFiles(src);
-		int arg = ((list.Count <= 0) ? 1 : list.Count);
+		if (list.Count == 0) throw new SaveError("存档没有可归档的文件");
 		string name = new PPath(src).Name;
 		using FileStream stream = new FileStream(PPath.Abs(outPath), FileMode.Create, FileAccess.ReadWrite);
 		using ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create);
@@ -171,7 +171,7 @@ public static class Saves
 				using FileStream fileStream = File.OpenRead(PPath.Abs(item));
 				fileStream.CopyTo(destination);
 			}
-			onFile?.Invoke(num, arg);
+			onFile?.Invoke(num, list.Count);
 		}
 	}
 

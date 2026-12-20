@@ -182,7 +182,7 @@ public static class Saves
 	internal static void ZipFolder(string src, string outPath, Action<int, int> onFile)
 	{
 		List<string> list = SaveSafety.Files(src).Where(f => !SaveSafety.Transient(new PPath(f).RelativeTo(src).ToString())).ToList();
-		int arg = ((list.Count <= 0) ? 1 : list.Count);
+		if (list.Count == 0) throw new SaveError("存档没有可归档的文件");
 		string name = new PPath(src).Name;
 		using FileStream stream = new FileStream(PPath.Abs(outPath), FileMode.CreateNew, FileAccess.ReadWrite);
 		using (ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -206,7 +206,7 @@ public static class Saves
 					using FileStream fileStream = File.OpenRead(PPath.Abs(item));
 					fileStream.CopyTo(destination);
 				}
-				onFile?.Invoke(num, arg);
+				onFile?.Invoke(num, list.Count);
 			}
 		}
 		// 改名成正式文件名之前落盘：断电后不能留下名字正常、内容全零的 zip
