@@ -226,7 +226,7 @@ public sealed partial class PluginsPage : PageBase
         }
     }
 
-    private async Task ReloadAllAsync()
+    internal async Task ReloadAllAsync()
     {
         await LoadInstalledAsync();
         if (_tab == Tab.Market) await LoadMarketAsync(refresh: true);

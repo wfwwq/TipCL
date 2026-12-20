@@ -292,8 +292,8 @@ public static class Shortcut
 		{
 			"#!/bin/sh",
 			"# " + Line(description),
-			"cd " + Quote(workdir) + " || exit 1",
-			"exec " + Quote(target) + " " + arguments,
+			"cd " + MacShellQuote(workdir) + " || exit 1",
+			"exec " + MacShellQuote(target) + " " + arguments,
 			""
 		};
 		Directory.CreateDirectory(PPath.Abs(new PPath(path).Parent.ToString()));
@@ -306,7 +306,9 @@ public static class Shortcut
 		return path;
 	}
 
-	/// <summary>shell / .desktop 双引号引用(照参考版 _quote:只在含空格或为空时加引号)。</summary>
+	internal static string MacShellQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";
+
+	/// <summary>.desktop 双引号引用(照参考版 _quote:只在含空格或为空时加引号)。</summary>
 	private static string Quote(string arg)
 	{
 		if (!arg.Contains(" ") && arg.Length != 0)
@@ -332,7 +334,8 @@ public static class Shortcut
 		}
 		List<string> command = LauncherCommand();
 		string target = command[0];
-		string arguments = string.Join(" ", command.Skip(1).Concat(LaunchArgs(instance, version, username, account)).Select(Quote));
+		Func<string, string> quote = Utils.IS_MAC ? MacShellQuote : Quote;
+		string arguments = string.Join(" ", command.Skip(1).Concat(LaunchArgs(instance, version, username, account)).Select(quote));
 		string safeName = SafeFilename(Py.Truthy(instance)
 			? Py.Or(name, Py.Str(version) + " - " + Py.Str(instance))
 			: version);

@@ -56,6 +56,63 @@ public class ExtensionPageTests
     }
 
     [Fact]
+    public void LateMarketRefreshCannotRepaintAnOlderSource() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionPacks.UseForTests();
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        object? previous = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        void Source(string host) => Config.CONFIG.Set(PluginMarket.SettingIndexes,
+            new List<object> { "https://" + host + ".example.invalid/index.json" });
+        using var transport = TestNetworkIsolation.Fake(request =>
+        {
+            string name = request.RequestUri!.Host.Split('.')[0];
+            if (name == "older")
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            }
+            string json = System.Text.Json.JsonSerializer.Serialize(new { schema = 1, plugins = new[] {
+                new { id = name, name = name, version = "1.0.0", download = new { url = "https://package.example.invalid/p.zip", sha256 = new string('a', 64) } } } });
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.StringContent(json) };
+        });
+        var window = new Window { Width = 1060, Height = 740 };
+        Task? older = null;
+        try
+        {
+            Source("initial");
+            var page = new PluginsPage();
+            window.Content = page;
+            window.Show();
+            bool Visible(string text) => page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text);
+            PumpUntil(() => Visible("initial"));
+            Source("older");
+            older = page.ReloadAllAsync();
+            PumpUntil(() => started.IsSet);
+            Source("newer");
+            var newer = page.ReloadAllAsync();
+            PumpUntil(() => newer.IsCompleted);
+            newer.GetAwaiter().GetResult();
+            Assert.True(Visible("newer"), "Newer source should appear before the older request finishes.");
+            release.Set();
+            PumpUntil(() => older.IsCompleted);
+            older.GetAwaiter().GetResult();
+            Assert.True(Visible("newer"), "Finishing the old request repainted the newer catalog.");
+            Assert.False(Visible("older"));
+        }
+        finally
+        {
+            release.Set();
+            if (older != null) PumpUntil(() => older.IsCompleted);
+            window.Close();
+            if (previous == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, previous);
+        }
+    });
+
+    [Fact]
     public void EnabledLayoutOpensTheEditorFromBlankPageSpace() => TestApp.RunWithLayout(() =>
     {
         using var profile = new LayoutStoreDir("right-click");

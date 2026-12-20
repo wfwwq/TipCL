@@ -73,6 +73,7 @@ public sealed partial class PluginsPage
 
     private async Task LoadMarketAsync(bool refresh)
     {
+        int request = BeginMarketRequest();
         // The official catalog stays usable even if a community index is slow or offline.
         // Background update-badge refreshes must not touch Avalonia controls.
         if (Dispatcher.UIThread.CheckAccess())
@@ -120,6 +121,7 @@ public sealed partial class PluginsPage
         {
             await Dispatcher.UIThread.InvokeAsync(delegate
             {
+                if (!IsCurrentMarketRequest(request)) return;
                 _marketLoaded = true;
                 _market.Clear();
                 _entries.Clear();
@@ -131,6 +133,7 @@ public sealed partial class PluginsPage
         }
         await Dispatcher.UIThread.InvokeAsync(delegate
         {
+            if (!IsCurrentMarketRequest(request)) return;
             _marketLoaded = true;
             _market = items;
             _entries.Clear();

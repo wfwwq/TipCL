@@ -71,21 +71,24 @@ public sealed partial class PluginsPage
 		});
 	}
 
-	private async Task LoadSettingsAsync()
+	private async Task LoadSettingsAsync(int? request = null)
 	{
 		Dictionary<string, JsonElement> s = (await PageBase.Api.TryCallAsync<Dictionary<string, JsonElement>>("get_settings")) ?? new Dictionary<string, JsonElement>();
+		if (request.HasValue && !IsCurrentMarketRequest(request.Value)) return;
 		_allowUnverified = s.TryGetValue("plugin_allow_unverified", out JsonElement a) && a.ValueKind == JsonValueKind.True;
 		_indexes = PluginSettingsCard.ParseIndexes(s.TryGetValue("plugin_market_indexes", out JsonElement ix) ? ix : default(JsonElement));
 	}
 
 	private async Task LoadMarketAsync(bool refresh)
 	{
+		int request = BeginMarketRequest();
 		RenderMarket();
 		if (!AppServices.Ready)
 		{
 			return;
 		}
-		await LoadSettingsAsync();
+		await LoadSettingsAsync(request);
+		if (!IsCurrentMarketRequest(request)) return;
 		JsonElement r;
 		try
 		{
@@ -93,6 +96,7 @@ public sealed partial class PluginsPage
 		}
 		catch (Exception)
 		{
+			if (!IsCurrentMarketRequest(request)) return;
 			_marketLoaded = true;
 			_market.Clear();
 			RenderMarket();
@@ -100,6 +104,7 @@ public sealed partial class PluginsPage
 			_marketInfo.ToolTip = null;
 			return;
 		}
+		if (!IsCurrentMarketRequest(request)) return;
 		_marketLoaded = true;
 		_market = J.Items(r).Select(MarketItem.From).Where((MarketItem m) => m.Id.Length > 0 && !IsOfficialId(m.Id)).ToList();
 		var indexes = J.StrList(r, "indexes");

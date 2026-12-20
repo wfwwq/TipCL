@@ -102,6 +102,11 @@ public sealed partial class PluginsPage
     private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(
         p => string.Equals(id, p.Id, StringComparison.OrdinalIgnoreCase));
 
+    // Startup badge discovery and a user refresh may complete in either order.
+    private int _marketRequest;
+    private int BeginMarketRequest() => System.Threading.Interlocked.Increment(ref _marketRequest);
+    private bool IsCurrentMarketRequest(int request) => System.Threading.Volatile.Read(ref _marketRequest) == request;
+
     private readonly ContentControl _marketDetail = new ContentControl { Focusable = false };
     private readonly UniformGrid _marketGrid = new UniformGrid { Columns = 1, Margin = new Thickness(-5, 0, -5, 0) };
     private ComboBox _marketOrder = null!;
