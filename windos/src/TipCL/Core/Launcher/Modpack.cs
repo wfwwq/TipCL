@@ -823,7 +823,6 @@ public static class Modpack
 				{
 					_emit(on_progress, "复制 " + text16);
 					_copy_tree_over(text17, text13);
-					break;
 				}
 			}
 			PyDict pyDict5 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict["versionId"], "mc_version", text8, "version_id", text12, "loader", (text9 != null) ? (text9 + "-" + Py.Str(pyDict2[text9])) : null, "source", "modrinth", "instance", instance.name);

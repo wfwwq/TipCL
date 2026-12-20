@@ -128,11 +128,11 @@ public sealed partial class AiPage : PageBase
         _messages.Children.Add(_empty);
 
         _input = new ChatInput(Send, Stop);
-        _input.Paste = OnInputKey;
         _input.TextChanged = RefreshSlash;
         _input.PreKey = OnInputPreKey;
         _slash.Picked = cmd => RunSlash(cmd);
         _images = new AiImageInput();
+        _input.TryPasteImage = () => _images.HandlePasteAsync(TopLevel.GetTopLevel(this));
         _images.Changed += SyncImageChip;
         _images.HookDrop(_input);
         var imgBtn = UiClass.IconBtn("Image", "附一张图(也可以直接粘贴或拖进来)", (_, _) => _ = _images.PickAsync(this.GetVisualRoot() as Window), 14);
@@ -625,29 +625,6 @@ public sealed partial class AiPage : PageBase
                 .Replace("{input}", AiUiText.Tokens(input))
                 .Replace("{output}", AiUiText.Tokens(output)));
         ToolTip.SetTip(_ringHost, ToolTip.GetTip(_usageLabel) as string);
-    }
-
-    /// <summary>输入框按键:Ctrl+V 先看图片(有图就吞掉这次粘贴)。</summary>
-    private void OnInputKey(Avalonia.Input.KeyEventArgs e)
-    {
-        if (e.Key != Avalonia.Input.Key.V || !e.KeyModifiers.HasFlag(Avalonia.Input.KeyModifiers.Control))
-        {
-            return;
-        }
-        var top = TopLevel.GetTopLevel(this);
-        if (top == null)
-        {
-            return;
-        }
-        _ = HandlePasteAsync(top, e);
-    }
-
-    private async Task HandlePasteAsync(TopLevel top, Avalonia.Input.KeyEventArgs e)
-    {
-        if (await _images.HandlePasteAsync(top))
-        {
-            e.Handled = true;
-        }
     }
 
     private void SyncImageChip()

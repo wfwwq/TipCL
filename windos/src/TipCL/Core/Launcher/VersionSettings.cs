@@ -121,11 +121,13 @@ public static class VersionSettings
 		}
 		PyDict settings = Load(instance, version_id);
 		PyDict pyDict = Save(instance, version_id, PyDict.Of("isolation", mode));
+		// Unlink newly private folders before seeding. Otherwise the source and
+		// destination can still be the same directory and every file is skipped.
+		ApplyIsolation(instance, version_id, pyDict);
 		if (seed && IsIsolated(pyDict) && !IsIsolated(settings))
 		{
 			_seed_from_shared(instance, Py.Str(version_id));
 		}
-		ApplyIsolation(instance, version_id, pyDict);
 		return pyDict;
 	}
 
@@ -333,6 +335,52 @@ public static class VersionSettings
 		}
 	}
 
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+	private static extern uint GetFinalPathNameByHandleW(IntPtr handle, StringBuilder path, uint length, uint flags);
+
+	[DllImport("libc", SetLastError = true)]
+	private static extern IntPtr realpath(string path, IntPtr buffer);
+
+	[DllImport("libc")]
+	private static extern void free(IntPtr ptr);
+
+	private static string FinalDirectory(string path)
+	{
+		path = PPath.Abs(path);
+		if (!Utils.IS_WINDOWS)
+		{
+			IntPtr resolved = realpath(path, IntPtr.Zero);
+			if (resolved == IntPtr.Zero) throw new IOException("无法解析目录: " + path);
+			try { return Marshal.PtrToStringAnsi(resolved); }
+			finally { free(resolved); }
+		}
+		// FILE_FLAG_BACKUP_SEMANTICS opens a directory; omit OPEN_REPARSE_POINT
+		// so the path returned identifies its target, even for nested junctions.
+		IntPtr handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+		if (handle == new IntPtr(-1)) throw new IOException("无法打开目录: " + path);
+		try
+		{
+			uint size = GetFinalPathNameByHandleW(handle, null, 0, 0);
+			if (size == 0) throw new IOException("无法解析目录: " + path);
+			var value = new StringBuilder(checked((int)size));
+			uint count = GetFinalPathNameByHandleW(handle, value, size, 0);
+			if (count == 0 || count >= size) throw new IOException("无法解析目录: " + path);
+			return value.ToString();
+		}
+		finally { CloseHandle(handle); }
+	}
+
+	private static void EnsurePrivateDirectory(string versionDir, string instanceDir, string folder)
+	{
+		string local = PPath.Join(versionDir, folder);
+		string shared = PPath.Join(instanceDir, folder);
+		if (SingleRoot.IsLink(local) && Directory.Exists(PPath.Abs(shared))
+			&& string.Equals(FinalDirectory(local), FinalDirectory(shared), StringComparison.Ordinal)
+			&& !SingleRoot.DropLink(local))
+			throw new IOException("无法解除共享目录链接: " + local);
+		Utils.EnsureDir(local);
+	}
+
 	public static string ApplyIsolation(Instance instance, object version_id, PyDict settings = null)
 	{
 		settings = (Py.Truthy(settings) ? settings : Load(instance, version_id));
@@ -346,7 +394,7 @@ public static class VersionSettings
 			{
 				_junction(PPath.Join(text, text2), PPath.Join(instance.path, text2));
 			}
-			Utils.EnsureDir(PPath.Join(text, "saves"));
+			EnsurePrivateDirectory(text, instance.path, "saves");
 		}
 		else if (Py.Eq(a, "mods"))
 		{
@@ -357,7 +405,7 @@ public static class VersionSettings
 			string[] sHARED_LINKS = new string[2] { "mods", "config" };
 			foreach (string text3 in sHARED_LINKS)
 			{
-				Utils.EnsureDir(PPath.Join(text, text3));
+				EnsurePrivateDirectory(text, instance.path, text3);
 			}
 		}
 		else if (Py.Eq(a, "all"))

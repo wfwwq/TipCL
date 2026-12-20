@@ -661,6 +661,8 @@ public static class SaveManager
         if (permanent)
         {
             Utils.RemoveTree(worldDir);
+            if (Directory.Exists(worldDir) || File.Exists(worldDir))
+                throw new IOException(I18nCore.Tr("删除失败") + ": " + worldDir);
             return true;
         }
         return MoveToTrash(worldDir);

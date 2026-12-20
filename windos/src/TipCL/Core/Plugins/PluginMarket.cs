@@ -582,16 +582,37 @@ public sealed partial class PluginMarket
 			{
 				PluginManifest m = PluginManifest.LoadDir(d);
 				string target = _mgr.Dirs.PluginDir(id);
+				// Keep the previous files until both the directory move and the state
+				// write have succeeded. A handled failure leaves the update queued.
+				string backup = null;
 				if (Directory.Exists(target))
 				{
-					Utils.RemoveTree(target);
+					Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
+					backup = Path.Combine(_mgr.Dirs.BackupRoot, id + "-" + Guid.NewGuid().ToString("N"));
+					Directory.Move(target, backup);
 				}
-				Directory.Move(d, target);
-				_mgr.State.Update(id, delegate(PluginRecord r)
+				bool moved = false;
+				try
 				{
-					r.Version = m.Version;
-					r.InstalledAt = PluginManager.NowText();
-				});
+					Directory.Move(d, target);
+					moved = true;
+					_mgr.State.Update(id, r =>
+					{
+						r.Version = m.Version;
+						r.InstalledAt = PluginManager.NowText();
+					});
+				}
+				catch
+				{
+					if (moved)
+					{
+						_mgr.State.Load();
+						Directory.Move(target, d);
+					}
+					if (backup != null) Directory.Move(backup, target);
+					throw;
+				}
+				if (backup != null) Utils.RemoveTree(backup);
 			}
 			catch (Exception ex)
 			{

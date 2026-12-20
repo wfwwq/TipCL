@@ -1,7 +1,10 @@
 // 来源: Windows 版参考仓库 src/TipCL/Pages/ChatInput.cs(M4-H P5 精简移植)。
 // 底部输入区:多行输入(Enter 发送 / Shift+Enter 换行)+ 发送/停止钮 + 模型与提示行。
 using System;
+using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Layout;
 using TipCL.App.Common;
@@ -23,8 +26,8 @@ internal sealed class ChatInput : Border
 
     public TextBlock Hint { get; } = UiClass.Small("");
 
-    /// <summary>输入框按键钩子(图片粘贴等;置 e.Handled 即吞掉这次按键,照 Windows 版 PreviewKeyDown)。</summary>
-    public Action<KeyEventArgs>? Paste { get; set; }
+    /// <summary>优先粘贴图片附件；没有图片时仍由文本框粘贴文本。</summary>
+    public Func<Task<bool>>? TryPasteImage { get; set; }
 
     /// <summary>
     /// 发送键之前先过一遍的钩子(斜杠候选的上下键/Tab/Esc;返回 true 表示这次按键已被处理)。
@@ -40,10 +43,23 @@ internal sealed class ChatInput : Border
         Send.Click += (_, _) => onSend();
         Stop.Click += (_, _) => onStop();
         Stop.IsVisible = false;
-        Box.KeyDown += (_, e) =>
+        bool defaultPaste = false;
+        Box.PastingFromClipboard += async (_, e) =>
         {
-            Paste?.Invoke(e);
-            if (e.Handled)
+            if (defaultPaste || TryPasteImage == null) return;
+            e.Handled = true; // TextBox checks this before it reads clipboard text.
+            try { if (await TryPasteImage()) return; }
+            catch (Exception ex) { AppLog.Warn("读取剪贴板图片失败：" + ex.Message); }
+            defaultPaste = true;
+            try { Box.Paste(); } // Preserve native selection, undo, and paste shortcuts.
+            finally { defaultPaste = false; }
+        };
+        TextPresenter? presenter = null;
+        Box.TemplateApplied += (_, e) => presenter = e.NameScope.Find<TextPresenter>("PART_TextPresenter");
+        Box.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            // Enter/arrows belong to the input method while text is being composed.
+            if (!string.IsNullOrEmpty(presenter?.PreeditText))
             {
                 return;
             }
@@ -57,7 +73,7 @@ internal sealed class ChatInput : Border
                 e.Handled = true;
                 onSend();
             }
-        };
+        }, RoutingStrategies.Tunnel);
         Box.TextChanged += (_, _) => TextChanged?.Invoke();
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };

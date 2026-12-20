@@ -16,6 +16,7 @@ namespace TipCL.Tests.App;
 /// M4-H P2 版本管理回归(版本设置 / 隔离切换 / 重命名·复制·隐藏 / 存档目标 / 页面接线)。
 /// 夹具:一个真实实例 + 一个只有版本 json 的假版本(不需要完整游戏文件)。
 /// </summary>
+[Collection(TipCL.Tests.GlobalStateCollection.Name)]
 public class VersionManageTests : IDisposable
 {
     private const string Ver = "demo-1.0";
@@ -97,6 +98,43 @@ public class VersionManageTests : IDisposable
 
         // 收尾:取消隐藏,避免影响后续用例的默认可见性断言
         await _api.CallAsync<PyDict>("hide_version", new { instance = _inst, version = Ver, hidden = false });
+    });
+
+    [Fact]
+    public void VersionIsolation_PartialSavesPreserveInheritanceAndExplicitChoices() => TestApp.RunAsync(async () =>
+    {
+        object? previous = Config.CONFIG.Get("default_isolation");
+        string path = Path.Combine(VersionsDir(), Ver, "tipcl.json");
+        async Task<string> Read(bool forEdit) => Py.S((await _api.CallAsync<PyDict>("get_version_settings",
+            new { instance = _inst, version = Ver, for_edit = forEdit }))!.Get("isolation"));
+        Task<PyDict?> Save(object data) => _api.CallAsync<PyDict>("save_version_settings", new { instance = _inst, version = Ver, data });
+        try
+        {
+            Config.CONFIG.Set("default_isolation", "saves");
+            Assert.Equal("", await Read(true));
+            Assert.Equal("saves", await Read(false));
+            await Save(new { memory_mb = 6144 });
+            Assert.False(Py.D(Utils.ReadJson(path)).ContainsKey("isolation"));
+            Config.CONFIG.Set("default_isolation", "all");
+            Assert.Equal("all", await Read(false));
+            await Save(new { isolation = "mods" });
+            await Save(new { hidden = true });
+            Assert.Equal("mods", await Read(true));
+            Assert.Equal("mods", await Read(false));
+            await Save(new { isolation = "" });
+            Assert.False(Py.D(Utils.ReadJson(path)).ContainsKey("isolation"));
+            Assert.Equal("all", await Read(false));
+
+            Utils.WriteJson(path, PyDict.Of("isolation", "future-mode"));
+            await Save(new { hidden = false });
+            Assert.Equal("future-mode", Py.D(Utils.ReadJson(path)).Get("isolation"));
+            Assert.Equal("none", await Read(false));
+        }
+        finally
+        {
+            if (previous == null) Config.CONFIG.data.Remove("default_isolation");
+            else Config.CONFIG.Set("default_isolation", previous);
+        }
     });
 
     [Fact]

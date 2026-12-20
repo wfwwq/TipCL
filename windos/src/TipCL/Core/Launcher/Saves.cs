@@ -68,7 +68,7 @@ public static class Saves
 		{
 			throw new SaveError(Py.Fmt("存档不存在: {0}", name));
 		}
-		Utils.RemoveTree(text);
+		SaveManager.Delete(text, permanent: true);
 	}
 
 	public static string OpenSave(Instance instance, object name, object version_id = null)
@@ -186,35 +186,24 @@ public static class Saves
 		string srcName = new PPath(text).Name;
 		string text2 = BackupsDir(instance, version_id);
 		Utils.EnsureDir(text2);
-		string text3 = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-		string text4 = PPath.Join(text2, srcName + "-" + text3 + ".zip");
-		int num = 1;
-		while (LocalFs.Exists(text4))
-		{
-			text4 = PPath.Join(text2, srcName + "-" + text3 + "-" + num + ".zip");
-			num++;
-		}
-		string text5 = new PPath(text4).WithSuffix(".zip.part").ToString();
+		string stem = srcName + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		string tmp = Utils.MkStemp(".tipcl-backup-", ".part", text2);
+		string output;
 		try
 		{
-			ZipFolder(text, text5, delegate(int i, int total)
+			ZipFolder(text, tmp, (i, total) => on_progress?.Invoke("备份 " + srcName, i, total));
+			for (int n = 0; ; n++)
 			{
-				on_progress?.Invoke("备份 " + srcName, i, total);
-			});
-			Utils.OsReplace(PPath.Abs(text5), PPath.Abs(text4));
+				output = PPath.Join(text2, stem + (n == 0 ? "" : "-" + n) + ".zip");
+				try { File.Move(tmp, PPath.Abs(output)); break; }
+				catch (IOException) when (LocalFs.Exists(output)) { }
+			}
 		}
-		catch (Exception)
+		finally
 		{
-			try
-			{
-				File.Delete(PPath.Abs(text5));
-			}
-			catch (Exception)
-			{
-			}
-			throw;
+			try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
 		}
-		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "save", srcName, "bytes", LocalFs.Size(text4), "mtime", LocalFs.MTimeInt(text4));
+		return PyDict.Of("name", new PPath(output).Name, "path", output, "save", srcName, "bytes", LocalFs.Size(output), "mtime", LocalFs.MTimeInt(output));
 	}
 
 	public static List<object> ListBackups(Instance instance, object save_name = null, object version_id = null)

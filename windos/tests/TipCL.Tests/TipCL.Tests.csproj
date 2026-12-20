@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\EmptyWorldBackupTests.cs" Link="EmptyWorldBackupTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldDeleteResultTests.cs" Link="WorldDeleteResultTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\SemVerTests.cs" Link="SemVerTests.cs" />

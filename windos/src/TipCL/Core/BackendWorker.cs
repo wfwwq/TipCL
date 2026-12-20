@@ -99,6 +99,8 @@ public sealed class BackendWorker
 		Exception ex6 = default(Exception);
 		try
 		{
+			// A task can be cancelled after it is announced but before this thread starts.
+			Token.ThrowIfCancellationRequested();
 			if (_target == null)
 			{
 				throw Py.NotCallable(null);

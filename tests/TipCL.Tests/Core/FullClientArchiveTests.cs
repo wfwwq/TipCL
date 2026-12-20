@@ -188,6 +188,42 @@ public sealed class FullClientArchiveTests : IDisposable
 #endif
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void MrpackInstallsCommonThenClientOverrides(bool common, bool client)
+    {
+        var inst = new Instance();
+        string id = "offline-" + Guid.NewGuid().ToString("N");
+        string layer = common ? "overrides" : "client-overrides";
+        string version = PyJson.Dumps(PyDict.Of("id", id, "jar", "seed", "__tipcl_cached_at", Py.Time()));
+        var entries = new System.Collections.Generic.List<(string, string)>
+        {
+            ("modrinth.index.json", PyJson.Dumps(PyDict.Of("dependencies", PyDict.Of("minecraft", id), "files", Py.L()))),
+            (layer + "/versions/" + id + "/" + id + ".json", version),
+            ("server-overrides/config/server.txt", "server"),
+        };
+        if (common) { entries.Add(("overrides/config/common.txt", "common")); entries.Add(("overrides/config/shared.txt", "common")); }
+        if (client) { entries.Add(("client-overrides/config/client.txt", "client")); entries.Add(("client-overrides/config/shared.txt", "client")); }
+        // Both metadata and the inert base JAR are available locally: no game or network is needed.
+        string cache = Path.Combine(Utils.ROOT, "cache", "versions", id + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        File.WriteAllText(cache, version);
+        try
+        {
+            string seed = Directory.CreateDirectory(Path.Combine(inst.VersionsDir(), "seed")).FullName;
+            File.WriteAllText(Path.Combine(seed, "seed.jar"), "inert fixture");
+            Modpack.InstallMrpack(new DownloadManager(), Zip(entries.ToArray()), inst);
+            string config = Path.Combine(inst.path, "config");
+            Assert.Equal(client ? "client" : "common", File.ReadAllText(Path.Combine(config, "shared.txt")));
+            Assert.Equal(common, File.Exists(Path.Combine(config, "common.txt")));
+            Assert.Equal(client, File.Exists(Path.Combine(config, "client.txt")));
+            Assert.False(File.Exists(Path.Combine(config, "server.txt")));
+        }
+        finally { File.Delete(cache); }
+    }
+
     [Fact]
     public void RejectsInvalidOrIncompleteVersionWithoutPublishing()
     {
