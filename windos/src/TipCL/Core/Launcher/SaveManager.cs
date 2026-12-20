@@ -520,9 +520,13 @@ public static class SaveManager
         if (data == null) throw new InvalidDataException(I18nCore.Tr("level.dat 里没有 Data"));
         data.Set("LevelName", new NbtString(levelName));
         byte[] outBytes = gz ? NbtIo.WriteGzip(root) : NbtIo.Write(root);
-        string tmp = path + ".tipcl-tmp";
-        File.WriteAllBytes(tmp, outBytes);
-        ReplaceFile(tmp, path);
+        string tmp = Utils.MkStemp(".tipcl-level-", ".tmp", worldDir);
+        try
+        {
+            File.WriteAllBytes(tmp, outBytes);
+            File.Replace(tmp, path, null);
+        }
+        finally { TryDeleteFile(tmp); }
     }
 
     /// <summary>
@@ -800,21 +804,6 @@ public static class SaveManager
     private static string NormalizeDir(string path)
     {
         try { return System.IO.Path.GetFullPath(path).TrimEnd('\\', '/'); } catch (Exception) { return path ?? ""; }
-    }
-
-    private static void ReplaceFile(string tmp, string path)
-    {
-        if (File.Exists(path))
-        {
-            string bak = path + ".tipcl-bak";
-            TryDeleteFile(bak);
-            File.Replace(tmp, path, bak);
-            TryDeleteFile(bak);
-        }
-        else
-        {
-            File.Move(tmp, path);
-        }
     }
 
     private static void TryDeleteFile(string path)
