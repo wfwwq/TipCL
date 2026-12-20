@@ -150,15 +150,33 @@ public static class ContentExport
 		return text2;
 	}
 
-	private static string MakeZipArchive(string base_name, string root_dir)
+	// Choose the numbered name at publication: an overlapping export never overwrites another one.
+	private static string PublishUnique(string folder, string name, Action<string> write)
 	{
-		string fullPath = Path.GetFullPath(PPath.Abs(base_name + ".zip"));
-		string directoryName = Path.GetDirectoryName(fullPath);
-		if (!string.IsNullOrEmpty(directoryName))
+		string temp = Utils.MkStemp(".tipcl-content-", ".part", folder);
+		try
 		{
-			Directory.CreateDirectory(directoryName);
+			write(temp);
+			// Serialize only name selection and rename, not the expensive copy or ZIP creation.
+			using var gate = new System.Threading.Mutex(false, "TipCL.ContentExport.Publish.v1");
+			try { gate.WaitOne(); } catch (System.Threading.AbandonedMutexException) { }
+			try
+			{
+				string dest = _free_path(folder, name);
+				File.Move(temp, PPath.Abs(dest));
+				return dest;
+			}
+			finally { gate.ReleaseMutex(); }
 		}
-		using (FileStream stream = new FileStream(fullPath, FileMode.Create, FileAccess.ReadWrite))
+		finally
+		{
+			try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+		}
+	}
+
+	private static void MakeZipArchive(string output, string root_dir)
+	{
+		using (FileStream stream = new FileStream(output, FileMode.Truncate, FileAccess.ReadWrite))
 		{
 			ZipArchive zf = new ZipArchive(stream, ZipArchiveMode.Create);
 			try
@@ -198,7 +216,6 @@ public static class ContentExport
 				}
 			}
 		}
-		return PPath.Norm(fullPath);
 	}
 
 	private static DateTime ClampZipTime(DateTime t)
@@ -214,19 +231,24 @@ public static class ContentExport
 	{
 		string text = SourcePath(instance, kind, name, version);
 		string text2 = (Py.Truthy(dest_dir) ? new PPath(Py.Str(dest_dir)).ToString() : DefaultExportDir());
-		Utils.EnsureDir(text2);
-		if (Py.Eq(kind, "world") || LocalFs.IsDir(text))
+		if (Py.Eq(kind, "world"))
 		{
-			if (Py.Eq(kind, "world"))
-			{
-				return Saves.ExportSave(instance, name, text2, version);
-			}
-			string text3 = _free_path(text2, new PPath(text).Name + ".zip");
-			return MakeZipArchive(new PPath(text3).WithSuffix("").ToString(), text);
+			Utils.EnsureDir(text2);
+			return Saves.ExportSave(instance, name, text2, version);
 		}
-		string text4 = _free_path(text2, new PPath(text).Name);
-		LocalFs.Copy2(text, text4);
-		return text4;
+		bool directory = LocalFs.IsDir(text);
+		if (directory)
+		{
+			string source = PPath.Abs(text).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			string destination = PPath.Abs(text2).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			if (destination.StartsWith(source, Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+				throw new ExportError("不能把导出文件写入正在导出的文件夹内");
+		}
+		Utils.EnsureDir(text2);
+		string filename = new PPath(text).Name;
+		return directory
+			? PublishUnique(PPath.Abs(text2), filename + ".zip", temp => MakeZipArchive(temp, text))
+			: PublishUnique(text2, filename, temp => LocalFs.Copy2(text, temp));
 	}
 
 	public static PyDict ExportMany(Instance instance, object kind, object names, object dest_dir = null, object version = null)

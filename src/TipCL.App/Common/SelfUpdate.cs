@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using TipCL.Core;
@@ -20,33 +21,37 @@ internal static class SelfUpdate
     /// <summary>发起自更新任务;失败时用 <paramref name="toast"/> 把原因告诉用户(成功保持安静)。</summary>
     public static async Task StartAsync(IApi api, Action<string, string, ToastKind> toast)
     {
-        string id;
+        var started = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reported = 0;
+        async void Finished(ApiEvent ev)
+        {
+            if (ev.Event != "finished") return;
+            string id = await started.Task.ConfigureAwait(false);
+            if (id.Length == 0 || ev.TaskId != id || Interlocked.Exchange(ref reported, 1) != 0) return;
+            api.BridgeEvent -= Finished;
+            if (ev.Success) return;
+            string why = (ev.Message ?? "").Trim();
+            string body = why.Length > 0 ? why : "下载或校验没有通过,可以到「下载任务」页看详情";
+            Dispatcher.UIThread.Post(() => toast(I18nCore.Tr("更新失败"), body, ToastKind.Error));
+        }
+
+        // A fast check can finish before the caller receives its task ID.
+        api.BridgeEvent += Finished;
+        string taskId = "";
         try
         {
-            id = await api.TryCallAsync<string>("start_self_update") ?? "";
+            taskId = await api.TryCallAsync<string>("start_self_update") ?? "";
+            if (taskId.Length == 0)
+                toast(I18nCore.Tr("更新失败"), "没能启动更新任务", ToastKind.Warning);
         }
         catch (Exception ex)
         {
             toast(I18nCore.Tr("更新失败"), ex.Message, ToastKind.Error);
-            return;
         }
-        if (id.Length == 0)
+        finally
         {
-            toast(I18nCore.Tr("更新失败"), "没能启动更新任务", ToastKind.Warning);
-            return;
+            if (taskId.Length == 0) api.BridgeEvent -= Finished;
+            started.SetResult(taskId);
         }
-
-        var api2 = InProcessApi.Instance;
-        Action<ApiEvent>? onEvent = null;
-        onEvent = ev =>
-        {
-            if (ev.Event != "finished" || ev.TaskId != id) return;
-            api2.BridgeEvent -= onEvent;   // 一次性的:这个任务已经有结论了
-            if (ev.Success) return;        // 成功交给 update_staged 那条路
-            string why = (ev.Message ?? "").Trim();
-            string body = why.Length > 0 ? why : "下载或校验没有通过,可以到「下载任务」页看详情";
-            Dispatcher.UIThread.Post(() => toast(I18nCore.Tr("更新失败"), body, ToastKind.Error));
-        };
-        api2.BridgeEvent += onEvent;
     }
 }
