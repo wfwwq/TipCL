@@ -189,10 +189,10 @@ public sealed class PluginStateStore
 		}
 	}
 
-	private void SaveLocked()
+	private void SaveLocked(IEnumerable<PluginRecord> records = null)
 	{
 		PyDict plugins = new PyDict();
-		foreach (PluginRecord r in _plugins.Values.OrderBy((PluginRecord x) => x.Id, StringComparer.Ordinal))
+		foreach (PluginRecord r in (records ?? _plugins.Values).OrderBy((PluginRecord x) => x.Id, StringComparer.Ordinal))
 		{
 			plugins[r.Id] = r.ToDict();
 		}
@@ -226,19 +226,25 @@ public sealed class PluginStateStore
 		}
 	}
 
-	/// <summary>在锁里改一条记录（不存在则新建），然后写盘。</summary>
+	// Readers must not observe a rejected edit, or a later unrelated save could persist it.
+	private void CommitRecordLocked(string id, PluginRecord record)
+	{
+		var others = _plugins.Where(pair => pair.Key != id).Select(pair => pair.Value);
+		SaveLocked(record == null ? others : others.Concat(new[] { record }));
+		if (record == null) _plugins.Remove(id);
+		else _plugins[id] = record;
+	}
+
 	public PluginRecord Update(string id, Action<PluginRecord> change)
 	{
 		lock (_lock)
 		{
-			if (!_plugins.TryGetValue(id, out PluginRecord r))
-			{
-				r = new PluginRecord { Id = id };
-				_plugins[id] = r;
-			}
-			change?.Invoke(r);
-			SaveLocked();
-			return r;
+			var candidate = _plugins.TryGetValue(id, out PluginRecord current)
+				? PluginRecord.FromDict(id, (PyDict)Py.DeepCopy(current.ToDict()))
+				: new PluginRecord { Id = id };
+			change?.Invoke(candidate);
+			CommitRecordLocked(id, candidate);
+			return candidate;
 		}
 	}
 
@@ -246,12 +252,9 @@ public sealed class PluginStateStore
 	{
 		lock (_lock)
 		{
-			bool removed = _plugins.Remove(id);
-			if (removed)
-			{
-				SaveLocked();
-			}
-			return removed;
+			if (!_plugins.ContainsKey(id)) return false;
+			CommitRecordLocked(id, null);
+			return true;
 		}
 	}
 

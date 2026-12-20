@@ -16,6 +16,8 @@ using System.Threading;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using Avalonia.VisualTree;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -164,6 +166,50 @@ public class UpdateTargetIsolationTests
             }
         });
     }
+
+    [Fact]
+    public void FailedRestartAfterInstallKeepsRunningWindowOpen() => TestApp.RunAsync(async () =>
+    {
+        string dir = Path.Combine(TestWriteGuard.IsolationRoot, "restart-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string pkg = Path.Combine(dir, "download.bin"), target = Path.Combine(dir, "fixture.exe");
+        File.WriteAllText(pkg, "inert update fixture");
+        File.WriteAllText(target, "old fixture");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var oldOwner = Dlg.Owner;
+        var window = new MainWindow();
+        try
+        {
+            window.Show();
+            Dlg.Owner = window;
+            Updater.TargetOverride = target;
+            TestWriteGuard.AssertInsideIsolation(Updater.UpdateTarget(), "不可执行的测试目标");
+            // Target this window only instead of broadcasting to every shell left open by other tests.
+            var offer = typeof(MainWindow).GetMethod("OfferRestartForUpdateAsync",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            var flow = (Task)offer.Invoke(window, new object[] { pkg, "test" })!;
+
+            Assert.True(await PumpAsync(() => window.OwnedWindows.Count > 0, 10000));
+            var confirm = window.OwnedWindows.Single();
+            confirm.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await PumpAsync(() => !window.IsVisible || window.OwnedWindows.Any(w => w != confirm), 10000));
+            Assert.True(window.IsVisible, "自动重启失败，不应关闭当前启动器");
+            var alert = window.OwnedWindows.Single();
+            Assert.Contains(alert.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains(I18nCore.Tr("无法拉起新进程，请手动关闭后重新打开")) == true);
+            Assert.Equal("inert update fixture", File.ReadAllText(target));
+            alert.Close();
+            await flow.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            foreach (var owned in window.OwnedWindows.ToList()) owned.Close();
+            window.Close();
+            Dlg.Owner = oldOwner;
+            TestWriteGuard.RestoreProcessSandbox();
+            Directory.Delete(dir, true);
+        }
+    });
 
     // ───────────────────────── 2) 写盘守卫本身 ─────────────────────────
 

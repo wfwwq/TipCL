@@ -221,26 +221,33 @@ public static class Updater
 			}
 		}
 		File.Move(staged, target, overwrite: true);
+		bool restarted = false;
+		string message = "已更新,重启启动器即可生效。";
 		if (restart)
 		{
+			message = I18nCore.Tr("已更新") + "\n" + I18nCore.Tr("无法拉起新进程，请手动关闭后重新打开");
 			try
 			{
-				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+				using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
 				{
 					FileName = target,
 					UseShellExecute = false,
 				});
+				restarted = process != null;
+				if (restarted) message = "已更新,正在重新启动。";
 			}
-			catch (Exception)
+			catch (Exception ex)
 			{
+				message += "\n" + ex.Message;
 			}
 		}
 		return PyDict.Of(
 			"ok", true,
+			"restarted", restarted,
 			"mode", IsAppImage() ? "appimage" : "inplace",
 			"target", target,
 			"package", pkg,
-			"message", restart ? "已更新,正在重新启动。" : "已更新,重启启动器即可生效。");
+			"message", message);
 	}
 
 	public static string Download(PyDict info, DownloadManager dm = null)

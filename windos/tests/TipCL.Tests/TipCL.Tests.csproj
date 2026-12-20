@@ -30,6 +30,7 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\SemVerTests.cs" Link="SemVerTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\PluginStateCommitTests.cs" Link="PluginStateCommitTests.cs" />
     <ProjectReference Include="..\..\src\TipCL\TipCL.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
   </ItemGroup>
 

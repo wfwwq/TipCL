@@ -335,6 +335,11 @@ public partial class MainWindow : Window
                 await TipCL.App.Common.Dlg.Alert("需要手动安装", TipCL.Core.Py.S(res["message"]));
                 return;
             }
+            if (now && !TipCL.Core.Py.Truthy(res["restarted"]))
+            {
+                await TipCL.App.Common.Dlg.Alert(I18nCore.Tr("重启失败"), TipCL.Core.Py.S(res["message"]));
+                return;
+            }
             if (now)
             {
                 // 新版已经拉起来了,这个进程功成身退
