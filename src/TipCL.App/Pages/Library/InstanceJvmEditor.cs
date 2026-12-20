@@ -21,7 +21,7 @@ namespace TipCL.App.Pages.Library;
 internal static class InstanceJvmEditor
 {
     /// <summary>GC 下拉的取值:第 0 项 = 不在实例层设置(null)。</summary>
-    internal static readonly string?[] GcValues = { null, "auto", "g1", "g1_tuned", "zgc", "none" };
+    internal static readonly string?[] GcValues = { null, "auto", "g1", "g1_tuned", "zgc", "serial", "none" };
 
     private static string Tr(string key) => I18nCore.Tr(key);
 

@@ -6,6 +6,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using TipCL.App.Pages.Version;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading;
@@ -233,6 +239,58 @@ public class AiPerfSavesTests : IDisposable
         Assert.Equal("g1_tuned", JvmTuning.RecommendGc(6144, 17));
         Assert.Equal("zgc", JvmTuning.RecommendGc(12288, 21));
     }
+
+    [Theory]
+    [InlineData("g1_tuned", "-XX:+AlwaysPreTouch")]
+    [InlineData("serial", "-XX:+UseSerialGC")]
+    public void VersionGcSurvivesEditingAnotherFieldAndReachesLaunch(string preset, string expectedFlag)
+        => TestApp.Run(() =>
+    {
+        const string version = "gc-dialog";
+        var game = Inst();
+        Directory.CreateDirectory(Path.Combine(game.VersionsDir(), version));
+        VersionSettings.Save(game, version, PyDict.Of("gc", preset));
+        var previous = Dlg.Owner;
+        var previousContext = SynchronizationContext.Current;
+        var owner = new Window();
+        void Until(Func<bool> ready)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!ready() && watch.Elapsed < TimeSpan.FromSeconds(8))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+            Assert.True(ready());
+        }
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
+            Dlg.Owner = owner;
+            owner.Show();
+            var showing = VersionSetupDialog.ShowAsync(_inst, version);
+            Until(() => owner.OwnedWindows.Any());
+            var dialog = Assert.Single(owner.OwnedWindows);
+            var controls = dialog.GetLogicalDescendants().ToArray();
+            var memory = Assert.Single(controls.OfType<TextBox>(), b => Equals(b.Tag, VersionSetupDialog.MemoryPlaceholder));
+            memory.Text = "6144";
+            var save = Assert.Single(controls.OfType<Button>(), b => Equals(b.Content, I18nCore.Tr("保存")));
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Until(() => showing.IsCompleted);
+            showing.GetAwaiter().GetResult();
+            var saved = VersionSettings.Load(game, version);
+            Assert.Equal(6144L, Py.Int(saved.Get("memory_mb")));
+            Assert.Equal(preset, Py.S(saved.Get("gc")));
+            Assert.Contains(expectedFlag, ArgSplit.SplitArgs(LaunchFlow.Prepare(game, version).Get("jvm_args")));
+        }
+        finally
+        {
+            foreach (var child in owner.OwnedWindows.ToArray()) child.Close();
+            owner.Close();
+            Dlg.Owner = previous;
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    });
 
     [Fact]
     public void Effective_Layers_GlobalThenInstanceThenVersion()

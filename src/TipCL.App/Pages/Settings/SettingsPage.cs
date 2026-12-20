@@ -57,6 +57,7 @@ public sealed partial class SettingsPage : PageBase
         ("g1", "G1"),
         ("g1_tuned", I18nCore.Tr("调优 G1")),
         ("zgc", "ZGC"),
+        ("serial", I18nCore.Tr("Serial(老电脑)")),
         ("none", I18nCore.Tr("不指定")),
     };
 

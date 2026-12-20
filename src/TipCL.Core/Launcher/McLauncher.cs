@@ -221,17 +221,17 @@ public static class McLauncher
 	/// 这个版本要不要 <c>-XstartOnFirstThread</c>:1.13(快照 17w43a)起 Minecraft 换成 LWJGL3/GLFW,
 	/// 而 macOS 上 GLFW 只允许在主线程建窗口。1.12 及更早是 LWJGL2,加了反而没意义。
 	/// </summary>
-	internal static bool NeedsStartOnFirstThread(string version_id)
+	internal static bool NeedsStartOnFirstThread(string version_id, bool usesGlfw)
 	{
-		string v = (version_id ?? "").Trim();
-		if (v.Length == 0)
+		// 导入的整合包或加载器可以任意命名，用实际参与启动的 GLFW 库判断。
+		if (usesGlfw)
 		{
-			return false;
+			return true;
 		}
-		if (System.Text.RegularExpressions.Regex.Match(v, @"^(\d{2})w\d{2}[a-z]") is { Success: true } snap
-			&& int.TryParse(snap.Groups[1].Value, out int year))
+		string v = (version_id ?? "").Trim();
+		if (System.Text.RegularExpressions.Regex.Match(v, @"^\d{2}w\d{2}[a-z]") is { Success: true } snap)
 		{
-			return year >= 17; // 17w43a = 1.13 的第一个快照
+			return string.CompareOrdinal(snap.Value, "17w43a") >= 0;
 		}
 		if (System.Text.RegularExpressions.Regex.Match(v, @"^1\.(\d+)") is { Success: true } rel
 			&& int.TryParse(rel.Groups[1].Value, out int minor))
@@ -714,7 +714,7 @@ public static class McLauncher
 		list3 = _apply_memory(list3, memory_mb);
 		// macOS:1.13 起是 LWJGL3/GLFW,GLFW 必须在进程主线程上建窗口,否则 GLFW 初始化直接失败、游戏秒退。
 		// 官方启动器与 Prism 在 mac 上同样加这一个参数;1.12 及更早的 LWJGL2 不能加。
-		if (Utils.IS_MAC && NeedsStartOnFirstThread(version_id) && !list3.Contains("-XstartOnFirstThread"))
+		if (Utils.IS_MAC && NeedsStartOnFirstThread(version_id, cpById.ContainsKey("org.lwjgl:lwjgl-glfw")) && !list3.Contains("-XstartOnFirstThread"))
 		{
 			list3.Add("-XstartOnFirstThread");
 		}

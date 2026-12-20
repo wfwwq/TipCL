@@ -111,11 +111,18 @@ for RID in "${RIDS[@]}"; do
     fi
     chmod +x "$APP/Contents/MacOS/TipCL.App"
 
-    # 先 ad-hoc 签名,把包内所有 Mach-O 都覆盖到;有 Developer ID 就换成真签名
+    if [[ "$(uname -s)" != Darwin ]]; then
+        echo "非 macOS 主机：仅生成未签名的 $APP"
+        rm -rf "$OUT"
+        continue
+    fi
+
+    # 归档前完成并验证签名；签名工具报错时不得发布看似成功的 ZIP / DMG。
     SIGN_ID="${MACOS_SIGN_IDENTITY:--}"
-    find "$APP/Contents/MacOS" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 \
-        | xargs -0 -I{} codesign --force --timestamp=none --sign "$SIGN_ID" {} 2>/dev/null || true
-    codesign --force --deep --sign "$SIGN_ID" "$APP" 2>/dev/null || echo "codesign 失败（ad-hoc 也失败:继续，包仍可运行但首次打开需要右键）"
+    find "$APP/Contents/MacOS" -type f \( -name "*.dylib" -o -name "*.so" \) \
+        -exec codesign --force --timestamp=none --sign "$SIGN_ID" {} +
+    codesign --force --deep --sign "$SIGN_ID" "$APP"
+    codesign --verify --deep "$APP"
     echo "签名: $SIGN_ID"
 
     (cd "$DIST" && rm -f "TipCL-$RID.zip" && ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "TipCL-$RID.zip")

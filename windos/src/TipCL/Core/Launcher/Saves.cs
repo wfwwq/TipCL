@@ -424,11 +424,24 @@ public static class Saves
 		{
 			pPath = pPath.WithSuffix(".zip");
 		}
-		Utils.EnsureDir(pPath.Parent.ToString());
-		ZipFolder(text, pPath.ToString(), delegate(int i, int total)
+		string output = PPath.Abs(pPath.ToString());
+		string worldPrefix = PPath.Abs(text).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+		if (output.StartsWith(worldPrefix, Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+			throw new SaveError("不能把导出文件写入正在导出的存档内");
+
+		string parent = pPath.Parent.ToString();
+		Utils.EnsureDir(parent);
+		string temp = Utils.MkStemp(".tipcl-export-", ".part", parent);
+		try
 		{
-			on_progress?.Invoke("导出 " + srcName, i, total);
-		});
+			ZipFolder(text, temp, (i, total) => on_progress?.Invoke("导出 " + srcName, i, total));
+			if (File.Exists(output)) File.Replace(temp, output, null);
+			else File.Move(temp, output);
+		}
+		finally
+		{
+			try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+		}
 		return pPath.ToString();
 	}
 

@@ -576,6 +576,12 @@ public sealed class PluginLifecycle
                     if (!SemVer.Satisfies(_store.Get(dependency.Key)?.Version ?? "", dependency.Value))
                         throw new ValueError(I18nCore.Tr("历史版本依赖不满足：") + dependency.Key);
             }
+            if (restoreData)
+            {
+                // Refuse an incomplete or ambiguous backup before stopping the extension.
+                var meta = (PyDict)PyJson.Loads(File.ReadAllText(Path.Combine(selected, "snapshot.json")));
+                CheckedSnapshotData(selected, meta);
+            }
             Stop(id);
             string undo = Snapshot(id);
             try
@@ -593,6 +599,15 @@ public sealed class PluginLifecycle
         }
     }
 
+    private static string CheckedSnapshotData(string snapshot, PyDict metadata)
+    {
+        string path = Path.Combine(snapshot, "data");
+        bool saved = Directory.Exists(path);
+        if (metadata.Get("hasData") is bool expected ? expected != saved : !saved)
+            throw new InvalidDataException("Extension data snapshot is incomplete.");
+        return path;
+    }
+
     private void Restore(string snapshot, bool data, bool reviewedRollback = false)
     {
         var meta = (PyDict)PyJson.Loads(File.ReadAllText(Path.Combine(snapshot, "snapshot.json")));
@@ -607,7 +622,7 @@ public sealed class PluginLifecycle
             _store.Update(id, r => { r.Enabled = false; r.RequiresConsent = true; });
         }
         SwapCopy(Path.Combine(snapshot, "code"), _dirs.PluginDir(id), false);
-        if (data && (!reviewedRollback || Directory.Exists(Path.Combine(snapshot, "data")))) SwapCopy(Path.Combine(snapshot, "data"), _dirs.DataDir(id), true);
+        if (data) SwapCopy(CheckedSnapshotData(snapshot, meta), _dirs.DataDir(id), true);
         if (meta.Get("record") is PyDict record)
         {
             if (!data && _store.Get(id) is PluginRecord current)

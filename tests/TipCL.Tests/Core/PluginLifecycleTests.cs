@@ -259,6 +259,58 @@ public sealed class PluginLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void RestoreDataCanReturnToAnEmptySnapshotWithoutRemovingCurrentSecrets()
+    {
+        Install(Source("1.0.0"));
+        string dir = _host.Dirs.DataDir("sample");
+        Assert.False(Directory.Exists(dir));
+        Install(Source("2.0.0"));
+        string key = Py.S(_manager.History("sample").Single(row => Py.S(row.Get("version")) == "1.0.0").Get("key"));
+        Directory.CreateDirectory(dir);
+        string data = Path.Combine(dir, "new.dat"), secret = Path.Combine(dir, "secrets.json");
+        File.WriteAllText(data, "created in v2");
+        File.WriteAllText(secret, "current");
+
+        _manager.Rollback("sample", key, false);
+        Assert.Equal("created in v2", File.ReadAllText(data));
+        _manager.Rollback("sample", key, true);
+        Assert.False(File.Exists(data));
+        Assert.Equal("current", File.ReadAllText(secret));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingSavedDataDoesNotReportSuccessfulFullRollback(bool legacyMetadata)
+    {
+        Install(Source("1.0.0"));
+        string dir = Directory.CreateDirectory(_host.Dirs.DataDir("sample")).FullName;
+        string data = Path.Combine(dir, "state.dat");
+        File.WriteAllText(data, "v1");
+        Install(Source("2.0.0"));
+        File.WriteAllText(data, "v2");
+        string key = Py.S(_manager.History("sample").Single(row => Py.S(row.Get("version")) == "1.0.0").Get("key"));
+        string snapshot = Path.Combine(_host.Dirs.PluginsRoot, ".history", "sample", key);
+        Directory.Delete(Path.Combine(snapshot, "data"), true);
+        if (legacyMetadata)
+        {
+            string file = Path.Combine(snapshot, "snapshot.json");
+            var meta = (PyDict)PyJson.Loads(File.ReadAllText(file));
+            meta.Remove("hasData");
+            File.WriteAllText(file, PyJson.Dumps(meta));
+        }
+        int historyCount = _manager.History("sample").Count;
+
+        Assert.Throws<InvalidDataException>(() => _manager.Rollback("sample", key, true));
+        Assert.Equal("2.0.0", _host.Info("sample").Manifest.Version);
+        Assert.Equal(historyCount, _manager.History("sample").Count);
+        Assert.Equal("v2", File.ReadAllText(data));
+        _manager.Rollback("sample", key, false);
+        Assert.Equal("1.0.0", _host.Info("sample").Manifest.Version);
+        Assert.Equal("v2", File.ReadAllText(data));
+    }
+
+    [Fact]
     public void CancelledInstallRestoresOldCodeAndSettings()
     {
         Install(Source("1.0.0"));

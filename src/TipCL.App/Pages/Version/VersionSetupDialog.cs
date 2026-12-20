@@ -24,8 +24,8 @@ public static class VersionSetupDialog
     private static readonly string[] IsoValues = { "", "none", "saves", "all" };
     // AI2-i18n-ux:第 0 项「跟随实例 / 全局」= 不在版本层设 GC(写空串)。以前未设置时下拉默认选「自动」,
     // 一保存就把 gc="auto" 写进版本设置,版本层优先于实例层 ⇒ tune_jvm / 实例设置里的 GC 从此失效。
-    private static string[] GcLabels => new[] { I18nCore.Tr("跟随实例 / 全局"), I18nCore.Tr("自动"), I18nCore.Tr("G1(通用)"), I18nCore.Tr("ZGC(大内存)"), I18nCore.Tr("Serial(老电脑)"), I18nCore.Tr("不指定") };
-    private static readonly string[] GcValues = { "", "auto", "g1", "zgc", "serial", "none" };
+    private static string[] GcLabels => new[] { I18nCore.Tr("跟随实例 / 全局"), I18nCore.Tr("自动"), I18nCore.Tr("G1(通用)"), I18nCore.Tr("调优 G1"), I18nCore.Tr("ZGC(大内存)"), I18nCore.Tr("Serial(老电脑)"), I18nCore.Tr("不指定") };
+    private static readonly string[] GcValues = { "", "auto", "g1", "g1_tuned", "zgc", "serial", "none" };
 
     /// <summary>「绑定账号」下拉第 0 项(不绑定);保存时按 SelectedIndex 判,不比文字。</summary>
     internal static string NoAccountLabel => I18nCore.Tr("(不绑定)");

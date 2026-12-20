@@ -1,0 +1,73 @@
+"""Offline package orchestration; no signing credentials, macOS tools or SDK required."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+class MacPackaging(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.tools = self.root / "tools"
+        self.tools.mkdir()
+        self.dist = self.root / "dist"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        shutil.copy(Path(__file__).with_name("package-macos.sh"), self.tools)
+        (self.tools / "package-extensions.py").write_text("")
+        project = self.root / "src/TipCL.App/TipCL.App.csproj"
+        project.parent.mkdir(parents=True)
+        project.write_text("<Project><Version>1.4.0</Version></Project>")
+        self.stub("uname", 'echo "$TEST_OS"')
+        self.stub("dotnet", 'while [ "$1" != -o ]; do shift; done; mkdir -p "$2"; touch "$2/TipCL.App" "$2/libtest.dylib"')
+        self.stub("codesign", """
+echo "codesign:$*" >> "$LOG"
+for arg do [ "$arg" != "$FAIL_AT" ] || exit 19; done
+""")
+        self.stub("ditto", 'echo ditto >> "$LOG"; for last do :; done; touch "$last"')
+        self.stub("hdiutil", 'echo hdiutil >> "$LOG"; for last do :; done; touch "$last"')
+
+    def stub(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+        path.chmod(0o755)
+
+    def package(self, os_name, fail_at=""):
+        env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
+               "TEST_OS": os_name, "LOG": str(self.root / "tool.log"), "FAIL_AT": fail_at,
+               "MACOS_SIGN_IDENTITY": "Fixture ID", "TIPCL_USE_RELEASE_PINS": ""}
+        return subprocess.run(["bash", str(self.tools / "package-macos.sh"), "osx-arm64"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def test_linux_cross_publish_only_makes_app(self):
+        result = self.package("Linux")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertTrue(os.access(self.dist / "TipCL-osx-arm64.app/Contents/MacOS/TipCL.App", os.X_OK))
+        self.assertEqual(["TipCL-osx-arm64.app"], sorted(p.name for p in self.dist.iterdir()))
+        self.assertFalse((self.root / "tool.log").exists())
+
+    def test_mac_archives_are_created_after_successful_signing(self):
+        result = self.package("Darwin")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertTrue((self.dist / "TipCL-osx-arm64.zip").is_file())
+        self.assertTrue((self.dist / "TipCL-osx-arm64.dmg").is_file())
+        trace = (self.root / "tool.log").read_text()
+        self.assertIn("--sign Fixture ID", trace)
+        self.assertLess(trace.index("--verify"), trace.index("ditto"))
+
+    def test_signing_failure_never_archives(self):
+        app = self.dist / "TipCL-osx-arm64.app"
+        for error in (str(app / "Contents/MacOS/libtest.dylib"), str(app), "--verify"):
+            with self.subTest(error=error):
+                result = self.package("Darwin", error)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertFalse((self.dist / "TipCL-osx-arm64.zip").exists())
+                self.assertFalse((self.dist / "TipCL-osx-arm64.dmg").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

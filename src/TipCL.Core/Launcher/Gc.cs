@@ -5,9 +5,9 @@ namespace TipCL.Core.Launcher;
 
 public static class Gc
 {
-	public static readonly PyDict LABELS = PyDict.Of("auto", "G1（推荐）", "g1", "G1", "g1_tuned", "调优 G1", "zgc", "ZGC", "none", "不指定");
+	public static readonly PyDict LABELS = PyDict.Of("auto", "G1（推荐）", "g1", "G1", "g1_tuned", "调优 G1", "zgc", "ZGC", "serial", "Serial(老电脑)", "none", "不指定");
 
-	public static readonly PyDict ARGS = PyDict.Of("auto", "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M", "g1", "-XX:+UseG1GC", "g1_tuned", "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled", "zgc", "-XX:+UseZGC -XX:+UnlockExperimentalVMOptions", "none", "");
+	public static readonly PyDict ARGS = PyDict.Of("auto", "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M", "g1", "-XX:+UseG1GC", "g1_tuned", "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled", "zgc", "-XX:+UseZGC -XX:+UnlockExperimentalVMOptions", "serial", "-XX:+UseSerialGC", "none", "");
 
 	private static readonly string[] _GC_FLAGS = new string[6] { "-XX:+UseG1GC", "-XX:+UseZGC", "-XX:+UseShenandoahGC", "-XX:+UseParallelGC", "-XX:+UseConcMarkSweepGC", "-XX:+UseSerialGC" };
 
