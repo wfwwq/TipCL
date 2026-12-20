@@ -323,18 +323,9 @@ public sealed partial class SettingsPage
         string typed = (_gameDir.Text ?? "").Trim();
         if (typed.Length > 0 && typed != _gameDir0)
         {
-            try
-            {
-                // Reuse the launcher's canonical path validation and instances_dir update.
-                _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path = typed }) ?? typed;
-                if ((_gameDir.Text ?? "").Trim() == typed) _gameDir.Text = _gameDir0;
-            }
-            catch (Exception ex)
-            {
-                _gameDir.Text = _gameDir0;
-                Toast(I18nCore.Tr("游戏目录无效"), ex.Message, ToastKind.Error);
-                return;
-            }
+            // Leave the draft intact on failure so autosave can report it and retry.
+            _gameDir0 = await Api.CallAsync<string>("set_game_dir", new { path = typed }) ?? typed;
+            if ((_gameDir.Text ?? "").Trim() == typed) _gameDir.Text = _gameDir0;
         }
 
         var data = ReadSettingsValues();
@@ -634,6 +625,7 @@ private void SyncAiRows()
         catch (Exception ex)
         {
             Toast("目录无效", ex.Message, ToastKind.Error);
+            return;
         }
         QueueSave();
     }

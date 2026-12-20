@@ -93,6 +93,8 @@ internal static class Program
 		BridgeHost host = null;
 		try
 		{
+			// An early page visit must not prevent the refresh after the bridge connects.
+			PluginUi.RefreshAsync().GetAwaiter().GetResult();
 			host = BridgeHost.StartAsync().GetAwaiter().GetResult();
 			AppServices.Host = host;
 			AppServices.Client = host.Client;
@@ -139,6 +141,7 @@ internal static class Program
 			PluginUi.RefreshAsync().GetAwaiter().GetResult();
 			string uiRaw = AppServices.Client.TryCallAsync<JsonElement>("plugins_ui").GetAwaiter().GetResult().GetRawText();
 			string row = RowOf(uiRaw, PluginId, "block", "hello");
+			Check("连接后界面快照包含原生区块", PluginUi.Find("block", PluginId, "hello") != null, row);
 			Check("plugins_ui RPC 里出现该块(kind=block)", row.Length > 0, (row.Length > 0) ? row : uiRaw.Substring(0, Math.Min(300, uiRaw.Length)));
 			Check("该行按契约是原生行(native:true、url 空)", row.IndexOf("\"native\": true", StringComparison.Ordinal) >= 0, row);
 			// 【已知缺陷观测点】若 manifest 也声明了同一个块,RPC 会给出两行(一行 native:false),

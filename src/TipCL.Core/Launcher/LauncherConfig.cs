@@ -205,7 +205,7 @@ public sealed class LauncherConfig
 					Thread.Sleep(2000);
 					try
 					{
-						Utils.WriteJson(Config.CONFIG_FILE, data);
+						lock (_lock) Utils.WriteJson(Config.CONFIG_FILE, data);
 					}
 					catch (Exception ex2)
 					{
@@ -213,6 +213,23 @@ public sealed class LauncherConfig
 					}
 				});
 			}
+		}
+	}
+
+	// User-confirmed settings must survive restart before they are made visible.
+	public void UpdateAndSave(PyDict changes)
+	{
+		lock (_lock)
+		{
+			var next = data.Copy();
+			next.Update(changes);
+			string path = Config.CONFIG_FILE;
+			lock (Utils.JsonFileLock(path))
+			{
+				AiFs.WriteBytesAtomic(path, System.Text.Encoding.UTF8.GetBytes(PyJson.Dumps(next, 2, ensureAscii: false)));
+			}
+			data.Update(changes);
+			if (changes.Count > 0) revision++;
 		}
 	}
 

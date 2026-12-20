@@ -70,7 +70,8 @@ public static class PluginUi
 	/// <summary>刷新界面贡献（合并并发请求）。</summary>
 	public static Task RefreshAsync()
 	{
-		if (_inflight != null)
+		// A refresh before the bridge connects may complete before RunAsync returns.
+		if (_inflight != null && !_inflight.IsCompleted)
 		{
 			_again = true;
 			return _inflight;

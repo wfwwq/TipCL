@@ -225,6 +225,24 @@ public sealed class FullClientArchiveTests : IDisposable
     }
 
     [Fact]
+    public void PlainPackCopyFailureDoesNotMarkThePackInstalledAndCanBeRetried()
+    {
+        var inst = new Instance();
+        string source = Zip(("config/required/settings.txt", "from pack"));
+        string config = Directory.CreateDirectory(Path.Combine(inst.path, "config")).FullName;
+        string blocked = Path.Combine(config, "required");
+        File.WriteAllText(blocked, "existing file");
+        Assert.ThrowsAny<IOException>(() => Modpack.InstallAuto(new DownloadManager(), source, inst));
+        Assert.Null(inst.Meta()["modpack"]);
+        Assert.Equal("existing file", File.ReadAllText(blocked));
+
+        File.Delete(blocked);
+        var result = Modpack.InstallAuto(new DownloadManager(), source, inst);
+        Assert.Equal("plain-zip", result["source"]);
+        Assert.Equal("from pack", File.ReadAllText(Path.Combine(blocked, "settings.txt")));
+    }
+
+    [Fact]
     public void RejectsInvalidOrIncompleteVersionWithoutPublishing()
     {
         var inst = new Instance();

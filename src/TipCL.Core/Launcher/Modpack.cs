@@ -391,22 +391,13 @@ public static class Modpack
 				continue;
 			}
 			string dst = PPath.Join(dest, name);
-			try
+			if (LocalFs.IsDir(item))
 			{
-				if (LocalFs.IsDir(item))
-				{
-					LocalFs.CopyTree(item, dst, dirsExistOk: true);
-				}
-				else if (LocalFs.IsFile(item))
-				{
-					LocalFs.Copy2(item, dst);
-				}
+				LocalFs.CopyTree(item, dst, dirsExistOk: true);
 			}
-			catch (IOException)
+			else if (LocalFs.IsFile(item))
 			{
-			}
-			catch (UnauthorizedAccessException)
-			{
+				LocalFs.Copy2(item, dst);
 			}
 		}
 	}

@@ -440,8 +440,7 @@ public sealed class InProcessApi : IApi
                     if (changes.Get(key + "_clear") is true) changes[key] = "";
                     changes.Remove(key + "_clear");
                 }
-                foreach (var kv in changes) Config.CONFIG.Set(kv.Key, kv.Value);
-                Config.CONFIG.Save();
+                Config.CONFIG.UpdateAndSave(changes);
                 return PyDict.Of("ok", true);
             }
 
@@ -1235,8 +1234,7 @@ public sealed class InProcessApi : IApi
                 {
                     throw new InstanceError(Py.Fmt(I18nCore.Tr("游戏目录不可写: {0}"), full) + "\n" + Py.ExcStr(ex));
                 }
-                Config.CONFIG.Set("instances_dir", p.IsAbsolute ? p.ToString() : raw);
-                Config.CONFIG.Save();
+                Config.CONFIG.UpdateAndSave(PyDict.Of("instances_dir", p.IsAbsolute ? p.ToString() : raw));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return Config.CONFIG.instances_dir;
             }
