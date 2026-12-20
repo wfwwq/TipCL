@@ -9,37 +9,43 @@ namespace TipCL.Pages;
 
 public static class VersionSetupDialog
 {
-	private static readonly string[] IsoLabels = new string[4]
+	private static readonly string[] IsoLabels = new string[5]
 	{
 		I18n.L("跟随全局"),
 		I18n.L("关闭（共用实例目录）"),
 		I18n.L("隔离存档"),
-		I18n.L("隔离全部")
+		I18n.L("隔离全部"),
+		I18n.L("隔离 Mod 与配置")
 	};
 
-	private static readonly string[] IsoValues = new string[4] { "", "none", "saves", "all" };
+	private static readonly string[] IsoValues = new string[5] { "", "none", "saves", "all", "mods" };
 
-	private static readonly string[] GcLabels = new string[5]
+	private static readonly (string Key, string Label)[] GcOptions =
 	{
-		I18n.L("自动"),
-		I18n.L("G1（通用）"),
-		I18n.L("ZGC（大内存）"),
-		I18n.L("Serial（老电脑）"),
-		I18n.L("不指定")
+		("", "跟随全局"), ("auto", "自动"), ("g1", "G1（通用）"), ("g1_tuned", "调优 G1"),
+		("zgc", "ZGC（大内存）"), ("serial", "Serial（老电脑）"), ("none", "不指定")
 	};
 
-	private static readonly string[] GcValues = new string[5] { "auto", "g1", "zgc", "serial", "none" };
+	internal static int GcIndex(string preset)
+		=> Math.Max(0, Array.FindIndex(GcOptions, option => option.Key == preset));
+
+	// Null means no edit; "" explicitly restores inheritance.
+	internal static string? GcEdit(int initial, int selected)
+		=> selected < 0 || selected == initial ? null : GcOptions[selected].Key;
 
 	public static async Task ShowAsync(string instance, string version)
 	{
 		BridgeClient api = AppServices.Client;
-		VersionSettingsDto data = (await api.TryCallAsync("get_version_settings", new { instance, version }, new VersionSettingsDto())) ?? new VersionSettingsDto();
+		VersionSettingsDto data = (await api.TryCallAsync("get_version_settings", new { instance, version, for_edit = true }, new VersionSettingsDto())) ?? new VersionSettingsDto();
 		List<string> list = (await api.TryCallAsync("get_accounts", null, new List<string>())) ?? new List<string>();
 		list.Insert(0, I18n.L("（不绑定）"));
-		ComboBox iso = Ui.Combo(IsoLabels, IsoLabels[Math.Max(0, Array.IndexOf<string>(IsoValues, data.Isolation ?? ""))]);
+		int initialIsolation = Math.Max(0, Array.IndexOf(IsoValues, data.Isolation ?? ""));
+		ComboBox iso = Ui.Combo(IsoLabels, IsoLabels[initialIsolation]);
 		TextBox mem = Ui.Input(I18n.L("留空则用全局设置"), data.MemoryMb?.ToString() ?? "");
 		TextBox jvm = Ui.Input("-XX:+UseG1GC …", data.JvmArgs ?? "");
-		ComboBox gc = Ui.Combo(GcLabels, GcLabels[Math.Max(0, Array.IndexOf<string>(GcValues, string.IsNullOrEmpty(data.Gc) ? "auto" : data.Gc))]);
+		int initialGc = GcIndex(data.Gc);
+		ComboBox gc = Ui.Combo(Array.ConvertAll(GcOptions, o => I18n.L(o.Label)));
+		gc.SelectedIndex = initialGc;
 		TextBox server = Ui.Input(I18n.L("进游戏直连的服务器"), data.Server ?? "");
 		TextBox port = Ui.Input("25565", data.Port ?? "");
 		TextBox pre = Ui.Input(I18n.L("启动前执行的命令"), data.PreLaunch ?? "");
@@ -67,9 +73,11 @@ public static class VersionSetupDialog
 			return;
 		}
 		Dictionary<string, object> dictionary = new Dictionary<string, object>();
-		dictionary["isolation"] = IsoValues[Math.Max(0, iso.SelectedIndex)];
+		if (iso.SelectedIndex >= 0 && iso.SelectedIndex != initialIsolation)
+			dictionary["isolation"] = IsoValues[iso.SelectedIndex];
 		dictionary["jvm_args"] = jvm.Text ?? "";
-		dictionary["gc"] = GcValues[Math.Max(0, gc.SelectedIndex)];
+		if (GcEdit(initialGc, gc.SelectedIndex) is string changedGc)
+			dictionary["gc"] = changedGc;
 		dictionary["server"] = server.Text ?? "";
 		dictionary["port"] = port.Text ?? "";
 		dictionary["pre_launch"] = pre.Text ?? "";

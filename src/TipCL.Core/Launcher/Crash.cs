@@ -1772,8 +1772,9 @@ public static class Crash
 			}
 			else if (text3 == "oom")
 			{
-				long num = Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L));
-				add(PyDict.Of("id", "bump_memory", "label", "提高默认内存", "memory_mb", Math.Min(16384L, num + 2048), "codes", Py.L(text3)));
+				long current = Py.IntOr(Config.CONFIG.Get("default_memory_mb"), JvmTuning.LauncherDefaultMemoryMb);
+				if (current < 16384)
+					add(PyDict.Of("id", "bump_memory", "label", "提高默认内存", "memory_mb", Math.Min(16384L, current + 2048), "codes", Py.L(text3)));
 			}
 			else if (source2.Contains(text3))
 			{

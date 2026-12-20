@@ -118,7 +118,7 @@ public static class Updater
 	/// <summary>
 	/// 要接管的文件:**AppImage 走 `$APPIMAGE`** —— 那是磁盘上那个 `.AppImage` 本身,
 	/// 不是运行时解包出来的 `/tmp/.mount_*` 挂载路径(用后者替换等于往临时目录写,毫无意义)。
-	/// 其它形态(自包含单文件、直接跑的二进制)取进程自己的可执行路径。
+	/// 自包含单文件取进程自己的可执行路径；散装 DLL 不接管 dotnet 或 apphost。
 	/// </summary>
 	public static string UpdateTarget()
 	{
@@ -130,6 +130,12 @@ public static class Updater
 		if (appImage.Length > 0 && File.Exists(appImage))
 		{
 			return appImage;
+		}
+		// Loose DLL builds run inside an apphost or the shared dotnet runtime. Neither is a standalone launcher package.
+		// Location is intentionally empty for the bundled entry assembly of a published single-file launcher.
+		if (System.Reflection.Assembly.GetEntryAssembly()?.Location != "")
+		{
+			return "";
 		}
 		string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "";
 		// 运行中的二进制被删过(常见于"先删后换"的自更新),此时路径已不可用
@@ -189,10 +195,6 @@ public static class Updater
 			throw new RuntimeError("更新包不存在: " + pkg);
 		}
 		string target = UpdateTarget();
-		if (target.Length == 0)
-		{
-			throw new RuntimeError("找不到启动器自身路径");
-		}
 		if (!CanReplace(target))
 		{
 			return PyDict.Of(
@@ -200,7 +202,9 @@ public static class Updater
 				"mode", "download-only",
 				"target", target,
 				"package", pkg,
-				"message", "更新包已下载: " + pkg + "\n当前文件不可写(" + target + "),通常是用 .deb 装的。请用包管理器安装,或手动替换。");
+				"message", "更新包已下载: " + pkg + (target.Length == 0
+					? "\n当前运行方式不支持就地更新，请手动安装。"
+					: "\n当前文件不可写(" + target + "),通常是用 .deb 装的。请用包管理器安装,或手动替换。"));
 		}
 		string staged = target + ".new";
 		File.Copy(pkg, staged, overwrite: true);

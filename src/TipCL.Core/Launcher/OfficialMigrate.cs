@@ -43,7 +43,7 @@ public static class OfficialMigrate
 				return item;
 			}
 		}
-		return PPath.Norm("");
+		return "";
 	}
 
 	private static string Home()
@@ -59,11 +59,7 @@ public static class OfficialMigrate
 	public static bool DetectOfficial()
 	{
 		string text = OfficialDir();
-		if (IsDir(text))
-		{
-			return IsDir(PPath.Join(text, "versions"));
-		}
-		return false;
+		return !string.IsNullOrEmpty(text) && IsDir(PPath.Join(text, "versions"));
 	}
 
 	private static List<string> SortedChildren(string dir)
@@ -73,6 +69,7 @@ public static class OfficialMigrate
 
 	public static List<object> ScanVersions(string src)
 	{
+		if (string.IsNullOrEmpty(src)) return new List<object>();
 		string text = PPath.Join(src, "versions");
 		if (!IsDir(text))
 		{
@@ -378,11 +375,11 @@ public static class OfficialMigrate
 	/// <param name="versions">只导入这几份版本(null = 全部)；版本名来自 <see cref="ScanVersions"/>。</param>
 	public static PyDict Migrate(string officialRoot, object instanceName = null, bool wantVersions = true, bool wantAssets = true, bool wantAccounts = true, List<object> versions = null)
 	{
-		string text = PPath.Norm(officialRoot);
-		if (!IsDir(text))
+		if (string.IsNullOrEmpty(officialRoot) || !IsDir(officialRoot))
 		{
-			throw new FileNotFoundError("官方启动器目录不存在: " + text);
+			throw new FileNotFoundError("官方启动器目录不存在: " + officialRoot);
 		}
+		string text = PPath.Norm(officialRoot);
 		Instance instance = new Instance(instanceName);
 		if (!IsDir(instance.path))
 		{

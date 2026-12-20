@@ -81,21 +81,29 @@ public class FeedbackApiTests
         Assert.Contains("no-such-action", Py.S(unknown.Get("message")));
 
         // bump_memory 写默认内存(测试结束还原)
-        object? before = Config.CONFIG.Get("memory_mb");
+        object? before = Config.CONFIG.Get("default_memory_mb");
+        object? legacy = Config.CONFIG.Get("memory_mb");
         try
         {
-            var ok = await _api.CallAsync<PyDict>("apply_crash_action", new
-            {
-                action = new { id = "bump_memory", memory_mb = 6144 },
-                report = new PyDict(),
-            });
+            Config.CONFIG.Set("default_memory_mb", 8192L);
+            var oom = PyDict.Of("reasons", Py.L(PyDict.Of("code", "oom")));
+            var action = Assert.Single(Crash.BuildActions(oom).OfType<PyDict>(), a => Equals(a.Get("id"), "bump_memory"));
+            Assert.Equal(10240L, Py.Int(action.Get("memory_mb")));
+            var ok = await _api.CallAsync<PyDict>("apply_crash_action", new { action, report = oom });
             Assert.NotNull(ok);
             Assert.True(Py.Truthy(ok!.Get("ok")));
-            Assert.Equal(6144, Py.Int(Config.CONFIG.Get("memory_mb", 0)));
+            Assert.Equal(10240L, Py.Int(new LauncherConfig().Get("default_memory_mb")));
+            Assert.Equal(legacy, Config.CONFIG.Get("memory_mb"));
+
+            Config.CONFIG.Set("default_memory_mb", 18432L);
+            Assert.DoesNotContain(Crash.BuildActions(oom).OfType<PyDict>(), a => Equals(a.Get("id"), "bump_memory"));
+            await _api.CallAsync<PyDict>("apply_crash_action", new { action, report = oom });
+            Assert.Equal(18432L, Py.Int(Config.CONFIG.Get("default_memory_mb")));
         }
         finally
         {
-            Config.CONFIG.Set("memory_mb", before);
+            if (before == null) Config.CONFIG.data.Remove("default_memory_mb");
+            else Config.CONFIG.Set("default_memory_mb", before);
             Config.CONFIG.Save();
         }
 

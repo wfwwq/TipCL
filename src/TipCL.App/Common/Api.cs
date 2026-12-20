@@ -1987,9 +1987,14 @@ public sealed class InProcessApi : IApi
             case "bump_memory":
             {
                 long mb = Math.Max(1024, Math.Min(32768, Py.Int(Py.Or(action.Get("memory_mb"), 6144L))));
-                Config.CONFIG.Set("memory_mb", mb);
-                Config.CONFIG.Save();
-                Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                long current = Py.IntOr(Config.CONFIG.Get("default_memory_mb"), JvmTuning.LauncherDefaultMemoryMb);
+                if (mb > current)
+                {
+                    Config.CONFIG.Set("default_memory_mb", mb);
+                    Config.CONFIG.Save();
+                    Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
+                }
+                else mb = current; // An older report must not lower a newer default.
                 return PyDict.Of("ok", true, "message", Py.Fmt(I18nCore.Tr("默认内存已设为 {0} MB"), mb));
             }
             case "open_mods_folder":

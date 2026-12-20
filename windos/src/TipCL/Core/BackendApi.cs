@@ -2755,9 +2755,9 @@ public partial class BackendApi
 		return VersionOps.OpenFolder(_instance(instance), version, which);
 	}
 
-	public object get_version_settings(object instance, object version)
+	public object get_version_settings(object instance, object version, object for_edit = null)
 	{
-		return VersionSettings.Load(_instance_ro(instance), version);
+		return VersionSettings.Load(_instance_ro(instance), version, forEdit: for_edit is true);
 	}
 
 	public object save_version_settings(object instance, object version, object data)

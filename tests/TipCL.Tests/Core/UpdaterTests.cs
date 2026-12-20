@@ -161,6 +161,23 @@ public class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public void LooseManagedAssemblyHasNoInPlaceUpdateTarget()
+    {
+        // Read-only: never attempt a replacement outside the test sandbox.
+        Assert.False(string.IsNullOrEmpty(System.Reflection.Assembly.GetEntryAssembly()?.Location));
+        string? old = Environment.GetEnvironmentVariable("APPIMAGE");
+        using (TestWriteGuard.SuppressSandbox())
+        {
+            try
+            {
+                Environment.SetEnvironmentVariable("APPIMAGE", null);
+                Assert.Equal("", Updater.UpdateTarget());
+            }
+            finally { Environment.SetEnvironmentVariable("APPIMAGE", old); }
+        }
+    }
+
+    [Fact]
     public void CanReplace_IsFalseWhenTheTargetDirectoryDoesNotExist()
     {
         Assert.False(Updater.CanReplace(Path.Combine(_dir, "nope", "TipCL.App")));
