@@ -98,8 +98,8 @@ public sealed class BundlePickerTests
             Assert.True(host.SafeMode);
             Assert.False(picker.GetVisualDescendants().OfType<ComboBox>().Single().IsEnabled);
             var buttons = picker.GetVisualDescendants().OfType<Button>()
-                .Where(x => x.Name is "RestoreCompositionProfile" or "ApplyCompositionProfile").ToArray();
-            Assert.Equal(2, buttons.Length);
+                .Where(x => x.Name is "RestoreCompositionProfile" or "ApplyCompositionProfile" or "ImportCompositionProfile").ToArray();
+            Assert.Equal(3, buttons.Length);
             Assert.All(buttons, button => Assert.False(button.IsEnabled));
             Assert.Equal("broken", File.ReadAllText(dir.Path));
         }
@@ -200,6 +200,49 @@ public sealed class BundlePickerTests
             Assert.Equal(0, copies);
             Assert.True(host.SafeMode);
             Assert.Equal("broken", File.ReadAllText(dir.Path));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task ImportAppliesACompositionProfileAndCancelOrDamageKeepsTheCurrentGraph() => TestApp.RunAsync(async () =>
+    {
+        using var dir = new TemporaryProfile();
+        var host = new CompositionHost(dir.Path);
+        using var services = new DefaultServiceBundle(host);
+        using var pages = new DesktopPageBundle(host);
+        BundleProfiles.Apply(host, "minimal");
+        string folder = System.IO.Path.GetDirectoryName(dir.Path)!;
+        string profile = System.IO.Path.Combine(folder, "exported-profile.json");
+        File.WriteAllText(profile, host.ExportJson());
+        BundleProfiles.Apply(host, "replacement");
+        Assert.Equal("replacement", BundleProfiles.Active(host));
+
+        string? pick = null;
+        var picker = new BundlePicker(host, (_, _) => Task.FromResult(true), copy: null,
+            pickFile: () => Task.FromResult(pick));
+        var window = new Window { Width = 700, Height = 320, Content = picker };
+        try
+        {
+            window.Show();
+            var import = picker.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "ImportCompositionProfile");
+            var status = picker.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "CompositionProfileStatus");
+
+            // 取消选择文件：当前方案不变
+            Click(import);
+            Assert.Equal("replacement", BundleProfiles.Active(host));
+
+            pick = profile;
+            Click(import);
+            Assert.Equal("minimal", BundleProfiles.Active(host));
+            Assert.Contains(TipCL.Core.Launcher.I18nCore.Tr("已导入方案"), status.Text);
+
+            string broken = System.IO.Path.Combine(folder, "broken-profile.json");
+            File.WriteAllText(broken, "not a composition profile");
+            pick = broken;
+            Click(import);
+            Assert.Contains(TipCL.Core.Launcher.I18nCore.Tr("导入失败：不是有效的组合方案文件"), status.Text);
+            Assert.Equal("minimal", BundleProfiles.Active(host));
         }
         finally { window.Close(); }
     });

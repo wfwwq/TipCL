@@ -36,6 +36,7 @@ internal sealed class BundlePicker : Border
     private readonly CompositionHost _host;
     private readonly Func<string, string, Task<bool>> _confirm;
     private readonly Func<string, Task> _copyToClipboard;
+    private readonly Func<Task<string?>> _pickFile;
     private readonly string[] _ids = { "default", "minimal", "replacement" };
     private readonly string[] _titles = { Tr("默认方案"), Tr("轻量方案"), Tr("替换示例") };
     private readonly string[] _details =
@@ -48,6 +49,7 @@ internal sealed class BundlePicker : Border
     private readonly Button _apply;
     private readonly Button _reset;
     private readonly Button _copy;
+    private readonly Button _import;
     private readonly TextBlock _status;
     private bool _attached;
     private bool _busy;
@@ -57,11 +59,13 @@ internal sealed class BundlePicker : Border
     internal BundlePicker() : this(CompositionHost.Current, (title, text) =>
         Dlg.Confirm(title, text, Tr("应用方案"))) { }
 
-    internal BundlePicker(CompositionHost host, Func<string, string, Task<bool>> confirm, Func<string, Task>? copy = null)
+    internal BundlePicker(CompositionHost host, Func<string, string, Task<bool>> confirm, Func<string, Task>? copy = null,
+        Func<Task<string?>>? pickFile = null)
     {
         _host = host;
         _confirm = confirm;
         _copyToClipboard = copy ?? CopyToClipboard;
+        _pickFile = pickFile ?? PickProfileFile;
         Name = "CompositionProfilePicker";
         _draft = Kit.Combo(_titles, width: 162);
         _draft.Name = "CompositionProfileDraft";
@@ -72,15 +76,19 @@ internal sealed class BundlePicker : Border
         _reset.Name = "RestoreCompositionProfile";
         _copy = Kit.Btn(Tr("复制当前方案"), BtnKind.Chip, async (_, _) => await CopyAsync());
         _copy.Name = "CopyCompositionProfile";
+        _import = Kit.Btn(Tr("导入方案…"), BtnKind.Chip, async (_, _) => await ImportAsync());
+        _import.Name = "ImportCompositionProfile";
+        AutomationProperties.SetName(_import, Tr("导入方案…"));
         _status = Kit.Small("");
         _status.Name = "CompositionProfileStatus";
         _status.TextWrapping = TextWrapping.Wrap;
         var row = new WrapPanel();
-        _draft.Margin = _apply.Margin = _reset.Margin = _copy.Margin = new Thickness(0, 0, 6, 4);
+        _draft.Margin = _apply.Margin = _reset.Margin = _copy.Margin = _import.Margin = new Thickness(0, 0, 6, 4);
         row.Children.Add(_draft);
         row.Children.Add(_apply);
         row.Children.Add(_reset);
         row.Children.Add(_copy);
+        row.Children.Add(_import);
         Child = Kit.V(2, row, _status);
         _draft.SelectionChanged += (_, _) => UpdateActions();
 #if NETFRAMEWORK
@@ -125,6 +133,7 @@ internal sealed class BundlePicker : Border
         _apply.IsEnabled = !_busy && _draft.IsEnabled && _draft.SelectedIndex >= 0 && _draft.SelectedIndex != _active;
         _reset.IsEnabled = !_busy && _draft.IsEnabled && _active != 0;
         _copy.IsEnabled = _attached && !_busy && !_copying && !_host.SafeMode;
+        _import.IsEnabled = _attached && !_busy && !_copying && !_host.SafeMode;
     }
 
     private void Refresh(string? message = null, bool keepDraft = false)
@@ -183,6 +192,41 @@ internal sealed class BundlePicker : Border
             UpdateActions();
         }
         if (_attached) Refresh(note, keepDraft: true);
+    }
+
+    private Task<string?> PickProfileFile()
+    {
+#if NETFRAMEWORK
+        return Task.FromResult(Dlg.PickFile("组合方案 (*.json)|*.json", Tr("导入组合方案")));
+#else
+        return Dlg.PickFile(Tr("导入组合方案"), "*.json");
+#endif
+    }
+
+    private async Task ImportAsync()
+    {
+        if (!_attached || _busy || _copying || _host.SafeMode) return;
+        string? file;
+        try { file = await _pickFile(); }
+        catch (Exception) { file = null; }
+        if (string.IsNullOrEmpty(file) || !_attached) return;
+        _busy = true;
+        UpdateActions();
+        string note;
+        try
+        {
+            BundleProfiles.Import(_host, file);
+            note = Tr("已导入方案");
+        }
+        catch (Exception)
+        {
+            note = Tr("导入失败：不是有效的组合方案文件");
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (_attached) Refresh(note);
     }
 
     private async Task ApplyAsync(int index)
