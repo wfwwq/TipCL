@@ -115,9 +115,18 @@ public static class VersionOps
 		{
 			throw new VersionOpError(Py.Fmt("已存在版本 {0}", text));
 		}
-		LocalFs.CopyTree(src, text2);
-		_rewrite_ids(text2, Py.Str(old_id), text);
-		return text;
+		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			LocalFs.CopyTree(src, staging);
+			_rewrite_ids(staging, Py.Str(old_id), text);
+			Directory.Move(PPath.Abs(staging), PPath.Abs(text2));
+			return text;
+		}
+		finally
+		{
+			Utils.RemoveTree(staging);
+		}
 	}
 
 	private static void _rewrite_ids(string dest, string old_id, string new_id)
