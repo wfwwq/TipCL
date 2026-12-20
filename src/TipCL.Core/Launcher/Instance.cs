@@ -171,42 +171,16 @@ public class Instance
 		Utils.WriteJson(Meta_Path, pyDict);
 	}
 
-	public string JavaPref()
-	{
-		object obj = Meta()["java"];
-		if (obj == null)
-		{
-			return "自动选择";
-		}
-		string text = Py.Strip(Py.Str(obj));
-		if (text == null || text.Length != 0)
-		{
-			switch (text)
-			{
-			case "自动选择":
-			case "auto":
-			case "default":
-				break;
-			default:
-				return text;
-			}
-		}
-		return "自动选择";
-	}
+	// The data value is stable across locales. "Auto" was persisted by older English UIs.
+	public static bool IsAutoJava(object value) =>
+		Py.Strip(Py.S(value)) is "" or Instances.JAVA_AUTO or "auto" or "Auto" or "default";
 
-	public void SetJavaPref(object value)
-	{
-		string text = Py.Strip(Py.S(value));
-		if (text.Length == 0)
-		{
-			text = "自动选择";
-		}
-		if (text == "auto" || text == "default")
-		{
-			text = "自动选择";
-		}
-		SetMeta("java", text);
-	}
+	private static string JavaPreference(object value) =>
+		IsAutoJava(value) ? Instances.JAVA_AUTO : Py.Strip(Py.S(value));
+
+	public string JavaPref() => JavaPreference(Meta()["java"]);
+
+	public void SetJavaPref(object value) => SetMeta("java", JavaPreference(value));
 
 	public string VersionsDir()
 	{

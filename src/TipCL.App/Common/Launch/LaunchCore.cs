@@ -70,13 +70,8 @@ public static class LaunchCore
         if (!Py.Truthy(Config.CONFIG.Get("allow_multi_instance", false)) && IsRunning)
             throw new LaunchError(I18nCore.Tr("游戏正在运行中\n若要同时运行多个游戏，请到设置开启「允许多开」"));
 
-        object javaPref = args.Get("java");
-        string javaExe = "";
-        if (Py.Truthy(javaPref) && !Py.Eq(javaPref, I18nCore.Tr("自动选择")) && !Py.Eq(javaPref, "auto") && !Py.Eq(javaPref, "default") && !Py.Eq(javaPref, ""))
-            javaExe = Py.Str(javaPref);
-
         Instance inst = InstancesApi.EnsureInstance(args.Get("instance"));
-        PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), javaExe);
+        PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), Py.S(args.Get("java")));
         var items = Py.ListOr(Py.Or(pre.Get("items"), new List<object>())).Cast<PyDict>().ToList();
         foreach (string notice in Modules.LaunchView.Notices(items)) Log(notice);
         if (!Py.Truthy(pre.Get("ok", true)))
@@ -146,13 +141,13 @@ public static class LaunchCore
         // Java 解析：参数 java → 版本设置 java → 实例 JavaPref → 全局 default_java
         object javaSel = null;
         object javaArg = args.Get("java");
-        if (Py.Truthy(settings.Get("java")) && !Py.Eq(settings["java"], I18nCore.Tr("自动选择")))
+        if (!Instance.IsAutoJava(settings.Get("java")))
             javaArg = settings["java"];
-        if (!Py.Truthy(javaArg) || Py.Eq(javaArg, I18nCore.Tr("自动选择")))
+        if (Instance.IsAutoJava(javaArg))
             javaArg = inst.JavaPref();
-        if (!Py.Truthy(javaArg) || Py.Eq(javaArg, I18nCore.Tr("自动选择")))
+        if (Instance.IsAutoJava(javaArg))
             javaArg = Py.Or(Config.CONFIG.Get("default_java"), "");
-        if (Py.Truthy(javaArg) && !Py.Eq(javaArg, I18nCore.Tr("自动选择")))
+        if (!Instance.IsAutoJava(javaArg))
         {
             foreach (PyDict j in Java.AllJavas())
             {
@@ -498,8 +493,8 @@ public static class LaunchCore
     /// <summary>归一化 Java 偏好：名字 → exe 路径；找不到原样返回（对齐 normalize_java_pref）。</summary>
     public static object NormalizeJavaPref(object java)
     {
-        if (!Py.Truthy(java) || Py.Eq(java, I18nCore.Tr("自动选择")) || Py.Eq(java, "auto") || Py.Eq(java, "default"))
-            return I18nCore.Tr("自动选择");
+        if (Instance.IsAutoJava(java))
+            return Instances.JAVA_AUTO;
         foreach (PyDict j in Java.AllJavas())
         {
             if (Py.Eq(j.Get("name"), java) || Py.Eq(j.Get("exe"), java))

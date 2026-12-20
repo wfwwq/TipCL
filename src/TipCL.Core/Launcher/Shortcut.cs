@@ -316,14 +316,23 @@ public static class Shortcut
 
 	internal static string MacShellQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 
-	/// <summary>.desktop 双引号引用(照参考版 _quote:只在含空格或为空时加引号)。</summary>
+	/// <summary>Quote a single argument for the desktop-entry Exec field (not a shell).</summary>
 	private static string Quote(string arg)
 	{
-		if (!arg.Contains(" ") && arg.Length != 0)
+		const string reserved = " \t\r\n\"'\\><~|&;$*?#()\u0060";
+		if (arg.Length != 0 && !arg.Any(reserved.Contains)) return arg;
+		var result = new StringBuilder("\"");
+		foreach (char ch in arg)
 		{
-			return arg;
+			// The key-file string is unescaped before the Exec parser removes quotes.
+			if (ch == '\\') result.Append(@"\\\\");
+			else if (ch is '"' or '$' or '\u0060') result.Append(@"\\").Append(ch);
+			else if (ch == '\t') result.Append(@"\t");
+			else if (ch == '\r') result.Append(@"\r");
+			else if (ch == '\n') result.Append(@"\n");
+			else result.Append(ch);
 		}
-		return "\"" + arg + "\"";
+		return result.Append('"').ToString();
 	}
 
 	private static string _create_unsupported()

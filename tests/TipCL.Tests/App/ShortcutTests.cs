@@ -217,6 +217,17 @@ public class ShortcutTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData("O'Brien", "\"O'Brien\"")]
+    [InlineData("Chapter \"Two\"", "\"Chapter \\\\\"Two\\\\\"\"")]
+    [InlineData("Family (2026)", "\"Family (2026)\"")]
+    public void DesktopEntryQuotesOrdinaryInstanceNames(string value, string serialized)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string path = Shortcut.CreateLaunchShortcut(value, Ver, name: "Family shortcut");
+        Assert.Contains("-i " + serialized + " launch " + Ver, ValueOf(path, "Exec"));
+    }
+
     [Fact]
     public void DesktopEntryKeepsLiteralPercentInLabelsPathsAndLaunchArguments()
     {

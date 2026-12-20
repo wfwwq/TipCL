@@ -527,7 +527,7 @@ public sealed class InProcessApi : IApi
             {
                 // 照 Windows Core/BackendApi.java_combo_options:首项「自动选择」+ 去重后的已装 Java +
                 // 实例已保存但不在列表里的那个(标注「已保存 (…)」)。
-                var opts = new List<object> { PyDict.Of("label", I18nCore.Tr("自动选择"), "value", I18nCore.Tr("自动选择")) };
+                var opts = new List<object> { PyDict.Of("label", I18nCore.Tr("自动选择"), "value", Instances.JAVA_AUTO) };
                 var seen = new HashSet<string>();
                 List<object> javas = Py.Truthy(args.Get("scan_system")) ? Java.AllJavas() : Java.ListInstalledJavas();
                 foreach (PyDict item in javas)
@@ -537,7 +537,7 @@ public sealed class InProcessApi : IApi
                         opts.Add(PyDict.Of("label", Py.Or(item.Get("name"), path), "value", path));
                 }
                 string saved = new Instance(Py.S(args.Get("instance"))).JavaPref();
-                if (saved != I18nCore.Tr("自动选择") && !seen.Contains(saved))
+                if (saved != Instances.JAVA_AUTO && !seen.Contains(saved))
                     opts.Add(PyDict.Of("label", "已保存 (" + saved + ")", "value", saved));
                 return opts;
             }
@@ -598,12 +598,8 @@ public sealed class InProcessApi : IApi
             // —— M3-C0：启动 ——
             case "preflight_launch":
             {
-                object java0 = args.Get("java");
-                string jexe = "";
-                if (Py.Truthy(java0) && !Py.Eq(java0, I18nCore.Tr("自动选择")) && !Py.Eq(java0, "auto") && !Py.Eq(java0, "default") && !Py.Eq(java0, ""))
-                    jexe = Py.Str(java0);
                 return Preflight.CheckLaunch(InstancesApi.ResolveNoCreate(args.Get("instance")),
-                    Py.Or(args.Get("version"), ""), Py.Int(Py.Or(args.Get("memory_mb"), 0L)), jexe);
+                    Py.Or(args.Get("version"), ""), Py.Int(Py.Or(args.Get("memory_mb"), 0L)), Py.S(args.Get("java")));
             }
             case "build_launch_command":
                 return BuildLaunchCmd(args);
@@ -1246,7 +1242,7 @@ public sealed class InProcessApi : IApi
             case "instance_java_label":
             {
                 string cur = new Instance(Py.S(args.Get("name"))).JavaPref();
-                if (cur == I18nCore.Tr("自动选择")) return I18nCore.Tr("自动选择");
+                if (cur == Instances.JAVA_AUTO) return I18nCore.Tr("自动选择");
                 foreach (PyDict j in Java.AllJavas())
                 {
                     string exe = Py.S(Py.Or(Py.Or(j.Get("exe"), j.Get("path")), ""));
@@ -1821,9 +1817,9 @@ public sealed class InProcessApi : IApi
             props = new PyDict(props);
             props["authlib_api"] = authServer;
         }
-        object java0 = Py.Or(args.Get("java"), I18nCore.Tr("自动选择"));
+        object java0 = args.Get("java");
         var lc = McLauncher.BuildLaunchCommand(inst, vid, props,
-            Py.Eq(java0, I18nCore.Tr("自动选择")) || Py.Eq(java0, "") ? I18nCore.Tr("自动选择") : java0,
+            TipCL.Core.Launcher.Instance.IsAutoJava(java0) ? "" : java0,
             args.Get("memory_mb"), args.Get("width"), args.Get("height"), new List<object>(), new PyDict(), "", props.Get("authlib_api"));
         return lc.cmd.Cast<object>().ToList();
     }
@@ -2198,7 +2194,7 @@ public sealed class InProcessApi : IApi
                     "mods", CountMods(modsDir),
                     "mods_dir", modsDir,
                     "hidden", hidden,
-                    "java", Py.Or(st.Get("java"), I18nCore.Tr("自动选择")),
+                    "java", Py.Or(st.Get("java"), Instances.JAVA_AUTO),
                     "memory_mb", Py.Or(st.Get("memory_mb"), 0L)));
             }
         }

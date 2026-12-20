@@ -195,7 +195,7 @@ public static class Preflight
 		{
 			_check_mod_conflicts(text3, list);
 		}
-		if (!string.IsNullOrEmpty(java_exe) && java_exe != "自动选择" && java_exe != "auto" && java_exe != "default")
+		if (!Instance.IsAutoJava(java_exe))
 		{
 			PPath pPath = new PPath(java_exe);
 			if (!pPath.IsFile())

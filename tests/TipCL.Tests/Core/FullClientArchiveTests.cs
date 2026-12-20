@@ -189,10 +189,11 @@ public sealed class FullClientArchiveTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void MrpackInstallsCommonThenClientOverrides(bool common, bool client)
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void MrpackInstallsCommonThenClientOverrides(bool common, bool client, bool extracted)
     {
         var inst = new Instance();
         string id = "offline-" + Guid.NewGuid().ToString("N");
@@ -214,7 +215,15 @@ public sealed class FullClientArchiveTests : IDisposable
         {
             string seed = Directory.CreateDirectory(Path.Combine(inst.VersionsDir(), "seed")).FullName;
             File.WriteAllText(Path.Combine(seed, "seed.jar"), "inert fixture");
-            Modpack.InstallMrpack(new DownloadManager(), Zip(entries.ToArray()), inst);
+            string archive = Zip(entries.ToArray());
+            string source = archive;
+            if (extracted)
+            {
+                source = Path.Combine(dir, "unpacked");
+                ZipFile.ExtractToDirectory(archive, Path.Combine(source, "wrapped"));
+            }
+            var result = Modpack.InstallAuto(new DownloadManager(), source, inst);
+            Assert.Equal("modrinth", Py.S(result["source"]));
             string config = Path.Combine(inst.path, "config");
             Assert.Equal(client ? "client" : "common", File.ReadAllText(Path.Combine(config, "shared.txt")));
             Assert.Equal(common, File.Exists(Path.Combine(config, "common.txt")));

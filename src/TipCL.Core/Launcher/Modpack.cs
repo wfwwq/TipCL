@@ -912,6 +912,9 @@ public static class Modpack
 			}
 			if (!LocalFs.IsFile(text4))
 			{
+				// URLs and extracted folders may not carry the original archive extension.
+				if (_has_mrpack_index(text3))
+					return InstallMrpack(dm, text3, instance, on_progress, cancel, force, java, isolate, version_name);
 				return _install_plain_zip(dm, text3, instance, text2, on_progress, cancel, force, java, isolate, version_name);
 			}
 			PyDict pyDict = Py.DictOr(Py.Or(Utils.ReadJson(text4), new PyDict()));
