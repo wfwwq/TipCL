@@ -51,11 +51,14 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     }
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+        => CreateForHost(parent, base.CreateNativeControlCore);
+
+    internal IPlatformHandle CreateForHost(IPlatformHandle parent, Func<IPlatformHandle, IPlatformHandle> createPlaceholder)
     {
         if (!MacWebKit.Available)
         {
             PostFatal(MacWebKit.UnavailableReason);
-            return base.CreateNativeControlCore(parent);
+            return createPlaceholder(parent);
         }
         try
         {
@@ -63,7 +66,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
             if (_view == IntPtr.Zero)
             {
                 PostFatal("WKWebView 创建失败");
-                return base.CreateNativeControlCore(parent);
+                return createPlaceholder(parent);
             }
             Live[_view] = this;
             _delegate = MacWebKit.CreateNavigationDelegate(_view);
@@ -90,7 +93,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         {
             AppLog.Warn("macOS 内嵌网页创建失败: " + ex.Message);
             PostFatal(ex.Message);
-            return base.CreateNativeControlCore(parent);
+            return createPlaceholder(parent);
         }
     }
 
