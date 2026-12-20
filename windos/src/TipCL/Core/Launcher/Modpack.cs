@@ -304,13 +304,29 @@ public static class Modpack
 		}
 	}
 
+	private static void DownloadTemporaryPack(DownloadManager dm, string url, string path, long timeout)
+	{
+		try
+		{
+			dm.Download(url, path, null, null, force: false, timeout);
+		}
+		catch
+		{
+			// Each import owns a one-use path: unlike a normal download its partial cannot be resumed.
+			Downloader.SafeUnlink(path);
+			Downloader.SafeUnlink(path + ".part");
+			Downloader.SafeUnlink(path + ".part.seg");
+			throw;
+		}
+	}
+
 	private static string _fetch_mrpack(DownloadManager dm, object source)
 	{
 		string text = Py.Str(source);
 		if (HttpRe.IsMatch(text))
 		{
 			string text2 = Path.Combine(Path.GetTempPath(), "tipcl_mrpack_" + Guid.NewGuid().ToString("N") + ".mrpack");
-			dm.Download(text, text2, null, null, force: false, 900L);
+			DownloadTemporaryPack(dm, text, text2, 900L);
 			return text2;
 		}
 		if (!LocalFs.IsFile(text))
@@ -837,7 +853,7 @@ public static class Modpack
 		if (HttpRe.IsMatch(text))
 		{
 			text2 = Path.Combine(Path.GetTempPath(), "tipcl_cfpack_" + Guid.NewGuid().ToString("N") + ".zip");
-			dm.Download(text, text2, null, null, force: false, 900L);
+			DownloadTemporaryPack(dm, text, text2, 900L);
 			downloaded = true;
 		}
 		else
@@ -1370,19 +1386,12 @@ public static class Modpack
 			try
 			{
 				on_progress?.Invoke("下载整合包 " + text, 0L, 1L);
-				dm.Download(text3, text2, null, null, force: false, 1800L);
+				DownloadTemporaryPack(dm, text3, text2, 1800L);
 				flag = true;
 			}
 			catch (Exception ex2)
 			{
 				ex = ex2;
-				try
-				{
-					File.Delete(text2);
-				}
-				catch (Exception)
-				{
-				}
 				continue;
 			}
 			break;

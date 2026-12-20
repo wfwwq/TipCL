@@ -1862,7 +1862,9 @@ public sealed class InProcessApi : IApi
 
     /// <summary>非 Adoptium 发行版的 Java 下载任务(照 Windows install_java)。</summary>
     private string InstallJavaVendorTask(long major, string vendor)
-        => StartDetached(I18nCore.Tr("下载 ") + vendor + " Java " + major, (prog, ct) =>
+    {
+        Java.CheckVendorMajor(vendor, major);
+        return StartDetached(I18nCore.Tr("下载 ") + vendor + " Java " + major, (prog, ct) =>
         {
             var dm = MakeDm(ct, 2L, (m, c, t) => prog.Report(m, c, t));
             string path = Java.InstallJavaVendor(dm, major, vendor, dm.on_progress);
@@ -1870,6 +1872,7 @@ public sealed class InProcessApi : IApi
             RaiseEvent(new ApiEvent { Event = "ui_changed" });
             return Task.CompletedTask;
         }).Id;
+    }
 
     // ───────────────────── M4-H P4:反馈页 / 崩溃界面辅助 ─────────────────────
 

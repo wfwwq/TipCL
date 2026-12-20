@@ -187,8 +187,9 @@ public sealed class TasksPage : PageBase
 					TaskStore.Remove(row.Id);
 					Rebuild();
 				}
-				else
+				else if (!row.CancelRequested)
 				{
+					row.CancelRequested = true;
 					cancel.IsEnabled = false;
 					// 取消失败要把按钮恢复并提示(TryCallAsync 静默吞错 → 取消按钮"点了没反应")
 					if (!await PageBase.Api.MutateAsync("cancel_task", new
@@ -196,7 +197,8 @@ public sealed class TasksPage : PageBase
 						task_id = row.Id
 					}, I18n.L("取消失败")))
 					{
-						cancel.IsEnabled = true;
+						row.CancelRequested = false;
+						Sync(row);
 					}
 				}
 			});
@@ -256,7 +258,7 @@ public sealed class TasksPage : PageBase
 		{
 			Motion.Progress(value.Bar, row.Progress);
 		}
-		value.Cancel.IsEnabled = !row.Finished;
+		value.Cancel.IsEnabled = row.CanCancelOrClear;
 		value.Cancel.Content = (row.Finished ? I18n.L("清除") : I18n.L("取消"));
 		value.Crash.Show(row.Finished && !row.Success);
 		value.Bar.SetResourceReference(Control.ForegroundProperty, (row.Finished && !row.Success) ? "B.Danger" : "B.Accent");

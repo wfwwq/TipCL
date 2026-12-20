@@ -1358,8 +1358,15 @@ public static class Java
 		return InstallAdoptium(dm, num, on_progress);
 	}
 
+	public static void CheckVendorMajor(object vendor, long major)
+	{
+		if (string.Equals(Py.S(vendor), "microsoft", StringComparison.OrdinalIgnoreCase) && AdoptiumMajor(major) == 8)
+			throw new DownloadError(I18nCore.Tr("不支持") + ": Microsoft OpenJDK 8. " + I18nCore.Tr("请选择") + ": Adoptium Temurin / Azul Zulu.");
+	}
+
 	public static string InstallJavaVendor(DownloadManager dm, object major, object vendor = null, Action<string, long, long> on_progress = null, bool force = false, string arch = null)
 	{
+		CheckVendorMajor(vendor, Py.Int(major));
 		string text = Py.Lower(Py.Str(Py.Or(vendor, "adoptium")));
 		return text switch
 		{

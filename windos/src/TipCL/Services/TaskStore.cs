@@ -8,6 +8,17 @@ public static class TaskStore
 {
 	private static readonly List<TaskRow> _rows = new List<TaskRow>();
 
+	// list_tasks replays up to 80 terminal results on reconnect. Keep dismissals
+	// within the same window; a newly announced/running ID starts a new lifetime.
+	private static readonly List<string> _dismissed = new List<string>();
+
+	private static void Dismiss(string id)
+	{
+		_dismissed.Remove(id);
+		_dismissed.Add(id);
+		if (_dismissed.Count > 80) _dismissed.RemoveAt(0);
+	}
+
 	public static string PlaceholderTitle => I18n.L("任务");
 
 	public static IReadOnlyList<TaskRow> Rows => _rows;
@@ -34,6 +45,7 @@ public static class TaskStore
 		case "task_added":
 			if (!string.IsNullOrEmpty(ev.TaskId) && Get(ev.TaskId) == null)
 			{
+				_dismissed.Remove(ev.TaskId);
 				TaskRow taskRow2 = new TaskRow
 				{
 					Id = ev.TaskId,
@@ -98,6 +110,7 @@ public static class TaskStore
 
 	public static void ClearFinished()
 	{
+		foreach (TaskRow row in _rows.Where(r => r.Finished)) Dismiss(row.Id);
 		_rows.RemoveAll((TaskRow r) => r.Finished);
 		TaskStore.Cleared?.Invoke();
 	}
@@ -109,6 +122,7 @@ public static class TaskStore
 		{
 			return false;
 		}
+		Dismiss(id);
 		_rows.Remove(taskRow);
 		TaskStore.Cleared?.Invoke();
 		return true;
@@ -121,6 +135,7 @@ public static class TaskStore
 		{
 			if (!string.IsNullOrEmpty(text) && Get(text) == null)
 			{
+				_dismissed.Remove(text);
 				TaskRow taskRow = new TaskRow
 				{
 					Id = text,
@@ -133,7 +148,7 @@ public static class TaskStore
 		}
 		foreach (var (text3, flag2, text4) in finished)
 		{
-			if (!string.IsNullOrEmpty(text3))
+			if (!string.IsNullOrEmpty(text3) && !_dismissed.Contains(text3))
 			{
 				TaskRow taskRow2 = Get(text3);
 				if (taskRow2 == null)

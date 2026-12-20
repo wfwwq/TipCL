@@ -3018,15 +3018,7 @@ public partial class BackendApi
 			text = "adoptium";
 		}
 		if (text != "adoptium")
-		{
-			try
-			{
-				return install_java(Py.Int(major), text);
-			}
-			catch (Exception)
-			{
-			}
-		}
+			return install_java(Py.Int(major), text);
 		return StartTask("下载 Java " + Py.Str(major), delegate(TaskContext ctx)
 		{
 			DownloadManager downloadManager = _dm(ctx);
@@ -3039,6 +3031,7 @@ public partial class BackendApi
 
 	public object install_java(object major, [Def("adoptium")] object vendor = null)
 	{
+		Java.CheckVendorMajor(vendor, Py.Int(major));
 		return StartTask("下载 " + Py.Str(vendor) + " Java " + Py.Str(major), delegate(TaskContext ctx)
 		{
 			DownloadManager downloadManager = _dm(ctx);

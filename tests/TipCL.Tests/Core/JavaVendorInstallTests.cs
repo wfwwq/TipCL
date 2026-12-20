@@ -37,6 +37,29 @@ public class JavaVendorInstallTests
         => Assert.Equal(expected, Java.AdoptiumMajor(requested));
 
     [Fact]
+    public void MicrosoftJava8ReportsSupportedAlternativeBeforeDownload()
+    {
+        string old = Utils.ROOT;
+        var home = Directory.CreateTempSubdirectory();
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            var error = Assert.Throws<DownloadError>(() => Java.InstallJavaVendor(
+                new DownloadManager(cancel: () => true), 8, "microsoft",
+                (_, _, _) => throw new InvalidOperationException("unsupported download started")));
+            Assert.Contains("Adoptium Temurin", error.Message);
+            Assert.False(Directory.Exists(Config.CONFIG.java_dir));
+        }
+        finally
+        {
+            Utils.SetRoot(old);
+            Config.Reset();
+            home.Delete(true);
+        }
+    }
+
+    [Fact]
     public void SelectedJava25InstallsFromPlatformArchive()
     {
         const string marker = "synthetic JDK fixture";

@@ -5,6 +5,18 @@ namespace TipCL.Tests;
 
 public class Mc26SupportTests
 {
+	[Fact]
+	public void MicrosoftJava8ReportsSupportedAlternativeBeforeDownload()
+	{
+		using (new TestHome())
+		{
+			var error = Assert.Throws<DownloadError>(() => Java.InstallJavaVendor(
+				new DownloadManager(cancel: () => true), 8, "microsoft",
+				(message, current, total) => throw new System.InvalidOperationException("unsupported download started")));
+			Assert.Contains("Adoptium Temurin", error.Message);
+		}
+	}
+
 	[Theory]
 	[InlineData(8L, 8L)]
 	[InlineData(11L, 11L)]

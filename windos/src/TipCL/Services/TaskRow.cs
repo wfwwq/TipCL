@@ -19,6 +19,10 @@ public sealed class TaskRow
 
 	public bool Indeterminate { get; set; } = true;
 
+	internal bool CancelRequested { get; set; }
+
+	internal bool CanCancelOrClear => Finished || !CancelRequested;
+
 	public bool Finished { get; set; }
 
 	public bool Success { get; set; }
