@@ -190,11 +190,17 @@ public sealed class PluginLifecycle
         return result.OrderBy(x => x, StringComparer.Ordinal).ToList();
     }
 
-    public List<string> DisableDependents(string id)
+    public List<string> DisableDependents(string id) => DisableDependents(id, null);
+
+    public List<string> DisableDependents(string id, IReadOnlyCollection<string> confirmed)
     {
         lock (Gate)
+        using (Acquire())
         {
+            _store.Load();
             var affected = Dependents(id);
+            if (confirmed != null && !new HashSet<string>(confirmed, StringComparer.Ordinal).SetEquals(affected))
+                throw new ValueError(I18nCore.Tr("依赖列表已变化，请重新确认。"));
             foreach (string dependent in affected) Stop(dependent);
             foreach (string dependent in affected) _store.Update(dependent, r => r.Enabled = false);
             return affected;

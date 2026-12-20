@@ -5043,6 +5043,7 @@
  "扩展存在循环依赖：": "Circular extension dependency: ",
  "扩展需要运行迁移脚本，已阻止自动执行：": "Extension requires a migration script. Automatic execution blocked: ",
  "请先解除已有的开发链接或卸载同名扩展：": "Unlink the development directory or uninstall the existing extension first: ",
+ "依赖列表已变化，请重新确认。": "The dependents changed. Review the list again.",
  "扩展状态已变化，请重新生成安装计划：": "Extension state changed. Prepare a new installation plan: ",
  "保存扩展旧版本：": "Saving previous extension: ",
  "安装扩展：": "Installing extension: ",

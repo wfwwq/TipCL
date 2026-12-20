@@ -128,9 +128,9 @@ public sealed partial class PluginsPage
                 {
                     await Act(async () =>
                     {
-                        string ids = string.Join(", ", manager.Dependents(p.Id));
-                        if (ids.Length == 0 || !await Dlg.Confirm(I18nCore.Tr("停用以下扩展？"), ids, owner: Owner())) return;
-                        await Task.Run(() => manager.DisableDependents(p.Id));
+                        var ids = manager.Dependents(p.Id);
+                        if (ids.Count == 0 || !await Dlg.Confirm(I18nCore.Tr("停用以下扩展？"), string.Join(", ", ids), owner: Owner())) return;
+                        await Task.Run(() => manager.DisableDependents(p.Id, ids));
                         await RefreshAsync();
                     });
                 }));

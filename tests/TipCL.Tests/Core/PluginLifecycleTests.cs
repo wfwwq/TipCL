@@ -386,6 +386,58 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.True(Directory.Exists(dir));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisablingConfirmedDependentsPreservesConcurrentInstallAndSettings(bool graphChanged)
+    {
+        Install(Source("1.0.0"));
+        const string deps = ",\"dependencies\":{\"sample\":\"1.0.0\"}";
+        Install(Source("1.0.0", "first", deps));
+        _host.StateStore.Update("first", r => r.Enabled = true);
+        using var other = new PluginHost(new PluginDirs(_home));
+        var manager = other.Management();
+        var stopped = new List<string>();
+        manager.Stop = stopped.Add;
+        var confirmed = manager.Dependents("sample");
+        Assert.Equal("first", Assert.Single(confirmed));
+
+        Install(Source("1.0.0", "neighbor", graphChanged ? deps : ""));
+        _host.StateStore.Update("neighbor", r => r.Enabled = true);
+        _host.StateStore.Update("first", r => r.Config["theme"] = "blue");
+        if (graphChanged)
+        {
+            Assert.Throws<ValueError>(() => manager.DisableDependents("sample", confirmed));
+            Assert.Empty(stopped);
+            _host.StateStore.Load();
+            Assert.True(_host.StateStore.Get("first").Enabled);
+            Assert.True(_host.StateStore.Get("neighbor").Enabled);
+            confirmed = manager.Dependents("sample"); // Reopen confirmation after the rejected command.
+            Assert.Equal(new[] { "first", "neighbor" }, confirmed);
+        }
+        Assert.Equal(confirmed, manager.DisableDependents("sample", confirmed));
+        Assert.Equal(confirmed, stopped);
+        _host.StateStore.Load();
+        Assert.Equal("blue", _host.StateStore.Get("first").Config["theme"]);
+        Assert.False(_host.StateStore.Get("first").Enabled);
+        Assert.Equal(!graphChanged, _host.StateStore.Get("neighbor").Enabled);
+    }
+
+    [Fact]
+    public void DisableDependentsDoesNotStopAnythingDuringAnotherPackageTransaction()
+    {
+        Install(Source("1.0.0"));
+        Install(Source("1.0.0", "first", ",\"dependencies\":{\"sample\":\"1.0.0\"}"));
+        _host.StateStore.Update("first", r => r.Enabled = true);
+        var stopped = new List<string>();
+        _manager.Stop = stopped.Add;
+        using (var lease = _manager.Acquire())
+            Assert.Throws<ValueError>(() => _manager.DisableDependents("sample"));
+        Assert.Empty(stopped);
+        Assert.True(_host.StateStore.Get("first").Enabled);
+        Assert.Equal("first", Assert.Single(_manager.DisableDependents("sample")));
+    }
+
     [Fact]
     public void DependencyGuardsPreventRemovalOrCrossProcessAccess()
     {

@@ -133,7 +133,7 @@ public sealed class PluginStateStore
 
 	private readonly Dictionary<string, PluginRecord> _plugins = new Dictionary<string, PluginRecord>(StringComparer.Ordinal);
 
-	private readonly List<ProviderRecord> _providers = new List<ProviderRecord>();
+	private List<ProviderRecord> _providers = new List<ProviderRecord>();
 
 	public PluginStateStore(string path)
 	{
@@ -193,14 +193,14 @@ public sealed class PluginStateStore
 		}
 	}
 
-	private void SaveLocked(IEnumerable<PluginRecord> records = null)
+	private void SaveLocked(IEnumerable<PluginRecord> records = null, List<ProviderRecord> providers = null)
 	{
 		PyDict plugins = new PyDict();
 		foreach (PluginRecord r in (records ?? _plugins.Values).OrderBy((PluginRecord x) => x.Id, StringComparer.Ordinal))
 		{
 			plugins[r.Id] = r.ToDict();
 		}
-		PyDict root = PyDict.Of("version", 1L, "plugins", plugins, "providers", _providers.Select((ProviderRecord p) => (object)p.ToDict()).ToList());
+		PyDict root = PyDict.Of("version", 1L, "plugins", plugins, "providers", (providers ?? _providers).Select((ProviderRecord p) => (object)p.ToDict()).ToList());
 		Directory.CreateDirectory(Path.GetDirectoryName(_path));
 		string tmp = _path + ".tmp";
 		File.WriteAllText(tmp, PyJson.Dumps(root, 2, ensureAscii: false), new UTF8Encoding(false));
@@ -275,13 +275,19 @@ public sealed class PluginStateStore
 		}
 	}
 
+	private void CommitProvidersLocked(List<ProviderRecord> providers)
+	{
+		SaveLocked(providers: providers);
+		_providers = providers;
+	}
+
 	public void UpsertProvider(ProviderRecord p)
 	{
 		lock (_lock)
 		{
-			_providers.RemoveAll((ProviderRecord x) => x.Id == p.Id);
-			_providers.Add(p);
-			SaveLocked();
+			var next = _providers.Where(x => x.Id != p.Id).ToList();
+			next.Add(p);
+			CommitProvidersLocked(next);
 		}
 	}
 
@@ -289,12 +295,10 @@ public sealed class PluginStateStore
 	{
 		lock (_lock)
 		{
-			bool removed = _providers.RemoveAll((ProviderRecord x) => x.Id == id) > 0;
-			if (removed)
-			{
-				SaveLocked();
-			}
-			return removed;
+			var next = _providers.Where(x => x.Id != id).ToList();
+			if (next.Count == _providers.Count) return false;
+			CommitProvidersLocked(next);
+			return true;
 		}
 	}
 }

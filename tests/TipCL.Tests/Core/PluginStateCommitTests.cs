@@ -13,6 +13,33 @@ public sealed class PluginStateCommitTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, true);
 
     [Theory]
+    [InlineData("add")]
+    [InlineData("edit")]
+    [InlineData("remove")]
+    public void RejectedProviderChangeIsNotPublishedByALaterPluginSave(string operation)
+    {
+        var store = new PluginStateStore(StateFile);
+        store.UpsertProvider(new ProviderRecord { Id = "original", Name = "Before", BaseUrl = "https://example.invalid/" });
+        void Change()
+        {
+            if (operation == "remove") Assert.True(store.RemoveProvider("original"));
+            else store.UpsertProvider(new ProviderRecord { Id = operation == "edit" ? "original" : "extra", Name = "After" });
+        }
+        Directory.CreateDirectory(StateFile + ".tmp");
+        var error = Record.Exception(Change);
+        Assert.True(error is IOException || error is UnauthorizedAccessException);
+        Assert.Equal("Before", Assert.Single(store.Providers()).Name);
+        Directory.Delete(StateFile + ".tmp");
+        store.Update("neighbor", r => r.Version = "1.0.0");
+        Assert.Equal("Before", Assert.Single(new PluginStateStore(StateFile).Providers()).Name);
+        Change();
+        var current = new PluginStateStore(StateFile);
+        Assert.Equal("1.0.0", current.Get("neighbor").Version);
+        if (operation == "remove") Assert.Empty(current.Providers());
+        else Assert.Contains(current.Providers(), p => p.Id == (operation == "add" ? "extra" : "original") && p.Name == "After");
+    }
+
+    [Theory]
     [InlineData("edit")]
     [InlineData("add")]
     [InlineData("remove")]
