@@ -648,6 +648,7 @@ public sealed class InProcessApi : IApi
                     var dm = MakeDm(ct, 4L);
                     PyDict info = await Task.Run(() => Updater.Check(dm), ct);
                     ct.ThrowIfCancellationRequested();
+                    if (!Py.Truthy(info["ok"])) throw new InvalidOperationException(Py.S(info["message"]));
                     if (!Py.Truthy(info["has_update"]))
                     {
                         prog.Log(Py.S(Py.Or(info["message"], "已是最新版本")));

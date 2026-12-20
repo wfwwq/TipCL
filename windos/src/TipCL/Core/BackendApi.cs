@@ -4092,6 +4092,7 @@ public partial class BackendApi
 		return StartTask("更新启动器", delegate(TaskContext ctx)
 		{
 			PyDict pyDict = Updater.Check(_dm(ctx));
+			if (!Py.Truthy(pyDict["ok"])) throw new InvalidOperationException(Py.S(pyDict["message"]));
 			if (!Py.Truthy(pyDict["has_update"]))
 			{
 				return Py.Str(Py.Or(pyDict["message"], I18nCore.Tr("已是最新")));

@@ -52,14 +52,22 @@ public sealed partial class PluginsPage
     }
 
     /// <summary>按 manifest 的 config 声明生成表单,值读 plugins.json、写回 plugins.json。</summary>
-    private void FillAutoForm(PluginInfo p, StackPanel host)
+    internal void FillAutoForm(PluginInfo p, StackPanel host)
     {
         host.Children.Clear();
         PluginManifest? m = null;
-        string dir = Path.Combine(_dirs.PluginsRoot, p.Id);
+        var record = _store.Get(p.Id);
+        string? dir = record?.Source == "dev"
+            ? (ExtensionPacks.IsEnabled(ExtensionPacks.DevTools) ? record.DevPath : null)
+            : _dirs.PluginDir(p.Id);
         if (Directory.Exists(dir))
         {
-            try { m = PluginManifest.LoadDir(dir); } catch { m = null; }
+            try
+            {
+                var found = PluginManifest.LoadDir(dir);
+                if (found.Id == p.Id) m = found;
+            }
+            catch { m = null; }
         }
         if (m == null)
         {
@@ -69,7 +77,7 @@ public sealed partial class PluginsPage
             return;
         }
 
-        var values = (PluginRuntime.Host.StateStore.Get(p.Id)?.Config ?? new PyDict()).Copy();
+        var values = (record?.Config ?? new PyDict()).Copy();
         var defaults = m.ConfigDefaults();
         var rows = new List<FieldRow>();
         var card = U.V(2, U.Section(I18nCore.Tr("配置"), I18nCore.Tr("值保存在 plugins.json;扩展运行时(Core 侧)读同一份")));
@@ -206,7 +214,7 @@ public sealed partial class PluginsPage
         }
         try
         {
-            PluginRuntime.Host.StateStore.Update(p.Id, r =>
+            _store.Update(p.Id, r =>
             {
                 foreach (var (key, value) in changes)
                 {

@@ -235,6 +235,33 @@ public class SelfUpdateFeedbackTests
         });
     }
 
+    [Theory]
+    [InlineData("offline")]
+    [InlineData("rejected")]
+    [InlineData("current")]
+    public void UpdateTaskDistinguishesFailedCheckFromAlreadyCurrent(string mode) => TestApp.RunAsync(async () =>
+    {
+        var (events, handler) = Subscribe();
+        try
+        {
+            Updater.JsonFetcher = _ => mode == "offline" ? throw new IOException("offline fixture") :
+                Manifest(mode == "current" ? AppInfo.APP_VERSION : "99.0.0", "https://fixture.invalid/package", PlaceholderSha);
+            string id = (await InProcessApi.Instance.CallAsync<string>("start_self_update"))!;
+            Assert.True(await PumpAsync(() => events.Any(e => e.Event == "finished" && e.TaskId == id)));
+            ApiEvent finished = events.Single(e => e.Event == "finished" && e.TaskId == id);
+            Assert.Equal(mode == "current", finished.Success);
+            Assert.Equal(finished.Success, TaskStore.Get(id)!.Success);
+            if (mode != "current") Assert.Contains(mode == "offline" ? "offline fixture" : "SHA-256", finished.Message);
+            Assert.DoesNotContain(events, e => e.Event == "update_staged");
+        }
+        finally
+        {
+            InProcessApi.Instance.BridgeEvent -= handler;
+            Updater.JsonFetcher = null;
+            TaskStore.ClearFinished();
+        }
+    });
+
     // ───────────────────────── 4) 格式非法占位值 ─────────────────────────
 
     /// <summary>

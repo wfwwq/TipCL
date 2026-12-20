@@ -318,7 +318,7 @@ public sealed partial class PluginsPage
         menu.Items.Add(pluginSettingsItem);
         menu.Opening += delegate
         {
-            configItem.IsVisible = p.Source != "wpf-view" && PluginRuntime.HasConfig(p.Id);
+            configItem.IsVisible = devAvailable && PluginRuntime.HasConfig(p.Id);
             pluginSettingsItem.IsVisible = PluginSettingsForm.HasPage(p.Id);
             PluginSlotHost.AppendMenu(menu, PluginSlots.MenuPluginsCard, () => PyDict.Of("plugin", p.Id));
         };
