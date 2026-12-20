@@ -22,23 +22,9 @@ namespace TipCL.App.Pages.Plugins;
 /// </summary>
 public static class PluginSettingsCard
 {
-    public static List<string> ParseIndexes(object? v)
-    {
-        var list = new List<string>();
-        foreach (string s in Py.ListOr(v!).Select(Py.S))
-        {
-            // 容忍一整行多个分隔符（对齐 Windows 版对字符串值的宽松解析）
-            if (s.Contains('\n') || s.Contains('\r') || s.Contains(',') || s.Contains(';'))
-            {
-                list.AddRange(s.Split(new[] { '\n', '\r', ',', ';' }, StringSplitOptions.RemoveEmptyEntries));
-            }
-            else if (s.Trim().Length > 0)
-            {
-                list.Add(s);
-            }
-        }
-        return Clean(list);
-    }
+    // The saved array already contains one address per element. Commas and semicolons
+    // inside an address are ordinary URI characters, not list separators.
+    public static List<string> ParseIndexes(object? v) => Clean(Py.ListOr(v!).OfType<string>());
 
     public static List<string> Clean(IEnumerable<string> lines)
     {

@@ -235,7 +235,8 @@ public static class ModUpdate
 		List<object> list2;
 		try
 		{
-			list2 = Mods.CfFiles(dm, obj2, null, (mc_version.Length > 0) ? mc_version : null, null, 20L);
+			long type = NetModpackSource.CfLoaderType(loader.ToLowerInvariant());
+			list2 = Mods.CfFiles(dm, obj2, null, (mc_version.Length > 0) ? mc_version : null, type, 20L);
 		}
 		catch (Exception)
 		{

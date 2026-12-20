@@ -232,7 +232,11 @@ public static class ModUpdate
 		List<object> list2;
 		try
 		{
-			list2 = Mods.CfFiles(dm, obj2, null, (mc_version.Length > 0) ? mc_version : null, null, 20L);
+			long type = loader.ToLowerInvariant() switch
+			{
+				"forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0,
+			};
+			list2 = Mods.CfFiles(dm, obj2, null, (mc_version.Length > 0) ? mc_version : null, type, 20L);
 		}
 		catch (Exception)
 		{
