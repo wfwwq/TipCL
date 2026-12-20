@@ -211,7 +211,9 @@ public sealed class PluginLifecycle
     public void SetPinned(string id, bool pinned)
     {
         lock (Gate)
+        using (Acquire())
         {
+            _store.Load();
             RejectForeign(_store.Get(id));
             if (_store.Get(id)?.Source == "dev") AdvancedExtensions.RequireDevTools();
             if (_store.Get(id) == null) throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
@@ -223,7 +225,9 @@ public sealed class PluginLifecycle
     {
         if (mode != "shared" && mode != "isolated") throw new ValueError(I18nCore.Tr("未知运行模式"));
         lock (Gate)
+        using (Acquire())
         {
+            _store.Load();
             var record = _store.Get(id) ?? throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
             RejectForeign(record);
             if (record.Source == "dev") AdvancedExtensions.RequireDevTools();

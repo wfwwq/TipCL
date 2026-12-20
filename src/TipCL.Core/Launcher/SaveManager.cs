@@ -849,12 +849,31 @@ public static class SaveManager
         Directory.CreateDirectory(info);
         string full = System.IO.Path.GetFullPath(path).TrimEnd('/');
         string name = UniqueFolder(files, System.IO.Path.GetFileName(full));
-        File.WriteAllText(System.IO.Path.Combine(info, name + ".trashinfo"),
-            "[Trash Info]\nPath=" + string.Join("/", full.Split('/').Select(Uri.EscapeDataString)) + "\nDeletionDate="
-            + DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "\n");
-        // 跨文件系统时 Directory.Move 会失败，交给界面改走永久删除确认
-        Directory.Move(full, System.IO.Path.Combine(files, name));
-        return true;
+        string metadata = "[Trash Info]\nPath=" + string.Join("/", full.Split('/').Select(Uri.EscapeDataString)) + "\nDeletionDate="
+            + DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "\n";
+        for (;;)
+        {
+            string record = System.IO.Path.Combine(info, name + ".trashinfo");
+            FileStream reservation;
+            try { reservation = new FileStream(record, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+            catch (IOException) when (Exists(record))
+            {
+                // The info name is already owned, even if its corresponding move has not finished.
+                name = Guid.NewGuid().ToString("N");
+                continue;
+            }
+            try
+            {
+                using (var writer = new StreamWriter(reservation)) writer.Write(metadata);
+                Directory.Move(full, System.IO.Path.Combine(files, name));
+                return true;
+            }
+            catch
+            {
+                TryDeleteFile(record);
+                throw;
+            }
+        }
     }
 
     // ————— 工具 —————

@@ -338,6 +338,42 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.Null(_host.StateStore.Get("sample"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreferenceCommandsPreserveChangesMadeByAnotherOpenHost(bool pin)
+    {
+        Install(Source("1.0.0"));
+        using var other = new PluginHost(new PluginDirs(_home));
+        Install(Source("1.0.0", "neighbor")); // The other window still has its old inventory.
+        _host.StateStore.Update("sample", r => r.Config["new-key"] = "new value");
+
+        var manager = other.Management();
+        if (pin) manager.SetPinned("sample", true);
+        else manager.SetHostMode("sample", "isolated");
+        _host.StateStore.Load();
+        Assert.NotNull(_host.StateStore.Get("neighbor"));
+        var current = _host.StateStore.Get("sample");
+        Assert.Equal("new value", current.Config.Get("new-key"));
+        Assert.Equal(pin ? "1.0.0" : "", current.PinnedVersion);
+        Assert.Equal(pin ? "shared" : "isolated", current.HostMode);
+    }
+
+    [Fact]
+    public void PreferenceCommandsRefuseAnActivePackageTransactionAndCanRetry()
+    {
+        Install(Source("1.0.0"));
+        using (var lease = _manager.Acquire())
+        {
+            Assert.Throws<ValueError>(() => _manager.SetPinned("sample", true));
+            Assert.Throws<ValueError>(() => _manager.SetHostMode("sample", "isolated"));
+        }
+        Assert.Equal("", _host.StateStore.Get("sample").PinnedVersion);
+        Assert.Equal("shared", _host.StateStore.Get("sample").HostMode);
+        _manager.SetPinned("sample", true);
+        Assert.Equal("1.0.0", _host.StateStore.Get("sample").PinnedVersion);
+    }
+
     [Fact]
     public void UnrelatedCorruptDirectoriesCannotBlockDisablingOrRemovingAnExtension()
     {

@@ -573,7 +573,8 @@ public sealed partial class PluginMarket
 		foreach (string d in Directory.GetDirectories(root))
 		{
 			string id = Path.GetFileName(d);
-			if (!PluginManifest.IsValidId(id))
+			// A queued upgrade is a replacement, never a new installation.
+			if (!PluginManifest.IsValidId(id) || _mgr.State.Get(id) == null)
 			{
 				continue;
 			}
@@ -606,6 +607,10 @@ public sealed partial class PluginMarket
 		PluginRecord r = _mgr.State.Get(id);
 		if (r?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(r));
 		bool restart = p.IsDotnet && p.DotNetLoaded;
+		// Cancel the queued replacement before removing its installed record.
+		string pending = Path.Combine(_mgr.Dirs.PluginsRoot, ".pending", id);
+		if (Directory.Exists(pending) && Utils.ForceRemoveTree(pending) is { } failure)
+			throw new IOException(I18nCore.Tr("删除失败：") + id, failure.error);
 		_mgr.Unload(id);
 		_mgr.ClearRegistrations(id, keepManifest: false);
 		bool isDev = r != null && r.Source == "dev";

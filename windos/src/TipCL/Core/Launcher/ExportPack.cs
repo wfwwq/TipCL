@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace TipCL.Core.Launcher;
 
@@ -79,11 +80,17 @@ public static class ExportPack
 		object obj2 = Py.Or(pyDict5["name"], inst.name);
 		object obj3 = Py.Or(pyDict5["version"], "1.0.0");
 		object obj4 = Py.Or(pyDict5["mc_version"], pyDict4["mc_version"], "");
-		object o = Py.Or(pyDict5["loader"], "");
 		PyDict pyDict6 = (Py.Truthy(obj4) ? PyDict.Of("minecraft", obj4) : new PyDict());
-		if (Py.Truthy(o))
+		// Imported packs store e.g. "fabric-loader-0.16.9" or "forge-47.2.0";
+		// older metadata can also store the name and version separately.
+		var loader = Regex.Match(Py.Str(Py.Or(pyDict5["loader"], "")),
+			@"^(fabric-loader|quilt-loader|fabric|quilt|neoforge|forge)(?:-(.+))?$",
+			RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+		if (loader.Success)
 		{
-			pyDict6[Py.Lower(Py.Str(o))] = Py.Or(pyDict5["loader_version"], "");
+			string key = loader.Groups[1].Value.ToLowerInvariant();
+			if (key == "fabric" || key == "quilt") key += "-loader";
+			pyDict6[key] = loader.Groups[2].Success ? loader.Groups[2].Value : pyDict5["loader_version"];
 		}
 		PyDict pyDict7 = new PyDict();
 		foreach (KeyValuePair<string, object> item3 in pyDict6)

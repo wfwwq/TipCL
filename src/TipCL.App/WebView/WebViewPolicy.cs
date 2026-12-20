@@ -33,6 +33,8 @@ internal static class WebViewPolicy
     {
         if (!check.Available)
         {
+            if (!allowExternal)
+                return new WebViewPlan(false, false, I18nCore.Tr("无法内嵌网页") + "（" + check.Why + "）");
             string notice = check.Why.Contains("libwebkit2gtk", StringComparison.Ordinal)
                 ? MissingLibNotice + "（" + check.Why + "）"
                 : "内嵌网页组件不可用（" + check.Why + "），已在浏览器打开";

@@ -40,7 +40,8 @@ public sealed class WebKitPage : PageBase
 
     private IWebViewEmbed? _embed;
     private bool _started;
-    private bool _externalOpened;
+    private bool _allowAutoOpen;
+    private string _fallbackNotice = "";
     private bool _loaded;
 
     public WebKitPage(string title, string url, Action? onClose = null)
@@ -185,7 +186,7 @@ public sealed class WebKitPage : PageBase
         _urlText.Text = _url;
         if (_embed != null)
             _embed.Navigate(_url);
-        else if (ExternalFallback)
+        else if (ExternalFallback && _allowAutoOpen)
             OpenExternal();
     }
 
@@ -232,6 +233,7 @@ public sealed class WebKitPage : PageBase
         if (_started)
             return;
         _started = true;
+        _allowAutoOpen = allowExternal;
 
         bool mac = OperatingSystem.IsMacOS();
         WebKitCheck check = mac ? new WebKitCheck(true, "") : (_availability ?? WebKitAvailable.Check());
@@ -258,12 +260,15 @@ public sealed class WebKitPage : PageBase
             };
             embed.Fatal += message =>
             {
+                if (!ReferenceEquals(_embed, embed)) return; // Ignore a duplicate fatal event after detaching.
                 _embed = null;
                 _reloadBtn.IsEnabled = false;
                 _loadDone.TrySetResult(false);
-                string notice = Py.Fmt(I18nCore.Tr("内嵌网页失败（{0}），已在浏览器打开"), message);
+                string notice = allowExternal
+                    ? Py.Fmt(I18nCore.Tr("内嵌网页失败（{0}），已在浏览器打开"), message)
+                    : I18nCore.Tr("无法内嵌网页") + "：" + message;
                 ShowFallback(notice);
-                OpenExternal();
+                if (allowExternal) OpenExternal();
             };
             _embed = embed;
             _contentHost.Child = (Control)embed; // 两个实现都是 NativeControlHost
@@ -278,18 +283,19 @@ public sealed class WebKitPage : PageBase
     private void ShowFallback(string notice)
     {
         ExternalFallback = true;
+        _fallbackNotice = notice;
         ShowError(notice);
 
-        StackPanel empty = U.Empty("◇", I18nCore.Tr("无法内嵌网页"), notice);
+        StackPanel empty = U.Empty("◇", I18nCore.Tr("无法内嵌网页"));
         var url = new TextBlock
         {
-            Text = _url,
             FontSize = Tok.FsCaption,
             TextWrapping = TextWrapping.Wrap,
             MaxWidth = 520,
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
+        url.Bind(TextBlock.TextProperty, _urlText.GetObservable(TextBlock.TextProperty));
         url.Dyn(TextBlock.ForegroundProperty, "B.InkFaint");
         empty.Children.Add(url);
 
@@ -314,18 +320,17 @@ public sealed class WebKitPage : PageBase
 
     private void OpenExternal()
     {
-        if (_externalOpened)
-            return;
-        _externalOpened = true;
         try
         {
             if (_externalOpen != null)
                 _externalOpen(_url);
             else
-                ShellOpen.TryUrl(_url);
+                ShellOpen.Url(_url);
+            ShowError(_fallbackNotice);
         }
         catch (Exception ex)
         {
+            ShowError(I18nCore.Tr("打开失败") + ": " + ex.Message);
             AppLog.Warn("外置浏览器打开失败: " + ex.Message);
         }
     }

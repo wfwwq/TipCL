@@ -117,11 +117,11 @@ public static class VersionSettings
 		}
 		PyDict settings = Load(instance, version_id);
 		PyDict pyDict = Save(instance, version_id, PyDict.Of("isolation", mode));
+		ApplyIsolation(instance, version_id, pyDict);
 		if (seed && IsIsolated(pyDict) && !IsIsolated(settings))
 		{
 			_seed_from_shared(instance, Py.Str(version_id));
 		}
-		ApplyIsolation(instance, version_id, pyDict);
 		return pyDict;
 	}
 
@@ -337,6 +337,21 @@ public static class VersionSettings
 		}
 	}
 
+	// 部分隔离切换只拆本启动器指向实例共享目录的链接；保留用户自己的目录或其他链接。
+	private static void EnsurePrivateDir(string gameDir, string instanceDir, string name)
+	{
+		string path = PPath.Join(gameDir, name);
+		if (SingleRoot.IsLink(path))
+		{
+			var target = Directory.ResolveLinkTarget(PPath.Abs(path), returnFinalTarget: false);
+			string shared = PPath.Abs(PPath.Join(instanceDir, name));
+			if (target != null && string.Equals(Path.TrimEndingDirectorySeparator(target.FullName),
+				Path.TrimEndingDirectorySeparator(shared), SaveSafety.PathComparison) && !SingleRoot.DropLink(path))
+				throw new IOException("无法取消目录共享: " + path);
+		}
+		Utils.EnsureDir(path);
+	}
+
 	public static string ApplyIsolation(Instance instance, object version_id, PyDict settings = null)
 	{
 		if (instance.IsExternal) return ExternalInstances.GameDirectory(instance, version_id);
@@ -351,7 +366,7 @@ public static class VersionSettings
 			{
 				_junction(PPath.Join(text, text2), PPath.Join(instance.path, text2));
 			}
-			Utils.EnsureDir(PPath.Join(text, "saves"));
+			EnsurePrivateDir(text, instance.path, "saves");
 		}
 		else if (Py.Eq(a, "mods"))
 		{
@@ -362,7 +377,7 @@ public static class VersionSettings
 			string[] sHARED_LINKS = new string[2] { "mods", "config" };
 			foreach (string text3 in sHARED_LINKS)
 			{
-				Utils.EnsureDir(PPath.Join(text, text3));
+				EnsurePrivateDir(text, instance.path, text3);
 			}
 		}
 		else if (Py.Eq(a, "all"))
