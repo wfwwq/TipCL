@@ -42,6 +42,18 @@ public static class SettingsSearchMatch
 {
     public static int Score(string query, string title, string aliases, string section) =>
         SettingsSearchPlan.Default.Select(query, "", title, aliases, "", "field", false, section);
+
+    // 搜索框标签的显示文案。WPF 的 I18n 以中文原文为 key，C# 专用的点号键要先经
+    // Core 词表折成中文原文，否则词表缺条目时会把 key 原样显示到界面
+    // （搜索框水印出现 Settings.Search.Placeholder 就是这么来的）。
+    public static string LabelText(string key)
+    {
+#if NETFRAMEWORK
+        return I18n.L(I18nCore.Tr(key, "zh_CN"));
+#else
+        return I18nCore.Tr(key);
+#endif
+    }
 }
 
 public sealed partial class SettingsPage
@@ -55,11 +67,7 @@ public sealed partial class SettingsPage
         private SearchLabel(string key)
         {
             Key = key;
-#if NETFRAMEWORK
-            Text = I18n.L(key);
-#else
-            Text = I18nCore.Tr(key);
-#endif
+            Text = SettingsSearchMatch.LabelText(key);
             Terms = I18nCore.Tr(key, "zh_CN") + " " + I18nCore.Tr(key, "en");
         }
 

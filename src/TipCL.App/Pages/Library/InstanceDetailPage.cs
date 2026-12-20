@@ -305,9 +305,15 @@ public sealed class InstanceDetailPage : PageBase
                     string dir = VersionDir(id);
                     LibraryPage.OpenInFileManager(Directory.Exists(dir) ? dir : InstancePath(), I18nCore.Tr("打开失败"));
                 }, 16);
+                // F11:实例详情的设置分段同样要有版本「⋯」菜单（复制/修复/重命名等）。
+                var more = UiClass.IconBtn("More", I18nCore.Tr("更多"), null, 16);
+                more.Click += (_, _) => TipCL.App.Pages.Version.VersionRowMenu.Show(more, _inst, id, false, LoadSegAsync);
+                var tail = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
+                tail.Children.Add(open);
+                tail.Children.Add(more);
                 string sub = JoinParts(IsolationLabelOf(id) is { Length: > 0 } lb ? lb : "共享（大锅饭）",
                     string.IsNullOrWhiteSpace(java) ? "" : "Java " + (java == Instances.JAVA_AUTO ? I18nCore.Tr(Instances.JAVA_AUTO) : java));
-                rows.Add(Row(id, sub, open));
+                rows.Add(Row(id, sub, tail));
             }
         }
 

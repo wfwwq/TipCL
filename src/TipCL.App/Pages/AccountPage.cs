@@ -274,8 +274,11 @@ public sealed class AccountPage : PageBase
         }
         string picked = skin.SelectedItem as string ?? I18nCore.Tr("默认");
         string skinKey = picked == "Steve" ? "steve" : picked == "Alex" ? "alex" : "default";
-        await Api.CallAsync<object>("add_offline_account", new PyDict { ["username"] = username, ["skin"] = skinKey });
-        Toast(I18nCore.Tr("已添加"), username, ToastKind.Success);
+        var added = await Api.CallAsync<PyDict>("add_offline_account", new PyDict { ["username"] = username, ["skin"] = skinKey });
+        if (added != null && Py.Truthy(added.Get("existed")))
+            Toast(I18nCore.Tr("已合并到同名账号"), username, ToastKind.Warning);
+        else
+            Toast(I18nCore.Tr("已添加"), username, ToastKind.Success);
         await LoadAccountsAsync();
     }
 

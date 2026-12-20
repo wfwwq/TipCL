@@ -2668,10 +2668,12 @@ public partial class BackendApi
 	public object get_java_list([Def(false)] object scan_system = null)
 	{
 		List<object> obj = (Py.Truthy(scan_system) ? Java.AllJavas() : Java.ListInstalledJavas());
+		string defaultJava = Py.S(Py.Or(CONFIG.Get("default_java"), ""));
 		List<object> list = new List<object>();
 		foreach (PyDict item in obj)
 		{
-			list.Add(PyDict.Of("name", Py.Or(item.Get("name"), "Java " + Py.Str(item.Get("major"))), "major", Py.Str(Py.Or(item.Get("major"), "?")), "path", Py.Or(item.Get("exe"), item.Get("path"), "")));
+			object obj2 = Py.Or(item.Get("exe"), item.Get("path"), "");
+			list.Add(PyDict.Of("name", Py.Or(item.Get("name"), "Java " + Py.Str(item.Get("major"))), "major", Py.Str(Py.Or(item.Get("major"), "?")), "path", obj2, "is_default", Py.Truthy(obj2) && Py.Eq(obj2, defaultJava)));
 		}
 		return list;
 	}

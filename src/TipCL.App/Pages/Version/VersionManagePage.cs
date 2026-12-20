@@ -634,53 +634,7 @@ public sealed class VersionManagePage : PageBase
     }
 
     private void VerMenu(Control anchor, Ver v)
-    {
-        string inst = _folder;
-        string id = v.Id;
-        var menu = new List<MenuItemFx>
-        {
-            new MenuItemFx(I18nCore.Tr("打开版本文件夹"), async () => { await Api.CallAsync<string>("open_version_folder", new { instance = inst, version = id, which = "root" }); }),
-            new MenuItemFx(I18nCore.Tr("打开游戏文件夹"), async () => { await Api.CallAsync<string>("open_version_folder", new { instance = inst, version = id, which = "game" }); }),
-            new MenuItemFx("存档管理...", () => SavesDialog.ShowAsync(inst, id)),
-            new MenuItemFx(I18nCore.Tr("重命名"), async () =>
-            {
-                string? name = await Dlg.Prompt(I18nCore.Tr("重命名版本"), I18nCore.Tr("新版本 ID"), id);
-                if (string.IsNullOrWhiteSpace(name) || name == id) return;
-                await Api.CallAsync<string>("rename_version", new { instance = inst, version = id, new_id = name });
-                await LoadAsync();
-            }),
-            new MenuItemFx(I18nCore.Tr("复制一份"), async () =>
-            {
-                string? name = await Dlg.Prompt(I18nCore.Tr("复制版本"), I18nCore.Tr("新版本 ID"), id + "-copy");
-                if (string.IsNullOrWhiteSpace(name)) return;
-                await Api.CallAsync<string>("copy_version", new { instance = inst, version = id, new_id = name });
-                await LoadAsync();
-            }),
-            new MenuItemFx(v.Hidden ? I18nCore.Tr("取消隐藏") : I18nCore.Tr("在列表中隐藏"), async () =>
-            {
-                await Api.CallAsync<PyDict>("hide_version", new { instance = inst, version = id, hidden = !v.Hidden });
-                await LoadAsync();
-                Toast(v.Hidden ? I18nCore.Tr("已取消隐藏") : I18nCore.Tr("已隐藏"), id, ToastKind.Success);
-            }),
-            new MenuItemFx(Shortcut.Exists(inst, id) ? "删除桌面快捷方式" : I18nCore.Tr("创建桌面快捷方式"),
-                () => ShortcutAsync(inst, id)),
-            new MenuItemFx(I18nCore.Tr("导出启动脚本"), async () =>
-            {
-                string? dest = await Dlg.SaveFile(I18nCore.Tr("导出启动脚本"), $"launch-{inst}-{id}.sh");
-                if (dest == null) return;
-                await Api.CallAsync<string>("export_launch_script", new { instance = inst, version = id, dest });
-                ToastHost.Show(I18nCore.Tr("已导出"), dest, ToastKind.Success);
-            }),
-            new MenuItemFx("修复(补全缺失文件)", async () =>
-            {
-                await Api.CallAsync<string>("repair_version", new { instance = inst, version = id });
-                ToastHost.Show(I18nCore.Tr("已开始修复"), id);
-                if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");
-            }),
-            new MenuItemFx(I18nCore.Tr("卸载这个版本"), () => UninstallAsync(inst, id)),
-        };
-        ContextMenuFx.Show(anchor, menu, 7);
-    }
+        => VersionRowMenu.Show(anchor, _folder, v.Id, v.Hidden, LoadAsync);
 
     private void FolderMenu(Control anchor, string instance)
     {
@@ -729,35 +683,6 @@ public sealed class VersionManagePage : PageBase
             }),
         };
         ContextMenuFx.Show(anchor, menu, 7);
-    }
-
-    /// <summary>
-    /// 创建 / 删除「双击直接启动该版本」的桌面快捷方式(M4-H P3.5)。
-    /// 目标参数由 Core 的 Shortcut.LaunchArgs 产出(`-i &lt;实例&gt; launch &lt;版本&gt;`),
-    /// 由 TipCL.App 的 CLI 入口消费 —— 双击真的会把那个版本启动起来,不只开启动器。
-    /// </summary>
-    private async Task ShortcutAsync(string inst, string ver)
-    {
-        string name = Shortcut.ShortcutName(inst, ver);
-        if (Shortcut.Exists(inst, ver))
-        {
-            if (!await Dlg.Confirm("删除桌面快捷方式", $"确定删除「{name}」?", I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true)) return;
-            var r = await Api.CallAsync<PyDict>("delete_desktop_shortcut", new { name });
-            if (r != null && Py.Truthy(r.Get("ok")))
-                Toast(I18nCore.Tr("已删除"), Py.S(r.Get("path")), ToastKind.Success);
-            else
-                Toast("没找到快捷方式", name, ToastKind.Warning);
-            return;
-        }
-        try
-        {
-            string path = await Api.CallAsync<string>("create_desktop_shortcut", new { instance = inst, version = ver }) ?? "";
-            await Dlg.Alert(I18nCore.Tr("已创建"), $"桌面快捷方式:\n{path}\n\n双击即可直接启动该版本。");
-        }
-        catch (ShortcutError ex)
-        {
-            Toast(I18nCore.Tr("创建失败"), ex.Message, ToastKind.Warning);
-        }
     }
 
     private async Task PickJavaAsync(string instance)

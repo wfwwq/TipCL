@@ -583,13 +583,16 @@ public sealed class InProcessApi : IApi
             case "get_java_list":
             {
                 List<object> javas = Py.Truthy(args.Get("scan_system")) ? Java.AllJavas() : Java.ListInstalledJavas();
+                string def = Py.S(Config.CONFIG.Get("default_java", ""));
                 var rows = new List<object>();
                 foreach (PyDict item in javas)
                 {
+                    string exe = Py.S(Py.Or(Py.Or(item.Get("exe"), item.Get("path")), ""));
                     rows.Add(PyDict.Of(
                         "name", Py.Or(item.Get("name"), "Java " + Py.Str(item.Get("major"))),
                         "major", Py.Str(Py.Or(item.Get("major"), "?")),
-                        "path", Py.Or(Py.Or(item.Get("exe"), item.Get("path")), "")));
+                        "path", exe,
+                        "is_default", exe.Length > 0 && exe == def));
                 }
                 return rows;
             }
@@ -862,9 +865,11 @@ public sealed class InProcessApi : IApi
                 var am = new AccountManager();
                 object skin = Py.Or(Py.Or(args.Get("skin"), Config.CONFIG.Get("offline_skin")), "default");
                 PyDict acc = am.OfflineAccount(args.Get("username"), skin);
+                // AddAccount 按名字替换同名账号：告诉界面这是合并，不是新增，提示别写「已添加」。
+                bool existed = am.GetAccount(acc.Get("name")) != null;
                 am.AddAccount(new PyDict(acc) { ["type"] = "offline" });
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
-                return acc.Get("name");
+                return PyDict.Of("name", acc.Get("name"), "existed", existed);
             }
             case "remove_account":
             {

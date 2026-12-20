@@ -185,8 +185,11 @@ internal sealed class AccountView : SettingsSubView
             Toast(I18nCore.Tr("缺少名字"), I18nCore.Tr("请填写离线角色名"), ToastKind.Warning);
             return;
         }
-        await Api.CallAsync<object?>("add_offline_account", new { username = name.Text.Trim(), skin = "default" });
-        Toast(I18nCore.Tr("已添加"), name.Text.Trim(), ToastKind.Success);
+        var added = await Api.CallAsync<PyDict>("add_offline_account", new { username = name.Text.Trim(), skin = "default" });
+        if (added != null && Py.Truthy(added.Get("existed")))
+            Toast(I18nCore.Tr("已合并到同名账号"), name.Text.Trim(), ToastKind.Warning);
+        else
+            Toast(I18nCore.Tr("已添加"), name.Text.Trim(), ToastKind.Success);
         await LoadCoreAsync();
     }
 }
@@ -418,6 +421,7 @@ internal sealed class JavaView : SettingsSubView
             string name = Py.S(j.Get("name"));
             string major = Py.S(j.Get("major"));
             string path = Py.S(j.Get("path"));
+            bool isDefault = Py.Truthy(j.Get("is_default"));
 
             var badge = new Border
             {
@@ -431,8 +435,10 @@ internal sealed class JavaView : SettingsSubView
 
             var setDefault = U.Btn(I18nCore.Tr("设为默认"), BtnKind.Chip, (_, _) => Run(async () =>
             {
-                await Api.CallAsync<object>("save_settings", new { data = new { default_java = path } });
+                // 走专用的 set_default_java：统一折成 java 可执行文件并落盘；点完刷新列表，默认标签跟着更新。
+                await Api.CallAsync<PyDict>("set_default_java", new { path });
                 Toast(I18nCore.Tr("已设为默认"), name, ToastKind.Success);
+                await ReloadListAsync(scan: false);
             }, I18nCore.Tr("保存失败")));
             var forInstance = U.Btn(I18nCore.Tr("给本实例"), BtnKind.Chip, (_, _) => Run(async () =>
             {
@@ -449,7 +455,10 @@ internal sealed class JavaView : SettingsSubView
                 if (!ok) Toast(I18nCore.Tr("打开失败"), target, ToastKind.Warning);
             }, I18nCore.Tr("打开失败")));
 
-            var col = UiClass.V(2, UiClass.Txt(name, 13, bold: true).Trim(), UiClass.Mono(path).Trim());
+            var col = UiClass.V(2,
+                UiClass.H(6, UiClass.Txt(name, 13, bold: true).Trim(),
+                    isDefault ? UiClass.Tag(I18nCore.Tr("默认"), "B.OnAccentStrong", "B.AccentStrong") : null),
+                UiClass.Mono(path).Trim());
             col.VCenter();
             var grid = UiClass.G(null, "Auto,*,Auto");
             badge.Mk(0, 0, 12, 0);

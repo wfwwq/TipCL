@@ -13,6 +13,7 @@ using TipCL.Pages.Layout;
 using TipCL.Services;
 
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages;
 
@@ -794,6 +795,12 @@ public sealed class LibraryPage : PageBase
 				await LoadAsync();
 			});
 		}, 13.0);
+		// F11:实例库版本行也要有版本「⋯」菜单（复制一份 / 修复 / 重命名 / 卸载 / 版本设置）。
+		Button more = Ui.IconBtn("\ue712", I18n.L("更多"), null, 13.0);
+		more.Click += delegate
+		{
+			VersionRowMenu.Show(more, inst, id, false, LoadAsync);
+		};
 		// 按版本管理存档（需求 1.1）：开了存档隔离的版本只看自己的存档，没开就是实例共享存档
 		Button saveBtn = Ui.IconBtn("\ue8f1", v.Isolated ? I18n.L("管理这个版本的存档") : I18n.L("管理存档（与本实例其他未隔离版本共享）"), delegate
 		{
@@ -807,6 +814,7 @@ public sealed class LibraryPage : PageBase
 		tail.Children.Add(star);
 		tail.Children.Add(del);
 		tail.Children.Add(gear);
+		tail.Children.Add(more);
 		Grid g = Ui.G(null, "Auto,*,Auto");
 		g.Add(LoaderIcons.Tile(v.Loader.ToLowerInvariant(), id, 36.0).VCenter<ThumbTile>(), 0);
 		g.Add(mid.VCenter<SPanel>().M<SPanel>(10.0, 0.0, 10.0, 0.0), 0, 1);
@@ -1000,6 +1008,19 @@ public sealed class LibraryPage : PageBase
 		{
 			await ModsDialog.ShowAsync(instance);
 		});
+		// F10:实例库文件夹菜单也要能导出整合包(顶栏没有版本管理入口,别让导出只挂在不可达的页面上)。
+		async Task ExportAsync(string format)
+		{
+			ModpackExportPolicy.Require(CompositionHost.Current);
+			bool curse = format == "curseforge";
+			string filter = curse ? I18n.L("CurseForge 整合包 (*.zip)|*.zip") : I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack");
+			string? path = Dlg.SaveFile(filter, instance + (curse ? ".zip" : ".mrpack"), I18n.L("导出整合包"));
+			if (path == null) return;
+			await Api.StartTaskAsync("export_modpack", new { instance, dest = path, format, replace_existing = true });
+			PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
+		}
+		Item(I18n.L("导出 Modrinth 整合包"), () => ExportAsync("mrpack"));
+		Item(I18n.L("导出 CurseForge 整合包"), () => ExportAsync("curseforge"));
 		menu.Items.Add(new Separator());
 		Item(I18n.L("重命名…"), async delegate
 		{

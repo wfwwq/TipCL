@@ -683,10 +683,15 @@ public sealed class LibraryPage : PageBase
             await TipCL.App.Pages.Version.VersionSetupDialog.ShowAsync(inst, id);
             await LoadAsync();
         });
+        // F11:默认布局的版本行也要能到「复制一份 / 修复(补全缺失文件) / 重命名」——
+        // 这些动作原来只在版本管理页的行菜单里,实例库/实例详情没有可达入口。
+        var more = UiClass.IconBtn("More", I18nCore.Tr("更多"), null, 13);
+        more.Click += (_, _) => TipCL.App.Pages.Version.VersionRowMenu.Show(more, inst, id, false, LoadAsync);
         var tail = new StackPanel { Orientation = Orientation.Horizontal };
         tail.Children.Add(star);
         tail.Children.Add(del);
         tail.Children.Add(gear);
+        tail.Children.Add(more);
 
         var g = UiClass.G(null, "Auto,*,Auto");
         var tile = TipCL.App.Pages.Download.LoaderIcons.Tile(v.Loader.ToLowerInvariant(), id, 36);
