@@ -17,6 +17,7 @@ public static class ExportPack
 	public static string ExportMrpack(Instance inst, string dest, DownloadManager dm = null, Action<string, long, long> on_note = null)
 	{
 		dest = PPath.Norm(dest);
+		string output = PPath.Abs(dest);
 		Utils.EnsureDir(new PPath(dest).Parent.ToString());
 		dm = dm ?? new DownloadManager(4L);
 		string text = PPath.Join(inst.path, "mods");
@@ -71,6 +72,8 @@ public static class ExportPack
 			}
 			foreach (string item2 in LocalFs.RglobFiles(text5))
 			{
+				// Re-exporting into an override folder must not bundle the previous export.
+				if (string.Equals(PPath.Abs(item2), output, Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
 				string text6 = PPath.Join(text4, new PPath(item2).RelativeTo(text5).ToString());
 				list2.Add(new KeyValuePair<string, string>(text6.Replace("\\", "/"), item2));
 			}
@@ -101,27 +104,37 @@ public static class ExportPack
 			}
 		}
 		PyDict obj5 = PyDict.Of("formatVersion", 1L, "game", "minecraft", "versionId", obj3, "name", obj2, "summary", "由 TipCL 从实例 " + inst.name + " 导出", "files", list.Where((object f) => Py.Truthy(Py.DictOr(((PyDict)f)["hashes"])["sha1"])).ToList(), "dependencies", pyDict7);
-		using (FileStream stream = new FileStream(PPath.Abs(dest), FileMode.Create, FileAccess.ReadWrite))
+		string tmp = Utils.MkStemp(".tipcl-export-", ".tmp", Path.GetDirectoryName(output));
+		try
 		{
-			using ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create);
-			using (Stream stream2 = zipArchive.CreateEntry("modrinth.index.json", CompressionLevel.Optimal).Open())
+			using (FileStream stream = new FileStream(tmp, FileMode.Truncate, FileAccess.ReadWrite))
 			{
-				byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(PyJson.Dumps(obj5, 2, ensureAscii: false));
-				stream2.Write(bytes, 0, bytes.Length);
-			}
-			foreach (KeyValuePair<string, string> item4 in list2)
-			{
-				ZipArchiveEntry zipArchiveEntry = zipArchive.CreateEntry("overrides/" + item4.Key, CompressionLevel.Optimal);
-				DateTime dateTime = File.GetLastWriteTime(PPath.Abs(item4.Value));
-				if (dateTime.Year < 1980)
+				using ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create);
+				using (Stream stream2 = zipArchive.CreateEntry("modrinth.index.json", CompressionLevel.Optimal).Open())
 				{
-					dateTime = new DateTime(1980, 1, 1);
+					byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(PyJson.Dumps(obj5, 2, ensureAscii: false));
+					stream2.Write(bytes, 0, bytes.Length);
 				}
-				zipArchiveEntry.LastWriteTime = dateTime;
-				using Stream destination = zipArchiveEntry.Open();
-				using FileStream fileStream = File.OpenRead(PPath.Abs(item4.Value));
-				fileStream.CopyTo(destination);
+				foreach (KeyValuePair<string, string> item4 in list2)
+				{
+					ZipArchiveEntry zipArchiveEntry = zipArchive.CreateEntry("overrides/" + item4.Key, CompressionLevel.Optimal);
+					DateTime dateTime = File.GetLastWriteTime(PPath.Abs(item4.Value));
+					if (dateTime.Year < 1980)
+					{
+						dateTime = new DateTime(1980, 1, 1);
+					}
+					zipArchiveEntry.LastWriteTime = dateTime;
+					using Stream destination = zipArchiveEntry.Open();
+					using FileStream fileStream = File.OpenRead(PPath.Abs(item4.Value));
+					fileStream.CopyTo(destination);
+				}
 			}
+			if (File.Exists(output)) File.Replace(tmp, output, null);
+			else File.Move(tmp, output);
+		}
+		finally
+		{
+			try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
 		}
 		on_note?.Invoke("导出完成", 1L, 1L);
 		return dest;

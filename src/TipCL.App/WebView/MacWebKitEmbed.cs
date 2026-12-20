@@ -55,7 +55,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         if (!MacWebKit.Available)
         {
             PostFatal(MacWebKit.UnavailableReason);
-            return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+            return base.CreateNativeControlCore(parent);
         }
         try
         {
@@ -63,7 +63,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
             if (_view == IntPtr.Zero)
             {
                 PostFatal("WKWebView 创建失败");
-                return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+                return base.CreateNativeControlCore(parent);
             }
             Live[_view] = this;
             _delegate = MacWebKit.CreateNavigationDelegate(_view);
@@ -90,7 +90,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         {
             AppLog.Warn("macOS 内嵌网页创建失败: " + ex.Message);
             PostFatal(ex.Message);
-            return new PlatformHandle(MacWebKit.NewPlainView(), "NSView");
+            return base.CreateNativeControlCore(parent);
         }
     }
 
@@ -323,9 +323,6 @@ internal static class MacWebKit
     private delegate IntPtr Send2(IntPtr receiver, IntPtr selector, IntPtr a1, IntPtr a2);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate IntPtr SendRect0(IntPtr receiver, IntPtr selector, CGRect rect);
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate IntPtr SendRect1(IntPtr receiver, IntPtr selector, CGRect rect, IntPtr arg);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -370,25 +367,6 @@ internal static class MacWebKit
         finally
         {
             Marshal.FreeCoTaskMem(utf8);
-        }
-    }
-
-    /// <summary>父视图拿不到时用的空 NSView(占位,避免返回 0 句柄)。</summary>
-    public static IntPtr NewPlainView()
-    {
-        try
-        {
-            Probe();
-            if (_msgSend == IntPtr.Zero)
-            {
-                return IntPtr.Zero;
-            }
-            IntPtr view = Send(Cls("NSView"), "alloc");
-            return Fn<SendRect0>()(view, Sel("initWithFrame:"), default);
-        }
-        catch (Exception)
-        {
-            return IntPtr.Zero;
         }
     }
 

@@ -516,6 +516,9 @@ public static class ModpackExport
         string tmp = Path.Combine(Path.GetDirectoryName(abs)!, ".tipcl-export-" + Guid.NewGuid().ToString("N") + ".part");
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         List<object> files = Py.ListOr(plan.Get("files"));
+        // A previous export may be inside the selected overrides. Never add the output to itself.
+        var pathComparison = Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        files.RemoveAll(f => string.Equals(PPath.Abs(Py.S(Py.D(f).Get("src"))), abs, pathComparison));
         try
         {
             using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.ReadWrite))

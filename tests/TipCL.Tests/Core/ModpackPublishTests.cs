@@ -40,4 +40,31 @@ public class ModpackPublishTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Theory]
+    [InlineData("mrpack", "mrpack")]
+    [InlineData("curseforge", "zip")]
+    public void ReexportToAnOverrideFolderKeepsOtherArchivesButNotItself(string format, string extension)
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var instance = new Instance("pack-test") { path = home };
+            string config = Directory.CreateDirectory(Path.Combine(home, "config")).FullName;
+            string sub = Directory.CreateDirectory(Path.Combine(config, "sub")).FullName;
+            string name = "profile." + extension;
+            File.WriteAllText(Path.Combine(sub, name), "different source");
+            string output = Path.Combine(config, name);
+            var options = ModpackExportOptions.Legacy();
+            options.Format = format;
+            ModpackExport.Export(instance, output, options);
+            var result = ModpackExport.Export(instance, output, options);
+            using var archive = ZipFile.OpenRead(output);
+            Assert.Null(archive.GetEntry("overrides/config/" + name));
+            using var reader = new StreamReader(archive.GetEntry("overrides/config/sub/" + name)!.Open());
+            Assert.Equal("different source", reader.ReadToEnd());
+            Assert.Equal(1L, result["files_written"]);
+        }
+        finally { Directory.Delete(home, true); }
+    }
 }
