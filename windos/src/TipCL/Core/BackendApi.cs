@@ -2767,22 +2767,22 @@ public partial class BackendApi
 		return result;
 	}
 
-	public object get_version_isolation(object version)
+	public object get_version_isolation(object version, object instance = null)
 	{
-		return Py.Or(VersionSettings.Load(_instance_ro(), version)["isolation"], "none");
+		return Py.Or(VersionSettings.Load(_instance_ro(instance), version)["isolation"], "none");
 	}
 
-	public object set_version_isolation(object version, object mode, [Def(false)] object seed = null)
+	public object set_version_isolation(object version, object mode, [Def(false)] object seed = null, object instance = null)
 	{
-		PyDict result = VersionSettings.SetIsolation(_instance(), version, mode, Py.Truthy(seed));
+		PyDict result = VersionSettings.SetIsolation(_instance(instance), version, mode, Py.Truthy(seed));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
 
-	public object toggle_version_isolation(object version, object isolated, [Def(false)] object seed = null)
+	public object toggle_version_isolation(object version, object isolated, [Def(false)] object seed = null, object instance = null)
 	{
 		string mode = (Py.Truthy(isolated) ? "all" : "none");
-		return set_version_isolation(version, mode, seed);
+		return set_version_isolation(version, mode, seed, instance);
 	}
 
 	public object normalize_java_pref(object java)

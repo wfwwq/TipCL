@@ -99,23 +99,26 @@ public static class I18nCore
 		return _current_lang;
 	}
 
-	public static void SetLanguage(object lang)
+	private static string NormalizeLanguage(object lang)
 	{
 		Ensure();
-		string s = Py.AsStr(Py.Or(lang, "zh_CN"), "strip");
-		s = Py.Strip(s).Replace("-", "_");
-		if (!_strings.ContainsKey(s))
+		string s = Py.Strip(Py.AsStr(Py.Or(lang, _DEFAULT_LANG), "strip")).Replace("-", "_");
+		return _strings.ContainsKey(s) ? s : _DEFAULT_LANG;
+	}
+
+	public static void SetLanguage(object lang)
+	{
+		lock (_lock)
 		{
-			s = "zh_CN";
+			string selected = NormalizeLanguage(lang);
+			Config.CONFIG.UpdateAndSave(PyDict.Of("language", selected));
+			_current_lang = selected;
 		}
-		_current_lang = s;
-		Config.CONFIG.Set("language", s);
-		Config.CONFIG.Save();
 	}
 
 	public static void InitLanguage()
 	{
-		SetLanguage(Config.CONFIG.Get("language", ""));
+		lock (_lock) _current_lang = NormalizeLanguage(Config.CONFIG.Get("language", _DEFAULT_LANG));
 	}
 
 	private static object Lookup(string key, string lang)

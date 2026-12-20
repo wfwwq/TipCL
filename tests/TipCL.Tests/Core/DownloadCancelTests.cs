@@ -12,6 +12,7 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -41,6 +42,42 @@ public class DownloadCancelTests : IDisposable
         catch (Exception)
         {
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CancellationAtVerificationPreservesExistingDestination(bool cancel)
+    {
+        string dest = Path.Combine(_dir, "package.bin");
+        byte[] before = Encoding.ASCII.GetBytes("previous installed package");
+        byte[] after = Encoding.ASCII.GetBytes("replacement package bytes");
+        File.WriteAllBytes(dest, before);
+        using var cts = new CancellationTokenSource();
+        var tracker = new DownloadTracker();
+        var dm = new DownloadManager(tracker: tracker, token: cts.Token, on_progress: (_, _, _) =>
+        {
+            if (cancel && tracker.Snapshot().phase == "verify") cts.Cancel();
+        });
+        using var net = TestNetworkIsolation.Fake(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(after) });
+        void Download() => dm.Download("https://fixture.invalid/package.bin", dest, size: after.Length,
+            force: true, expand: false);
+        if (cancel) Assert.Contains("用户取消", Assert.Throws<DownloadError>(Download).Message);
+        else Download();
+        Assert.Equal(cancel ? before : after, File.ReadAllBytes(dest));
+    }
+
+    [Fact]
+    public void AlreadyCancelledDownloadDoesNotReportACacheHit()
+    {
+        string dest = Path.Combine(_dir, "cached.bin");
+        byte[] bytes = Encoding.ASCII.GetBytes("previous cached package");
+        File.WriteAllBytes(dest, bytes);
+        var dm = new DownloadManager(token: new CancellationToken(canceled: true));
+        Assert.Contains("用户取消", Assert.Throws<DownloadError>(() =>
+            dm.Download("https://fixture.invalid/cached.bin", dest, size: bytes.Length, expand: false)).Message);
+        Assert.Equal(bytes, File.ReadAllBytes(dest));
     }
 
     [Fact]

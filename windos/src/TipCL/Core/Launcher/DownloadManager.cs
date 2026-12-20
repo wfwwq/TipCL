@@ -113,7 +113,7 @@ public class DownloadManager
 
 	private void RaiseIfCancel()
 	{
-		if (cancel())
+		if (cancel() || Token.IsCancellationRequested)
 		{
 			throw new DownloadError("用户取消");
 		}
@@ -339,6 +339,7 @@ public class DownloadManager
 
 	private bool DownloadLocked(List<string> urls, string dest, string abs, string name, string sha1, long? size, bool force, object timeout, string sha512, string sha256, string key)
 	{
+		RaiseIfCancel();
 		if (!force)
 		{
 			if (sha1 != null || sha256 != null || size.HasValue)
@@ -459,6 +460,7 @@ public class DownloadManager
 						{
 							throw new DownloadError("下载内容无效: " + key2);
 						}
+						RaiseIfCancel();
 						Utils.OsReplace(text, abs);
 						return false;
 					}
@@ -475,6 +477,7 @@ public class DownloadManager
 					{
 						throw new DownloadError("下载内容无效: " + key2);
 					}
+					RaiseIfCancel();
 					Utils.OsReplace(text, abs);
 					return false;
 					IL_03bf:

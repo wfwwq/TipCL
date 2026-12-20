@@ -303,7 +303,6 @@ public sealed class VersionManagePage : PageBase
 		{
 			_split.SetLeftVisible(!embedded);
 		}
-		await EnsureCurrentAsync();
 		await ReloadVersionsAsync();
 		RenderFolders();
 		RenderGroups();
@@ -314,21 +313,14 @@ public sealed class VersionManagePage : PageBase
 		await LoadAsync();
 	}
 
-	private async Task EnsureCurrentAsync()
-	{
-		if (!string.IsNullOrEmpty(_folder) && _folder != _defaultInstance)
-		{
-			await InstancePage.SetDefaultAsync(_folder);
-			_defaultInstance = _folder;
-		}
-	}
-
 	private async Task ReloadVersionsAsync()
 	{
+		string folder = _folder;
 		List<VersionRowDto> source = (await PageBase.Api.TryCallAsync("get_version_rows", new
 		{
-			include_hidden = true
+			instance = folder, include_hidden = true
 		}, new List<VersionRowDto>())) ?? new List<VersionRowDto>();
+		if (_folder != folder) return;
 		_vers = source.Select((VersionRowDto r) => new Ver
 		{
 			Id = r.Id,
@@ -347,11 +339,12 @@ public sealed class VersionManagePage : PageBase
 		if (!(_folder == name))
 		{
 			_folder = name;
+			_vers.Clear();
+			RenderGroups();
 			UpdateFolderPath();
 			PaintFolders();
 			PageBase.Run(async delegate
 			{
-				await EnsureCurrentAsync();
 				await ReloadVersionsAsync();
 				RenderFolders();
 				RenderGroups();
@@ -669,11 +662,11 @@ public sealed class VersionManagePage : PageBase
 		isolationSwitch.ToolTip = I18n.L("开：这个版本用自己的 mods / config；关：与实例里其它版本共用那一份");
 		isolationSwitch.Checked += delegate
 		{
-			PageBase.Run(() => ToggleIsolationVerAsync(id, isolated: true), I18n.L("切换失败"));
+			PageBase.Run(() => ToggleIsolationVerAsync(inst, id, isolated: true), I18n.L("切换失败"));
 		};
 		isolationSwitch.Unchecked += delegate
 		{
-			PageBase.Run(() => ToggleIsolationVerAsync(id, isolated: false), I18n.L("切换失败"));
+			PageBase.Run(() => ToggleIsolationVerAsync(inst, id, isolated: false), I18n.L("切换失败"));
 		};
 		((Panel)val5).Children.Add((UIElement)(object)isolationSwitch);
 		((Panel)val5).Children.Add((UIElement)(object)val2);
@@ -734,7 +727,7 @@ public sealed class VersionManagePage : PageBase
 	}
 
 	// WP-S4 追加：从 VersionPage.ToggleIsolationAsync 独立移植（非引用），恢复隔离交互
-	private async Task ToggleIsolationVerAsync(string version, bool isolated)
+	private async Task ToggleIsolationVerAsync(string instance, string version, bool isolated)
 	{
 		bool seed = false;
 		if (isolated)
@@ -752,7 +745,7 @@ public sealed class VersionManagePage : PageBase
 			}
 			seed = num == 2;
 		}
-		await PageBase.Api.CallAsync("toggle_version_isolation", new { version, isolated, seed });
+		await PageBase.Api.CallAsync("toggle_version_isolation", new { instance, version, isolated, seed });
 		PageBase.Toast(isolated ? I18n.L("已转为独立模组") : I18n.L("已改回共用"), isolated ? (I18n.L("「{0}」以后用自己的 mods / config", version) + (seed ? I18n.L("，已复制一份现有模组") : "")) : I18n.L("「{0}」与实例里其它版本共用 mods", version), ToastKind.Success);
 		await LoadAsync();
 	}
@@ -1025,8 +1018,8 @@ public sealed class VersionManagePage : PageBase
 		});
 		Item(I18n.L("设为默认实例"), async delegate
 		{
+			await InstancePage.SetDefaultAsync(instance);
 			_folder = instance;
-			await EnsureCurrentAsync();
 			await LoadAsync();
 			PageBase.Toast(I18n.L("默认实例"), I18n.L("之后的启动将默认使用「{0}」", instance), ToastKind.Success);
 		});

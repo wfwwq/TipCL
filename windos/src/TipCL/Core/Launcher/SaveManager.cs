@@ -438,7 +438,8 @@ public static class SaveManager
             {
                 // 只写世界里的 id，不碰全局登记表（下次启动 BeginSession 时会登记）
                 id = Guid.NewGuid().ToString("D");
-                if (!Rollback.Companion.WorldId.Write(src, id)) id = "";
+                if (!Rollback.Companion.WorldId.Write(src, id) || Rollback.Companion.WorldId.TryRead(src) != id)
+                    throw new IOException("无法保存世界身份，已取消改名");
             }
             MoveLegacyTimeline(gameDir, folder, id);
 
@@ -489,9 +490,9 @@ public static class SaveManager
             }
             Directory.Move(legacy, byId);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 时间线搬不动不阻止改名：世界本身已经安全改名，最坏情况是旧时间线留在原目录
+            throw new IOException("时间线迁移失败，已取消存档改名", ex);
         }
     }
 

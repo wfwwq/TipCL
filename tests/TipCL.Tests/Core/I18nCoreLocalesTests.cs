@@ -20,8 +20,64 @@ using Xunit;
 
 namespace TipCL.Tests.Core;
 
+[Collection(GlobalStateCollection.Name)]
 public class I18nCoreLocalesTests
 {
+    private static void WithLanguageHome(Action body)
+    {
+        string home = Directory.CreateTempSubdirectory("tipcl-locale-").FullName;
+        string oldHome = Utils.ROOT, oldLang = I18nCore.CurrentLang;
+        try
+        {
+            Utils.SetRoot(home);
+            Config.Reset();
+            body();
+        }
+        finally
+        {
+            Utils.SetRoot(oldHome);
+            Config.Reset();
+            I18nCore.CurrentLang = oldLang;
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FailedLanguageChangeRemainsInPreviousLanguageAndCanBeRetried() => WithLanguageHome(() =>
+    {
+        I18nCore.SetLanguage("zh_CN");
+        string file = Config.CONFIG_FILE;
+        File.Move(file, file + ".saved");
+        Directory.CreateDirectory(file);
+        long revision = Config.CONFIG.revision;
+        Assert.NotNull(Record.Exception(() => I18nCore.SetLanguage("en")));
+        Assert.Equal("zh_CN", I18nCore.CurrentLanguage());
+        Assert.Equal("zh_CN", Py.S(Config.CONFIG.Get("language")));
+        Assert.Equal(revision, Config.CONFIG.revision);
+        Directory.Delete(file);
+        File.Move(file + ".saved", file);
+        I18nCore.SetLanguage("en");
+        Assert.Equal("Settings", I18nCore.Tr("设置"));
+        Assert.Equal("en", Py.S(new LauncherConfig().Get("language")));
+    });
+
+    [Fact]
+    public void LanguageInitializationReadsTheSavedChoiceWithoutRewritingConfig() => WithLanguageHome(() =>
+    {
+        Config.CONFIG.Set("language", "en");
+        Config.CONFIG.Save();
+        I18nCore.CurrentLang = "zh_CN";
+        long revision = Config.CONFIG.revision;
+        string file = Config.CONFIG_FILE;
+        File.SetLastWriteTimeUtc(file, new DateTime(2002, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var stamp = File.GetLastWriteTimeUtc(file);
+        I18nCore.InitLanguage();
+        Assert.Equal("en", I18nCore.CurrentLanguage());
+        Assert.Equal(revision, Config.CONFIG.revision);
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(file));
+    });
+
+
     /// <summary>从词表里挑出来的已知条目(两份表里都有、且 en 与 zh 确实不同)。</summary>
     private static readonly (string Key, string En)[] Known =
     {
