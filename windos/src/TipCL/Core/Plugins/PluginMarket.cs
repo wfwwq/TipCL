@@ -18,14 +18,6 @@ public sealed partial class PluginMarket
 
 	private readonly PluginManager _mgr;
 
-	private readonly object _cacheLock = new object();
-
-	private List<PyDict> _cache;
-
-	private List<object> _cacheErrors = new List<object>();
-
-	private DateTime _cacheAt = DateTime.MinValue;
-
 	/// <summary>拉取索引（可在测试里替换）。</summary>
 	public Func<string, object> FetchJson = (string url) => Net.GetJson(url, 6.0, 30.0);
 
@@ -87,44 +79,6 @@ public sealed partial class PluginMarket
 		return r;
 	}
 
-	/// <summary>拉全部索引并合并（结果缓存 10 分钟）。</summary>
-	public List<PyDict> Entries(bool refresh)
-	{
-		lock (_cacheLock)
-		{
-			if (!refresh && _cache != null && DateTime.UtcNow - _cacheAt < TimeSpan.FromMinutes(10.0))
-			{
-				return _cache;
-			}
-		}
-		List<(string, PyDict)> got = new List<(string, PyDict)>();
-		List<object> errors = new List<object>();
-		foreach (string url in IndexUrls())
-		{
-			try
-			{
-				object j = File.Exists(url) ? PyJson.Loads(File.ReadAllText(url, Encoding.UTF8).TrimStart('\ufeff')) : FetchJson(url);
-				if (!(j is PyDict d) || Py.IntOr(d.Get("schema"), 1L) != 1)
-				{
-					throw new ValueError("索引格式不对（schema 必须是 1）");
-				}
-				got.Add((url, d));
-			}
-			catch (Exception ex)
-			{
-				errors.Add(PyDict.Of("market", url, "error", (ex is PyException) ? Py.ExcStr(ex) : ex.Message));
-			}
-		}
-		List<PyDict> merged = MergeIndexes(got);
-		lock (_cacheLock)
-		{
-			_cache = merged;
-			_cacheErrors = errors;
-			_cacheAt = DateTime.UtcNow;
-		}
-		return merged;
-	}
-
 	public PyDict Find(string id, bool refresh = false)
 	{
 		return Entries(refresh).FirstOrDefault((PyDict e) => Py.S(e.Get("id")) == id) ?? ((!refresh) ? Entries(refresh: true).FirstOrDefault((PyDict e) => Py.S(e.Get("id")) == id) : null);
@@ -133,7 +87,8 @@ public sealed partial class PluginMarket
 	/// <summary>plugins_market()：合并后的列表，每项加 installed / installedVersion / updatable / compatible。</summary>
 	public PyDict Rows(bool refresh)
 	{
-		List<PyDict> entries = Entries(refresh);
+		var index = ReadIndex(refresh);
+		List<PyDict> entries = index.Entries;
 		List<object> rows = new List<object>();
 		foreach (PyDict e in entries)
 		{
@@ -150,12 +105,7 @@ public sealed partial class PluginMarket
 			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}
-		List<object> errs;
-		lock (_cacheLock)
-		{
-			errs = _cacheErrors.ToList();
-		}
-		return PyDict.Of("plugins", rows, "errors", errs, "indexes", IndexUrls().Cast<object>().ToList(), "allowUnverified", AllowUnverified());
+		return PyDict.Of("plugins", rows, "errors", index.Errors.ToList(), "indexes", index.Sources.Cast<object>().ToList(), "allowUnverified", AllowUnverified());
 	}
 
 	/// <summary>检查更新：给有新版本的扩展标上 UpdateAvailable。</summary>

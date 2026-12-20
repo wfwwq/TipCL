@@ -513,12 +513,12 @@ public static class ModpackExport
             throw new FileExistsError(Tr("目标文件已存在,不覆盖:{path}").Replace("{path}", dest));
         }
         string format = Py.S(plan.Get("format"));
-        string tmp = abs + ".part";
+        string tmp = Path.Combine(Path.GetDirectoryName(abs)!, ".tipcl-export-" + Guid.NewGuid().ToString("N") + ".part");
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         List<object> files = Py.ListOr(plan.Get("files"));
         try
         {
-            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.ReadWrite))
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.ReadWrite))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
                 void Text(string entryName, string content)
@@ -548,11 +548,8 @@ public static class ModpackExport
                     from.CopyTo(to);
                 }
             }
-            if (File.Exists(abs))
-            {
-                File.Delete(abs);
-            }
-            File.Move(tmp, abs);
+            // Enforce the selected overwrite policy at publication too, not only before compression.
+            File.Move(tmp, abs, overwrite: opt.Overwrite);
         }
         catch (Exception)
         {

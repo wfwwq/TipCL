@@ -218,6 +218,25 @@ public class ShortcutTests : IDisposable
     });
 
     [Fact]
+    public void AppImageShortcutUsesPersistentOuterImageOnlyForItsOwnAppDir()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string appDir = Path.Combine(_home, "temporary mount");
+        string bin = Directory.CreateDirectory(Path.Combine(appDir, "usr", "bin")).FullName;
+        string exe = Path.Combine(bin, "TipCL");
+        string cli = Path.Combine(bin, "TipCL-CLI");
+        string image = Path.Combine(_home, "TipCL portable.AppImage");
+        File.WriteAllText(image, "");
+        File.WriteAllText(cli, "");
+
+        Assert.Equal(image, Shortcut.ResolveLauncherPath(exe, appDir, image));
+        Assert.Equal(cli, Shortcut.ResolveLauncherPath(exe, Path.Combine(_home, "other bundle"), image));
+        Assert.Equal(cli, Shortcut.ResolveLauncherPath(exe, appDir, image + ".missing"));
+        File.Delete(cli);
+        Assert.Equal(exe, Shortcut.ResolveLauncherPath(exe, null, null));
+    }
+
+    [Fact]
     public void DesktopShortcut_MissingVersion_Throws() => TestApp.RunAsync(async () =>
     {
         if (!OperatingSystem.IsLinux())

@@ -678,6 +678,32 @@ public static class Java
 		return list;
 	}
 
+	// Homebrew opt entries are keg links, not directories for the general recursive walker.
+	// Only probe the known JDK bundle path; never walk arbitrary linked formula trees.
+	internal static void AddHomebrewJavas(string opt, List<string> results, HashSet<string> seen)
+	{
+		if (!Directory.Exists(opt)) return;
+		try
+		{
+			string bin = Path.Combine("libexec", "openjdk.jdk", "Contents", "Home", "bin", "java");
+			foreach (string keg in Directory.GetDirectories(opt, "openjdk*").OrderBy(k => k, StringComparer.Ordinal))
+			{
+				if (!Regex.IsMatch(Path.GetFileName(keg), @"^openjdk(?:@[0-9]+)?$")) continue;
+				string exe = Path.Combine(keg, bin);
+				if (!File.Exists(exe) || seen.Contains(exe)) continue;
+				// Keep a stable opt path in settings but count aliases of the same installed keg only once.
+				string installed = Directory.ResolveLinkTarget(keg, true)?.FullName ?? keg;
+				if (seen.Add(Path.Combine(installed, bin)))
+				{
+					seen.Add(exe);
+					results.Add(exe);
+				}
+			}
+		}
+		catch (IOException) { }
+		catch (UnauthorizedAccessException) { }
+	}
+
 	public static List<object> FindSystemJavas()
 	{
 		double num = Py.Time();
@@ -712,8 +738,6 @@ public static class Java
 			else if (Utils.IS_MAC)
 			{
 				list2.Add("/Library/Java/JavaVirtualMachines");
-				list2.Add("/opt/homebrew/opt");
-				list2.Add("/usr/local/opt");
 				list2.Add(PPath.Join(Environment.GetEnvironmentVariable("HOME") ?? "", "Library/Java/JavaVirtualMachines"));
 				list2.Add(PPath.Join(Environment.GetEnvironmentVariable("HOME") ?? "", ".sdkman/candidates/java"));
 				list2.Add(PPath.Join(Environment.GetEnvironmentVariable("HOME") ?? "", ".gradle/jdks"));
@@ -735,6 +759,11 @@ public static class Java
 			foreach (string item in list2)
 			{
 				_WalkJavas(item, list, seen);
+			}
+			if (Utils.IS_MAC)
+			{
+				AddHomebrewJavas("/opt/homebrew/opt", list, seen);
+				AddHomebrewJavas("/usr/local/opt", list, seen);
 			}
 			List<object> list3 = new List<object>();
 			double num2 = Py.Time() + 15.0;

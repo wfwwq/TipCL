@@ -172,8 +172,19 @@ public static class Shortcut
 	public static List<string> LauncherCommand()
 	{
 		string exe = Path.GetFullPath(ExePath());
+		return new List<string> { ResolveLauncherPath(exe, Environment.GetEnvironmentVariable("APPDIR"), Environment.GetEnvironmentVariable("APPIMAGE")) };
+	}
+
+	internal static string ResolveLauncherPath(string exe, string? appDir, string? image)
+	{
+		// The AppRun entry in tools/package.sh runs APPDIR/usr/bin/TipCL, which disappears
+		// after exit. Ignore inherited AppImage variables when running outside our own bundle.
+		if (OperatingSystem.IsLinux() && !string.IsNullOrEmpty(appDir) && Path.IsPathFullyQualified(appDir)
+			&& !string.IsNullOrEmpty(image) && Path.IsPathFullyQualified(image) && File.Exists(image)
+			&& string.Equals(exe, Path.Combine(appDir, "usr", "bin", "TipCL"), StringComparison.Ordinal))
+			return image;
 		string cli = Path.Combine(Path.GetDirectoryName(exe) ?? "", Utils.IS_WINDOWS ? "TipCL-CLI.exe" : "TipCL-CLI");
-		return new List<string> { File.Exists(cli) ? cli : exe };
+		return File.Exists(cli) ? cli : exe;
 	}
 
 	/// <summary>启动参数:**必须与 CommandLine.Parse 的接受形状严格一致**(`-i &lt;实例&gt; launch &lt;版本&gt; [--account X|--username Y]`)。</summary>
@@ -326,7 +337,7 @@ public static class Shortcut
 			? Py.Or(name, Py.Str(version) + " - " + Py.Str(instance))
 			: version);
 		string description = DescriptionPrefix + Py.Str(Py.Or(instance, "default")) + " / " + Py.Str(version);
-		string workdir = ProjectRoot();
+		string workdir = Path.GetDirectoryName(target) ?? Utils.ROOT;
 		string icon = ShortcutIcon.Ensure();
 		if (Utils.IS_MAC)
 		{
