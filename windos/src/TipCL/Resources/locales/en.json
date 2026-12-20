@@ -21,6 +21,8 @@
  "Settings.Search.Placeholder": "Search settings",
  "Settings.Search.Clear": "Clear search",
  "Settings.Search.Empty": "No matching settings. Try another keyword.",
+ "清除搜索": "Clear search",
+ "没有匹配的设置，请尝试其他关键词。": "No matching settings. Try another keyword.",
  "Settings.Search.FrameRate": "Show frame rate",
  "单块页(下载与网络 / 反馈与关于)也能进编辑态:可以调外观、标题或先隐藏": "Single-block pages (Downloads & network / Feedback & about) can also enter edit mode: adjust appearance, title, or hide it first",
  "自定义布局": "Custom layout",
