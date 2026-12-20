@@ -63,7 +63,14 @@ public static class FirstRunWizard
         if (shown) await ShowAsync();
     }
 
-    public static async Task ShowAsync()
+    // Both startup and the Settings action can reach the same modeless wizard.
+    // These UI-thread entry points must wait on one session, not open competing drafts.
+    private static Task? _active;
+
+    public static Task ShowAsync() => _active is { IsCompleted: false } open
+        ? open : _active = ShowCoreAsync();
+
+    private static async Task ShowCoreAsync()
     {
         var api = InProcessApi.Instance;
         string curDir = Config.CONFIG.instances_dir;

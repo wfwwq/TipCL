@@ -80,7 +80,7 @@ public class Instance
 		// 实例目录残留一半。现在清属性 + 重试,仍删不掉就把第一个卡住的位置和原因报出来。
 		(string path, Exception error)? left = Utils.ForceRemoveTree(path);
 		bool gone = !LocalFs.Exists(path);
-		if (Py.Eq(Config.CONFIG.Get("default_instance"), name))
+		if (gone && Py.Eq(Config.CONFIG.Get("default_instance"), name))
 		{
 			Config.CONFIG.Set("default_instance", "");
 			Config.CONFIG.Save();

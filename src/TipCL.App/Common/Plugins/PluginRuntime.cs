@@ -162,7 +162,13 @@ public static class PluginRuntime
     /// </summary>
     public static bool HasConfig(string plugin)
     {
-        CorePlugins.PluginManifest? m = Host.Info(plugin)?.Manifest;
+        CorePlugins.PluginManifest? m;
+        try { m = Host.Info(plugin)?.Manifest; }
+        catch (Exception ex) when (ex is ValueError or System.IO.IOException or UnauthorizedAccessException)
+        {
+            // A damaged manifest has no editable schema. Keep the rest of the card menu usable.
+            return false;
+        }
         if (m == null)
         {
             return false;

@@ -63,6 +63,22 @@ public class PluginUiTests : IDisposable
         Assert.Equal("1.2.3", info!.Version);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DamagedManifestHidesConfigurationWithoutBlockingRemoval(bool missing) => TestApp.Run(() =>
+    {
+        WritePlugin("{}", runtimeExtra: ",\"config\":{\"title\":{\"type\":\"string\",\"default\":\"text\"}}");
+        string manifest = Path.Combine(_dirs.PluginDir(_id), PluginManifest.FileName);
+        Assert.True(PluginRuntime.HasConfig(_id));
+        if (missing) File.Delete(manifest);
+        else File.WriteAllText(manifest, "{");
+        Assert.False(PluginRuntime.HasConfig(_id));
+        PluginRuntime.Uninstall(_id, deleteData: false);
+        Assert.Null(PluginRuntime.Host.StateStore.Get(_id));
+        Assert.False(Directory.Exists(_dirs.PluginDir(_id)));
+    });
+
     [Fact]
     public void PluginUi_MissingPageReturnsNull() => TestApp.Run(() =>
     {

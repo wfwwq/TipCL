@@ -298,8 +298,7 @@ public static class Saves
 			{
 				Utils.EnsureDir(text8);
 				ExtractAll(list, text8);
-				List<string> list2 = LocalFs.Children(text8);
-				string path = ((list2.Count == 1 && LocalFs.IsDir(list2[0])) ? list2[0] : text8);
+				string path = FindWorldRoot(text8);
 				if (!overwrite)
 				{
 					int num = 1;
@@ -312,9 +311,11 @@ public static class Saves
 				string text9 = null;
 				if (overwrite && LocalFs.Exists(text4))
 				{
+					CarryWorldIdentity(text4, path);
 					text9 = PPath.Join(text7, "previous");
 					Directory.Move(PPath.Abs(text4), PPath.Abs(text9));
 				}
+				else SaveManager.ResetWorldId(path);
 				try
 				{
 					Directory.Move(PPath.Abs(path), PPath.Abs(text4));
@@ -345,6 +346,38 @@ public static class Saves
 			}
 		}
 		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "from", new PPath(text).Name);
+	}
+
+	private static void CarryWorldIdentity(string previous, string restored)
+	{
+		// Overwriting rewinds the world data, not which timeline or local preference belongs to the target.
+		string id = Rollback.Companion.WorldId.TryRead(previous);
+		if (id == null) SaveManager.ResetWorldId(restored);
+		else
+		{
+			if (!Rollback.Companion.WorldId.Write(restored, id) || Rollback.Companion.WorldId.TryRead(restored) != id)
+				throw new IOException("无法保留原存档的世界身份");
+			File.Delete(Rollback.Companion.WorldId.ConflictPath(restored));
+		}
+		string from = Path.Combine(previous, "tipcl", "timemachine.json");
+		string to = Path.Combine(restored, "tipcl", "timemachine.json");
+		if (File.Exists(from)) File.Copy(from, to, overwrite: true);
+		else File.Delete(to);
+	}
+
+	private static string FindWorldRoot(string unpacked)
+	{
+		// Prefer the actual world, not a Finder wrapper or its sidecar metadata.
+		var roots = LocalFs.RglobFiles(unpacked)
+			.Where(f => string.Equals(Path.GetFileName(f), "level.dat", StringComparison.OrdinalIgnoreCase)
+				&& !new PPath(f).RelativeTo(unpacked).ToString().Replace('\\', '/').StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase))
+			.Take(2).ToList();
+		if (roots.Count > 1) throw new SaveError("备份包含多个世界，无法确定要还原哪一个");
+		if (roots.Count == 1) return Path.GetDirectoryName(roots[0]);
+		// Damaged or non-Java worlds can still be restored using the previous layout fallback.
+		var children = LocalFs.Children(unpacked)
+			.Where(c => !string.Equals(Path.GetFileName(c), "__MACOSX", StringComparison.OrdinalIgnoreCase)).ToList();
+		return children.Count == 1 && LocalFs.IsDir(children[0]) ? children[0] : unpacked;
 	}
 
 	private static void ExtractAll(List<ZipArchiveEntry> members, string dest)
