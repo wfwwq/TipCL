@@ -62,6 +62,26 @@ public class I18nCoreLocalesTests
     });
 
     [Fact]
+    public void DirtyLanguageCanStartWithAnUnwritableConfigAndMigrateOnRetry() => WithLanguageHome(() =>
+    {
+        string file = Config.CONFIG_FILE;
+        Config.CONFIG.Set("language", " en ");
+        Config.CONFIG.Save();
+        File.Move(file, file + ".saved");
+        Directory.CreateDirectory(file);
+        long revision = Config.CONFIG.revision;
+        I18nCore.InitLanguage();
+        Assert.Equal("en", I18nCore.CurrentLanguage());
+        Assert.Equal(" en ", Config.CONFIG.Get("language"));
+        Assert.Equal(revision, Config.CONFIG.revision);
+
+        Directory.Delete(file);
+        File.Move(file + ".saved", file);
+        I18nCore.InitLanguage();
+        Assert.Equal("en", new LauncherConfig().Get("language"));
+    });
+
+    [Fact]
     public void LanguageInitializationReadsTheSavedChoiceWithoutRewritingConfig() => WithLanguageHome(() =>
     {
         Config.CONFIG.Set("language", "en");
