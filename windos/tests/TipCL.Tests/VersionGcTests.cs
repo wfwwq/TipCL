@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using TipCL.Pages;
@@ -7,6 +9,10 @@ namespace TipCL.Tests;
 
 public sealed class VersionGcTests
 {
+    // The WPF host does not grant internals access to test assemblies.
+    private static T PickerMethod<T>(string name) where T : Delegate =>
+        typeof(VersionSetupDialog).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate<T>();
+
     [Theory]
     [InlineData("", "auto", "auto")]
     [InlineData("auto", "", "")]
@@ -16,7 +22,9 @@ public sealed class VersionGcTests
     [InlineData("g1", "serial", "serial")]
     public void EditorOnlyWritesAnExplicitChange(string before, string choice, string expected)
     {
-        Assert.Equal(expected, VersionSetupDialog.GcEdit(VersionSetupDialog.GcIndex(before), VersionSetupDialog.GcIndex(choice)));
+        var index = PickerMethod<Func<string, int>>("GcIndex");
+        var edit = PickerMethod<Func<int, int, string?>>("GcEdit");
+        Assert.Equal(expected, edit(index(before), index(choice)));
     }
 
     [Fact]
