@@ -146,19 +146,17 @@ public static class Shortcut
 			foreach (string raw in File.ReadAllLines(file))
 			{
 				string line = Py.Strip(raw);
-				if (!line.StartsWith("XDG_DESKTOP_DIR", StringComparison.Ordinal))
+				const string key = "XDG_DESKTOP_DIR=";
+				if (!line.StartsWith(key, StringComparison.Ordinal))
 				{
 					continue;
 				}
-				int eq = line.IndexOf('=');
-				if (eq < 0)
+				string val = Py.Strip(line[key.Length..], "\"");
+				if (val == "$HOME") return home;
+				const string prefix = "$HOME/";
+				if (val.StartsWith(prefix, StringComparison.Ordinal))
 				{
-					continue;
-				}
-				string val = Py.Strip(line[(eq + 1)..], "\"");
-				if (val.StartsWith("$HOME", StringComparison.Ordinal))
-				{
-					val = PPath.Join(home, val.Substring("$HOME".Length));
+					return PPath.Join(home, val[prefix.Length..].TrimStart('/'));
 				}
 				return val;
 			}

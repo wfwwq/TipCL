@@ -187,6 +187,37 @@ public class ShortcutTests : IDisposable
     });
 
     [Fact]
+    public void DesktopShortcut_UsesHomeRelativeXdgConfig() => TestApp.RunAsync(async () =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        string custom = Path.Combine(_home, "工作区", "游戏桌面");
+        string config = Path.Combine(_home, "settings");
+        Directory.CreateDirectory(custom);
+        Directory.CreateDirectory(config);
+        File.WriteAllLines(Path.Combine(config, "user-dirs.dirs"), new[] {
+            "XDG_DESKTOP_DIR_OLD=\"$HOME/Desktop\"",
+            "XDG_DESKTOP_DIR=\"$HOME/工作区/游戏桌面\""
+        });
+        string? previous = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", config);
+        try
+        {
+            string name = Shortcut.ShortcutName(_inst, Ver);
+            string path = await _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst, version = Ver }) ?? "";
+            Assert.Equal(Path.Combine(custom, name + ".desktop"), path);
+            Assert.True(File.Exists(path));
+            Assert.True(Shortcut.Exists(_inst, Ver));
+            Assert.True(Shortcut.RemoveLaunchShortcut(name));
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", previous);
+        }
+    });
+
+    [Fact]
     public void DesktopShortcut_MissingVersion_Throws() => TestApp.RunAsync(async () =>
     {
         if (!OperatingSystem.IsLinux())
