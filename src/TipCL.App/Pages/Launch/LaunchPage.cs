@@ -1249,7 +1249,10 @@ public sealed partial class LaunchPage : PageBase
     {
         if (ev.Event == "task_added")
             return;
-        if (_taskId == null || ev.TaskId != _taskId)
+        // game_started / game_exited 由启动链全局广播，本身不带任务 id（照 WPF 版口径）：
+        // 只要本页还有在跑的任务就推进状态，否则游戏起来后文案会一直停在「游戏启动中」。
+        bool lifecycle = ev.Event is "game_started" or "game_exited";
+        if (_taskId == null || (!lifecycle && ev.TaskId != _taskId))
             return;
         switch (ev.Event)
         {
