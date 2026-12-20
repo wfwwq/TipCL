@@ -104,6 +104,7 @@ public sealed partial class PluginsPage
                         using var doc = JsonDocument.Parse(PyJson.Dumps(row, ensureAscii: false));
                         var mi = MarketItem.From(doc.RootElement.Clone());
                         if (mi.Id.Length == 0 || IsOfficialId(mi.Id)) continue;
+                        if (_store.Get(mi.Id)?.Source is "dev" or "wpf-view") mi.Updatable = false;
                         list.Add(mi);
                         ents[mi.Id] = row;
                     }

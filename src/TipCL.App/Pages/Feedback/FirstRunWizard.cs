@@ -200,54 +200,66 @@ public static class FirstRunWizard
         };
         Show(0);
 
-        // 非模态面板:三个按钮自己决定结果,拿到结果就关窗(照 Windows Dlg.Panel + layer.Close)
         var handle = Dlg.OpenPanel(I18nCore.Tr("欢迎使用 TipCL"), body, 560);
-        bool finished;
         while (true)
         {
             var winner = await Task.WhenAny(done.Task, handle.Closed);
-            if (winner == done.Task) break;
-            // 用户直接关窗 = 跳过
-            done.TrySetResult(false);
-            break;
-        }
-        finished = done.Task.IsCompletedSuccessfully && done.Task.Result;
-        handle.Close();
-
-        if (!finished)
-        {
-            await api.TryCallAsync<object>("save_settings", null, new { data = new { first_run = false } });
-            return;
-        }
-
-        string typed = gameDir.Text?.Trim() ?? "";
-        if (typed.Length > 0 && typed != curDir)
-        {
+            bool finished = winner == done.Task && await done.Task;
+            body.IsEnabled = false;
             try
             {
-                await api.CallAsync<string>("set_game_dir", new { path = typed });
+                if (finished) await SaveChoicesAsync();
+                else await api.CallAsync<object>("save_settings", new { data = new { first_run = false } });
             }
             catch (Exception ex)
             {
-                await Dlg.Alert(I18nCore.Tr("游戏目录没能设置"), $"{typed}\n\n{ex.Message}\n\n已保留原来的目录,可到「设置」里重新选择。");
+                if (handle.Closed.IsCompleted)
+                {
+                    // A title-bar dismissal stays dismissed, even when the preference cannot be saved.
+                    ToastHost.Show(I18nCore.Tr("保存失败"), ex.Message, ToastKind.Error);
+                    return;
+                }
+                hint.Text = I18nCore.Tr("保存失败") + "\n" + ex.Message;
+                done = new TaskCompletionSource<bool>();
+                body.IsEnabled = true;
+                continue;
             }
+            if (!handle.Closed.IsCompleted) handle.Close();
+            return;
         }
-        string modelToSave = AiModelTyped();
-        string keyToSave = AiKeyTyped();
-        var data = new Dictionary<string, object>
+
+        async Task SaveChoicesAsync()
         {
-            ["download_source"] = SrcOpts[Math.Max(0, src.SelectedIndex)].Key,
-            ["default_memory_mb"] = (int)mem.Value,
-            ["default_isolation"] = IsoOpts[Math.Max(0, iso.SelectedIndex)].Key,
-            ["first_run"] = false,
-        };
-        // 留空就整条不提交:空串会把用户已经存着的模型名 / 令牌覆盖掉(设置页对秘密项也是"非空才提交")
-        if (modelToSave.Length > 0) data["ai_model"] = modelToSave;
-        if (keyToSave.Length > 0) data["ai_api_key"] = keyToSave;
-        await api.CallAsync<object>("save_settings", new { data });
-        ToastHost.Show(I18nCore.Tr("向导已完成"), modelToSave.Length > 0 || keyToSave.Length > 0
-            ? I18nCore.Tr("目录、下载源、内存、隔离、AI 已按你的选择写入")
-            : I18nCore.Tr("目录、下载源、内存、隔离已按你的选择写入"), ToastKind.Success);
+            string typed = gameDir.Text?.Trim() ?? "";
+            if (typed.Length > 0 && typed != curDir)
+            {
+                try
+                {
+                    await api.CallAsync<string>("set_game_dir", new { path = typed });
+                }
+                catch
+                {
+                    Show(1); // Keep the draft and return to the field that needs correction.
+                    throw;
+                }
+            }
+            string modelToSave = AiModelTyped();
+            string keyToSave = AiKeyTyped();
+            var data = new Dictionary<string, object>
+            {
+                ["download_source"] = SrcOpts[Math.Max(0, src.SelectedIndex)].Key,
+                ["default_memory_mb"] = (int)mem.Value,
+                ["default_isolation"] = IsoOpts[Math.Max(0, iso.SelectedIndex)].Key,
+                ["first_run"] = false,
+            };
+            // 留空就整条不提交:空串会把用户已经存着的模型名 / 令牌覆盖掉(设置页对秘密项也是"非空才提交")
+            if (modelToSave.Length > 0) data["ai_model"] = modelToSave;
+            if (keyToSave.Length > 0) data["ai_api_key"] = keyToSave;
+            await api.CallAsync<object>("save_settings", new { data });
+            ToastHost.Show(I18nCore.Tr("向导已完成"), modelToSave.Length > 0 || keyToSave.Length > 0
+                ? I18nCore.Tr("目录、下载源、内存、隔离、AI 已按你的选择写入")
+                : I18nCore.Tr("目录、下载源、内存、隔离已按你的选择写入"), ToastKind.Success);
+        }
 
         void Show(int i)
         {

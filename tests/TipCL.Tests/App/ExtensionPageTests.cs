@@ -47,6 +47,58 @@ public class ExtensionPageTests
     }
 
     [Fact]
+    public void MarketplaceDoesNotOfferPackageUpdatesForLinkedOrOtherClientInstalls() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionPacks.UseForTests();
+        using var offline = TestNetworkIsolation.Fake(_ => throw new InvalidOperationException("Unexpected network request"));
+        var home = Directory.CreateTempSubdirectory("tipcl-market-source-");
+        var dirs = new PluginDirs(home.FullName);
+        var state = new PluginStateStore(dirs.StateFile);
+        var window = new Window { Width = 1060, Height = 740 };
+        object? old = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        try
+        {
+            string[] sources = { "dev", "wpf-view", "market" };
+            foreach (string source in sources)
+                state.Update("sample-" + source, rec => { rec.Version = "1.0.0"; rec.Source = source; rec.Enabled = false; });
+            string path = Path.Combine(home.FullName, "catalog.json");
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { schema = 1, plugins = sources.Select(source => new
+            {
+                id = "sample-" + source, name = source, version = "2.0.0", runtime = "node",
+                download = new { url = "https://example.invalid/sample.zip", sha256 = new string('0', 64) }
+            }) }));
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { path });
+            var page = new PluginsPage(dirs, state, ExtensionPacks.Store);
+            window.Content = page;
+            window.Show();
+            var loaded = page.ReloadAllAsync();
+            PumpUntil(() => loaded.IsCompleted);
+            loaded.GetAwaiter().GetResult();
+            window.UpdateLayout();
+            Button Card(string source) => Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Tag, "sample-" + source));
+            foreach (string source in sources)
+            {
+                var labels = Card(source).GetVisualDescendants().OfType<TextBlock>().Select(label => label.Text).ToArray();
+                Assert.Contains(I18nCore.Tr(source == "market" ? "有更新" : "已安装"), labels);
+                if (source != "market") Assert.DoesNotContain(I18nCore.Tr("有更新"), labels);
+            }
+            Card("dev").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.Contains(page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetName(button) == I18nCore.Tr("已安装") && !button.IsEnabled);
+        }
+        finally
+        {
+            window.Close();
+            if (old == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, old);
+            home.Delete(true);
+        }
+    });
+
+    [Fact]
     public void FailedMarketIndexShowsOnlyOrdinalAndOrigin()
     {
         string url = "https://example:password@mirror.invalid:8443/private/key?token=secret#part";

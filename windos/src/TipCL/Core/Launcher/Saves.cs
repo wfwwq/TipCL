@@ -91,6 +91,8 @@ public static class Saves
 			throw new SaveError(Py.Fmt("数据包不存在: {0}", filename));
 		}
 		string text = _safe_child(PPath.Join(_game_dir(instance, version_id), "saves"), save_name);
+		if (!LocalFs.IsDir(text))
+			throw new SaveError(Py.Fmt("存档不存在: {0}", save_name));
 		string text2 = PPath.Join(text, "datapacks");
 		Utils.EnsureDir(text2);
 		string text3 = PPath.Join(text2, pPath.Name);
