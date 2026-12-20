@@ -131,7 +131,7 @@ public static class Java
 		{
 			return 17L;
 		}
-		return 21L;
+		return major <= 21 ? 21L : Math.Max(25L, major);
 	}
 
 	public static string JavaVersionOutput(object java_exe)

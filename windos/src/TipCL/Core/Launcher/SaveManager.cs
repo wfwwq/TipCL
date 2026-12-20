@@ -203,7 +203,7 @@ public static class SaveManager
     private static void ReadLevel(string dir, WorldSummary s)
     {
         string path = System.IO.Path.Combine(dir, "level.dat");
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) throw new FileNotFoundException("存档没有 level.dat", path);
         byte[] bytes = File.ReadAllBytes(path);
         NbtTag root = bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B ? NbtIo.ReadGzip(bytes) : NbtIo.Read(bytes);
         NbtCompound? data = (root as NbtCompound)?.GetCompound("Data");
@@ -421,11 +421,17 @@ public static class SaveManager
         EnsureNotLocked(src);
 
         bool sameFolder = string.Equals(folder, target, StringComparison.Ordinal);
+        bool caseOnly = !sameFolder && string.Equals(folder, target, StringComparison.OrdinalIgnoreCase);
         string dst = System.IO.Path.Combine(savesDir, target);
         if (!sameFolder)
         {
-            bool caseOnly = string.Equals(folder, target, StringComparison.OrdinalIgnoreCase);
-            if (!caseOnly && Exists(dst)) throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
+            bool destinationExists = Exists(dst);
+            // Two spellings may identify one folder or two separate entries on this volume.
+            if (destinationExists && (!caseOnly || !Directory.Exists(dst)
+                || Directory.EnumerateFileSystemEntries(savesDir)
+                    .Where(p => string.Equals(System.IO.Path.GetFileName(p), folder, StringComparison.OrdinalIgnoreCase))
+                    .Take(2).Count() != 1))
+                throw new IOException(I18nCore.Tr("已经有同名的存档文件夹") + ": " + target);
 
             string id = Rollback.Companion.WorldId.TryRead(src) ?? "";
             if (id.Length == 0)
@@ -436,20 +442,32 @@ public static class SaveManager
             }
             MoveLegacyTimeline(gameDir, folder, id);
 
-            if (caseOnly)
+            MoveWorldFolder(src, dst, caseOnly);
+        }
+        if (!string.IsNullOrWhiteSpace(newLevelName))
+        {
+            try { SetLevelName(dst, newLevelName!.Trim()); }
+            catch
             {
-                // Windows 上只改大小写时 Directory.Move 会报「源和目标相同」，绕一次临时名
-                string tmp = System.IO.Path.Combine(savesDir, ".tipcl-rename-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                Directory.Move(src, tmp);
-                Directory.Move(tmp, dst);
-            }
-            else
-            {
-                Directory.Move(src, dst);
+                if (!sameFolder) MoveWorldFolder(dst, src, caseOnly);
+                throw;
             }
         }
-        if (newLevelName != null && newLevelName.Trim().Length > 0) SetLevelName(dst, newLevelName.Trim());
         return dst;
+    }
+
+    private static void MoveWorldFolder(string src, string dst, bool caseOnly)
+    {
+        if (!caseOnly || (!Exists(dst) && !IsWindows))
+        {
+            Directory.Move(src, dst);
+            return;
+        }
+        // On a case-insensitive volume use an intermediate name; restore visibility if the second move fails.
+        string tmp = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(src)!, ".tipcl-rename-" + Guid.NewGuid().ToString("N"));
+        Directory.Move(src, tmp);
+        try { Directory.Move(tmp, dst); }
+        catch { Directory.Move(tmp, src); throw; }
     }
 
     /// <summary>按世界名存的老时间线 → 按 world-id 的目录（目标已存在就不动，SnapshotStore 仍会读老目录）。</summary>
@@ -493,7 +511,7 @@ public static class SaveManager
     public static void SetLevelName(string worldDir, string levelName)
     {
         string path = System.IO.Path.Combine(worldDir, "level.dat");
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) throw new FileNotFoundException("存档没有 level.dat", path);
         byte[] bytes = File.ReadAllBytes(path);
         bool gz = bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B;
         NbtTag root = gz ? NbtIo.ReadGzip(bytes) : NbtIo.Read(bytes);
@@ -533,6 +551,8 @@ public static class SaveManager
         try
         {
             CopyTree(srcWorldDir, staging, progress);
+            ResetWorldId(staging);
+            if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(staging, newLevelName!.Trim());
             Directory.Move(staging, dst);
         }
         catch
@@ -540,23 +560,17 @@ public static class SaveManager
             TryDeleteDir(staging);
             throw;
         }
-        ResetWorldId(dst);
-        if (!string.IsNullOrWhiteSpace(newLevelName))
-        {
-            try { SetLevelName(dst, newLevelName!.Trim()); } catch (Exception) { }
-        }
         return dst;
     }
 
     /// <summary>复制品：去掉旧 world-id / 冲突说明，写一个新 id（不登记全局表，下次启动 BeginSession 会登记）。</summary>
     public static string ResetWorldId(string worldDir)
     {
-        string tipcl = System.IO.Path.Combine(worldDir, "tipcl");
-        TryDeleteFile(Rollback.Companion.WorldId.FilePath(worldDir));
-        TryDeleteFile(Rollback.Companion.WorldId.ConflictPath(worldDir));
-        if (!Directory.Exists(tipcl)) return "";
+        string conflict = Rollback.Companion.WorldId.ConflictPath(worldDir);
+        if (File.Exists(conflict)) File.Delete(conflict);
         string id = Guid.NewGuid().ToString("D");
-        Rollback.Companion.WorldId.Write(worldDir, id);
+        if (!Rollback.Companion.WorldId.Write(worldDir, id) || Rollback.Companion.WorldId.TryRead(worldDir) != id)
+            throw new IOException("无法为新存档保存独立世界身份");
         return id;
     }
 
@@ -642,6 +656,7 @@ public static class SaveManager
                 try { File.SetLastWriteTime(target, e.LastWriteTime.DateTime); } catch (Exception) { }
                 progress?.Invoke(rel, done, total);
             }
+            ResetWorldId(staging);
             Directory.Move(staging, dst);
         }
         catch
@@ -649,7 +664,6 @@ public static class SaveManager
             TryDeleteDir(staging);
             throw;
         }
-        ResetWorldId(dst);
         return dst;
     }
 

@@ -132,7 +132,7 @@ public static class Java
 		{
 			return 17L;
 		}
-		return 21L;
+		return major <= 21 ? 21L : Math.Max(25L, major);
 	}
 
 	public static string JavaVersionOutput(object java_exe)
@@ -1300,11 +1300,7 @@ public static class Java
 
 	/// <summary>
 	/// 按**下载地址的真实后缀**决定本地压缩包名(认不出来才用 <paramref name="fallback"/>)。
-	/// 不能一律套 <see cref="ArchiveSuffix"/>:Zulu 接口固定返回 zip(<c>archive_type=zip</c>)、
-	/// aka.ms 的 Microsoft JDK 链接也固定是 <c>.zip</c>,而 Linux 上 <see cref="ArchiveSuffix"/>
-	/// 是 <c>.tar.gz</c>。名字和真实格式不符时 <see cref="DownloadManager.ExtractArchive"/> 会按
-	/// 名字派发到 gzip 解压,必然抛「不是一个 gzip 流」——Zulu / Microsoft 两个发行版在 Linux 上
-	/// 就永远装不上(下载、校验都成功,最后一步解压炸,用户只看到一句底层异常)。
+	/// Zulu 接口请求 zip；在 macOS / Linux 上也要按真实格式解包。
 	/// </summary>
 	private static string ArchiveSuffixForUrl(object url, string fallback)
 	{
@@ -1531,6 +1527,14 @@ public static class Java
 		return text4;
 	}
 
+	internal static string MicrosoftJdkUrl(long major, string os, string arch)
+	{
+		string platform = Pick(os, "windows", "windows", "osx", "macOS", "linux", "linux");
+		string cpu = Pick(arch, "x64", "x64", "x86", "x86", "arm64", "aarch64");
+		string archive = os == "windows" ? ".zip" : ".tar.gz";
+		return $"https://aka.ms/download-jdk/microsoft-jdk-{major}-{platform}-{cpu}{archive}";
+	}
+
 	private static string _InstallMicrosoft(DownloadManager dm, long major, Action<string, long, long> on_progress, bool force, string arch)
 	{
 		major = AdoptiumMajor(major);
@@ -1542,9 +1546,7 @@ public static class Java
 		{
 			return text2;
 		}
-		string text3 = Pick(arch, "x64", "x64", "x86", "x86", "arm64", "aarch64");
-		string text4 = Pick(Utils.OS_NAME, "windows", "windows", "osx", "mac", "linux", "linux");
-		string url = "https://aka.ms/download-jdk/microsoft-jdk-" + major + "-" + text4 + "-" + text3 + ".zip";
+		string url = MicrosoftJdkUrl(major, Utils.OS_NAME, arch);
 		Utils.EnsureDir(java_dir);
 		string text5 = ArchiveSuffixForUrl(url, ArchiveSuffix());
 		string text6 = PPath.Join(java_dir, "microsoft-" + major + "-" + arch + text5);

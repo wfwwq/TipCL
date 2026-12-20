@@ -6,6 +6,20 @@ namespace TipCL.Tests;
 public class Mc26SupportTests
 {
 	[Theory]
+	[InlineData(8L, 8L)]
+	[InlineData(11L, 11L)]
+	[InlineData(17L, 17L)]
+	[InlineData(18L, 21L)]
+	[InlineData(21L, 21L)]
+	[InlineData(22L, 25L)]
+	[InlineData(25L, 25L)]
+	[InlineData(26L, 26L)]
+	public void VendorDownloadKeepsRequiredMajor(long requested, long expected)
+	{
+		Assert.Equal(expected, Java.AdoptiumMajor(requested));
+	}
+
+	[Theory]
 	[InlineData("26.3", 25L)]
 	[InlineData("26.1.2", 25L)]
 	[InlineData("1.21.11", 21L)]
