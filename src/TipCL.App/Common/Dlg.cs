@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using TipCL.Core.Launcher;
 
@@ -280,7 +281,7 @@ public static class Dlg
                 },
             },
         });
-        return files.Count > 0 ? files[0].Path.LocalPath : null;
+        return files.FirstOrDefault()?.TryGetLocalPath();
     }
 
     /// <summary>
@@ -311,7 +312,7 @@ public static class Dlg
                 },
             },
         });
-        return files.Count > 0 ? files.Select(f => f.Path.LocalPath).ToArray() : Array.Empty<string>();
+        return files.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
     }
 
     public static async Task<string?> SaveFile(string title, string suggestedName)
@@ -323,7 +324,7 @@ public static class Dlg
             Title = title,
             SuggestedFileName = suggestedName,
         });
-        return file?.Path.LocalPath;
+        return file?.TryGetLocalPath();
     }
 
     public static async Task<string?> PickFolder(string title = "选择文件夹")
@@ -335,7 +336,7 @@ public static class Dlg
             Title = title,
             AllowMultiple = false,
         });
-        return folders.Count > 0 ? folders[0].Path.LocalPath : null;
+        return folders.FirstOrDefault()?.TryGetLocalPath();
     }
 
     // ───────────────────────────── 内部 ─────────────────────────────

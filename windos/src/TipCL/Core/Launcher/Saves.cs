@@ -272,6 +272,7 @@ public static class Saves
 		Utils.EnsureDir(text2);
 		string text3 = (Py.Truthy(target_name) ? Py.Str(target_name) : StripStamp(new PPath(text).Stem));
 		string text4 = _safe_child(text2, text3);
+		string safetyName = "", safetyPath = "";
 		if (overwrite && LocalFs.IsDir(text4)) SaveManager.EnsureNotLocked(text4);
 		ZipArchive zipArchive;
 		try
@@ -324,6 +325,11 @@ public static class Saves
 					// The world may have opened while the backup was being unpacked.
 					SaveManager.EnsureNotLocked(text4);
 					CarryWorldIdentity(text4, path);
+					// The backup belongs to the actual target, even for a different source world.
+					PyDict safety = BackupSave(instance, new PPath(text4).Name, version_id);
+					safetyName = Py.Str(safety.Get("name"));
+					safetyPath = Py.Str(safety.Get("path"));
+					SaveManager.EnsureNotLocked(text4);
 					text9 = PPath.Join(text7, "previous");
 					Directory.Move(PPath.Abs(text4), PPath.Abs(text9));
 				}
@@ -357,7 +363,8 @@ public static class Saves
 				}
 			}
 		}
-		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "from", new PPath(text).Name);
+		return PyDict.Of("name", new PPath(text4).Name, "path", text4, "from", new PPath(text).Name,
+			"overwrite", overwrite, "safety_backup", safetyName, "safety_backup_path", safetyPath);
 	}
 
 	private static void CarryWorldIdentity(string previous, string restored)

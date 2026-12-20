@@ -598,24 +598,14 @@ public sealed class SaveManagerDialog
 		string safety = "";
 		using (Dlg.Busy(I18n.L("正在恢复…")))
 		{
-			if (replace && Directory.Exists(s.Path))
-			{
-				// 和 Avalonia 的 SaveBackups.RestoreWithSafetyBackup 同口径：先给当前存档打一份 zip，备份失败就不覆盖
-				safety = await Task.Run(delegate
-				{
-					SaveManager.EnsureNotLocked(s.Path);
-					Instance inst = new Instance((g.Instance.Length == 0) ? null : g.Instance);
-					PyDict made = Saves.BackupSave(inst, s.Folder, (g.VersionId.Length == 0) ? null : g.VersionId);
-					return Py.Str(made["name"]);
-				});
-			}
-			await _api.CallAsync("restore_save_backup", new
+			var restored = await _api.CallAsync("restore_save_backup", new
 			{
 				instance = g.Instance,
 				backup_name = row.Name,
 				version = g.VersionId,
 				overwrite = replace
 			});
+			if (restored.TryGetProperty("safety_backup", out var backup)) safety = backup.GetString() ?? "";
 		}
 		_cache.Remove(CheckKey(g, s.Folder));
 		AppServices.Toast(I18n.L("已还原"), (safety.Length > 0) ? I18n.L("已从 {0} 还原；还原前的存档已备份为 {1}", row.Name, safety) : row.Name, ToastKind.Success);

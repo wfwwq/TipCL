@@ -419,17 +419,9 @@ public static class ExtraTools
 		object ver = Ver(args);
 		string backup = Py.S(args.Get("backup_name"));
 		bool overwrite = Py.Truthy(args.Get("overwrite"));
-		string extra = "";
-		if (overwrite)
-		{
-			string world = Saves.StripStamp(Path.GetFileNameWithoutExtension(backup));
-			if (Saves.ListSaves(instance, ver).OfType<PyDict>().Any((PyDict s) => Py.S(s.Get("name")) == world))
-			{
-				PyDict r = Saves.BackupSave(instance, world, ver);
-				extra = "覆盖前已把当前存档备份为 " + Py.S(r.Get("name")) + "。";
-			}
-		}
 		PyDict res = Saves.RestoreBackup(instance, backup, ver, "", overwrite);
+		string safety = Py.S(res.Get("safety_backup"));
+		string extra = safety.Length == 0 ? "" : "覆盖前已把当前存档备份为 " + safety + "。";
 		return "已从 " + backup + " 恢复到存档「" + Py.S(Py.Or(res.Get("name"), res.Get("target"), "")) + "」。" + extra;
 	}
 
