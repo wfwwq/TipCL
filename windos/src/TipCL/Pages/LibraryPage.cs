@@ -13,6 +13,7 @@ using TipCL.Pages.Layout;
 using TipCL.Services;
 
 using TipCL.Core.Launcher.Layout;
+using TipCL.Core.Plugins;
 
 namespace TipCL.Pages;
 
@@ -1000,6 +1001,19 @@ public sealed class LibraryPage : PageBase
 		{
 			await ModsDialog.ShowAsync(instance);
 		});
+		// F10:实例库文件夹菜单也要能导出整合包(顶栏没有版本管理入口,别让导出只挂在不可达的页面上)。
+		async Task ExportAsync(string format)
+		{
+			ModpackExportPolicy.Require(CompositionHost.Current);
+			bool curse = format == "curseforge";
+			string filter = curse ? I18n.L("CurseForge 整合包 (*.zip)|*.zip") : I18n.L("Modrinth 整合包 (*.mrpack)|*.mrpack");
+			string? path = Dlg.SaveFile(filter, instance + (curse ? ".zip" : ".mrpack"), I18n.L("导出整合包"));
+			if (path == null) return;
+			await Api.StartTaskAsync("export_modpack", new { instance, dest = path, format, replace_existing = true });
+			PageBase.Win?.FlyToTasks(anchor, I18n.L("导出中"));
+		}
+		Item(I18n.L("导出 Modrinth 整合包"), () => ExportAsync("mrpack"));
+		Item(I18n.L("导出 CurseForge 整合包"), () => ExportAsync("curseforge"));
 		menu.Items.Add(new Separator());
 		Item(I18n.L("重命名…"), async delegate
 		{
