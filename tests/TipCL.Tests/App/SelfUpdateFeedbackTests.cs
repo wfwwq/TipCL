@@ -188,6 +188,53 @@ public class SelfUpdateFeedbackTests
         });
     }
 
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StageUpdateOnlyWhenTransferWasNotCancelled(bool cancel)
+    {
+        TestApp.RunAsync(async () =>
+        {
+            string version = "99.12." + Guid.NewGuid().ToString("N")[..8];
+            string package = Path.Combine(Utils.ROOT, "cache", "TipCL-" + version + ".bin");
+            TestWriteGuard.AssertInsideIsolation(Updater.UpdateTarget(), "更新目标");
+            TestWriteGuard.AssertInsideIsolation(package, "更新缓存");
+            byte[] bytes = Encoding.UTF8.GetBytes("fixture-package-for-cancelled-update");
+            using var requested = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            using var net = TestNetworkIsolation.Fake(req =>
+            {
+                requested.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                return new System.Net.Http.HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new System.Net.Http.ByteArrayContent(bytes) };
+            });
+            (List<ApiEvent> events, Action<ApiEvent> handler) = Subscribe();
+            try
+            {
+                Updater.JsonFetcher = _ => Manifest(version, "https://fixture.invalid/update.bin", Sha256(bytes));
+                var api = InProcessApi.Instance;
+                string id = (await api.CallAsync<string>("start_self_update"))!;
+                Assert.True(await PumpAsync(() => requested.IsSet, 10000));
+                if (cancel) Assert.True(api.CancelTask(id));
+                release.Set();
+                Assert.True(await PumpAsync(() => events.Any(e => e.Event == "finished" && e.TaskId == id), 10000));
+                Assert.Equal(!cancel, events.Single(e => e.Event == "finished" && e.TaskId == id).Success);
+                Assert.Equal(!cancel, events.Any(e => e.Event == "update_staged" && e.Message == version));
+                if (cancel) Assert.False(File.Exists(package));
+                else Assert.Equal(bytes, File.ReadAllBytes(package));
+            }
+            finally
+            {
+                release.Set();
+                Updater.JsonFetcher = null;
+                InProcessApi.Instance.BridgeEvent -= handler;
+                TaskStore.ClearFinished();
+            }
+        });
+    }
+
     // ───────────────────────── 4) 格式非法占位值 ─────────────────────────
 
     /// <summary>

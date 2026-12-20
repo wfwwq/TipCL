@@ -15,15 +15,25 @@ public class Instance
 	private string Meta_Path => PPath.Join(path, ".instance.json");
 
 	public Instance(object name = null)
+		: this(Instances.ResolveName(name ?? Config.CONFIG.Get("default_instance", "")))
 	{
-		if (name == null)
-		{
-			name = Config.CONFIG.Get("default_instance", "");
-		}
-		string text = Instances.ResolveName(name);
-		this.name = ((text.Length > 0) ? text : Instances.RootName());
+	}
+
+	// A lookup may fall back to the game root. A new, explicitly named child must not.
+	private Instance(string resolvedName)
+	{
+		name = resolvedName.Length > 0 ? resolvedName : Instances.RootName();
 		path = Instances.GetInstancePath(this.name);
 		is_root = new PPath(path).Equals(new PPath(Config.CONFIG.instances_dir).Resolve());
+	}
+
+	internal static Instance CreateNamed(object name, PyDict meta = null)
+	{
+		var instance = new Instance(Py.SS(name));
+		if (instance.is_root)
+			throw new InstanceError(Py.Fmt("实例 {0} 已存在。", instance.name));
+		instance.Create(meta);
+		return instance;
 	}
 
 	public void Create(PyDict meta = null)

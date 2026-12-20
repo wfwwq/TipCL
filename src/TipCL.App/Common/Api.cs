@@ -646,14 +646,17 @@ public sealed class InProcessApi : IApi
             case "start_self_update":
                 return StartDetached(I18nCore.Tr("更新启动器"), async (prog, ct) =>
                 {
-                    PyDict info = await Task.Run(() => Updater.Check(), ct);
+                    var dm = MakeDm(ct, 4L);
+                    PyDict info = await Task.Run(() => Updater.Check(dm), ct);
+                    ct.ThrowIfCancellationRequested();
                     if (!Py.Truthy(info["has_update"]))
                     {
                         prog.Log(Py.S(Py.Or(info["message"], "已是最新版本")));
                         return;
                     }
                     prog.Log(Py.S(Py.Or(info["message"], "下载更新")));
-                    string pkg = await Task.Run(() => Updater.Download(info), ct);
+                    string pkg = await Task.Run(() => Updater.Download(info, dm), ct);
+                    ct.ThrowIfCancellationRequested();
                     prog.Log("更新包已下载: " + pkg);
                     // 交给外壳(MainWindow)去问"现在重启还是稍后":它订阅 update_staged 事件
                     RaiseEvent(new ApiEvent

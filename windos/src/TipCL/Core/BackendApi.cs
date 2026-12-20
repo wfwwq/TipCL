@@ -2477,7 +2477,7 @@ public partial class BackendApi
 
 	public object create_instance(object name)
 	{
-		new Instance(name).Create();
+		Instance.CreateNamed(name);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -3676,12 +3676,7 @@ public partial class BackendApi
 	internal Instance _instance_ro(object name = null)
 	{
 		name = Py.Or(name, Instances.EffectiveDefault());
-		Instance instance = new Instance(name);
-		if (LocalFs.IsDir(instance.path))
-		{
-			instance.EnsureStandardDirs();
-		}
-		return instance;
+		return new Instance(name);
 	}
 
 	public object get_instances()

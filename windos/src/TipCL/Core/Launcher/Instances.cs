@@ -212,8 +212,6 @@ public static class Instances
 
 	public static Instance CreateUniqueInstance(object raw, string fallback = "游戏", PyDict meta = null)
 	{
-		Instance instance = new Instance(UniqueInstanceName(raw, fallback));
-		instance.Create(meta);
-		return instance;
+		return Instance.CreateNamed(UniqueInstanceName(raw, fallback), meta);
 	}
 }

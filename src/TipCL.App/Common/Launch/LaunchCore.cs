@@ -537,10 +537,7 @@ public static class InstancesApi
     public static Instance ResolveNoCreate(object name = null)
     {
         name = Py.Or(name, Instances.EffectiveDefault());
-        var inst = new Instance(Py.S(name));
-        if (LocalFs.IsDir(inst.path))
-            inst.EnsureStandardDirs();
-        return inst;
+        return new Instance(Py.S(name));
     }
 
     /// <summary>

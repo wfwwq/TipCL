@@ -86,6 +86,33 @@ public sealed class R36InstanceRegressionTests : IDisposable
 	}
 
 	[Fact]
+	public void NamedCreationDoesNotFallBackToMarkedGameRoot()
+	{
+		BackendApi api = NewApi();
+		new Instance(Instances.RootName()).Create();
+		string rootMeta = Path.Combine(Instances.RootDir(), Instances.INSTANCE_META);
+		string original = File.ReadAllText(rootMeta);
+		api.create_instance("kid");
+		Assert.True(File.Exists(Path.Combine(InstanceDir("kid"), Instances.INSTANCE_META)));
+		Assert.Throws<InstanceError>(() => api.create_instance("kid"));
+		Instance copy = Instances.CreateUniqueInstance("kid");
+		Assert.Equal("kid-2", copy.name);
+		Assert.False(copy.is_root);
+		Assert.Contains("kid", Instances.ListInstances());
+		Assert.Contains("kid-2", Instances.ListInstances());
+		Assert.Equal(original, File.ReadAllText(rootMeta));
+	}
+
+	[Fact]
+	public void ListingVersionsDoesNotPopulateEmptyInstanceFolders()
+	{
+		string child = Directory.CreateDirectory(InstanceDir("minimal")).FullName;
+		File.WriteAllText(Path.Combine(child, Instances.INSTANCE_META), "{}");
+		NewApi().get_installed_versions("minimal");
+		Assert.Empty(Directory.GetDirectories(child));
+	}
+
+	[Fact]
 	public void WritePathStillCreatesInstance()
 	{
 		BackendApi api = NewApi();

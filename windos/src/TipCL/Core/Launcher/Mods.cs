@@ -849,8 +849,8 @@ public static class Mods
 
 	private static bool LoaderIn(object f, string loader)
 	{
-		string low = Py.Lower(loader);
-		return Iter(Py.Or(Gt(f, "gameVersions"), new List<object>())).Any((object gv) => Py.Lower(Py.S(gv)).Contains(low));
+		return Iter(Py.Or(Gt(f, "gameVersions"), new List<object>()))
+			.Any(gv => string.Equals(Py.S(gv), loader, StringComparison.OrdinalIgnoreCase));
 	}
 
 	private static bool McIn(object f, object mc_version)

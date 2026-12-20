@@ -217,7 +217,8 @@ public static class Instances
 
 	public static Instance CreateUniqueInstance(object raw, string fallback = "游戏", PyDict meta = null)
 	{
-		Instance instance = new Instance(UniqueInstanceName(raw, fallback));
+		Instance instance = new Instance(UniqueInstanceName(raw, fallback), creating: true);
+		if (instance.is_root) throw new InstanceError("游戏目录不能作为新实例");
 		instance.Create(meta);
 		return instance;
 	}

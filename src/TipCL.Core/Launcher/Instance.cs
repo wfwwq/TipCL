@@ -23,13 +23,16 @@ public class Instance
 
 	private string Meta_Path => PPath.Join(path, ".instance.json");
 
-	public Instance(object name = null)
+	public Instance(object name = null) : this(name, creating: false) { }
+
+	internal Instance(object name, bool creating)
 	{
 		if (name == null)
 		{
 			name = Config.CONFIG.Get("default_instance", "");
 		}
-		string text = Instances.ResolveName(name);
+		// Only an existing-instance lookup may fall back to a marked game root.
+		string text = creating ? Py.SS(name) : Instances.ResolveName(name);
 		this.name = ((text.Length > 0) ? text : Instances.RootName());
 		var link = this.name == Instances.RootName() ? null : ExternalInstances.Find(this.name);
 		ExternalId = link?.Get("id") as string;
