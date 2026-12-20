@@ -68,38 +68,32 @@ public static class Updater
 		return _SHA256_RE.IsMatch(Py.Strip(Py.S(value)));
 	}
 
-	private static object G(object data, string k)
-	{
-		if (!Py.Truthy(data))
-		{
-			return null;
-		}
-		if (data is PyDict pyDict)
-		{
-			return pyDict[k];
-		}
-		throw new AttributeError("'" + Py.TypeName(data) + "' object has no attribute 'get'");
-	}
-
 	public static PyDict Check(DownloadManager dm = null)
 	{
 		string url = ManifestUrl();
 		dm = dm ?? new DownloadManager(2L);
-		object data;
 		try
 		{
-			data = dm.FetchJson(url, 12L);
+			object data = dm.FetchJson(url, 12L);
+			if (!(data is PyDict manifest))
+				throw new FormatException("更新清单不是 JSON 对象");
+			string version = Py.SS(Py.Or(manifest["version"], manifest["latest"]));
+			if (version.Length == 0)
+				throw new FormatException("更新清单缺少版本号");
+			bool newer = Newer(version);
+			string sha = Py.SS(manifest["sha256"]).ToLowerInvariant();
+			string address = (Py.Or(manifest["url"], manifest["download"]) as string ?? "").Trim();
+			string error = newer && !ValidSha256(sha) ? "更新清单缺少有效 SHA-256，已拒绝自动更新"
+				: newer && address.Length == 0 ? "更新清单没有下载地址" : "";
+			return PyDict.Of("ok", error.Length == 0, "current", AppInfo.APP_VERSION, "latest", version,
+				"has_update", newer && error.Length == 0,
+				"message", error.Length != 0 ? error : (newer ? "发现 " + version : "已是最新版本"),
+				"notes", Py.S(Py.Or(manifest["notes"], manifest["changelog"])), "url", address, "sha256", sha);
 		}
 		catch (Exception e)
 		{
 			return PyDict.Of("ok", false, "current", AppInfo.APP_VERSION, "latest", AppInfo.APP_VERSION, "has_update", false, "message", "检查更新失败: " + Py.ExcStr(e), "notes", "", "url", "");
 		}
-		string text = Py.Str(Py.Or(G(data, "version"), G(data, "latest"), ""));
-		bool flag = text.Length > 0 && Newer(text);
-		string text2 = Py.Lower(Py.Strip(Py.Str(Py.Or(G(data, "sha256"), ""))));
-		bool flag2 = flag && ValidSha256(text2);
-		bool flag3 = flag && !flag2;
-		return PyDict.Of("ok", !flag3, "current", AppInfo.APP_VERSION, "latest", (text.Length > 0) ? text : AppInfo.APP_VERSION, "has_update", flag2, "message", flag3 ? "更新清单缺少有效 SHA-256，已拒绝自动更新" : (flag ? ("发现 " + text) : "已是最新版本"), "notes", Py.Str(Py.Or(G(data, "notes"), G(data, "changelog"), "")), "url", Py.Str(Py.Or(G(data, "url"), G(data, "download"), "")), "sha256", text2);
 	}
 
 	/// <summary>

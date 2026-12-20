@@ -265,7 +265,7 @@ public static class Shortcut
 			"Comment=" + Line(description),
 			// 目标可执行文件也过一遍路径规整:Linux 版在 Windows 上跑(测试/交叉验证)时,
 			// ProcessPath 是反斜杠路径,写进 Exec= 后在 Linux 上不是可执行路径
-			"Exec=" + Py.Strip(Quote(UnixPath(target)) + " " + arguments),
+			"Exec=" + DesktopExec(target, arguments),
 			"Path=" + UnixPath(workdir),
 			"Terminal=false",
 			"Categories=Game;"
@@ -304,6 +304,14 @@ public static class Shortcut
 			throw new ShortcutError("快捷方式未生成: " + path);
 		}
 		return path;
+	}
+
+	internal static string DesktopExec(string target, string arguments)
+	{
+		// Exec values interpret % as a field code. GLib checks the first executable
+		// before expanding %% even when TryExec is set, so use env for those paths.
+		string command = (target.Contains('%') ? "env " : "") + Quote(UnixPath(target));
+		return Py.Strip(command + " " + arguments).Replace("%", "%%");
 	}
 
 	internal static string MacShellQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";

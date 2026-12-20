@@ -218,6 +218,19 @@ public class ShortcutTests : IDisposable
     });
 
     [Fact]
+    public void DesktopEntryKeepsLiteralPercentInLabelsPathsAndLaunchArguments()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string path = Shortcut.CreateLaunchShortcut("Progress 100%", Ver, name: "Progress 100%");
+        Assert.Equal("Progress 100%", ValueOf(path, "Name"));
+        Assert.Contains("\"Progress 100%%\"", ValueOf(path, "Exec"));
+
+        Assert.Equal("env \"/portable 100%%/TipCL\" -i \"Progress 100%%\"",
+            Shortcut.DesktopExec("/portable 100%/TipCL", "-i \"Progress 100%\""));
+        Assert.Equal("/portable/TipCL -i factory", Shortcut.DesktopExec("/portable/TipCL", "-i factory"));
+    }
+
+    [Fact]
     public void AppImageShortcutUsesPersistentOuterImageOnlyForItsOwnAppDir()
     {
         if (!OperatingSystem.IsLinux()) return;

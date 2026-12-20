@@ -114,13 +114,21 @@ public class Instance
 		{
 			throw new FileNotFoundError("[Errno 2] No such file or directory: " + Py.Repr(path) + " -> " + Py.Repr(instancePath));
 		}
-		if (LocalFs.IsDir(path))
+		PyDict meta = Meta();
+		meta["name"] = new_name;
+		bool directory = LocalFs.IsDir(path);
+		void Move(string from, string to)
 		{
-			Directory.Move(PPath.Abs(path), PPath.Abs(instancePath));
+			if (directory) Directory.Move(PPath.Abs(from), PPath.Abs(to));
+			else File.Move(PPath.Abs(from), PPath.Abs(to));
 		}
-		else
+		Move(path, instancePath);
+		try { Utils.WriteJson(PPath.Join(instancePath, ".instance.json"), meta); }
+		catch
 		{
-			File.Move(PPath.Abs(path), PPath.Abs(instancePath));
+			// Do not publish the new selection or leave the original folder hidden after a failed metadata update.
+			Move(instancePath, path);
+			throw;
 		}
 		if (Py.Eq(Config.CONFIG.Get("default_instance"), name))
 		{
@@ -129,7 +137,6 @@ public class Instance
 		}
 		name = Py.Str(new_name);
 		path = instancePath;
-		SetMeta("name", new_name);
 	}
 
 	private PyDict NewMeta(PyDict meta)

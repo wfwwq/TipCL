@@ -124,6 +124,31 @@ public class UpdaterTests : IDisposable
         Assert.Contains("SHA-256", Py.S(res["message"]));
     }
 
+    [Theory]
+    [InlineData("{\"message\":\"feed unavailable\"}")]
+    [InlineData("[\"feed unavailable\"]")]
+    public void Check_InvalidManifestIsNotReportedAsCurrent(string json)
+    {
+        var res = WithManifest(PyJson.Loads(json), () => Updater.Check());
+        Assert.False(Py.Truthy(res["ok"]));
+        Assert.False(Py.Truthy(res["has_update"]));
+        Assert.Contains("检查更新失败", Py.S(res["message"]));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("  ", false)]
+    [InlineData("https://example.invalid/package", true)]
+    public void Check_NewerVersionNeedsAPackageAddress(string download, bool expected)
+    {
+        var manifest = PyDict.Of("latest", "99.0.0", "sha256", new string('a', 64), "download", download);
+        var res = WithManifest(manifest, () => Updater.Check());
+        Assert.Equal(expected, Py.Truthy(res["ok"]));
+        Assert.Equal(expected, Py.Truthy(res["has_update"]));
+        if (expected) Assert.Equal(download, Py.S(res["url"]));
+        else Assert.Contains("下载地址", Py.S(res["message"]));
+    }
+
     [Fact]
     public void Check_FetchFails_ReturnsNotOkWithMessage()
     {
