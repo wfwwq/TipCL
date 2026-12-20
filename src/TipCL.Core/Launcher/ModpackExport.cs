@@ -552,7 +552,15 @@ public static class ModpackExport
                 }
             }
             // Enforce the selected overwrite policy at publication too, not only before compression.
-            File.Move(tmp, abs, overwrite: opt.Overwrite);
+            using var publish = new System.Threading.Mutex(false, "TipCL.ModpackExport.Publish.v1");
+            try { publish.WaitOne(); } catch (System.Threading.AbandonedMutexException) { }
+            try
+            {
+                if (!opt.Overwrite && File.Exists(abs))
+                    throw new FileExistsError(Tr("目标文件已存在,不覆盖:{path}").Replace("{path}", dest));
+                File.Move(tmp, abs, overwrite: opt.Overwrite);
+            }
+            finally { publish.ReleaseMutex(); }
         }
         catch (Exception)
         {

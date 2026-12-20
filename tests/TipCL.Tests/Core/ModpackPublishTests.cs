@@ -1,6 +1,9 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using TipCL.Core.Launcher;
 using Xunit;
 
@@ -64,6 +67,39 @@ public class ModpackPublishTests
             using var reader = new StreamReader(archive.GetEntry("overrides/config/sub/" + name)!.Open());
             Assert.Equal("different source", reader.ReadToEnd());
             Assert.Equal(1L, result["files_written"]);
+        }
+        finally { Directory.Delete(home, true); }
+    }
+
+    [Fact]
+    public async Task ConcurrentNoOverwriteExportsReportOnlyThePublishedWinner()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var sources = Enumerable.Range(0, 4).Select(index =>
+            {
+                string dir = Directory.CreateDirectory(Path.Combine(home, "source-" + index)).FullName;
+                string config = Directory.CreateDirectory(Path.Combine(dir, "config")).FullName;
+                File.WriteAllText(Path.Combine(config, "settings.txt"), "data " + index);
+                return new Instance("pack-test") { path = dir };
+            }).ToArray();
+            using var start = new Barrier(sources.Length);
+            string output = Path.Combine(home, "shared.mrpack");
+            var jobs = sources.Select((inst, index) => Task.Factory.StartNew(() =>
+            {
+                var options = ModpackExportOptions.Legacy();
+                options.Overwrite = false;
+                if (!start.SignalAndWait(TimeSpan.FromSeconds(20))) throw new TimeoutException();
+                try { ModpackExport.Export(inst, output, options); return index; }
+                catch (FileExistsError) { return -1; }
+                catch (IOException) when (File.Exists(output)) { return -1; }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+            int winner = Assert.Single((await Task.WhenAll(jobs)).Where(n => n >= 0));
+            using var zip = ZipFile.OpenRead(output);
+            using var reader = new StreamReader(zip.GetEntry("overrides/config/settings.txt")!.Open());
+            Assert.Equal("data " + winner, reader.ReadToEnd());
+            Assert.Empty(Directory.GetFiles(home, "*.part"));
         }
         finally { Directory.Delete(home, true); }
     }

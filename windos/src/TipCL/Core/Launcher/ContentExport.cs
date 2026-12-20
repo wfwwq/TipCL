@@ -257,7 +257,13 @@ public static class ContentExport
 		Utils.EnsureDir(text);
 		List<object> list = new List<object>();
 		List<object> list2 = new List<object>();
-		IEnumerable<object> enumerable = ((!Py.Truthy(names)) ? new List<object>() : ((!(names is string source)) ? ((!(names is List<object> list3)) ? ((names as PyDict) ?? throw new TypeError("'" + Py.TypeName(names) + "' object is not iterable")).Keys.Cast<object>() : list3) : ((IEnumerable<char>)source).Select((Func<char, object>)((char ch) => ch.ToString()))));
+		IEnumerable<object> enumerable = !Py.Truthy(names)
+			? new List<object>()
+			: names is string single
+				? new List<object> { single }
+				: names is List<object> list3
+					? list3
+					: (names as PyDict ?? throw new TypeError("'" + Py.TypeName(names) + "' object is not iterable")).Keys.Cast<object>();
 		foreach (object item in enumerable)
 		{
 			try

@@ -192,12 +192,19 @@ public static class Saves
 		try
 		{
 			ZipFolder(text, tmp, (i, total) => on_progress?.Invoke("备份 " + srcName, i, total));
-			for (int n = 0; ; n++)
+			// Only serialize publication, so simultaneous snapshots may still compress in parallel.
+			using var gate = new System.Threading.Mutex(false, "TipCL.WorldBackup.Publish.v1");
+			try { gate.WaitOne(); } catch (System.Threading.AbandonedMutexException) { }
+			try
 			{
-				output = PPath.Join(text2, stem + (n == 0 ? "" : "-" + n) + ".zip");
-				try { File.Move(tmp, PPath.Abs(output)); break; }
-				catch (IOException) when (LocalFs.Exists(output)) { }
+				for (int n = 0; ; n++)
+				{
+					output = PPath.Join(text2, stem + (n == 0 ? "" : "-" + n) + ".zip");
+					try { File.Move(tmp, PPath.Abs(output)); break; }
+					catch (IOException) when (LocalFs.Exists(output)) { }
+				}
 			}
+			finally { gate.ReleaseMutex(); }
 		}
 		finally
 		{
