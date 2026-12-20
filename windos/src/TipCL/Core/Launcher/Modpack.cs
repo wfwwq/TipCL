@@ -309,7 +309,7 @@ public static class Modpack
 		string text = Py.Str(source);
 		if (HttpRe.IsMatch(text))
 		{
-			string text2 = Path.Combine(Path.GetTempPath(), "tipcl_mrpack_" + Math.Abs((long)text.GetHashCode()) + ".mrpack");
+			string text2 = Path.Combine(Path.GetTempPath(), "tipcl_mrpack_" + Guid.NewGuid().ToString("N") + ".mrpack");
 			dm.Download(text, text2, null, null, force: false, 900L);
 			return text2;
 		}
@@ -836,7 +836,7 @@ public static class Modpack
 		string text2;
 		if (HttpRe.IsMatch(text))
 		{
-			text2 = Path.Combine(Path.GetTempPath(), "tipcl_cfpack_" + Math.Abs((long)text.GetHashCode()) + ".zip");
+			text2 = Path.Combine(Path.GetTempPath(), "tipcl_cfpack_" + Guid.NewGuid().ToString("N") + ".zip");
 			dm.Download(text, text2, null, null, force: false, 900L);
 			downloaded = true;
 		}
@@ -1347,7 +1347,7 @@ public static class Modpack
 		object obj3 = pyDict["downloadUrl"];
 		string text = Py.Str(Py.Or(pyDict["name"], "curseforge:" + Py.Str(addon_id)));
 		Exception ex = null;
-		string text2 = Path.Combine(Path.GetTempPath(), "tipcl_cfpack_" + Py.Str(addon_id) + "_" + Py.Str(file_id) + ".zip");
+		string text2 = Path.Combine(Path.GetTempPath(), "tipcl_cfpack_" + Py.Str(addon_id) + "_" + Py.Str(file_id) + "_" + Guid.NewGuid().ToString("N") + ".zip");
 		List<object> list = new List<object>();
 		if (Py.Truthy(obj3))
 		{

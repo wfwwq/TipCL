@@ -213,7 +213,6 @@ public static class TaskStore
         lock (_gate)
         {
             _rows.Add(row);
-            if (_rows.Count > 60) _rows.RemoveRange(0, _rows.Count - 60);
         }
         Emit(() => { Added?.Invoke(row); Changed?.Invoke(); });
         return row;
@@ -226,13 +225,20 @@ public static class TaskStore
 
     public static void Finish(TaskRow row, bool success, string? message = null)
     {
-        row.Finished = true;
-        row.Success = success;
-        row.Indeterminate = false;
-        row.Progress = success ? 100.0 : row.Progress;
-        row.Status = !string.IsNullOrEmpty(message) ? message : (success ? I18nCore.Tr("已完成") : I18nCore.Tr("失败"));
-        row.Speed = "";
-        Emit(() => { Updated?.Invoke(row); Changed?.Invoke(); });
+        bool trimmed;
+        lock (_gate)
+        {
+            row.Finished = true;
+            row.Success = success;
+            row.Indeterminate = false;
+            row.Progress = success ? 100.0 : row.Progress;
+            row.Status = !string.IsNullOrEmpty(message) ? message : (success ? I18nCore.Tr("已完成") : I18nCore.Tr("失败"));
+            row.Speed = "";
+            // Bound completed history only: a running task must keep its row and cancel action.
+            int excess = _rows.Count(r => r.Finished) - 60;
+            trimmed = excess > 0 && _rows.RemoveAll(r => r.Finished && r != row && excess-- > 0) > 0;
+        }
+        Emit(() => { Updated?.Invoke(row); if (trimmed) Cleared?.Invoke(); Changed?.Invoke(); });
     }
 
     /// <summary>消费后端事件流（task_added/progress/log/finished），照 Windows 版语义。</summary>

@@ -123,12 +123,35 @@ public class TaskStoreTests
     });
 
     [Fact]
-    public void Rows_Capped_At_60() => TestApp.Run(() =>
+    public void RunningRowsStayAddressableAndOnlyFinishedHistoryIsCapped() => TestApp.Run(() =>
     {
-        TaskStore.ClearFinished();
-        for (int i = 0; i < 70; i++) TaskStore.Add("cap-" + i, "任务");
-        Assert.True(TaskStore.Rows.Count <= 60);
-        TaskStore.ClearFinished();
+        string prefix = Guid.NewGuid().ToString("N") + "-";
+        var jobs = Enumerable.Range(0, 70).Select(i => TaskStore.Add(prefix + i, "任务")).ToArray();
+        try
+        {
+            Assert.All(jobs, r => Assert.Same(r, TaskStore.Get(r.Id)));
+            bool cancelled = false;
+            jobs[0].Cancel = () => cancelled = true;
+            TaskStore.Handle(new TaskEvent { Event = "log", TaskId = jobs[0].Id, Text = "late task log" });
+            Assert.Contains("late task log", TaskStore.Get(jobs[0].Id)!.LogText);
+            TaskStore.Get(jobs[0].Id)!.Cancel!();
+            Assert.True(cancelled);
+            foreach (var row in jobs.Skip(1)) TaskStore.Finish(row, true);
+            Assert.Same(jobs[0], TaskStore.Get(jobs[0].Id));
+            Assert.Equal(60, TaskStore.Rows.Count(r => r.Id.StartsWith(prefix) && r.Finished));
+            TaskStore.Handle(new TaskEvent { Event = "finished", TaskId = jobs[0].Id, Success = true, Message = "late completion" });
+            Assert.Equal("late completion", TaskStore.Get(jobs[0].Id)!.Status);
+            Assert.Equal(60, TaskStore.Rows.Count(r => r.Id.StartsWith(prefix) && r.Finished));
+        }
+        finally
+        {
+            foreach (var row in jobs)
+            {
+                if (TaskStore.Get(row.Id) == null) continue;
+                if (!row.Finished) TaskStore.Finish(row, false);
+                TaskStore.Remove(row.Id);
+            }
+        }
     });
 
     [Fact]

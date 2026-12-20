@@ -40,10 +40,6 @@ public static class TaskStore
 					Title = (string.IsNullOrEmpty(ev.Title) ? PlaceholderTitle : ev.Title)
 				};
 				_rows.Add(taskRow2);
-				if (_rows.Count > 60)
-				{
-					_rows.RemoveRange(0, _rows.Count - 60);
-				}
 				TaskStore.Added?.Invoke(taskRow2);
 			}
 			break;
@@ -86,10 +82,18 @@ public static class TaskStore
 				taskRow.Status = ((!string.IsNullOrEmpty(ev.Message)) ? ev.Message : (ev.Success ? I18n.L("已完成") : I18n.L("失败")));
 				taskRow.Speed = "";
 				TaskStore.Updated?.Invoke(taskRow);
+				if (TrimFinishedHistory(taskRow)) TaskStore.Cleared?.Invoke();
 			}
 			break;
 		}
 		}
+	}
+
+	// A live worker must remain addressable for progress, logs, cancellation and its terminal event.
+	private static bool TrimFinishedHistory(TaskRow? justFinished = null)
+	{
+		int excess = _rows.Count(row => row.Finished) - 60;
+		return excess > 0 && _rows.RemoveAll(row => row.Finished && row != justFinished && excess-- > 0) > 0;
 	}
 
 	public static void ClearFinished()
@@ -156,10 +160,7 @@ public static class TaskStore
 				flag = true;
 			}
 		}
-		if (_rows.Count > 60)
-		{
-			_rows.RemoveRange(0, _rows.Count - 60);
-		}
+		flag |= TrimFinishedHistory();
 		if (flag)
 		{
 			TaskStore.Cleared?.Invoke();
