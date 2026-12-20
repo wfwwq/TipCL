@@ -179,21 +179,35 @@ public static class DiagnosticReport
         try
         {
             PyDict report = Crash.AnalyzeInstance(inst, "", true, "");
-            md.AppendLine("- 是否崩溃:" + (Py.Truthy(report.Get("is_crash")) ? "是" : "否 / 未发现"));
-            string headline = Py.S(report.Get("headline"));
-            if (headline.Length > 0)
+            // 「是否崩溃」按证据判定:manual 分析会把 is_crash 强制为 true,
+            // 诊断包在没有任何崩溃记录时不能据此写「是」(T09)。
+            bool hasCrash = Py.Truthy(report.Get("has_crash"));
+            bool hasHsErr = Py.Truthy(report.Get("has_hs_err"));
+            bool hasLatest = Py.Truthy(report.Get("has_latest"));
+            bool crashed = hasCrash || hasHsErr ||
+                (hasLatest && Regex.IsMatch(Py.S(report.Get("log_mc")), "(?i)(Exception|ERROR|FATAL|Crash|Caused by)"));
+            md.AppendLine("- 是否崩溃:" + (crashed ? "是" : "否 / 未发现"));
+            if (crashed)
             {
-                md.AppendLine("- 结论:" + R(headline));
+                string headline = Py.S(report.Get("headline"));
+                if (headline.Length > 0)
+                {
+                    md.AppendLine("- 结论:" + R(headline));
+                }
+                string summary = Py.S(report.Get("summary"));
+                if (summary.Length > 0)
+                {
+                    md.AppendLine("- 摘要:" + R(AiUiText.Trim(summary, 600)));
+                }
+                foreach (object? raw in Py.ListOr(report.Get("reasons")).Take(6))
+                {
+                    PyDict r = Py.D(raw);
+                    md.AppendLine("  - " + R(Py.S(r.Get("title"))) + (Py.S(r.Get("extra")).Length > 0 ? ":" + R(AiUiText.Trim(Py.S(r.Get("extra")), 200)) : ""));
+                }
             }
-            string summary = Py.S(report.Get("summary"));
-            if (summary.Length > 0)
+            else
             {
-                md.AppendLine("- 摘要:" + R(AiUiText.Trim(summary, 600)));
-            }
-            foreach (object? raw in Py.ListOr(report.Get("reasons")).Take(6))
-            {
-                PyDict r = Py.D(raw);
-                md.AppendLine("  - " + R(Py.S(r.Get("title"))) + (Py.S(r.Get("extra")).Length > 0 ? ":" + R(AiUiText.Trim(Py.S(r.Get("extra")), 200)) : ""));
+                md.AppendLine("- 结论:没有找到崩溃记录(latest.log:" + (hasLatest ? "有" : "无") + ";crash-reports:" + (hasCrash ? "有" : "无") + ")");
             }
         }
         catch (Exception ex)

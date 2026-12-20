@@ -656,6 +656,26 @@ public class DiagnosticReportTests
     }
 
     [Fact]
+    public void Export_WithNoCrashEvidence_DoesNotClaimTheGameCrashed()
+    {
+        using var t = new NfTempInstance("diagempty");
+        t.Version("1.21.5");
+        string dest = Path.Combine(Path.GetTempPath(), "tipcl-diag-" + Guid.NewGuid().ToString("N"));
+        t.Track(dest);
+        var args = PyDict.Of("dest_dir", dest, "instance", t.Name);
+        string path = DiagnosticReport.ResolveOutPath(args, t.Name);
+        PyDict r = DiagnosticReport.Export(t.Inst, null, path, PyDict.Of("ram_mb", 16384L, "gpu", "测试显卡"), null);
+        Assert.True(Py.Truthy(r.Get("ok")));
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        using var sr = new StreamReader(zip.GetEntry("report.md")!.Open());
+        string text = sr.ReadToEnd();
+        Assert.Contains("是否崩溃:否 / 未发现", text);
+        Assert.DoesNotContain("是否崩溃:是", text);
+        Assert.DoesNotContain("Minecraft 出现错误", text);
+        Assert.Contains("没有找到崩溃记录", text);
+    }
+
+    [Fact]
     public async Task ExportTool_GoesThroughConfirm_WritesMarkdown_AndCheckpointPathMatches()
     {
         using var dirs = new AiServiceDirs();
