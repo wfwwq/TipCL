@@ -795,6 +795,12 @@ public sealed class LibraryPage : PageBase
 				await LoadAsync();
 			});
 		}, 13.0);
+		// F11:实例库版本行也要有版本「⋯」菜单（复制一份 / 修复 / 重命名 / 卸载 / 版本设置）。
+		Button more = Ui.IconBtn("\ue712", I18n.L("更多"), null, 13.0);
+		more.Click += delegate
+		{
+			VersionRowMenu.Show(more, inst, id, false, LoadAsync);
+		};
 		// 按版本管理存档（需求 1.1）：开了存档隔离的版本只看自己的存档，没开就是实例共享存档
 		Button saveBtn = Ui.IconBtn("\ue8f1", v.Isolated ? I18n.L("管理这个版本的存档") : I18n.L("管理存档（与本实例其他未隔离版本共享）"), delegate
 		{
@@ -808,6 +814,7 @@ public sealed class LibraryPage : PageBase
 		tail.Children.Add(star);
 		tail.Children.Add(del);
 		tail.Children.Add(gear);
+		tail.Children.Add(more);
 		Grid g = Ui.G(null, "Auto,*,Auto");
 		g.Add(LoaderIcons.Tile(v.Loader.ToLowerInvariant(), id, 36.0).VCenter<ThumbTile>(), 0);
 		g.Add(mid.VCenter<SPanel>().M<SPanel>(10.0, 0.0, 10.0, 0.0), 0, 1);
