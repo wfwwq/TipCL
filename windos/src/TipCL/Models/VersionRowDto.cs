@@ -20,6 +20,12 @@ public sealed class VersionRowDto
 
 	public bool Isolated { get; set; }
 
+	// Use the actual storage target, not the decorated picker label. Partial
+	// isolation keeps the other content folders shared with the instance.
+	internal string ContentVersion(string folder) =>
+		Isolation == "all" || (Isolation == "mods" && folder == "mods") ||
+		(Isolation == "saves" && folder == "saves") ? Id : "";
+
 	public int Mods { get; set; }
 
 	[JsonPropertyName("mods_dir")]

@@ -2693,22 +2693,22 @@ public partial class BackendApi
 		return LocalFs.Children(folder).LongCount((string f) => LocalFs.IsFile(f) && Py.Lower(new PPath(f).Name).EndsWith(".jar"));
 	}
 
-	public object get_version_rows([Def(false)] object include_hidden = null)
+	public object get_version_rows([Def(false)] object include_hidden = null, object instance = null)
 	{
-		Instance instance = _instance_ro();
+		Instance selected = _instance_ro(instance);
 		List<object> list = new List<object>();
-		foreach (string item in instance.InstalledIds())
+		foreach (string item in selected.InstalledIds())
 		{
-			PyDict pyDict = VersionSettings.Load(instance, item);
+			PyDict pyDict = VersionSettings.Load(selected, item);
 			bool flag = Py.Truthy(pyDict["hidden"]);
 			if (!flag || Py.Truthy(include_hidden) || Py.Truthy(CONFIG.Get("show_hidden_versions")))
 			{
 				bool flag2 = VersionSettings.IsIsolated(pyDict);
-				string text2 = VersionSettings.ModsDir(instance, item, pyDict);
-				List<object> list2 = _loader_of_version(instance, item);
+				string text2 = VersionSettings.ModsDir(selected, item, pyDict);
+				List<object> list2 = _loader_of_version(selected, item);
 				object obj = Py.Or(pyDict["isolation"], "none");
 				object obj2 = ((obj is string key) ? VersionSettings.ISOLATION_LABELS.Get(key, "") : "");
-				list.Add(PyDict.Of("id", item, "loader", list2[0], "loader_color", list2[1], "mc", _version_mc_id(instance, item), "isolation", obj, "isolation_label", I18nCore.Tr((string)obj2), "isolated", flag2, "mods", _count_mods(text2), "mods_dir", text2, "hidden", flag, "java", Py.Or(pyDict["java"], "自动选择"), "memory_mb", Py.Or(pyDict["memory_mb"], 0L)));
+				list.Add(PyDict.Of("id", item, "loader", list2[0], "loader_color", list2[1], "mc", _version_mc_id(selected, item), "isolation", obj, "isolation_label", I18nCore.Tr((string)obj2), "isolated", flag2, "mods", _count_mods(text2), "mods_dir", text2, "hidden", flag, "java", Py.Or(pyDict["java"], "自动选择"), "memory_mb", Py.Or(pyDict["memory_mb"], 0L)));
 			}
 		}
 		return list;

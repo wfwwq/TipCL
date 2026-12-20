@@ -378,6 +378,18 @@ public static class Java
 		return new PPath(text).Resolve().ToString();
 	}
 
+	private static void AddJavaCandidate(string exe, List<string> results, HashSet<string> seen)
+	{
+		string key = RealPath(exe);
+		if (!Utils.IS_WINDOWS)
+		{
+			try { key = File.ResolveLinkTarget(key, true)?.FullName ?? key; }
+			catch (IOException) { }
+			catch (UnauthorizedAccessException) { }
+		}
+		if (seen.Add(key)) results.Add(exe);
+	}
+
 	private static bool _TakeJava(string home, List<string> results, HashSet<string> seen)
 	{
 		string[] array = new string[2]
@@ -393,11 +405,7 @@ public static class Java
 				string text3 = PPath.Join(text, text2);
 				if (new PPath(text3).IsFile())
 				{
-					string item = RealPath(text3);
-					if (seen.Add(item))
-					{
-						results.Add(text3);
-					}
+					AddJavaCandidate(text3, results, seen);
 					return true;
 				}
 			}
@@ -719,7 +727,8 @@ public static class Java
 			string environmentVariable = Environment.GetEnvironmentVariable("JAVA_HOME");
 			if (!string.IsNullOrEmpty(environmentVariable))
 			{
-				list2.Add(PPath.Norm(environmentVariable));
+				if (Utils.IS_WINDOWS) list2.Add(PPath.Norm(environmentVariable));
+				else _WalkJavas(PPath.Norm(environmentVariable), list, seen);
 			}
 			string[] array = new string[2] { "java", "javaw" };
 			for (int i = 0; i < array.Length; i++)
@@ -727,7 +736,9 @@ public static class Java
 				string text = Which(array[i]);
 				if (text != null)
 				{
-					list2.Add(new PPath(RealPath(text)).Parent.Parent.ToString());
+					if (Utils.IS_WINDOWS) list2.Add(new PPath(RealPath(text)).Parent.Parent.ToString());
+					// On Unix a PATH entry names one executable, not its entire prefix (often /usr).
+					else AddJavaCandidate(Path.GetFullPath(text), list, seen);
 				}
 			}
 			if (Utils.IS_WINDOWS)
