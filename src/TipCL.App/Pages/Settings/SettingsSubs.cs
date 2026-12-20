@@ -185,8 +185,11 @@ internal sealed class AccountView : SettingsSubView
             Toast(I18nCore.Tr("缺少名字"), I18nCore.Tr("请填写离线角色名"), ToastKind.Warning);
             return;
         }
-        await Api.CallAsync<object?>("add_offline_account", new { username = name.Text.Trim(), skin = "default" });
-        Toast(I18nCore.Tr("已添加"), name.Text.Trim(), ToastKind.Success);
+        var added = await Api.CallAsync<PyDict>("add_offline_account", new { username = name.Text.Trim(), skin = "default" });
+        if (added != null && Py.Truthy(added.Get("existed")))
+            Toast(I18nCore.Tr("已合并到同名账号"), name.Text.Trim(), ToastKind.Warning);
+        else
+            Toast(I18nCore.Tr("已添加"), name.Text.Trim(), ToastKind.Success);
         await LoadCoreAsync();
     }
 }

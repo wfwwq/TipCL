@@ -862,9 +862,11 @@ public sealed class InProcessApi : IApi
                 var am = new AccountManager();
                 object skin = Py.Or(Py.Or(args.Get("skin"), Config.CONFIG.Get("offline_skin")), "default");
                 PyDict acc = am.OfflineAccount(args.Get("username"), skin);
+                // AddAccount 按名字替换同名账号：告诉界面这是合并，不是新增，提示别写「已添加」。
+                bool existed = am.GetAccount(acc.Get("name")) != null;
                 am.AddAccount(new PyDict(acc) { ["type"] = "offline" });
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
-                return acc.Get("name");
+                return PyDict.Of("name", acc.Get("name"), "existed", existed);
             }
             case "remove_account":
             {
