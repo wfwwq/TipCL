@@ -1730,16 +1730,20 @@ public sealed partial class PluginManager
 		{
 			throw new ValueError(p.Error);
 		}
-		object v = p.Manifest.CoerceConfig(key, value);
+		object v;
+		if (value != null) v = p.Manifest.CoerceConfig(key, value);
+		else if (!p.Manifest.ConfigDefaults().TryGetValue(key, out v))
+			throw new ValueError("未声明的配置项：" + key);
 		if (p.Manifest.IsSecretConfig(key))
 		{
-			p.Secrets.Set("config:" + key, Py.S(v));
+			p.Secrets.Set("config:" + key, value == null ? null : Py.S(v));
 		}
 		else
 		{
 			State.Update(id, delegate(PluginRecord r)
 			{
-				r.Config[key] = v;
+				if (value == null) r.Config.Remove(key);
+				else r.Config[key] = v;
 			});
 		}
 		NodeHostProcess h = Host;

@@ -270,6 +270,7 @@ public static class Saves
 		Utils.EnsureDir(text2);
 		string text3 = (Py.Truthy(target_name) ? Py.Str(target_name) : StripStamp(new PPath(text).Stem));
 		string text4 = _safe_child(text2, text3);
+		if (overwrite && LocalFs.IsDir(text4)) SaveManager.EnsureNotLocked(text4);
 		ZipArchive zipArchive;
 		try
 		{
@@ -318,6 +319,8 @@ public static class Saves
 				string text9 = null;
 				if (overwrite && LocalFs.Exists(text4))
 				{
+					// The world may have opened while the backup was being unpacked.
+					SaveManager.EnsureNotLocked(text4);
 					CarryWorldIdentity(text4, path);
 					text9 = PPath.Join(text7, "previous");
 					Directory.Move(PPath.Abs(text4), PPath.Abs(text9));

@@ -33,17 +33,17 @@ public static class FirstRunWizard
 
     private static readonly (string Key, string Label)[] SrcOpts =
     {
-        ("auto", "自动(官方慢则 BMCLAPI)"),
-        ("official", I18nCore.Tr("仅官方")),
-        ("bmclapi", I18nCore.Tr("仅 BMCLAPI")),
+        ("auto", "自动（官方慢则 BMCLAPI）"),
+        ("official", "仅官方"),
+        ("bmclapi", "仅 BMCLAPI"),
     };
 
     private static readonly (string Key, string Label)[] IsoOpts =
     {
-        ("all", "完全独立(推荐)"),
-        ("mods", I18nCore.Tr("隔离 Mod 与配置")),
-        ("saves", I18nCore.Tr("隔离存档")),
-        ("none", I18nCore.Tr("不隔离")),
+        ("all", "完全独立（推荐）"),
+        ("mods", "隔离 Mod 与配置"),
+        ("saves", "隔离存档"),
+        ("none", "不隔离"),
     };
 
     private static readonly string[] Hints =
@@ -82,7 +82,7 @@ public static class FirstRunWizard
         browse.Mk(8, 0, 0, 0).VCenter();
         dirRow.Add(browse, 0, 1);
 
-        var src = UiClass.Combo(SrcOpts.Select(o => o.Label));
+        var src = UiClass.Combo(SrcOpts.Select(o => I18nCore.Tr(o.Label)));
         string curSrc = Py.S(Config.CONFIG.Get("download_source", "auto"));
         src.SelectedIndex = Math.Max(0, Array.FindIndex(SrcOpts, o => o.Key == (curSrc.Length > 0 ? curSrc : "auto")));
 
@@ -97,7 +97,7 @@ public static class FirstRunWizard
         memLbl.Mk(10, 0, 0, 0).VCenter();
         memRow.Add(memLbl, 0, 1);
 
-        var iso = UiClass.Combo(IsoOpts.Select(o => o.Label));
+        var iso = UiClass.Combo(IsoOpts.Select(o => I18nCore.Tr(o.Label)));
         string curIso = Py.S(Config.CONFIG.Get("default_isolation", "all"));
         iso.SelectedIndex = Math.Max(0, Array.FindIndex(IsoOpts, o => o.Key == (curIso.Length > 0 ? curIso : "all")));
 

@@ -619,11 +619,12 @@ public static class SaveManager
         Directory.CreateDirectory(dstSavesDir);
         using FileStream zipStream = File.OpenRead(source);
         using ZipArchive zip = new ZipArchive(zipStream, ZipArchiveMode.Read);
-        ZipArchiveEntry? level = zip.Entries
+        var levels = zip.Entries
             .Where(e => string.Equals(System.IO.Path.GetFileName(e.FullName.Replace('\\', '/')), "level.dat", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(e => e.FullName.Replace('\\', '/').Count(c => c == '/'))
-            .FirstOrDefault();
-        if (level == null) throw new InvalidDataException(I18nCore.Tr("压缩包里没有 level.dat，不是 Minecraft 世界"));
+            .Take(2).ToList();
+        if (levels.Count == 0) throw new InvalidDataException(I18nCore.Tr("压缩包里没有 level.dat，不是 Minecraft 世界"));
+        if (levels.Count > 1) throw new InvalidDataException("压缩包包含多个世界，请分别导入");
+        ZipArchiveEntry level = levels[0];
         string levelPath = level.FullName.Replace('\\', '/');
         string prefix = levelPath.Substring(0, levelPath.Length - "level.dat".Length);
         string baseName = prefix.TrimEnd('/');

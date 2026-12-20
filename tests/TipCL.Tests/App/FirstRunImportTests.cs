@@ -57,6 +57,76 @@ public sealed class FirstRunImportTests
     });
 
     [Fact]
+    public Task ReopenedWizardTranslatesSourceAndIsolationChoicesAndKeepsTheirValues() => TestApp.RunAsync(async () =>
+    {
+        using var packs = ExtensionScope.Use();
+        string home = Directory.CreateTempSubdirectory("tipcl-wizard-labels-").FullName;
+        string oldHome = Utils.ROOT, oldLanguage = I18nCore.CurrentLang;
+        var oldOwner = Dlg.Owner;
+        var owner = new Window();
+        try
+        {
+            Utils.SetRoot(home);
+            Config.Reset();
+            Dlg.Owner = owner;
+            owner.Show();
+            async Task Visit(string language, bool finish)
+            {
+                I18nCore.SetLanguage(language);
+                var wizard = FirstRunWizard.ShowAsync();
+                var panel = Assert.Single(owner.OwnedWindows);
+                Button Find(string name) => Assert.Single(panel.GetLogicalDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetName(b) == I18nCore.Tr(name));
+                var next = Find("下一步");
+                void Advance() => next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ComboBox CurrentCombo() => Assert.Single(panel.GetLogicalDescendants().OfType<ComboBox>(),
+                    c => c.IsEffectivelyVisible);
+                Advance();
+                var source = CurrentCombo();
+                if (language == "en")
+                {
+                    Assert.Equal(new[] { "Auto (BMCLAPI when official is slow)", "Official only", "BMCLAPI only" },
+                        source.Items.Cast<string>().ToArray());
+                    source.SelectedIndex = 2;
+                }
+                else Assert.Contains("仅官方", source.Items.Cast<string>());
+                Advance();
+                var isolation = CurrentCombo();
+                if (language == "en")
+                {
+                    Assert.Equal(new[] { "Fully isolated (recommended)", "Isolate mods and config", "Isolate worlds", "Not isolated" },
+                        isolation.Items.Cast<string>().ToArray());
+                    isolation.SelectedIndex = 1;
+                }
+                else Assert.Contains("隔离存档", isolation.Items.Cast<string>());
+                if (finish)
+                {
+                    Advance(); Advance(); Advance(); Advance();
+                }
+                else Find("跳过向导").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await wizard.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Empty(owner.OwnedWindows);
+            }
+
+            await Visit("zh_CN", false);
+            await Visit("en", true);
+            var saved = new LauncherConfig();
+            Assert.Equal("bmclapi", Py.S(saved.Get("download_source")));
+            Assert.Equal("mods", Py.S(saved.Get("default_isolation")));
+            await Visit("zh_CN", false);
+        }
+        finally
+        {
+            owner.Close();
+            Dlg.Owner = oldOwner;
+            Utils.SetRoot(oldHome);
+            Config.Reset();
+            I18nCore.CurrentLang = oldLanguage;
+            Directory.Delete(home, recursive: true);
+        }
+    });
+
+    [Fact]
     public Task ImportStepIsVisibleAndCanBeSkippedWithoutImporting() => TestApp.RunAsync(async () =>
     {
         using var packs = ExtensionScope.Use();
