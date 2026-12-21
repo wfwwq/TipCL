@@ -985,12 +985,18 @@ public sealed partial class LaunchPage : PageBase
             _newsHost.Children.Clear();
             try
             {
+                // 本构建没有内嵌网页渲染器：只把本地主页当纯文本读，剥掉标签再显示，
+                // 不把 HTML 源码原样贴进新闻条（设置项文案也按「文本」如实描述）。
                 string text = string.IsNullOrWhiteSpace(path) || !File.Exists(path)
-                    ? I18nCore.Tr("未设置自定义主页。到设置 → 启动页主页 填本地 HTML 路径。")
-                    : await Task.Run(() => File.ReadAllText(path));
+                    ? I18nCore.Tr("未设置自定义主页。到设置 → 启动页主页 填本地文本文件路径。")
+                    : CustomHomeText.Extract(await Task.Run(() => File.ReadAllText(path)));
                 if (!Current()) return;
-                _newsHost.Children.Add(UiClass.Muted(text.Length > 2000 ? text.Substring(0, 2000) + "…" : text));
-                _newsTicker.Text = text.Length > 60 ? text.Substring(0, 60) + "…" : text;
+                if (text.Length == 0)
+                    text = I18nCore.Tr("自定义主页没有可显示的文本");
+                var body = UiClass.Muted(CustomHomeText.Clip(text, 2000));
+                body.TextWrapping = TextWrapping.Wrap;
+                _newsHost.Children.Add(body);
+                _newsTicker.Text = CustomHomeText.Clip(text, 60);
             }
             catch (Exception ex)
             {
