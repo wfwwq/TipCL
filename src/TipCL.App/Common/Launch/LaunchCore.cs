@@ -234,7 +234,7 @@ public static class LaunchCore
         // 开了「允许多开」时不误关用户正在玩的别的实例)。任务在登记前已被取消(测试启动超时 / 用户点了取消)
         // ⇒ 进程刚起来就关掉,不留一个没人管的游戏窗口。
         var tracked = new TipCL.Core.Launcher.Ai.SystemGameProcess(gp.proc);
-        LaunchedGames.Register(progress.TaskId, tracked, inst.name, version);
+        LaunchedGames.Register(progress.TaskId, tracked, inst.name, version, gameDir);
         if (ct.IsCancellationRequested)
         {
             try { tracked.Kill(); } catch (Exception) { }

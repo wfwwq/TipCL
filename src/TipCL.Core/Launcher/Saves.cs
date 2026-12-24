@@ -375,6 +375,7 @@ public static class Saves
 			{
 				on_progress?.Invoke("备份 " + srcName, i, total);
 			});
+			SaveManager.EnsureNotLocked(text);
 			File.Move(PPath.Abs(text5), PPath.Abs(text4));
 		}
 		catch (Exception)
@@ -717,6 +718,7 @@ public static class Saves
         try
         {
             ZipFolder(text, temp, (i, total) => on_progress?.Invoke("导出 " + srcName, i, total));
+            SaveManager.EnsureNotLocked(text);
             SaveSafety.Publish(temp, output);
         }
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { } }

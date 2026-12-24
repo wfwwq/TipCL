@@ -15,7 +15,8 @@ public class LobbySnapshotTests
     [InlineData("", "guest-ok")]
     [InlineData("Friends", "guest-ok")]
     [InlineData("Friends", "waiting")]
-    public async Task GuestSnapshotRemembersTheLobbyOnlyInTheEffectiveInstance(string selected, string state)
+    [InlineData("Friends", "guest-ok", true)]
+    public async Task GuestSnapshotRemembersTheLobbyOnlyInTheEffectiveInstance(string selected, string state, bool isolated = false)
     {
         string home = Directory.CreateTempSubdirectory("tipcl-lobby-snapshot-").FullName;
         string previous = Utils.ROOT;
@@ -34,7 +35,15 @@ public class LobbySnapshotTests
             Config.CONFIG.Set("use_system_proxy", true);
             var root = Instances.RootDir();
             var chosen = new Instance(Instances.EffectiveDefault()).path;
-            string file = Path.Combine(chosen, Servers.GAME_FILE);
+            string dir = chosen;
+            if (isolated)
+            {
+                var inst = new Instance(selected);
+                dir = Directory.CreateDirectory(Path.Combine(inst.VersionsDir(), "Pack")).FullName;
+                File.WriteAllText(Path.Combine(dir, "Pack.json"), """{"id":"Pack"}""");
+                VersionSettings.Save(inst, "Pack", PyDict.Of("isolation", "all"));
+            }
+            string file = Path.Combine(dir, Servers.GAME_FILE);
             string other = Path.Combine(selected.Length == 0 ? new Instance("Friends").path : root, Servers.GAME_FILE);
             Directory.CreateDirectory(Terracotta.InstallDir());
             // Mere installed-file markers, never executed. The only HTTP client used is an in-memory reply.
@@ -44,6 +53,7 @@ public class LobbySnapshotTests
             var snap = await api.CallAsync<PyDict>("terracotta_snapshot");
             Assert.Equal(state, snap!.Get("state"));
             Assert.False(File.Exists(other));
+            if (isolated) Assert.False(File.Exists(Path.Combine(chosen, Servers.GAME_FILE)));
             if (state != "guest-ok") { Assert.False(File.Exists(file)); return; }
             Assert.True(File.Exists(file), "Connected guest did not acquire a lobby in the selected instance.");
             Assert.Equal("room.example.test:25570", Assert.IsType<PyDict>(Assert.Single(Terracotta.ReadGameServers(file))).Get("ip"));

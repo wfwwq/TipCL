@@ -2074,28 +2074,12 @@ public sealed class InProcessApi : IApi
     /// </summary>
     private string LaunchIntoLobby(string url)
     {
-        var inst = new Instance(Instances.EffectiveDefault());
-        Terracotta.RememberLobby(url, inst.path);
-
-        PyDict snap = Terracotta.Snapshot(TerracottaPlayer(), LaunchCore.IsRunning);
-        if (Py.Truthy(snap.Get("game_running")))
+        var (inst, latest, directory, running) = Terracotta.LobbyTarget();
+        Terracotta.RememberLobby(url, directory);
+        if (running)
             return I18nCore.Tr("请到游戏「多人游戏」双击「陶瓦联机大厅」。");
-
-        List<object> versions = inst.InstalledIds();
-        if (versions.Count == 0)
+        if (latest == null)
             throw new LaunchError(I18nCore.Tr("请先到「启动」页安装一个版本。"));
-
-        string latest = Py.S(versions[0]);
-        DateTime newest = DateTime.MinValue;
-        foreach (object v in versions)
-        {
-            DateTime when = Directory.GetLastWriteTimeUtc(PPath.Join(inst.VersionsDir(), Py.S(v)));
-            if (when > newest)
-            {
-                newest = when;
-                latest = Py.S(v);
-            }
-        }
 
         var (host, port) = Terracotta.SplitJoinUrl(url);
         var account = new AccountManager().GetActive();

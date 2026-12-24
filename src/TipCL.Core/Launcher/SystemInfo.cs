@@ -127,7 +127,8 @@ public static class SystemInfo
             {
                 return WindowsCpu();
             }
-            if (!Utils.IS_MAC && File.Exists("/proc/cpuinfo"))
+            if (Utils.IS_MAC) return Sysinfo.CpuInfoCached();
+            if (File.Exists("/proc/cpuinfo"))
             {
                 PyDict parsed = ParseCpuinfo(File.ReadAllText("/proc/cpuinfo"));
                 if (Py.Int(Py.Or(parsed.Get("cores_logical"), 0L)) <= 0)

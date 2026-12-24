@@ -85,11 +85,12 @@ public partial class BackendApi
 
 	internal readonly object _lock = new object();
 
-	internal Process _game_proc;
+	private readonly Dictionary<string, Process> _gameProcesses = new Dictionary<string, Process>();
 
 	internal readonly object _game_lock = new object();
 
-	internal volatile string _launch_task_id;
+	// Protected by _lock, together with the worker collection.
+	private readonly HashSet<string> _launchTasks = new HashSet<string>();
 
 	internal readonly PyDict _crashes = new PyDict();
 
@@ -2020,6 +2021,7 @@ public partial class BackendApi
 				if (tid != null)
 				{
 					_workers.Remove(tid);
+					_launchTasks.Remove(tid);
 				}
 				count = _workers.Count;
 			}
@@ -2036,7 +2038,9 @@ public partial class BackendApi
 		}
 	}
 
-	public string StartTask(object title, Func<TaskContext, object> fn)
+	public string StartTask(object title, Func<TaskContext, object> fn) => StartTask(title, fn, false);
+
+	private string StartTask(object title, Func<TaskContext, object> fn, bool launch)
 	{
 		string text = $"task-{Interlocked.Increment(ref _counter)}";
 		BackendWorker backendWorker = new BackendWorker(text, fn, Emit);
@@ -2044,6 +2048,7 @@ public partial class BackendApi
 		lock (_lock)
 		{
 			_workers[text] = backendWorker;
+			if (launch) _launchTasks.Add(text);
 			_titles[text] = title;
 			count = _workers.Count;
 		}
@@ -2087,41 +2092,18 @@ public partial class BackendApi
 			}
 		}
 		value?.cancel();
-		bool flag;
-		if (task_id != null)
-		{
-			if (!(task_id is string text2))
-			{
-				goto IL_00ac;
-			}
-			flag = text2 == _launch_task_id;
-		}
-		else
-		{
-			flag = _launch_task_id == null;
-		}
-		if (flag)
-		{
-			Process game_proc;
-			lock (_game_lock)
-			{
-				game_proc = _game_proc;
-			}
-			if (game_proc != null)
-			{
-				try
-				{
-					game_proc.Kill();
-				}
-				catch (Exception)
-				{
-				}
-			}
-			return null;
-		}
-		goto IL_00ac;
-		IL_00ac:
+		StopGameTask(text);
 		return null;
+	}
+
+	private void StopGameTask(string taskId)
+	{
+		if (taskId == null) return;
+		Process process;
+		lock (_game_lock) _gameProcesses.TryGetValue(taskId, out process);
+		if (process == null) return;
+		try { if (!process.HasExited) process.Kill(); }
+		catch (Exception) { }
 	}
 
 	public object task_title(object task_id)
@@ -2144,7 +2126,7 @@ public partial class BackendApi
 		List<KeyValuePair<string, BackendWorker>> list;
 		lock (_lock)
 		{
-			list = _workers.Where((KeyValuePair<string, BackendWorker> kv) => kv.Key != _launch_task_id).ToList();
+			list = _workers.Where((KeyValuePair<string, BackendWorker> kv) => !_launchTasks.Contains(kv.Key)).ToList();
 		}
 		foreach (KeyValuePair<string, BackendWorker> item in list)
 		{
@@ -3160,7 +3142,7 @@ public partial class BackendApi
 
 	public object launch_game(object instance, object version, object account, object username, object memory_mb, object width, object height, [Def("自动选择")] object java = null, object extra_game_args = null, [Def(false)] object force = null)
 	{
-		return _launch_task_id = StartTask("启动游戏 " + Py.Str(version), (TaskContext ctx) => _launch_game_impl(ctx, instance, version, account, username, memory_mb, width, height, java, extra_game_args, force));
+		return StartTask("启动游戏 " + Py.Str(version), (TaskContext ctx) => _launch_game_impl(ctx, instance, version, account, username, memory_mb, width, height, java, extra_game_args, force), launch: true);
 	}
 
 	private object _launch_game_impl(TaskContext ctx, object instance, object version, object account, object username, object memory_mb, object width, object height, object java, object extra_game_args, object force)
@@ -3348,10 +3330,9 @@ public partial class BackendApi
 		}
 		ctx.Progress(3L, 4L, I18nCore.Tr("游戏启动中"));
 		GameProcess gameProcess = new GameProcess(launchCommand.cmd, text5, gameLine, pluginEnv, Py.Str(pyDict3["priority"]), Py.Str(Py.Or(pyDict3.Get("window_title"), "")), start_readers: false);
-		lock (_game_lock)
-		{
-			_game_proc = gameProcess.proc;
-		}
+		lock (_game_lock) _gameProcesses[ctx.TaskId] = gameProcess.proc;
+		// Cancellation can arrive between Process.Start and insertion into the registry.
+		if (ctx.Cancelled) StopGameTask(ctx.TaskId);
 		long gamePid = 0L;
 		try
 		{
@@ -3394,13 +3375,7 @@ public partial class BackendApi
 				{
 				}
 			}
-			lock (_game_lock)
-			{
-				if (_game_proc == gameProcess.proc)
-				{
-					_game_proc = null;
-				}
-			}
+			lock (_game_lock) _gameProcesses.Remove(ctx.TaskId);
 			Emit("game_exited", PyDict.Of("code", obj5, "instance", inst.name, "version", text, "pid", gamePid));
 			// 时光机：退出后算 diff、聚类成「操作」并落时间线；放后台，别让「游戏已退出」等它。
 			if (tmWorlds > 0)
@@ -3915,26 +3890,7 @@ public partial class BackendApi
 		return Thumbnails.ThumbPath(url);
 	}
 
-	public object is_game_running()
-	{
-		Process game_proc;
-		lock (_game_lock)
-		{
-			game_proc = _game_proc;
-		}
-		if (game_proc == null)
-		{
-			return false;
-		}
-		try
-		{
-			return !game_proc.HasExited;
-		}
-		catch (Exception)
-		{
-			return false;
-		}
-	}
+	public object is_game_running() => _game_on();
 
 	public object export_content(object kind, object name, [Def("")] object dest_dir = null, [Def("")] object version = null, [Def("")] object instance = null)
 	{
@@ -4982,23 +4938,15 @@ public partial class BackendApi
 
 	private bool _game_on()
 	{
-		Process game_proc;
 		lock (_game_lock)
 		{
-			game_proc = _game_proc;
+			foreach (Process process in _gameProcesses.Values)
+			{
+				try { if (!process.HasExited) return true; }
+				catch (Exception) { }
+			}
 		}
-		if (game_proc == null)
-		{
-			return false;
-		}
-		try
-		{
-			return !game_proc.HasExited;
-		}
-		catch (Exception)
-		{
-			return false;
-		}
+		return false;
 	}
 
 	public object terracotta_snapshot()

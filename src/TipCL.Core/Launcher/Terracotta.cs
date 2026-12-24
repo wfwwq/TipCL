@@ -1373,9 +1373,34 @@ public static class Terracotta
 	}
 
 
+    // Minecraft reads servers.dat from its real game directory, which may not be the instance root.
+    internal static (Instance instance, string version, string directory, bool running) LobbyTarget()
+    {
+        var live = Ai.LaunchedGames.LatestAlive();
+        var inst = new Instance(live?.Instance ?? Instances.EffectiveDefault());
+        if (live != null)
+        {
+            string directory = live.GameDirectory;
+            if (string.IsNullOrEmpty(directory))
+            {
+                // Older process registrations didn't include their working directory.
+                if (inst.name != live.Instance || !inst.HasVersion(Utils.SafeVersionId(live.Version)))
+                    throw new LaunchError(I18nCore.Tr("请选择已安装的目标版本"));
+                directory = VersionSettings.GameDir(inst, live.Version);
+            }
+            if (!Directory.Exists(directory))
+                throw new LaunchError(I18nCore.Tr("实际游戏目录不存在：") + directory);
+            return (inst, live.Version, directory, true);
+        }
+
+        string latest = inst.InstalledIds().Select(v => Py.S(v))
+            .MaxBy(v => Directory.GetLastWriteTimeUtc(PPath.Join(inst.VersionsDir(), v)));
+        return (inst, latest, latest == null ? inst.GameDataPath : VersionSettings.GameDir(inst, latest), false);
+    }
+
 	public static string RememberLobby(string url, string gameDir = null)
 	{
-		string text = ((gameDir != null) ? PPath.Norm(gameDir) : new Instance(Instances.EffectiveDefault()).path);
+		string text = PPath.Norm(gameDir ?? LobbyTarget().directory);
 		string text2 = text + "|" + url;
 		if (_last_lobby == text2)
 		{

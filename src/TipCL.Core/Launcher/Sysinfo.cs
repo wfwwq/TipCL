@@ -177,7 +177,7 @@ public static class Sysinfo
 		}
 	}
 
-	private static PyDict _cpu_info()
+	internal static PyDict CpuInfoCached()
 	{
 		double num = Py.Time();
 		lock (_STATIC_LOCK)
@@ -403,15 +403,38 @@ public static class Sysinfo
 		return PyDict.Of("name", Utils.OS_NAME, "platform", platform, "system", PlatSystem(), "release", text3, "version", text2, "display", text, "arch", Utils.ARCH, "machine", PlatMachine());
 	}
 
+	// Query named keys together: a missing brand string must not shift the core counts.
+	internal static PyDict MacCpuSample(string output)
+	{
+		string name = RuntimeInformation.OSArchitecture.ToString();
+		int logical = Environment.ProcessorCount, physical = 0;
+		foreach (string line in Py.SplitLines(output ?? ""))
+		{
+			int colon = line.IndexOf(':');
+			if (colon < 0) continue;
+			string key = line.Substring(0, colon).Trim(), value = line.Substring(colon + 1).Trim();
+			if (key == "machdep.cpu.brand_string" && value.Length > 0) name = value;
+			else if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int count) && count > 0)
+			{
+				if (key == "hw.physicalcpu") physical = count;
+				else if (key == "hw.logicalcpu") logical = count;
+			}
+		}
+		return PyDict.Of("name", name, "cores_logical", (long)logical,
+			"cores_physical", physical <= logical ? (long)physical : 0L);
+	}
+
 	private static PyDict _probe_cpu()
 	{
+		if (Utils.IS_MAC) return MacCpuSample(_run(new[] { "/usr/sbin/sysctl",
+			"machdep.cpu.brand_string", "hw.logicalcpu", "hw.physicalcpu" }, 3));
 		string text = PlatProcessor();
 		if (Utils.IS_WINDOWS)
 		{
 			string text2 = _winreg_value("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString", text);
 			text = ((text2.Length > 0) ? text2 : text);
 		}
-		else if (!Utils.IS_MAC)
+		else
 		{
 			try
 			{
@@ -461,7 +484,7 @@ public static class Sysinfo
 				num = num4;
 			}
 		}
-		else if (!Utils.IS_MAC)
+		else
 		{
 			num2 = CpuCountPhysical();
 		}
@@ -766,7 +789,7 @@ public static class Sysinfo
 				return new PyDict(_cacheData);
 			}
 		}
-		PyDict pyDict = PyDict.Of("collected_at", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), "hostname", HostName(), "os", _os_info(), "cpu", _cpu_info(), "memory", MemoryInfo(), "gpus", _gpu_info(), "disks", _disk_info(), "display", _display_info(), "java", _java_info(scan_system_java), "launcher", PyDict.Of("name", "TipCL", "version", AppInfo.APP_VERSION, "frozen", true, "python", "", "root", PPath.Norm(Utils.ROOT), "memory_mb", Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 0L)), "download_threads", Py.Int(Py.Or(Config.CONFIG.Get("download_threads"), 0L)), "download_source", Py.Or(Config.CONFIG.Get("download_source"), "auto"), "community_source", Py.Or(Config.CONFIG.Get("community_source"), "auto")), "instances", _instance_info());
+		PyDict pyDict = PyDict.Of("collected_at", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), "hostname", HostName(), "os", _os_info(), "cpu", CpuInfoCached(), "memory", MemoryInfo(), "gpus", _gpu_info(), "disks", _disk_info(), "display", _display_info(), "java", _java_info(scan_system_java), "launcher", PyDict.Of("name", "TipCL", "version", AppInfo.APP_VERSION, "frozen", true, "python", "", "root", PPath.Norm(Utils.ROOT), "memory_mb", Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 0L)), "download_threads", Py.Int(Py.Or(Config.CONFIG.Get("download_threads"), 0L)), "download_source", Py.Or(Config.CONFIG.Get("download_source"), "auto"), "community_source", Py.Or(Config.CONFIG.Get("community_source"), "auto")), "instances", _instance_info());
 		pyDict["summary"] = Summarize(pyDict);
 		lock (_LOCK)
 		{
@@ -980,7 +1003,8 @@ public static class Sysinfo
 
 	public static long CpuCountLogical()
 	{
-		if (!Utils.IS_WINDOWS && !Utils.IS_MAC)
+		if (Utils.IS_MAC) return Py.Int(CpuInfoCached()["cores_logical"]);
+		if (!Utils.IS_WINDOWS)
 		{
 			try
 			{
@@ -999,7 +1023,8 @@ public static class Sysinfo
 
 	public static long CpuCountPhysical()
 	{
-		if (Utils.IS_WINDOWS || Utils.IS_MAC)
+		if (Utils.IS_MAC) return Py.Int(CpuInfoCached()["cores_physical"]);
+		if (Utils.IS_WINDOWS)
 		{
 			return 0L;
 		}

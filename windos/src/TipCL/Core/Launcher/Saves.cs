@@ -190,6 +190,7 @@ public static class Saves
 		{
 			throw new SaveError(Py.Fmt("存档不存在: {0}", name));
 		}
+		SaveManager.EnsureNotLocked(text);
 		string srcName = new PPath(text).Name;
 		string text2 = BackupsDir(instance, version_id);
 		Utils.EnsureDir(text2);
@@ -204,6 +205,7 @@ public static class Saves
 			try { gate.WaitOne(); } catch (System.Threading.AbandonedMutexException) { }
 			try
 			{
+				SaveManager.EnsureNotLocked(text);
 				for (int n = 0; ; n++)
 				{
 					output = PPath.Join(text2, stem + (n == 0 ? "" : "-" + n) + ".zip");
@@ -460,6 +462,7 @@ public static class Saves
 		{
 			throw new SaveError(Py.Fmt("存档不存在: {0}", name));
 		}
+		SaveManager.EnsureNotLocked(text);
 		string srcName = new PPath(text).Name;
 		PPath pPath = new PPath(Py.AsStr(dest, "__fspath__"));
 		if (pPath.IsDir())
@@ -481,6 +484,7 @@ public static class Saves
 		try
 		{
 			ZipFolder(text, temp, (i, total) => on_progress?.Invoke("导出 " + srcName, i, total));
+			SaveManager.EnsureNotLocked(text);
 			if (File.Exists(output)) File.Replace(temp, output, null);
 			else File.Move(temp, output);
 		}

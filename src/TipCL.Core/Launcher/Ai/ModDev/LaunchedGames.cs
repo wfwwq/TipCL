@@ -85,6 +85,7 @@ public static class LaunchedGames
         public string Version = "";
         public DateTime StartedAt;
         internal long Order;
+        internal string GameDirectory = "";
     }
 
     private static readonly object _gate = new();
@@ -93,6 +94,9 @@ public static class LaunchedGames
 
     /// <summary>登记(同一任务重复登记以后一次为准)。taskId 为空时不登记。</summary>
     public static void Register(string taskId, ITrackedGameProcess proc, string instance = "", string version = "")
+        => Register(taskId, proc, instance, version, "");
+
+    internal static void Register(string taskId, ITrackedGameProcess proc, string instance, string version, string gameDirectory)
     {
         if (string.IsNullOrEmpty(taskId) || proc == null)
         {
@@ -100,7 +104,7 @@ public static class LaunchedGames
         }
         lock (_gate)
         {
-            _byTask[taskId] = new Entry { TaskId = taskId, Proc = proc, Instance = instance ?? "", Version = version ?? "", StartedAt = DateTime.Now, Order = ++_order };
+            _byTask[taskId] = new Entry { TaskId = taskId, Proc = proc, Instance = instance ?? "", Version = version ?? "", GameDirectory = gameDirectory, StartedAt = DateTime.Now, Order = ++_order };
         }
     }
 

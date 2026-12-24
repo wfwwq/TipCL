@@ -163,4 +163,51 @@ public sealed class WorldImportInUseTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ZipPublicationRefusesAnInstanceOpenedDuringCompression(bool export)
+    {
+        string root=Directory.CreateTempSubdirectory("tipcl-active-archive-").FullName;
+        try
+        {
+            var inst=new Instance("fixture") {path=root};
+            string world=Directory.CreateDirectory(Path.Combine(root,"saves","Map")).FullName;
+            string a=Path.Combine(world,"level.dat"),b=Path.Combine(world,"data.txt");
+            File.WriteAllText(a,"before");File.WriteAllText(b,"before");
+            string previous=Path.Combine(root,"Map.zip");
+            if(export) File.WriteAllText(previous,"previous export");
+            FileStream? session=null;
+            void Update(string _,long count,long total)
+            {
+                if(count!=1 || session!=null)return;
+                session=new FileStream(Path.Combine(world,"session.lock"), FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+                File.WriteAllText(a,"after");File.WriteAllText(b,"after");
+            }
+            string Archive(Action<string,long,long>? cb)
+                => export ? Saves.ExportSave(inst,"Map",previous,null,cb) : Py.S(Saves.BackupSave(inst,"Map",null,cb).Get("path"));
+            try
+            {
+                var err=Record.Exception(()=>Archive(Update));
+                Assert.NotNull(session);
+                if(err==null)
+                {
+                    string published=export?previous:Directory.GetFiles(Saves.BackupsDir(inst),"*.zip")[0];
+                    using var mixed=ZipFile.OpenRead(published);
+                    string Read(string path){using var file=new StreamReader(mixed.GetEntry("Map/"+path)!.Open());return file.ReadToEnd();}
+                    Assert.Fail("Published archive during live write: level="+Read("level.dat")+", data="+Read("data.txt"));
+                }
+                Assert.IsAssignableFrom<IOException>(err);
+                if(export) Assert.Equal("previous export",File.ReadAllText(previous));
+                else Assert.Empty(Directory.GetFiles(Saves.BackupsDir(inst),"*.zip"));
+                Assert.Empty(Directory.GetFiles(export?root:Saves.BackupsDir(inst),"*.part"));
+            }
+            finally {session?.Dispose();}
+            using var reopened=ZipFile.OpenRead(Archive(null));
+            foreach(string entry in new[]{"Map/level.dat","Map/data.txt"})
+            {using var file=new StreamReader(reopened.GetEntry(entry)!.Open()); Assert.Equal("after",file.ReadToEnd());}
+        }
+        finally{Directory.Delete(root,true);}
+    }
 }
