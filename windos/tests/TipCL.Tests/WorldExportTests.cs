@@ -45,4 +45,26 @@ public sealed class WorldExportTests
         Assert.Throws<SaveError>(() => Saves.ExportSave(instance, "World", output));
         Assert.False(File.Exists(output));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveArchiveClampsFileTimeBeyondZipRange(bool backup)
+    {
+        using var home = new TestHome();
+        var instance = new Instance("dated-map") { path = home.Dir };
+        string world = Directory.CreateDirectory(Path.Combine(home.Dir, "saves", "World")).FullName;
+        string level = Path.Combine(world, "level.dat");
+        File.WriteAllText(level, "preserved content");
+        File.SetLastWriteTime(level, new DateTime(2110, 2, 3, 12, 0, 0));
+        Assert.True(File.GetLastWriteTime(level).Year > 2107);
+        string zip = backup ? (string)Saves.BackupSave(instance, "World")["path"]
+            : Saves.ExportSave(instance, "World", Path.Combine(home.Dir, "world.zip"));
+        using var archive = ZipFile.OpenRead(zip);
+        var entry = Assert.Single(archive.Entries);
+        Assert.Equal(2107, entry.LastWriteTime.Year);
+        using var reader = new StreamReader(entry.Open());
+        Assert.Equal("preserved content", reader.ReadToEnd());
+        Assert.Equal(2110, File.GetLastWriteTime(level).Year);
+    }
 }

@@ -1805,7 +1805,7 @@ public sealed class InProcessApi : IApi
     /// </summary>
     private static McLauncher.LaunchCommand BuildLaunchCmd(PyDict args)
     {
-        var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
+        var inst = InstancesApi.LaunchTarget(args.Get("instance"));
         string vid = Py.S(args.Get("version"));
         if (vid.Length == 0) throw new LaunchError(I18nCore.Tr("请先选择版本"));
         var accounts = new AccountManager();

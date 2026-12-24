@@ -135,12 +135,7 @@ public static class ExportPack
 				foreach (KeyValuePair<string, string> item4 in list2)
 				{
 					ZipArchiveEntry zipArchiveEntry = zipArchive.CreateEntry("overrides/" + item4.Key, CompressionLevel.Optimal);
-					DateTime dateTime = File.GetLastWriteTime(PPath.Abs(item4.Value));
-					if (dateTime.Year < 1980)
-					{
-						dateTime = new DateTime(1980, 1, 1);
-					}
-					zipArchiveEntry.LastWriteTime = dateTime;
+					zipArchiveEntry.LastWriteTime = ContentExport.ClampZipTime(File.GetLastWriteTime(PPath.Abs(item4.Value)));
 					using Stream destination = zipArchiveEntry.Open();
 					using FileStream fileStream = File.OpenRead(PPath.Abs(item4.Value));
 					fileStream.CopyTo(destination);

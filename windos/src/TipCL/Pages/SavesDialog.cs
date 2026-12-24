@@ -219,7 +219,7 @@ public static class SavesDialog
 	internal static async Task InstallDatapackAsync(string instance, string version, string save)
 	{
 		BridgeClient api = AppServices.Client;
-		List<string> list = (await api.TryCallAsync("get_installed_datapacks", new { instance }, new List<string>())) ?? new List<string>();
+		List<string> list = (await api.TryCallAsync("get_installed_datapacks", new { instance, version }, new List<string>())) ?? new List<string>();
 		if (list.Count == 0)
 		{
 			await Dlg.Alert(I18n.L("没有数据包"), I18n.L("先到「数据包」页装一个，再回来装进存档。"));

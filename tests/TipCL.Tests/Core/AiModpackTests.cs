@@ -699,6 +699,26 @@ public class AiModpackTests : IDisposable
         else Assert.False(deps.Has("fabric-loader"));
     }
 
+    [Theory]
+    [InlineData("quilt", "0.26.4-beta.1", "1.20.1")]
+    [InlineData("fabric", "0.16.0-beta.4", "1.21.1")]
+    [InlineData("fabric", "0.16.9", "1.21.2-pre1")]
+    public void ExportKeepsKnotLoaderQualifiersSeparateFromTheMinecraftVersion(string loader, string version, string mc)
+    {
+        using var t = new NfTempInstance("knot-export");
+        string id = loader + "-loader-" + version + "-" + mc;
+        t.Write($"versions/{id}/{id}.json", PyJson.Dumps(PyDict.Of("id", id, "inheritsFrom", mc)));
+        var opt = ModpackExportOptions.Legacy();
+        opt.Source = new MpFakeSource();
+        string output = t.PathOf("knot.mrpack");
+        ModpackExport.Export(t.Inst, output, opt);
+        using var archive = ZipFile.OpenRead(output);
+        using var reader = new StreamReader(archive.GetEntry("modrinth.index.json")!.Open());
+        var deps = Py.D(Py.D(PyJson.Loads(reader.ReadToEnd())).Get("dependencies"));
+        Assert.Equal(mc, Py.S(deps.Get("minecraft")));
+        Assert.Equal(version, Py.S(deps.Get(loader + "-loader")));
+    }
+
     [Fact]
     public void LoaderDetection_ReadsInstalledVersionIds()
     {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using TipCL.App.Common;
@@ -47,7 +48,7 @@ public sealed class TasksPage : PageBase
 
     private readonly StackPanel _list = UiClass.V(10);
 
-    private readonly Dictionary<string, Card> _cards = new();
+    private Dictionary<TaskRow, Card> _cards = new();
 
     private readonly Button _clearFinished;
     private readonly TextBlock _summary = UiClass.Muted("");
@@ -112,7 +113,8 @@ public sealed class TasksPage : PageBase
     private void Rebuild()
     {
         _list.Children.Clear();
-        _cards.Clear();
+        var previous = _cards;
+        _cards = new();
         var rows = TaskStore.Rows.Reverse().ToList();
         _summary.Text = rows.Count == 0 ? "" : $"进行中 {TaskStore.RunningCount} · 共 {rows.Count}";
         if (rows.Count == 0)
@@ -125,8 +127,9 @@ public sealed class TasksPage : PageBase
         }
         foreach (var row in rows)
         {
-            var card = Build(row);
-            _cards[row.Id] = card;
+            // Retain the open log for this task, not for a later task reusing its id.
+            var card = previous.TryGetValue(row, out var existing) ? existing : Build(row);
+            _cards[row] = card;
             _list.Children.Add(card.Root);
             Sync(row);
         }
@@ -218,7 +221,7 @@ public sealed class TasksPage : PageBase
 
     private void Sync(TaskRow row)
     {
-        if (!_cards.TryGetValue(row.Id, out var card))
+        if (!_cards.TryGetValue(row, out var card))
         {
             QueueRebuild();
             return;
@@ -230,7 +233,9 @@ public sealed class TasksPage : PageBase
         if (!card.Bar.IsIndeterminate)
             Motion.Progress(card.Bar, row.Progress);
         card.Cancel.IsEnabled = row.Finished || !row.CancelRequested;
-        card.Cancel.Content = row.Finished ? I18nCore.Tr("清除") : I18nCore.Tr("取消");
+        string action = row.Finished ? I18nCore.Tr("清除") : I18nCore.Tr("取消");
+        card.Cancel.Content = action;
+        AutomationProperties.SetName(card.Cancel, action);
         card.Bar.Dyn(ProgressBar.ForegroundProperty, row.Finished && !row.Success ? "B.Danger" : "B.Accent");
         if (card.Expanded && (row.Finished || DateTime.UtcNow - card.LogPainted >= LogInterval))
         {

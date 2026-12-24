@@ -70,7 +70,7 @@ public static class LaunchCore
         if (!Py.Truthy(Config.CONFIG.Get("allow_multi_instance", false)) && IsRunning)
             throw new LaunchError(I18nCore.Tr("游戏正在运行中\n若要同时运行多个游戏，请到设置开启「允许多开」"));
 
-        Instance inst = InstancesApi.EnsureInstance(args.Get("instance"));
+        Instance inst = InstancesApi.LaunchTarget(args.Get("instance"), prepare: true);
         PyDict pre = Preflight.CheckLaunch(inst, version, Py.Int(Py.Or(args.Get("memory_mb"), 0L)), Py.S(args.Get("java")));
         var items = Py.ListOr(Py.Or(pre.Get("items"), new List<object>())).Cast<PyDict>().ToList();
         foreach (string notice in Modules.LaunchView.Notices(items)) Log(notice);
@@ -519,6 +519,16 @@ public static class InstancesApi
             inst.Create();
         else
             inst.EnsureStandardDirs();
+        return inst;
+    }
+
+    // An omitted instance follows the current default. An explicit target must still exist:
+    // single-root mode otherwise maps a removed name to the root and its same-named version.
+    internal static Instance LaunchTarget(object name, bool prepare = false)
+    {
+        if (!Py.Truthy(name)) return prepare ? EnsureInstance() : ResolveNoCreate();
+        var inst = FindInstance(name) ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+        if (prepare) inst.EnsureStandardDirs();
         return inst;
     }
 

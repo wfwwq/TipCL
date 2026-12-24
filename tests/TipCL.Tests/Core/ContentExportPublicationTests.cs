@@ -11,6 +11,39 @@ namespace TipCL.Tests.Core;
 
 public sealed class ContentExportPublicationTests
 {
+    [Theory]
+    [InlineData(false, 2108, 2107)]
+    [InlineData(true, 2108, 2107)]
+    [InlineData(false, 1975, 1980)]
+    [InlineData(true, 2107, 2107)]
+    [InlineData(false, 2020, 2020)]
+    [InlineData(true, 2020, 2020)]
+    public void ZipExportsClampFileTimesOnlyWhenOutsideTheSupportedRange(bool modpack, int year, int expected)
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var inst = new Instance("zip-times") { path = home };
+            string pack = Directory.CreateDirectory(Path.Combine(home, "resourcepacks", "Workshop")).FullName;
+            string file = Path.Combine(pack, "pack.mcmeta");
+            File.WriteAllText(file, "fixture");
+            var date = new DateTime(year, 6, 15, 12, 0, 0);
+            File.SetLastWriteTime(file, date);
+            Directory.SetLastWriteTime(Directory.CreateDirectory(Path.Combine(pack, "assets")).FullName, date);
+            string output = modpack
+                ? ExportPack.ExportMrpack(inst, Path.Combine(home, "result.mrpack"))
+                : ContentExport.ExportOne(inst, "resourcepack", "Workshop", Path.Combine(home, "out"));
+            using var zip = ZipFile.OpenRead(output);
+            var entry = zip.GetEntry(modpack ? "overrides/resourcepacks/Workshop/pack.mcmeta" : "pack.mcmeta")!;
+            var expectedDate = year == expected ? date : year < 1980 ? new DateTime(1980, 1, 1) : new DateTime(2107, 12, 31);
+            Assert.Equal(expectedDate, entry.LastWriteTime.DateTime);
+            if (!modpack) Assert.Equal(expectedDate, zip.GetEntry("assets/")!.LastWriteTime.DateTime);
+            using var reader = new StreamReader(entry.Open());
+            Assert.Equal("fixture", reader.ReadToEnd());
+        }
+        finally { Directory.Delete(home, true); }
+    }
+
     [Fact]
     public void FailedFolderExportLeavesNoIncompleteArchiveAndKeepsOtherExports()
     {

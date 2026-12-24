@@ -84,9 +84,13 @@ public static class Saves
 
 	public static string InstallDatapackIntoSave(Instance instance, object filename, object save_name, object version_id = null)
 	{
-		PPath pPath = new PPath(PPath.Join(instance.path, "datapacks", Py.Str(filename))).Resolve();
-		PPath other = new PPath(PPath.Join(instance.path, "datapacks")).Resolve();
-		if (!pPath.Parent.Equals(other) || !pPath.IsFile())
+		string shared = Mods.ContentDir(instance, "datapacks");
+		string scoped = Mods.ContentDir(instance, "datapacks", version_id);
+		string source = _safe_child(scoped, filename, "数据包");
+		if (!LocalFs.IsFile(source) && !string.Equals(scoped, shared, StringComparison.Ordinal))
+			source = _safe_child(shared, filename, "数据包");
+		PPath pPath = new PPath(source);
+		if (!pPath.IsFile())
 		{
 			throw new SaveError(Py.Fmt("数据包不存在: {0}", filename));
 		}
@@ -163,6 +167,7 @@ public static class Saves
 			string entryName = name + "/" + text;
 			ZipArchiveEntry zipArchiveEntry = zipArchive.CreateEntry(entryName, CompressionLevel.Optimal);
 			DateTime dateTime = File.GetLastWriteTime(PPath.Abs(item));
+			if (dateTime.Year > 2107) dateTime = new DateTime(2107, 12, 31);
 			if (dateTime.Year < 1980)
 			{
 				dateTime = new DateTime(1980, 1, 1);

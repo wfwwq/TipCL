@@ -218,14 +218,8 @@ public static class ContentExport
 		}
 	}
 
-	private static DateTime ClampZipTime(DateTime t)
-	{
-		if (t.Year >= 1980)
-		{
-			return t;
-		}
-		return new DateTime(1980, 1, 1);
-	}
+	internal static DateTime ClampZipTime(DateTime t) =>
+		t.Year < 1980 ? new DateTime(1980, 1, 1) : t.Year > 2107 ? new DateTime(2107, 12, 31) : t;
 
 	public static string ExportOne(Instance instance, object kind, object name, object dest_dir = null, object version = null)
 	{

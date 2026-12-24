@@ -100,13 +100,13 @@ public static class ModpackExport
         {
             string id = Py.S(raw);
             Match m;
-            if ((m = Regex.Match(id, @"^fabric-loader-([^-]+)-(.+)$", RegexOptions.IgnoreCase)).Success)
+            if ((m = Regex.Match(id, @"^(fabric|quilt)-loader-([^-]+)-(.+)$", RegexOptions.IgnoreCase)).Success)
             {
-                (loader, lv, mc) = ("fabric", m.Groups[1].Value, m.Groups[2].Value);
-            }
-            else if ((m = Regex.Match(id, @"^quilt-loader-([^-]+)-(.+)$", RegexOptions.IgnoreCase)).Success)
-            {
-                (loader, lv, mc) = ("quilt", m.Groups[1].Value, m.Groups[2].Value);
+                (loader, lv, mc) = (Py.Lower(m.Groups[1].Value), m.Groups[2].Value, m.Groups[3].Value);
+                // The loader and Minecraft IDs can both contain hyphens; the installed parent fixes the boundary.
+                if (inst.VersionJson(id) is PyDict json && json.Get("inheritsFrom") is string parent && parent.Length > 0
+                    && mc.EndsWith("-" + parent, StringComparison.Ordinal))
+                    (lv, mc) = (lv + "-" + mc.Substring(0, mc.Length - parent.Length - 1), parent);
             }
             else if ((m = Regex.Match(id, @"neoforge-?(\d[\w.+\-]*)$", RegexOptions.IgnoreCase)).Success)
             {
@@ -547,8 +547,7 @@ public static class ModpackExport
                     PyDict f = Py.D(files[i]);
                     string src = Py.S(f.Get("src"));
                     ZipArchiveEntry entry = zip.CreateEntry(Py.S(f.Get("zip_path")), CompressionLevel.Optimal);
-                    DateTime t = File.GetLastWriteTime(PPath.Abs(src));
-                    entry.LastWriteTime = t.Year < 1980 ? new DateTime(1980, 1, 1) : t;
+                    entry.LastWriteTime = ContentExport.ClampZipTime(File.GetLastWriteTime(PPath.Abs(src)));
                     using Stream to = entry.Open();
                     using FileStream from = File.OpenRead(PPath.Abs(src));
                     from.CopyTo(to);
