@@ -114,7 +114,7 @@ public static class NodeRuntime
 		if (!string.IsNullOrEmpty(env) && File.Exists(env))
 		{
 			string ve = ProbeVersion(env);
-			if (ve != null)
+			if (ve != null && SemVer.TryParse(ve).Major >= MinMajor)
 			{
 				return new NodeInfo
 				{

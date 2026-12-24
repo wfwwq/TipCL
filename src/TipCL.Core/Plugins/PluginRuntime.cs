@@ -942,6 +942,21 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 		return cfg;
 	}
 
+    /// <summary>Publish an already-committed form edit to this extension's live Node host, without restarting it.</summary>
+    public void NotifyCommittedConfig(PluginManifest m, IEnumerable<string> keys)
+    {
+        if (!IsLoaded(m.Id)) return;
+        var host = CurrentHost(m.Id);
+        if (host == null) return;
+        var values = EffectiveConfig(m);
+        foreach (var key in keys)
+        {
+            if (!m.Config.ContainsKey(key) || m.IsSecretConfig(key)) continue;
+            try { host.Peer.Notify("plugin.configChanged", PyDict.Of("id", m.Id, "key", key, "value", values.Get(key))); }
+            catch (Exception ex) { OnHostLog(I18nCore.Tr("推送事件失败：") + ex.Message); return; }
+        }
+    }
+
 	private void SetConfig(PluginManifest m, string key, object value)
 	{
 		if (m.IsSecretConfig(key))

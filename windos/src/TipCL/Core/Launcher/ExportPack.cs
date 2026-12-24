@@ -45,17 +45,13 @@ public static class ExportPack
 				}
 				if (obj is PyDict pyDict)
 				{
-					PyDict pyDict2 = null;
-					foreach (PyDict item in Py.ListOr(Py.Or(pyDict["files"], new List<object>())))
+					// A Modrinth version can have several artifacts; link the installed one, not the primary one.
+					var matched = Py.ListOr(pyDict["files"]).OfType<PyDict>().FirstOrDefault(file =>
+						string.Equals(Py.S((file["hashes"] as PyDict)?.Get("sha1")), text3, StringComparison.OrdinalIgnoreCase));
+					if (matched != null && Py.Truthy(matched["url"]))
 					{
-						if (Py.Truthy(item["primary"]) || pyDict2 == null)
-						{
-							pyDict2 = item;
-						}
-					}
-					if (pyDict2 != null && Py.Truthy(pyDict2["url"]))
-					{
-						list.Add(PyDict.Of("path", "mods/" + name, "hashes", PyDict.Of("sha1", text3, "sha512", Py.Or(Py.DictOr(Py.Or(pyDict2["hashes"], new PyDict()))["sha512"], "")), "downloads", new List<object> { pyDict2["url"] }, "fileSize", Py.Int(Py.Or(pyDict2["size"], LocalFs.Size(text2)))));
+						list.Add(PyDict.Of("path", "mods/" + name, "hashes", PyDict.Of("sha1", text3, "sha512", Utils.Sha512File(text2)),
+							"downloads", Py.L(matched["url"]), "fileSize", LocalFs.Size(text2)));
 						continue;
 					}
 				}

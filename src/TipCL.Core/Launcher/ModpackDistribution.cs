@@ -120,14 +120,10 @@ public static class ModpackDistribution
         }
     }
 
-    /// <summary>在 Modrinth version 对象里找 sha1 对得上的那个文件(对不上就取 primary)。</summary>
-    private static PyDict? MatchFile(PyDict version, string sha1)
-    {
-        List<object> files = Py.ListOr(version.Get("files"));
-        object? exact = files.FirstOrDefault(f => string.Equals(Py.S(Py.D(Py.D(f).Get("hashes")).Get("sha1")), sha1, StringComparison.OrdinalIgnoreCase));
-        object? pick = exact ?? files.FirstOrDefault(f => Py.Truthy(Py.D(f).Get("primary"))) ?? files.FirstOrDefault();
-        return pick == null ? null : Py.D(pick);
-    }
+    /// <summary>导出的索引只能链接本地安装的那个构件，不能用同版本的另一个文件代替。</summary>
+    internal static PyDict? MatchFile(PyDict version, string sha1) =>
+        Py.ListOr(version.Get("files")).OfType<PyDict>().FirstOrDefault(file =>
+            string.Equals(Py.S(Py.D(file.Get("hashes")).Get("sha1")), sha1, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// 跑一次检查。<paramref name="useCache"/>=true 时先看 10 分钟内的缓存(导出 / 预览用);

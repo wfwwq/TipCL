@@ -225,7 +225,12 @@ public sealed partial class PluginsPage
                     else r.Config[key] = coerced;
                 }
             });
-            if (m.IsDeclarative && PluginRuntime.IsRunning(p.Id)) PluginRuntime.Host.Reload(p.Id);
+            var host = PluginRuntime.Host;
+            if (ReferenceEquals(_store, host.StateStore) && host.IsRunning(p.Id))
+            {
+                if (m.IsDeclarative) host.Reload(p.Id);
+                else host.Runtime.NotifyCommittedConfig(m, changes.Select(change => change.Key));
+            }
         }
         catch (Exception ex)
         {

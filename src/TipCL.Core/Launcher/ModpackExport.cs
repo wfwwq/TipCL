@@ -298,9 +298,7 @@ public static class ModpackExport
                 try
                 {
                     PyDict? v = source.ModrinthVersionByHash(sha1);
-                    PyDict? f = v == null ? null : Py.ListOr(v.Get("files")).Select(x => Py.D(x))
-                        .FirstOrDefault(x => string.Equals(Py.S(Py.D(x.Get("hashes")).Get("sha1")), sha1, StringComparison.OrdinalIgnoreCase))
-                        ?? Py.ListOr(v?.Get("files")).Select(x => Py.D(x)).FirstOrDefault(x => Py.Truthy(x.Get("primary")));
+                    PyDict? f = v == null ? null : ModpackDistribution.MatchFile(v, sha1);
                     if (f != null && Py.S(f.Get("url")).Length > 0)
                     {
                         hit = f;

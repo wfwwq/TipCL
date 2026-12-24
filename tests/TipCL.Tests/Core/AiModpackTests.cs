@@ -275,6 +275,44 @@ public class AiModpackTests : IDisposable
         Assert.EndsWith("/1.20.2/common.jar", Export("1.20.2", 2));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ExportRequiresAnExactModrinthArtifact(bool check, bool hasMatch)
+    {
+        using var t = new NfTempInstance("mr-variant");
+        t.FabricJar("variant.jar", "my_variant");
+        var source = new MpFakeSource();
+        string jar = t.PathOf("mods", "variant.jar");
+        string sha1 = Utils.Sha1File(jar);
+        const string url = "https://cdn.modrinth.com/data/test/local.jar";
+        var files = Py.L(PyDict.Of("primary", true, "url", "https://cdn.modrinth.com/data/test/other.jar",
+            "hashes", PyDict.Of("sha1", new string('0', 40))));
+        if (hasMatch) files.Add(PyDict.Of("url", url, "hashes", PyDict.Of("sha1", sha1.ToUpperInvariant())));
+        source.MrBySha1[sha1] = PyDict.Of("files", files);
+        var opt = check ? new ModpackExportOptions() : ModpackExportOptions.Legacy();
+        opt.Source = source;
+        string path = t.PathOf("variant.mrpack");
+        PyDict result = ModpackExport.Export(t.Inst, path, opt);
+        using var archive = ZipFile.OpenRead(path);
+        using var index = new StreamReader(archive.GetEntry("modrinth.index.json")!.Open());
+        var linked = Py.ListOr(Py.D(PyJson.Loads(index.ReadToEnd())).Get("files"));
+        if (hasMatch)
+        {
+            var entry = Py.D(Assert.Single(linked));
+            Assert.Equal(url, Py.S(Assert.Single(Py.ListOr(entry.Get("downloads")))));
+            Assert.Equal(sha1, Py.S(Py.D(entry.Get("hashes")).Get("sha1")));
+        }
+        else
+        {
+            Assert.Empty(linked);
+            Assert.Equal(check, Py.ListOr(result.Get("skipped_jars")).Select(Py.S).Contains("variant.jar"));
+        }
+        Assert.Equal(!check && !hasMatch, archive.GetEntry("overrides/mods/variant.jar") != null);
+    }
+
     [Fact]
     public void Distribution_CacheIsReusedUntilModsChange()
     {
