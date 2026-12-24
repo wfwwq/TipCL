@@ -1819,11 +1819,11 @@ public sealed class InProcessApi : IApi
             props = new PyDict(props);
             props["authlib_api"] = authServer;
         }
-        object java0 = args.Get("java");
+        object java = LaunchCore.PreferredJava(inst, settings, args.Get("java"));
         var (defaultWidth, defaultHeight) = LaunchResolution.Read();
         object[] resolution = LaunchFlow.ResolveResolution(prep, Py.Or(args.Get("width"), defaultWidth), Py.Or(args.Get("height"), defaultHeight));
         return McLauncher.BuildLaunchCommand(inst, vid, props,
-            TipCL.Core.Launcher.Instance.IsAutoJava(java0) ? "" : java0,
+            java,
             prep["memory_mb"], resolution[0], resolution[1], (List<object>)prep["extra_game_args"], prep["jvm_args"],
             (string)prep["game_dir"], props.Get("authlib_api"));
     }

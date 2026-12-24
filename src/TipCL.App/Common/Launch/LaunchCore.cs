@@ -138,28 +138,7 @@ public static class LaunchCore
         try { versionJson = Manifest.ResolveInherits(versionJson0, (string pid) => inst.VersionJson(pid) as PyDict); }
         catch (Exception) { versionJson = versionJson0; }
 
-        // Java 解析：参数 java → 版本设置 java → 实例 JavaPref → 全局 default_java
-        object javaSel = null;
-        object javaArg = args.Get("java");
-        if (!Instance.IsAutoJava(settings.Get("java")))
-            javaArg = settings["java"];
-        if (Instance.IsAutoJava(javaArg))
-            javaArg = inst.JavaPref();
-        if (Instance.IsAutoJava(javaArg))
-            javaArg = Py.Or(Config.CONFIG.Get("default_java"), "");
-        if (!Instance.IsAutoJava(javaArg))
-        {
-            foreach (PyDict j in Java.AllJavas())
-            {
-                if (Py.Eq(j.Get("name"), javaArg) || Py.Eq(j.Get("exe"), javaArg))
-                {
-                    javaSel = j.Get("exe");
-                    break;
-                }
-            }
-            if (!Py.Truthy(javaSel) && new PPath(Py.Str(javaArg)).IsFile())
-                javaSel = javaArg;
-        }
+        object javaSel = PreferredJava(inst, settings, args.Get("java"));
 
         long requiredMajor = Java.RequiredJavaMajor(versionJson);
         string javaPath = Java.ResolveLaunchJava(versionJson, javaSel, null, null, Log);
@@ -488,6 +467,22 @@ public static class LaunchCore
         string s = Py.S(account);
         if (s.Length != 0 && s != I18nCore.Tr("离线模式")) return s == I18nCore.Tr("离线模式");
         return true;
+    }
+
+    // Both a launch and a command export use the version override, then the caller, instance and global preferences.
+    internal static object PreferredJava(Instance inst, PyDict settings, object javaArg)
+    {
+        if (!Instance.IsAutoJava(settings.Get("java")))
+            javaArg = settings["java"];
+        if (Instance.IsAutoJava(javaArg))
+            javaArg = inst.JavaPref();
+        if (Instance.IsAutoJava(javaArg))
+            javaArg = Config.CONFIG.Get("default_java");
+        if (Instance.IsAutoJava(javaArg)) return null;
+        foreach (PyDict j in Java.AllJavas())
+            if (Py.Eq(j.Get("name"), javaArg) || Py.Eq(j.Get("exe"), javaArg))
+                return j.Get("exe");
+        return new PPath(Py.Str(javaArg)).IsFile() ? javaArg : null;
     }
 
     /// <summary>归一化 Java 偏好：名字 → exe 路径；找不到原样返回（对齐 normalize_java_pref）。</summary>

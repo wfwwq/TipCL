@@ -15,6 +15,12 @@ public class LaunchCommandOptionsTests
     [InlineData(true, "gc-and-jvm")]
     [InlineData(false, "game-args")]
     [InlineData(true, "game-args")]
+    [InlineData(false, "java-version")]
+    [InlineData(true, "java-version")]
+    [InlineData(false, "java-caller")]
+    [InlineData(true, "java-caller")]
+    [InlineData(false, "java-instance")]
+    [InlineData(true, "java-instance")]
     [InlineData(false, "resolution")]
     [InlineData(true, "resolution")]
     public async Task SavedOptionsAppearInBothCommandOutputs(bool script, string option)
@@ -34,9 +40,16 @@ public class LaunchCommandOptionsTests
             File.WriteAllBytes(Path.Combine(dir, version + ".jar"), Array.Empty<byte>());
             VersionSettings.Save(inst, version, PyDict.Of("memory_mb", 5376, "gc", "serial", "jvm_args", "-Dtipcl.fixture=1",
                 "game_args", "--saved-option saved-value", "window_width", 1111, "window_height", 777, "isolation", "mods"));
-            string java = Path.Combine(home, "fixture-java");
-            File.WriteAllText(java, "");
-            Java.VersionOutputHook = path => path == java ? "openjdk version \"17\"" : "";
+            string callerJava = Path.Combine(home, "caller-java");
+            string savedJava = Path.Combine(home, "saved-java");
+            File.WriteAllText(callerJava, "");
+            File.WriteAllText(savedJava, "");
+            Java.VersionOutputHook = path => path == callerJava || path == savedJava ? "openjdk version \"17\"" : "";
+            if (option == "java-version")
+                VersionSettings.Save(inst, version, PyDict.Of("java", savedJava));
+            if (option is "java-caller" or "java-instance")
+                inst.SetJavaPref(savedJava);
+            string java = option == "java-instance" ? "" : callerJava;
             var api = new InProcessApi();
             await api.CallAsync<object>("add_offline_account", new { username = "Fixture", skin = "default" });
             string dest = Path.Combine(home, "launch.sh");
@@ -53,7 +66,9 @@ public class LaunchCommandOptionsTests
             else
                 cmd = (await api.CallAsync<List<object>>("build_launch_command", args))!.Select(Py.S).ToList();
 
-            if (option == "heap")
+            if (option.StartsWith("java-", StringComparison.Ordinal))
+                Assert.Equal(option == "java-caller" ? callerJava : savedJava, cmd[0]);
+            else if (option == "heap")
                 Assert.Equal("-Xmx5376M", cmd.Single(a => a.StartsWith("-Xmx", StringComparison.Ordinal)));
             else if (option == "gc-and-jvm")
             {
