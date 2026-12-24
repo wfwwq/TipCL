@@ -404,7 +404,12 @@ export function createContext(plugin, scope) {
 
   const config = {
     get: () => ({ ...plugin.config }),
-    async set(key, value) { plugin.setConfig(key, value); await plugin.request('config.set', { key, value }); },
+    async set(key, value) {
+      await plugin.request('config.set', { key, value });
+      // The launcher validates and coerces the value. Don't notify listeners about a rejected or unnormalized edit.
+      const persisted = await plugin.request('config.get');
+      plugin.setConfig(key, persisted[key]);
+    },
     /** @param {(key: string, value: any, all: object) => void} fn */
     onChange(fn) { plugin.configListeners.add(fn); return track(() => plugin.configListeners.delete(fn)); },
     cells: () => configCells(plugin),

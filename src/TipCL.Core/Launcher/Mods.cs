@@ -915,18 +915,25 @@ public static class Mods
 					{
 						if (Py.Eq(Gt(item, "dependency_type"), "required"))
 						{
-							object obj3 = Gt(item, "version_id");
-							if (Py.Truthy(obj3))
+							object pinned = Gt(item, "version_id");
+							object project = Gt(item, "project_id");
+							if (depth < 3 && (Py.Truthy(pinned) || Py.Truthy(project)))
 							{
 								try
 								{
-									Download(dm.FetchJson("https://api.modrinth.com/v2/version/" + Py.Str(obj3), 60L), depth + 1);
+									// Project-only dependencies must match this game and loader; do not fall back to another loader.
+									object dependency = Py.Truthy(pinned)
+										? dm.FetchJson("https://api.modrinth.com/v2/version/" + Py.Str(pinned), 60L)
+										: ListVersions(dm, project, mc_version, Py.Truthy(loader) ? Py.L(loader) : null).FirstOrDefault();
+									if (dependency == null)
+										throw new ModError("没有兼容的前置版本: " + Py.Str(Py.Or(pinned, project)));
+									Download(dependency, depth + 1);
 								}
 								catch (Exception e2)
 								{
 									// 前置装不上必须让用户看见:以前只写日志,任务卡一路显示「模组安装完成」,
 									// 进游戏才报缺少前置(NoClassDefFoundError / 依赖缺失) —— 典型的点了没反应。
-									string depName = Py.Str(Py.Or(Gt(item, "file_name"), obj3));
+									string depName = Py.Str(Py.Or(Gt(item, "file_name"), pinned, project));
 									Utils.log.Warning("下载依赖 %s 失败: %s", depName, Py.ExcStr(e2));
 									// on_progress 是宿主的回调(App 侧一路走到 UI),它自己抛异常不能把
 									// 「前置失败不阻断主流程」变成整次安装失败 —— 这里必须自己兜住。

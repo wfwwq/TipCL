@@ -182,6 +182,34 @@ public sealed class PluginLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void NodeConfigListenersOnlySeeCommittedValues()
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return;
+        var source = Source("1.0.0", extra: ""","config":{"mode":{"type":"string","enum":["old","new"],"default":"old"},"count":{"type":"integer","default":1}}""");
+        File.WriteAllText(Path.Combine(source, "main.js"), """
+            const fs = require("node:fs"), path = require("node:path");
+            module.exports = { async apply(ctx) {
+              const events = [];
+              ctx.config.onChange((key, value) => events.push([key, value]));
+              let rejected = false;
+              try { await ctx.config.set("mode", "not offered"); } catch { rejected = true; }
+              const previous = ctx.config.get().mode;
+              await ctx.config.set("count", "2");
+              fs.writeFileSync(path.join(ctx.paths.data, "observed.json"),
+                JSON.stringify([rejected, previous, ctx.config.get().count, events]));
+            }};
+            """);
+        Install(source);
+        var started = _host.ApproveAndEnable("sample", _host.Info("sample").Manifest.Permissions);
+        Assert.True(_host.IsRunning("sample"), PyJson.Dumps(started));
+        var persisted = new PluginStateStore(_host.Dirs.StateFile).Get("sample").Config;
+        Assert.False(persisted.ContainsKey("mode"));
+        Assert.Equal(2L, persisted.Get("count"));
+        Assert.Equal("""[true,"old",2,[["count",2]]]""",
+            File.ReadAllText(Path.Combine(_host.Dirs.DataDir("sample"), "observed.json")));
+    }
+
+    [Fact]
     public void CannotPersistChangedFilesAsApprovedAndBrokenManifestDoesNotPreventDisabling()
     {
         Install(Source("1.0.0"));
