@@ -795,7 +795,7 @@ public static class Modpack
 					_copy_tree_over(text17, text13, instance);
 				}
 			}
-			PyDict pyDict5 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict["versionId"], "mc_version", text8, "version_id", text12, "loader", (text9 != null) ? (text9 + "-" + Py.Str(pyDict2[text9])) : null, "source", "modrinth", "instance", instance.name);
+			PyDict pyDict5 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict["versionId"], "mc_version", text8, "version_id", text12, "loader", (text9 != null) ? (text9 + "-" + InstalledLoaderVersion(text9, Py.S(pyDict2[text9]), text10, text8)) : null, "source", "modrinth", "instance", instance.name);
 			instance.SetMeta("modpack", pyDict5);
 			instance.SetMeta("mc_version", text12);
 			_emit(on_progress, "整合包 " + Py.Str(pyDict5["name"]) + " 安装完成 -> 实例 " + instance.name);
@@ -908,6 +908,7 @@ public static class Modpack
 				value = ((value == "fabric") ? "fabric-loader" : ((value == "quilt") ? "quilt-loader" : value));
 				_emit(on_progress, "安装加载器 " + value + " " + value2 + " (Minecraft " + text7 + ")");
 				text10 = InstallLoader(installer, value, value2, text7, force);
+				text9 = match.Groups[1].Value + "-" + InstalledLoaderVersion(value, value2, text10, text7);
 				_emit(on_progress, "加载器安装完成: " + text10);
 			}
 			List<object> list3 = _prepare_target_version(instance, Py.Or(text10, text7), version_name, isolate, on_progress);
@@ -1025,6 +1026,7 @@ public static class Modpack
 				try
 				{
 					a = InstallLoader(installer, text6, text7, text8, force);
+					text7 = InstalledLoaderVersion(text6, text7, a, text8);
 				}
 				catch (InstallError e)
 				{
@@ -1041,11 +1043,21 @@ public static class Modpack
 		string text9 = (string)list3[0];
 		string dest = (string)list3[1];
 		ModpackCopy.Apply(text, dest, instance, plain: true);
-		PyDict pyDict = PyDict.Of("name", new PPath(packPath).Stem, "version", "?", "mc_version", (text5.Length > 0) ? text5 : null, "version_id", text9, "loader", Py.Truthy(text6) ? (text6 + "-" + text7) : "vanilla", "source", "plain-zip", "instance", instance.name);
+		PyDict pyDict = PyDict.Of("name", new PPath(packPath).Stem, "version", "?", "mc_version", (text5.Length > 0) ? text5 : null, "version_id", text9, "loader", Py.Truthy(a) ? (text6 + "-" + text7) : "vanilla", "source", "plain-zip", "instance", instance.name);
 		instance.SetMeta("modpack", pyDict);
 		instance.SetMeta("mc_version", Py.Or(text9, ""));
 		_emit(on_progress, "整合包 " + Py.Str(pyDict["name"]) + " 安装完成 -> 实例 " + instance.name);
 		return pyDict;
+	}
+
+	// Fabric/Quilt may intentionally fall back to the current available loader.
+	private static string InstalledLoaderVersion(string family, string requested, string installed, string minecraft)
+	{
+		if (family != "fabric-loader" && family != "quilt-loader") return requested;
+		string prefix = family + "-", suffix = "-" + minecraft;
+		return installed != null && installed.StartsWith(prefix, StringComparison.Ordinal) && installed.EndsWith(suffix, StringComparison.Ordinal)
+			&& installed.Length > prefix.Length + suffix.Length
+			? installed.Substring(prefix.Length, installed.Length - prefix.Length - suffix.Length) : requested;
 	}
 
 	public static string InstallLoader(Installer installer, object loader0, object version0, string mc_version, bool force = false)

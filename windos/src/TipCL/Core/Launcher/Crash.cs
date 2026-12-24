@@ -1812,88 +1812,45 @@ public static class Crash
 
 	public static string ExportReport(PyDict report, string dest = null)
 	{
-		report = report ?? new PyDict();
-		string text = DateTime.Now.ToString("yyyy-MM-dd_HH.mm.ss");
-		string text2 = ((!string.IsNullOrEmpty(dest)) ? PPath.Norm(dest) : PPath.Join(Utils.ROOT, "错误报告-" + text + ".zip"));
-		Directory.CreateDirectory(Utils.AbsPath(new PPath(text2).Parent.ToString()));
-		string text3 = new PPath(text2).WithSuffix(".tmpdir").ToString();
-		string text4 = Utils.AbsPath(text3);
-		if (Directory.Exists(text4))
-		{
-			try
-			{
-				Directory.Delete(text4, recursive: true);
-			}
-			catch (Exception)
-			{
-			}
-		}
-		Directory.CreateDirectory(text4);
-		UTF8Encoding encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-		string text5 = "实例: " + Py.Str(report.Get("instance")) + "\n版本: " + Py.Str(report.Get("version")) + "\n退出码: " + Py.Str(report.Get("exit_code")) + " " + Py.Str(Py.Or(report.Get("exit_hint"), "")) + "\n\n" + Py.Str(Py.Or(report.Get("detail"), "")) + "\n";
-		File.WriteAllText(Path.Combine(text4, "分析结论.txt"), WriteText(FilterSecrets(text5)), encoding);
-		string text6 = Py.Str(Py.Or(report.Get("output_tail"), ""));
-		if (text6.Length > 0)
-		{
-			File.WriteAllText(Path.Combine(text4, "游戏崩溃前的输出.txt"), WriteText(FilterSecrets(text6)), encoding);
-		}
-		HashSet<string> hashSet = new HashSet<string>();
-		foreach (object item in Py.ListOr(Py.Or(report.Get("files"), new List<object>())))
-		{
-			PPath pPath = new PPath(Py.Str(item));
-			if (pPath.IsFile())
-			{
-				string text7 = pPath.Name;
-				if (Py.Lower(text7) == "latest.log")
-				{
-					text7 = "latest.log";
-				}
-				string text8 = Path.Combine(text4, text7);
-				int num = 1;
-				while (hashSet.Contains(text8) || File.Exists(text8) || Directory.Exists(text8))
-				{
-					text8 = Path.Combine(text4, pPath.Stem + "_" + num + pPath.Suffix);
-					num++;
-				}
-				try
-				{
-					File.WriteAllText(text8, WriteText(FilterSecrets(ReadText(pPath.ToString(), 0L))), encoding);
-					hashSet.Add(text8);
-				}
-				catch (IOException)
-				{
-				}
-			}
-		}
-		string path = Utils.AbsPath(text2);
-		if (File.Exists(path))
-		{
-			File.Delete(path);
-		}
-		using (FileStream stream = new FileStream(path, FileMode.CreateNew))
-		{
-			using ZipArchive zipArchive = new ZipArchive(stream, ZipArchiveMode.Create);
-			foreach (string item2 in RGlob(text3))
-			{
-				if (!File.Exists(Utils.AbsPath(item2)))
-				{
-					continue;
-				}
-				string entryName = Utils.AbsPath(item2).Substring(text4.Length).TrimStart(Path.DirectorySeparatorChar)
-					.Replace('\\', '/');
-				using Stream destination = zipArchive.CreateEntry(entryName, CompressionLevel.Optimal).Open();
-				using FileStream fileStream = File.OpenRead(Utils.AbsPath(item2));
-				fileStream.CopyTo(destination);
-			}
-		}
+		report ??= new PyDict();
+		string output = string.IsNullOrEmpty(dest)
+			? PPath.Join(Utils.ROOT, "错误报告-" + DateTime.Now.ToString("yyyy-MM-dd_HH.mm.ss") + ".zip") : PPath.Norm(dest);
+		string path = Utils.AbsPath(output);
+		string parent = Path.GetDirectoryName(path);
+		Directory.CreateDirectory(parent);
+		string stage = Utils.MkStemp(".tipcl-crash-", ".zip.tmp", parent);
 		try
 		{
-			Directory.Delete(text4, recursive: true);
+			using (var stream = new FileStream(stage, FileMode.Truncate, FileAccess.Write, FileShare.None))
+			using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+			{
+				var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				void Add(string name, string contents)
+				{
+					string entry = name;
+					for (int i = 1; !used.Add(entry); i++)
+						entry = Path.GetFileNameWithoutExtension(name) + "_" + i + Path.GetExtension(name);
+					using var writer = new StreamWriter(zip.CreateEntry(entry, CompressionLevel.Optimal).Open(), new UTF8Encoding(false));
+					writer.Write(WriteText(FilterSecrets(contents)));
+				}
+				Add("分析结论.txt", "实例: " + Py.Str(report.Get("instance")) + "\n版本: " + Py.Str(report.Get("version")) +
+					"\n退出码: " + Py.Str(report.Get("exit_code")) + " " + Py.Str(Py.Or(report.Get("exit_hint"), "")) +
+					"\n\n" + Py.Str(Py.Or(report.Get("detail"), "")) + "\n");
+				string tail = Py.Str(Py.Or(report.Get("output_tail"), ""));
+				if (tail.Length != 0) Add("游戏崩溃前的输出.txt", tail);
+				foreach (object item in Py.ListOr(Py.Or(report.Get("files"), new List<object>())))
+				{
+					var file = new PPath(Py.Str(item));
+					if (!file.IsFile()) continue;
+					string name = file.Name.Equals("latest.log", StringComparison.OrdinalIgnoreCase) ? "latest.log" : file.Name;
+					Add(name, ReadText(file.ToString(), 0L));
+				}
+			}
+			if (File.Exists(path)) File.Replace(stage, path, null);
+			else File.Move(stage, path);
+			return output;
 		}
-		catch (Exception)
-		{
-		}
-		return text2;
+		finally { if (File.Exists(stage)) File.Delete(stage); }
 	}
 
 	public static void ShellOpen(string path)

@@ -2191,10 +2191,7 @@ public partial class BackendApi
 			if (Py.Truthy(task_id))
 			{
 				string key = TaskKey(task_id);
-				if (_crashes.ContainsKey(key))
-				{
-					return _crashes[key];
-				}
+				return _crashes.Get(key) ?? new PyDict();
 			}
 			if (_crashes.Count > 0)
 			{

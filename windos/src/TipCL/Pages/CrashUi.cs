@@ -97,7 +97,7 @@ public static class CrashUi
 		});
 		Extra(I18n.L("导出报告"), "\uede1", async delegate
 		{
-			string dest = Dlg.SaveFile(I18n.L("文本 (*.txt)|*.txt"), "tipcl-crash.txt", I18n.L("导出崩溃报告"));
+			string dest = Dlg.SaveFile(I18n.L("压缩包 (*.zip)|*.zip"), "tipcl-crash.zip", I18n.L("导出崩溃报告"));
 			if (dest != null)
 			{
 				string text2 = await api.CallAsync<string>("export_crash_report", new

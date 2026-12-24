@@ -465,11 +465,9 @@ public sealed partial class PluginMarket
 			_mgr.SetState(inst, "restart_required", "更新已下载，重启 TipCL 后生效");
 			return I18nCore.Tr("已下载，重启 TipCL 后生效");
 		}
-        if (m.IsDeclarative && inst != null) _mgr.Unload(m.Id);
-		if (inst != null && inst.IsNode && (inst.State == "running" || inst.State == "loading"))
-		{
-			_mgr.Unload(m.Id);
-		}
+        bool wasActive = inst != null && (inst.State == "running" || inst.State == "loading");
+        if (inst != null && (m.IsDeclarative || (inst.IsNode && wasActive)))
+            _mgr.Unload(m.Id);
 		if (Directory.Exists(backup))
 		{
 			Utils.RemoveTree(backup);
@@ -477,7 +475,7 @@ public sealed partial class PluginMarket
 		Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
         string viewReceipt = m.IsDeclarative
             ? PluginManager.ViewDigest(File.ReadAllBytes(Path.Combine(staging, PluginManifest.FileName))) : "";
-		bool movedOld = false;
+		bool movedOld = false, movedNew = false;
 		try
 		{
 			if (Directory.Exists(target))
@@ -486,32 +484,29 @@ public sealed partial class PluginMarket
 				movedOld = true;
 			}
 			Directory.Move(staging, target);
-		}
-		catch (Exception)
-		{
-			if (movedOld && !Directory.Exists(target))
+			movedNew = true;
+			_mgr.State.Update(m.Id, delegate(PluginRecord r)
 			{
-				try
-				{
-					Directory.Move(backup, target);
-				}
-				catch (Exception)
-				{
-				}
-			}
+	            r.Enabled = !m.IsDeclarative && (!isUpdate || oldRec?.Enabled != false);
+				r.Version = m.Version;
+	            r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
+	            if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
+				r.DevPath = "";
+				r.Market = opt.Market ?? "";
+				r.InstalledAt = PluginManager.NowText();
+	            r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
+			});
+		}
+		catch
+		{
+			// Publish the directory and its saved record together. Restore the
+			// previous installation before cleaning up this failed attempt.
+			if (movedNew) Directory.Move(target, staging);
+			if (movedOld) Directory.Move(backup, target);
+			if (movedNew) Utils.RemoveTree(staging);
+			if (wasActive) _mgr.LoadEnabled();
 			throw;
 		}
-		_mgr.State.Update(m.Id, delegate(PluginRecord r)
-		{
-            r.Enabled = !m.IsDeclarative && (!isUpdate || oldRec?.Enabled != false);
-			r.Version = m.Version;
-            r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
-            if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
-			r.DevPath = "";
-			r.Market = opt.Market ?? "";
-			r.InstalledAt = PluginManager.NowText();
-            r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
-		});
 		_mgr.Discover();
         if (!m.IsDeclarative) _mgr.LoadEnabled();
 		PluginInstance now = _mgr.Get(m.Id);

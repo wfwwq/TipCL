@@ -38,7 +38,10 @@ public static class WorldId
         try
         {
             string path = FilePath(worldDir);
-            if (!File.Exists(path)) return null;
+            // Older versions staged at this fixed path. A read-only preview may use a
+            // complete interrupted identity, but must not publish or remove the file.
+            if (!File.Exists(path)) path += ".tmp";
+            if (!File.Exists(path) || new FileInfo(path).Length > 1024) return null;
             string text = File.ReadAllText(path).Trim();
             return IsValid(text) ? text.ToLowerInvariant() : null;
         }
@@ -57,6 +60,12 @@ public static class WorldId
         string? existing = TryRead(worldDir);
         if (existing != null)
         {
+            if (!File.Exists(FilePath(worldDir)))
+            {
+                // Never replace an identity a different session published in the meantime.
+                Publish(worldDir, existing, replace: false);
+                existing = TryRead(worldDir) ?? existing;
+            }
             // 先查复制品（登记表里同一个 id 是否属于另一个仍然存在的路径），再登记。
             WorldIdConflict? conflict = ResolveConflict(worldDir, registryPath);
             return conflict?.NewId ?? existing;
@@ -69,21 +78,29 @@ public static class WorldId
     }
 
     /// <summary>写 world-id（覆盖）。返回是否写成功。</summary>
-    public static bool Write(string worldDir, string id)
+    public static bool Write(string worldDir, string id) => Publish(worldDir, id, replace: true);
+
+    private static bool Publish(string worldDir, string id, bool replace)
     {
+        if (!IsValid(id)) return false;
+        string? owned = null;
         try
         {
-            Directory.CreateDirectory(Path.Combine(worldDir, "tipcl"));
             string path = FilePath(worldDir);
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, id.ToLowerInvariant() + "\n");
-            Files.MoveOverwrite(tmp, path);
+            string dir = Directory.CreateDirectory(Path.GetDirectoryName(path)!).FullName;
+            owned = Utils.MkStemp("world-id.", ".tmp", dir);
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(id.Trim().ToLowerInvariant() + "\n");
+            using (var file = new FileStream(owned, FileMode.Truncate, FileAccess.Write, FileShare.None))
+            {
+                file.Write(bytes, 0, bytes.Length);
+                file.Flush(true);
+            }
+            if (replace) Files.MoveOverwrite(owned, path);
+            else File.Move(owned, path);
             return true;
         }
-        catch (Exception)
-        {
-            return false;
-        }
+        catch (Exception) { return false; }
+        finally { try { if (owned != null && File.Exists(owned)) File.Delete(owned); } catch (IOException) { } }
     }
 
     /// <summary>
