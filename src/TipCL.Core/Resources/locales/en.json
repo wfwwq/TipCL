@@ -1,4 +1,5 @@
 {
+ "当前启动器不能自动安装此发布包。请从发行页选择匹配的版本并手动安装。": "This launcher cannot install this release package automatically. Choose the matching version on the releases page and install it manually.",
  "此更新包不适用于当前系统或架构。请从发行页下载匹配的版本。": "This update package is not for your operating system or architecture. Download a matching version from the releases page.",
  "服务器列表已变化，请重新选择服务器。": "The server list changed. Select the server again.",
  "Settings.Search.Placeholder": "Search settings",

@@ -75,20 +75,30 @@ public static class Updater
 		return _SHA256_RE.IsMatch(Py.Strip(Py.S(value)));
 	}
 
+	private const string ReleasesPage = "https://github.com/wfwwq/TipCL/releases";
+
 	private static string IncompatiblePackageMessage(string address)
 	{
 		if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)) return "";
 		string file = Path.GetFileName(uri.AbsolutePath);
-		if (!file.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase)) return "";
-		if (Utils.OS_NAME == "linux")
+		string format = Path.GetExtension(file).ToLowerInvariant();
+		// The Avalonia updater copies a standalone payload; it does not install a
+		// disk image, unpack a release ZIP, or invoke a Debian package manager.
+		// The project's canonical TipCL.exe is the separate WPF launcher.
+		bool officialWpf = file.Equals("TipCL.exe", StringComparison.OrdinalIgnoreCase) &&
+			uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) &&
+			uri.AbsolutePath.StartsWith("/wfwwq/TipCL/releases/download/", StringComparison.OrdinalIgnoreCase);
+		if (format is ".dmg" or ".zip" or ".deb" || officialWpf)
+			return I18nCore.Tr("当前启动器不能自动安装此发布包。请从发行页选择匹配的版本并手动安装。") + " " + ReleasesPage;
+
+		if (format == ".appimage")
 		{
-			bool wrongArch = new[] { "x64", "arm64", "x86" }.Any(arch =>
-				file.EndsWith("-linux-" + arch + ".AppImage", StringComparison.OrdinalIgnoreCase) &&
-				arch != Utils.ARCH);
-			if (!wrongArch) return "";
+			if (Utils.OS_NAME == "linux" && !new[] { "x64", "arm64", "x86" }.Any(arch =>
+				file.EndsWith("-linux-" + arch + ".AppImage", StringComparison.OrdinalIgnoreCase) && arch != Utils.ARCH))
+				return "";
 		}
-		return I18nCore.Tr("此更新包不适用于当前系统或架构。请从发行页下载匹配的版本。") +
-			" https://github.com/wfwwq/TipCL/releases";
+		else if (format != ".exe" || Utils.OS_NAME == "windows") return "";
+		return I18nCore.Tr("此更新包不适用于当前系统或架构。请从发行页下载匹配的版本。") + " " + ReleasesPage;
 	}
 
 	public static PyDict Check(DownloadManager dm = null)
