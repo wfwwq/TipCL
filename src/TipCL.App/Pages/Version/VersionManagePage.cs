@@ -202,7 +202,9 @@ public sealed class VersionManagePage : PageBase
 
     protected override void OnActivate() => Run(LoadAsync);
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => LoadFolderAsync(null);
+
+    private async Task LoadFolderAsync(string? selected)
     {
         var rows = await Api.TryCallAsync<List<object?>>("get_instances", null) ?? new();
         _instances = new List<(string, int, string)>();
@@ -217,17 +219,18 @@ public sealed class VersionManagePage : PageBase
         _defaultInstance = await Api.TryCallAsync<string>("get_setting", "", new { key = "default_instance", dflt = "" }) ?? "";
         _rootPath = await Api.TryCallAsync<string>("game_root_path", "") ?? "";
 
-        if (!_instances.Any(i => i.Name == _folder))
+        if (selected != null)
+        {
+            if (!_instances.Any(i => i.Name == selected))
+                throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+            if (selected != _defaultInstance)
+                await Api.CallAsync<object>("save_settings", new { data = new { default_instance = selected } });
+            _folder = _defaultInstance = selected;
+        }
+        else if (!_instances.Any(i => i.Name == _folder))
             _folder = _instances.Any(i => i.Name == _defaultInstance)
                 ? _defaultInstance
                 : _instances.FirstOrDefault().Name ?? "";
-
-        // 照 Windows EnsureCurrentAsync:切文件夹即把它设成默认实例
-        if (_folder.Length > 0 && _folder != _defaultInstance)
-        {
-            await Api.TryCallAsync<object>("save_settings", null, new { data = new { default_instance = _folder } });
-            _defaultInstance = _folder;
-        }
 
         await ReloadVersionsAsync();
         RenderFolders();
@@ -354,10 +357,7 @@ public sealed class VersionManagePage : PageBase
     private void SelectFolder(string name)
     {
         if (_folder == name) return;
-        _folder = name;
-        UpdateFolderPath();
-        PaintFolders();
-        Run(LoadAsync);
+        Run(() => LoadFolderAsync(name));
     }
 
     // ───────────────────────────── 版本分组 ─────────────────────────────
@@ -469,7 +469,7 @@ public sealed class VersionManagePage : PageBase
         var isoTag = IsolationTag(v);
         var isoSwitch = UiClass.Switch(v.Isolated);
         ToolTip.SetTip(isoSwitch, "开:这个版本用自己的 mods / config;关:与实例里其它版本共用那一份");
-        isoSwitch.IsCheckedChanged += (_, _) => Run(() => ToggleIsolationAsync(id, isoSwitch.IsChecked == true), I18nCore.Tr("切换失败"));
+        isoSwitch.IsCheckedChanged += (_, _) => Run(() => ToggleIsolationAsync(inst, id, isoSwitch.IsChecked == true), I18nCore.Tr("切换失败"));
 
         var actions = UiClass.H(6, isoTag.VCenter(), isoSwitch, star, uninstall, setup);
         actions.VerticalAlignment = VerticalAlignment.Center;
@@ -517,7 +517,7 @@ public sealed class VersionManagePage : PageBase
             : UiClass.Tag("大锅饭(与其他版本共用)");
 
     /// <summary>切换版本隔离(照 Windows ToggleIsolationVerAsync:开隔离时问要不要复制现有模组)。</summary>
-    private async Task ToggleIsolationAsync(string version, bool isolated)
+    private async Task ToggleIsolationAsync(string instance, string version, bool isolated)
     {
         bool seed = false;
         if (isolated)
@@ -535,7 +535,7 @@ public sealed class VersionManagePage : PageBase
             }
             seed = pick == 2;
         }
-        await Api.CallAsync<PyDict>("toggle_version_isolation", new { version, isolated, seed });
+        await Api.CallAsync<PyDict>("toggle_version_isolation", new { instance, version, isolated, seed });
         Toast(isolated ? I18nCore.Tr("已转为独立模组") : I18nCore.Tr("已改回共用"),
             isolated
                 ? $"「{version}」以后用自己的 mods / config" + (seed ? ",已复制一份现有模组" : "")
@@ -689,8 +689,7 @@ public sealed class VersionManagePage : PageBase
             new MenuItemFx(I18nCore.Tr("打开实例文件夹"), async () => { await Api.CallAsync<string>("open_instance_folder", new { name = instance }); }),
             new MenuItemFx(I18nCore.Tr("设为默认实例"), async () =>
             {
-                _folder = instance;
-                await LoadAsync();
+                await LoadFolderAsync(instance);
                 Toast(I18nCore.Tr("默认实例"), $"之后的启动将默认使用「{instance}」", ToastKind.Success);
             }),
             new MenuItemFx("选择 Java...", () => PickJavaAsync(instance)),

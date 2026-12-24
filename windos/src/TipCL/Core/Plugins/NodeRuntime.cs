@@ -59,7 +59,8 @@ public static class NodeRuntime
 				RedirectStandardError = true
 			};
 			using Process p = Process.Start(psi);
-			string output = p.StandardOutput.ReadToEnd();
+			var output = p.StandardOutput.ReadToEndAsync();
+			_ = p.StandardError.ReadToEndAsync();
 			if (!p.WaitForExit(timeoutMs))
 			{
 				try
@@ -71,7 +72,8 @@ public static class NodeRuntime
 				}
 				return null;
 			}
-			string v = output.Trim();
+			if (p.ExitCode != 0) return null;
+			string v = output.GetAwaiter().GetResult().Trim();
 			return SemVer.IsValid(v) ? v.TrimStart('v') : null;
 		}
 		catch (Exception)

@@ -230,16 +230,19 @@ public static class VersionOps
 		List<string> list = new List<string>
 		{
 			"@echo off",
+			"setlocal DisableDelayedExpansion",
 			"chcp 65001 >nul",
-			"cd /d \"" + Py.Str(cwd) + "\""
+			"cd /d \"" + EscapeBatchLiteral(Py.Str(cwd)) + "\" || exit /b 1"
 		};
 		List<string> list2 = new List<string>();
 		foreach (object item in cmd)
 		{
-			string text = Py.Str(item);
-			if (text.IndexOfAny(" \t&|<>^\"".ToCharArray()) >= 0)
+			string text = EscapeBatchLiteral(Py.Str(item));
+			if (text.Length == 0 || text.IndexOfAny(" \t&|<>^()\"".ToCharArray()) >= 0)
 			{
-				list2.Add("\"" + text.Replace("\"", "\\\"") + "\"");
+				// Windows argument parsing treats backslashes before the closing quote specially.
+				int trailingSlashes = text.Length - text.TrimEnd('\\').Length;
+				list2.Add("\"" + text.Replace("\"", "\\\"") + new string('\\', trailingSlashes) + "\"");
 			}
 			else
 			{
@@ -249,11 +252,15 @@ public static class VersionOps
 		list.Add(string.Join(" ", list2));
 		list.Add("pause");
 		string text2 = string.Join("\r\n", list) + "\r\n";
-		if (Utils.IS_WINDOWS)
-		{
-			text2 = text2.Replace("\n", "\r\n");
-		}
 		File.WriteAllBytes(PPath.Abs(dest), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text2));
 		return new PPath(dest).ToString();
+	}
+
+	private static string EscapeBatchLiteral(string text)
+	{
+		if (text.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+			throw new VersionOpError("启动脚本参数不能包含换行符。");
+		// Percent expansion happens even inside quotes in cmd.exe batch files.
+		return text.Replace("%", "%%");
 	}
 }

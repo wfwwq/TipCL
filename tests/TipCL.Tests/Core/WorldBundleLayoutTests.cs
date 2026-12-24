@@ -1,0 +1,47 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using TipCL.Core;
+using TipCL.Core.Launcher;
+using Xunit;
+
+namespace TipCL.Tests.Core;
+
+public sealed class WorldBundleLayoutTests
+{
+    [Theory]
+    [InlineData("", "release")]
+    [InlineData("Moon/", "Moon")]
+    [InlineData("Creator Pack/Moon/", "Moon")]
+    [InlineData("Creator Pack/v2/Moon/", "Moon")]
+    public void InstallPointsAtThePlayableWorldDirectory(string prefix, string expected)
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var instance = new Instance("world-layout") { path = Path.Combine(home, "instance") };
+            string archive = Path.Combine(home, "release.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                void Add(string name, string bytes)
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                    writer.Write(bytes);
+                }
+                Add(prefix + "level.dat", "new world");
+                Add(prefix + "region/r.0.0.mca", "map");
+                if (prefix.Count(c => c == '/') > 1) Add("Creator Pack/readme.txt", "release notes");
+            }
+            var result = Worlds.InstallWorld(null!, PyDict.Of("path", archive), instance);
+            Assert.Equal(expected, Assert.Single(Py.ListOr(result.Get("files"))));
+            string saves = Path.Combine(instance.path, "saves");
+            string playable = Assert.Single(Directory.GetDirectories(saves));
+            Assert.Equal(expected, Path.GetFileName(playable));
+            Assert.True(SaveManager.LooksLikeWorld(playable));
+            Assert.Equal("map", File.ReadAllText(Path.Combine(playable, "region", "r.0.0.mca")));
+            Assert.False(File.Exists(Path.Combine(playable, "readme.txt")));
+        }
+        finally { Directory.Delete(home, true); }
+    }
+}

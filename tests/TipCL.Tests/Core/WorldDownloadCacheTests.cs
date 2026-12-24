@@ -16,21 +16,29 @@ namespace TipCL.Tests.Core;
 #endif
 public sealed class WorldDownloadCacheTests
 {
-    [Fact]
-    public void DistinctWorldDownloadsWithTheSameFilenameUseTheirOwnBytes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DistinctWorldDownloadsWithTheSameFilenameUseTheirOwnBytes(bool catalog)
     {
         string home = Directory.CreateTempSubdirectory().FullName;
         string originalRoot = Utils.ROOT;
+        string? originalReplay = Environment.GetEnvironmentVariable("TIPCL_HTTP_REPLAY");
+        object originalKey = Config.CONFIG.Get("curseforge_api_key");
         try
         {
             Utils.SetRoot(home);
-            using var first = new MapServer("Lake");
-            using var second = new MapServer("Mesa");
+            Config.CONFIG.Set("curseforge_api_key", "offline-test");
+            Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", null);
+            using var first = new MapServer("Lake", 111L);
+            using var second = new MapServer("Mesa", 222L);
             var instance = new Instance("world-cache") { path = Path.Combine(home, "instance") };
             var dm = new DownloadManager(1L);
             void Install(MapServer server, string expected)
             {
-                var result = Worlds.InstallWorld(dm, PyDict.Of("url", server.Url), instance);
+                if (catalog) Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", server.Url);
+                var selection = catalog ? PyDict.Of("id", 202L, "file_id", server.FileId) : PyDict.Of("url", server.Url);
+                var result = Worlds.InstallWorld(dm, selection, instance);
                 Assert.Contains(expected, Py.ListOr(result.Get("files")));
                 Assert.Equal(expected, File.ReadAllText(Path.Combine(instance.path, "saves", expected, "level.dat")));
             }
@@ -41,7 +49,13 @@ public sealed class WorldDownloadCacheTests
             Install(second, "Mesa");
             Assert.Equal(requests, second.Requests);
         }
-        finally { Utils.SetRoot(originalRoot); Directory.Delete(home, true); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TIPCL_HTTP_REPLAY", originalReplay);
+            Config.CONFIG.Set("curseforge_api_key", originalKey);
+            Utils.SetRoot(originalRoot);
+            Directory.Delete(home, true);
+        }
     }
 
     private sealed class MapServer : IDisposable
@@ -52,8 +66,10 @@ public sealed class WorldDownloadCacheTests
         private int requests;
         public int Requests => Volatile.Read(ref requests);
         public string Url => "http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + "/world.zip";
-        public MapServer(string world)
+        public long FileId { get; }
+        public MapServer(string world, long fileId)
         {
+            FileId = fileId;
             using var buffer = new MemoryStream();
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
             using (var writer = new StreamWriter(zip.CreateEntry(world + "/level.dat").Open()))
@@ -77,11 +93,21 @@ public sealed class WorldDownloadCacheTests
                     {
                         using var stream = client.GetStream();
                         using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, true);
-                        while (reader.ReadLine() is { Length: > 0 }) { }
-                        Interlocked.Increment(ref requests);
-                        byte[] headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n");
+                        bool listFiles = false;
+                        while (reader.ReadLine() is { Length: > 0 } header)
+                        {
+                            if (header.StartsWith("X-TipCL-Replay-Url:", StringComparison.OrdinalIgnoreCase)
+                                && header.Contains("/mods/202/files", StringComparison.Ordinal))
+                                listFiles = true;
+                        }
+                        byte[] body = payload;
+                        if (listFiles)
+                            body = Encoding.UTF8.GetBytes(PyJson.Dumps(PyDict.Of("data", Py.L(PyDict.Of(
+                                "id", FileId, "fileName", "world.zip", "downloadUrl", Url))), null, false));
+                        else Interlocked.Increment(ref requests);
+                        byte[] headers = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
                         stream.Write(headers);
-                        stream.Write(payload);
+                        stream.Write(body);
                     }
                     catch (IOException) { }
                 }

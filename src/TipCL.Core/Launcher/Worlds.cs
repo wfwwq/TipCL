@@ -42,10 +42,7 @@ public static class Worlds
 		{
 			string url = Py.Str(o2);
 			string name = Path.GetFileName(new Uri(url).AbsolutePath);
-			using var hash = SHA256.Create();
-			string key = Utils.Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(url)));
-			string text3 = Utils.SafeChildPath(PPath.Join(Utils.ROOT, "cache", "worlds", key),
-				name.Length > 0 ? name : "world.zip");
+			string text3 = WorldArchivePath(url, name.Length > 0 ? name : "world.zip");
 			on_progress?.Invoke("下载世界", 0L, 1L);
 			dm.Download(url, text3, null, null, force: false, 900L);
 			return _extract_world(text3, text);
@@ -76,7 +73,7 @@ public static class Worlds
 			obj2 = list[0];
 		}
 		string text4 = Py.Str(Py.Or(Mods.Gt(obj2, "fileName"), "world-" + Py.Str(obj) + ".zip"));
-		string text5 = PPath.Join(Utils.ROOT, "cache", text4);
+		string text5 = WorldArchivePath("curseforge:" + Py.Str(obj) + "/" + Py.Str(Mods.Gt(obj2, "id")), text4);
 		List<object> list2 = new List<object>();
 		if (Py.Truthy(Mods.Gt(obj2, "downloadUrl")))
 		{
@@ -104,6 +101,13 @@ public static class Worlds
 			throw new WorldError("下载世界失败: " + Py.ExcStr(ex));
 		}
 		return _extract_world(text5, text);
+	}
+
+	private static string WorldArchivePath(string source, string filename)
+	{
+		using var hash = SHA256.Create();
+		string key = Utils.Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(source)));
+		return Utils.SafeChildPath(PPath.Join(Utils.ROOT, "cache", "worlds", key), filename);
 	}
 
 	private static PyDict _extract_world(string archive, string dest_root)
@@ -144,7 +148,16 @@ public static class Worlds
 				select p).ToList()).ToList();
 			string text2 = (list2.Any((List<string> parts) => parts.Count == 1 && parts[0] == "level.dat") ? pPath.Stem : "");
 			HashSet<string> hashSet = new HashSet<string>();
-			if (text2.Length > 0)
+			// A release bundle can wrap one playable world in several enclosing folders.
+			// The ZIP entry paths inside that world are case-sensitive.
+			var levels = list2.Where(parts => parts.Count > 0 && parts[parts.Count - 1] == "level.dat").Take(2).ToList();
+			string[] world = levels.Count == 1 && levels[0].Count > 2
+				? levels[0].Take(levels[0].Count - 1).ToArray() : null;
+			if (world != null)
+			{
+				hashSet.Add(world[world.Length - 1]);
+			}
+			else if (text2.Length > 0)
 			{
 				hashSet.Add(text2);
 			}
@@ -158,14 +171,14 @@ public static class Worlds
 					}
 				}
 			}
-			_extract_members(zipArchive, dest_root, text2, hashSet);
+			_extract_members(zipArchive, dest_root, text2, hashSet, world);
 			List<string> list3 = hashSet.ToList();
 			list3.Sort(string.CompareOrdinal);
 			return PyDict.Of("files", list3.Cast<object>().ToList(), "source", "zip");
 		}
 	}
 
-	private static void _extract_members(ZipArchive zf, string dest_root, string prefix, IEnumerable<string> topNames)
+	private static void _extract_members(ZipArchive zf, string dest_root, string prefix, IEnumerable<string> topNames, string[] world)
 	{
 		PPath pPath = new PPath(dest_root).Resolve();
 		List<KeyValuePair<ZipArchiveEntry, PPath>> list = new List<KeyValuePair<ZipArchiveEntry, PPath>>();
@@ -181,6 +194,11 @@ public static class Worlds
 				if (list2.Count == 0 || list2.Any((string p) => p == "..") || new PPath(text2).IsAbsolute || list2[0].Contains(":"))
 				{
 					throw new WorldError("世界压缩包含非法路径: " + text);
+				}
+				if (world != null)
+				{
+					if (list2.Count <= world.Length || !list2.Take(world.Length).SequenceEqual(world)) continue;
+					list2.RemoveRange(0, world.Length - 1);
 				}
 				List<object> list3 = new List<object> { pPath.ToString() };
 				if (prefix.Length > 0)
