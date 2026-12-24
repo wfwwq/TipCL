@@ -80,6 +80,27 @@ public static class ExportPack
 		object obj3 = Py.Or(pyDict5["version"], "1.0.0");
 		object obj4 = Py.Or(pyDict5["mc_version"], pyDict4["mc_version"], "");
 		PyDict pyDict6 = (Py.Truthy(obj4) ? PyDict.Of("minecraft", obj4) : new PyDict());
+		// A standalone loader install stores its local profile ID (not the game version) in mc_version.
+		if (!Py.Truthy(pyDict5["mc_version"]) && obj4 is string profileId && inst.InstalledIds().Contains(profileId)
+			&& inst.VersionJson(profileId) is PyDict profile && profile["inheritsFrom"] is string parent
+			&& Manifest.LooksLikeMinecraftVersion(parent))
+		{
+			pyDict6["minecraft"] = parent;
+			foreach (var lib in Py.ListOr(profile["libraries"]).OfType<PyDict>())
+			{
+				string[] gav = Py.S(lib["name"]).Split(':');
+				if (gav.Length < 3 || gav[2].Length == 0) continue;
+				string key = (gav[0] + ":" + gav[1]) switch
+				{
+					"net.fabricmc:fabric-loader" => "fabric-loader", "org.quiltmc:quilt-loader" => "quilt-loader",
+					"net.minecraftforge:forge" => "forge", "net.neoforged:neoforge" => "neoforge", _ => null
+				};
+				if (key == null) continue;
+				pyDict6[key] = key == "forge" && gav[2].StartsWith(parent + "-", StringComparison.Ordinal)
+					? gav[2].Substring(parent.Length + 1) : gav[2];
+				break;
+			}
+		}
 		// Imported packs store e.g. "fabric-loader-0.16.9" or "forge-47.2.0";
 		// older metadata can also store the name and version separately.
 		var loader = Regex.Match(Py.Str(Py.Or(pyDict5["loader"], "")),
