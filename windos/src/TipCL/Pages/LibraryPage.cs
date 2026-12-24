@@ -110,6 +110,8 @@ public sealed class LibraryPage : PageBase
 
 	private string _folder = "";
 
+	private int _versionGeneration;
+
 	private string _defaultInstance = "";
 
 	private string _rootPath = "";
@@ -306,8 +308,9 @@ public sealed class LibraryPage : PageBase
 		if (!_instances.Any((InstanceInfo i) => i.Name == _folder))
 		{
 			_folder = (_instances.Any((InstanceInfo i) => i.Name == _defaultInstance) ? _defaultInstance : (_instances.FirstOrDefault()?.Name ?? ""));
+			_vers.Clear();
+			RenderGroups();
 		}
-		await EnsureCurrentAsync();
 		await ReloadVersionsAsync();
 		RenderFolders();
 		RenderGroups();
@@ -318,25 +321,19 @@ public sealed class LibraryPage : PageBase
 		await LoadAsync();
 	}
 
-	// 与 VersionManagePage 一致：get_version_rows 返回当前（默认）实例的版本，切文件夹先设默认
-	private async Task EnsureCurrentAsync()
-	{
-		if (!string.IsNullOrEmpty(_folder) && _folder != _defaultInstance)
-		{
-			await InstancePage.SetDefaultAsync(_folder);
-			_defaultInstance = _folder;
-		}
-	}
-
 	private async Task ReloadVersionsAsync()
 	{
+		int generation = ++_versionGeneration;
+		string folder = _folder;
+		if (folder.Length == 0) { _vers.Clear(); return; }
 		List<VersionRowDto> source = (await Api.TryCallAsync("get_version_rows", new
 		{
+			instance = folder,
 			include_hidden = false
 		}, new List<VersionRowDto>())) ?? new List<VersionRowDto>();
 		// 上次游玩：从 get_playtime 的 sessions（start 时间戳 + version）派生每版本最近一次启动，无需新后端
 		Dictionary<string, long> lastPlayed = new Dictionary<string, long>();
-		JsonElement playtime = await Api.TryCallAsync<JsonElement>("get_playtime", new { instance = _defaultInstance });
+		JsonElement playtime = await Api.TryCallAsync<JsonElement>("get_playtime", new { instance = folder });
 		if (playtime.ValueKind == JsonValueKind.Object && playtime.TryGetProperty("sessions", out JsonElement sessions) && sessions.ValueKind == JsonValueKind.Array)
 		{
 			foreach (JsonElement item in sessions.EnumerateArray())
@@ -352,6 +349,7 @@ public sealed class LibraryPage : PageBase
 				}
 			}
 		}
+		if (generation != _versionGeneration || folder != _folder) return;
 		_vers = source.Select((VersionRowDto r) => new Ver
 		{
 			Id = r.Id,
@@ -395,11 +393,12 @@ public sealed class LibraryPage : PageBase
 		if (!(_folder == name))
 		{
 			_folder = name;
+			_vers.Clear();
+			RenderGroups();
 			UpdateFolderPath();
 			PaintFolders();
 			Run(async delegate
 			{
-				await EnsureCurrentAsync();
 				await ReloadVersionsAsync();
 				RenderFolders();
 				RenderGroups();
@@ -935,17 +934,12 @@ public sealed class LibraryPage : PageBase
 		Win?.OpenOriginal("launch");
 	}
 
-	// 页内切换到实例详情：get_version_rows 只认当前默认实例，进入前把选中文件夹设为默认（与双击启动同模式），返回后不回滚
-	private async Task OpenDetailAsync()
+	// 详情页自己持有实例名；打开详情不更改全局默认实例。
+	private Task OpenDetailAsync()
 	{
 		if (string.IsNullOrEmpty(_folder))
 		{
-			return;
-		}
-		if (_folder != _defaultInstance)
-		{
-			await InstancePage.SetDefaultAsync(_folder);
-			_defaultInstance = _folder;
+			return Task.CompletedTask;
 		}
 		InstanceInfo info = _instances.FirstOrDefault((InstanceInfo i) => i.Name == _folder) ?? new InstanceInfo
 		{
@@ -961,6 +955,7 @@ public sealed class LibraryPage : PageBase
 			}
 			Run(LoadAsync);
 		});
+		return Task.CompletedTask;
 	}
 
 	private async Task UninstallAsync(string inst, string ver)
@@ -989,8 +984,14 @@ public sealed class LibraryPage : PageBase
 		});
 		Item(I18n.L("设为默认实例"), async delegate
 		{
-			_folder = instance;
-			await EnsureCurrentAsync();
+			await InstancePage.SetDefaultAsync(instance);
+			_defaultInstance = instance;
+			if (_folder != instance)
+			{
+				_folder = instance;
+				_vers.Clear();
+				RenderGroups();
+			}
 			await LoadAsync();
 			Toast(I18n.L("默认实例"), I18n.L("之后的启动将默认使用「{0}」", instance), ToastKind.Success);
 		});

@@ -90,7 +90,7 @@ public sealed class ServersPage : PageBase
 			ServerRow r = list[i];
 			Grid grid = Ui.G(null, "Auto,*,Auto");
 			grid.Add(Ui.Glyph("\ue968", 16.0, "B.Accent").M(0.0, 0.0, 12.0).VCenter(), 0);
-			grid.Add(Ui.V(3.0, Ui.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true).Trim(), Ui.Small($"{r.Ip}:{r.Port}" + (string.IsNullOrWhiteSpace(r.Description) ? "" : ("  ·  " + r.Description)))).VCenter(), 0, 1);
+			grid.Add(Ui.V(3.0, Ui.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true).Trim(), Ui.Small(TipCL.Core.Launcher.Servers.FormatAddress(r.Ip, r.Port) + (string.IsNullOrWhiteSpace(r.Description) ? "" : ("  ·  " + r.Description)))).VCenter(), 0, 1);
 			grid.Add(Ui.H(6.0, Ui.Btn(I18n.L("进入"), BtnKind.Soft, delegate
 			{
 				PageBase.Run(() => JoinAsync(r));
@@ -132,7 +132,7 @@ public sealed class ServersPage : PageBase
 			return;
 		}
 		ComboBox pick = Ui.Combo(list);
-		if (await Dlg.Ask(I18n.L("进入 {0}", row.Name), Ui.V(8.0, Ui.Muted($"{row.Ip}:{row.Port}"), pick), I18n.L("启动并直连")))
+		if (await Dlg.Ask(I18n.L("进入 {0}", row.Name), Ui.V(8.0, Ui.Muted(TipCL.Core.Launcher.Servers.FormatAddress(row.Ip, row.Port)), pick), I18n.L("启动并直连")))
 		{
 			string text = await AccountGate.EnsureAsync(PageBase.Win?.Prefs.LastUser);
 			if (text != null)

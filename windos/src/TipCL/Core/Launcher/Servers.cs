@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace TipCL.Core.Launcher;
@@ -70,11 +71,22 @@ public static class Servers
 				}
 				if (1 <= num3 && num3 <= 65535)
 				{
-					return (host: text3, port: (num == 25565) ? num3 : num);
+					return (host: UnwrapHost(text3), port: (num == 25565) ? num3 : num);
 				}
 			}
 		}
-		return (host: text, port: num);
+		return (host: UnwrapHost(text), port: num);
+	}
+
+	private static string UnwrapHost(string host) =>
+		host.Length > 2 && host[0] == '[' && host[host.Length - 1] == ']' && host.Contains(":")
+			? host.Substring(1, host.Length - 2) : host;
+
+	public static string FormatAddress(string host, long port, bool omitDefaultPort = false)
+	{
+		host = UnwrapHost(host);
+		if (host.Contains(":")) host = "[" + host + "]";
+		return omitDefaultPort && port == 25565 ? host : host + ":" + port.ToString(CultureInfo.InvariantCulture);
 	}
 
 	private static List<object> _read_json_rows(Instance instance)
@@ -135,7 +147,7 @@ public static class Servers
 					pyDict2["ip"] = text;
 					pyDict2["port"] = num;
 					list2.Add(pyDict2);
-					list.Add(PyDict.Of("name", Py.Or(pyDict["name"], text), "ip", (num == 25565) ? text : (text + ":" + num), "hidden", (long)(Py.Truthy(pyDict["hidden"]) ? 1 : 0)));
+					list.Add(PyDict.Of("name", Py.Or(pyDict["name"], text), "ip", FormatAddress(text, num, omitDefaultPort: true), "hidden", (long)(Py.Truthy(pyDict["hidden"]) ? 1 : 0)));
 				}
 			}
 		}
@@ -337,7 +349,8 @@ public static class Servers
 		{
 			if (item2 is PyDict pyDict)
 			{
-				hashSet.Add(Py.Str(pyDict.Get("ip", "")) + ":" + Py.Str(pyDict.Get("port", 25565L)));
+				var (host, port) = _split_addr(pyDict.Get("ip", ""), pyDict.Get("port"));
+				hashSet.Add(AddrKey(host, port));
 			}
 		}
 		foreach (string item3 in Py.SplitLines(s))
@@ -360,31 +373,10 @@ public static class Servers
 				text2 = "";
 				text3 = text1;
 			}
-			long num4;
-			string s2;
-			if (text3.Contains(":"))
-			{
-				int num3 = text3.LastIndexOf(':');
-				s2 = text3.Substring(0, num3);
-				string o = text3.Substring(num3 + 1);
-				try
-				{
-					num4 = Py.Int(o);
-				}
-				catch (ValueError)
-				{
-					num4 = 25565L;
-				}
-				s2 = Py.Strip(s2);
-			}
-			else
-			{
-				s2 = text3;
-				num4 = 25565L;
-			}
+			var (s2, num4) = _split_addr(text3);
 			if (s2.Length != 0)
 			{
-				string item = s2 + ":" + num4;
+				string item = AddrKey(s2, num4);
 				if (!hashSet.Contains(item))
 				{
 					list.Add(PyDict.Of("name", (text2.Length > 0) ? text2 : s2, "ip", s2, "port", num4));
@@ -413,14 +405,14 @@ public static class Servers
 		{
 			string text = Py.Str(item["name"]);
 			string text2 = Py.Str(item["ip"]);
-			string text3 = Py.Str(item["port"]);
+			string address = FormatAddress(text2, Py.Int(item["port"]));
 			if (text.Length > 0 && text != text2)
 			{
-				list2.Add(text + "\t" + text2 + ":" + text3);
+				list2.Add(text + "\t" + address);
 			}
 			else
 			{
-				list2.Add(text2 + ":" + text3);
+				list2.Add(address);
 			}
 		}
 		return string.Join("\n", list2);

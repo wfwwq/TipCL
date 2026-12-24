@@ -72,4 +72,30 @@ public sealed class WorldBundleLayoutTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Fact]
+    public void NonWorldZipFailsBeforeChangingAnExistingWorld()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var instance = new Instance("zip-kind") { path = Path.Combine(home, "instance") };
+            string saves = Path.Combine(instance.path, "saves");
+            string existing = Directory.CreateDirectory(Path.Combine(saves, "assets")).FullName;
+            string original = Path.Combine(existing, "level.dat");
+            File.WriteAllText(original, "my world");
+            string archive = Path.Combine(home, "resourcepack.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(zip.CreateEntry("pack.mcmeta").Open())) w.Write("{}");
+                using (var w = new StreamWriter(zip.CreateEntry("assets/preview.txt").Open())) w.Write("pack content");
+            }
+            Assert.Throws<WorldError>(() => Worlds.InstallWorld(null!, PyDict.Of("path", archive), instance));
+            Assert.Equal("my world", File.ReadAllText(original));
+            Assert.False(File.Exists(Path.Combine(existing, "preview.txt")));
+            Assert.False(File.Exists(Path.Combine(saves, "pack.mcmeta")));
+            Assert.Empty(Directory.GetDirectories(saves, "*.bak-*"));
+        }
+        finally { Directory.Delete(home, true); }
+    }
 }

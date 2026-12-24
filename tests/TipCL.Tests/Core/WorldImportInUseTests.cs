@@ -104,4 +104,37 @@ public sealed class WorldImportInUseTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CopyDoesNotPublishAWorldThatIsOpenAtStartOrBecomesOpen(bool alreadyOpen)
+    {
+        string root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string source = Directory.CreateDirectory(Path.Combine(root, "world")).FullName;
+            string destination = Directory.CreateDirectory(Path.Combine(root, "copies")).FullName;
+            File.WriteAllText(Path.Combine(source, "level.dat"), "original data");
+            string lockPath = Path.Combine(source, "session.lock");
+            FileStream? session = null;
+            void OpenWorld() => session ??= new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try
+            {
+                if (alreadyOpen) OpenWorld();
+                Assert.ThrowsAny<IOException>(() => SaveManager.Copy(source, destination, "Clone",
+                    progress: (_, _, _) => OpenWorld()));
+                Assert.NotNull(session);
+                Assert.True(WorldSessionLock.IsLocked(source));
+                Assert.False(Directory.Exists(Path.Combine(destination, "Clone")));
+                Assert.Empty(Directory.EnumerateDirectories(destination, ".tipcl-copy-*"));
+                Assert.Equal("original data", File.ReadAllText(Path.Combine(source, "level.dat")));
+            }
+            finally { session?.Dispose(); }
+            string copied = SaveManager.Copy(source, destination, "Clone");
+            Assert.Equal("original data", File.ReadAllText(Path.Combine(copied, "level.dat")));
+            Assert.False(File.Exists(Path.Combine(copied, "session.lock")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

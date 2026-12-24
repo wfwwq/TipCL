@@ -927,7 +927,7 @@ public sealed partial class LaunchPage
 		g.Children.Add(big);
 		if (s != null)
 		{
-			TextBlock mono = ZSub(s.Ip + ":" + s.Port + ((p != null) ? (" · " + p.Ms + " ms") : ""));
+			TextBlock mono = ZSub(TipCL.Core.Launcher.Servers.FormatAddress(s.Ip, s.Port) + ((p != null) ? (" · " + p.Ms + " ms") : ""));
 			mono.FontFamily = ZMono;
 			mono.Margin = new Thickness(0.0, 2.0, 0.0, 0.0);
 			Grid.SetRow(mono, 2);
@@ -990,7 +990,7 @@ public sealed partial class LaunchPage
 			PageBase.Win?.Navigate("servers");
 			return;
 		}
-		_server.Text = s.Ip + ":" + s.Port;
+		_server.Text = TipCL.Core.Launcher.Servers.FormatAddress(s.Ip, s.Port);
 		PageBase.Run(LaunchAsync, I18n.L("启动失败"));
 	}
 

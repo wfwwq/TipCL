@@ -166,22 +166,30 @@ public class UpdaterTests : IDisposable
     // ───────────────── 4) 替换层(Linux 新写的那一半) ─────────────────
 
     [Fact]
-    public void UpdateTarget_PrefersTheAppImagePath()
+    public void InheritedAppImageIsNotTheRunningLauncher()
     {
-        string fake = Write("Fake.AppImage", "APPIMAGE-BYTES");
-        string? old = Environment.GetEnvironmentVariable("APPIMAGE");
-        // R31-CIFLAKE:测试进程默认把更新目标钉在隔离根内的沙箱上(TestWriteGuard),而注入点优先级
-        // 最高,会盖住这里要验的 `$APPIMAGE` 分支 —— 所以本用例显式临时退出沙箱(它只读
-        // UpdateTarget(),不做任何替换),收尾由 SuppressSandbox 的 Dispose 还原成沙箱。
+        string image = Write("parent.AppImage", "unrelated parent image");
+        string mount = Path.Combine(_dir, "parent-mount");
+        string? oldImage = Environment.GetEnvironmentVariable("APPIMAGE");
+        string? oldMount = Environment.GetEnvironmentVariable("APPDIR");
+        // Read-only target resolution; never call ApplyStaged outside the write guard.
         using (TestWriteGuard.SuppressSandbox())
         {
             try
             {
-                Environment.SetEnvironmentVariable("APPIMAGE", fake);
-                Assert.True(Updater.IsAppImage());
-                Assert.Equal(fake, Updater.UpdateTarget());
+                Environment.SetEnvironmentVariable("APPIMAGE", image);
+                Environment.SetEnvironmentVariable("APPDIR", mount);
+                Assert.False(Updater.IsAppImage());
+                Assert.Equal("", Updater.UpdateTarget());
+                if (OperatingSystem.IsLinux())
+                    Assert.Equal(image, Shortcut.MountedAppImage(Path.Combine(mount, "usr", "bin", "TipCL"), mount, image));
+                Assert.Equal("unrelated parent image", File.ReadAllText(image));
             }
-            finally { Environment.SetEnvironmentVariable("APPIMAGE", old); }
+            finally
+            {
+                Environment.SetEnvironmentVariable("APPIMAGE", oldImage);
+                Environment.SetEnvironmentVariable("APPDIR", oldMount);
+            }
         }
     }
 

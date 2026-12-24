@@ -177,14 +177,21 @@ public static class Shortcut
 
 	internal static string ResolveLauncherPath(string exe, string? appDir, string? image)
 	{
+		string? mounted = MountedAppImage(exe, appDir, image);
+		if (mounted != null) return mounted;
+		string cli = Path.Combine(Path.GetDirectoryName(exe) ?? "", Utils.IS_WINDOWS ? "TipCL-CLI.exe" : "TipCL-CLI");
+		return File.Exists(cli) ? cli : exe;
+	}
+
+	internal static string? MountedAppImage(string? exe, string? appDir, string? image)
+	{
 		// The AppRun entry in tools/package.sh runs APPDIR/usr/bin/TipCL, which disappears
 		// after exit. Ignore inherited AppImage variables when running outside our own bundle.
 		if (OperatingSystem.IsLinux() && !string.IsNullOrEmpty(appDir) && Path.IsPathFullyQualified(appDir)
 			&& !string.IsNullOrEmpty(image) && Path.IsPathFullyQualified(image) && File.Exists(image)
 			&& string.Equals(exe, Path.Combine(appDir, "usr", "bin", "TipCL"), StringComparison.Ordinal))
 			return image;
-		string cli = Path.Combine(Path.GetDirectoryName(exe) ?? "", Utils.IS_WINDOWS ? "TipCL-CLI.exe" : "TipCL-CLI");
-		return File.Exists(cli) ? cli : exe;
+		return null;
 	}
 
 	/// <summary>启动参数:**必须与 CommandLine.Parse 的接受形状严格一致**(`-i &lt;实例&gt; launch &lt;版本&gt; [--account X|--username Y]`)。</summary>

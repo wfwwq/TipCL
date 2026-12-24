@@ -636,6 +636,7 @@ public static class SaveManager
             CopyTree(srcWorldDir, staging, progress);
             ResetWorldId(staging);
             if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(staging, newLevelName!.Trim());
+            EnsureNotLocked(srcWorldDir); // The game may have opened the source during a long copy.
             Directory.Move(staging, dst);
         }
         catch

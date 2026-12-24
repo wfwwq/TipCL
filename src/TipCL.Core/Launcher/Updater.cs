@@ -136,11 +136,8 @@ public static class Updater
 		{
 			return TargetOverride;
 		}
-		string appImage = (System.Environment.GetEnvironmentVariable("APPIMAGE") ?? "").Trim();
-		if (appImage.Length > 0 && File.Exists(appImage))
-		{
-			return appImage;
-		}
+		string? appImage = CurrentAppImage();
+		if (appImage != null) return appImage;
 		// Loose DLL builds run inside an apphost or the shared dotnet runtime. Neither is a standalone launcher package.
 		// Location is intentionally empty for the bundled entry assembly of a published single-file launcher.
 		if (System.Reflection.Assembly.GetEntryAssembly()?.Location != "")
@@ -153,11 +150,10 @@ public static class Updater
 	}
 
 	/// <summary>当前是不是 AppImage 形态运行(用于给用户一句准确的提示)。</summary>
-	public static bool IsAppImage()
-	{
-		string appImage = (System.Environment.GetEnvironmentVariable("APPIMAGE") ?? "").Trim();
-		return appImage.Length > 0 && File.Exists(appImage);
-	}
+	public static bool IsAppImage() => CurrentAppImage() != null;
+
+	private static string? CurrentAppImage() => Shortcut.MountedAppImage(Environment.ProcessPath,
+		Environment.GetEnvironmentVariable("APPDIR"), Environment.GetEnvironmentVariable("APPIMAGE"));
 
 	/// <summary>
 	/// 能不能安全替换:替换是**同目录改名**(rename),所以要的是**目标目录可写**,不是目标文件可写。

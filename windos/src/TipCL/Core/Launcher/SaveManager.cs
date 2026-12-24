@@ -538,6 +538,7 @@ public static class SaveManager
         Action<string, long, long>? progress = null)
     {
         if (!Directory.Exists(srcWorldDir)) throw new DirectoryNotFoundException(I18nCore.Tr("存档不存在") + ": " + srcWorldDir);
+        EnsureNotLocked(srcWorldDir);
         Directory.CreateDirectory(dstSavesDir);
         string folder;
         if (string.IsNullOrWhiteSpace(newFolder))
@@ -558,6 +559,7 @@ public static class SaveManager
             CopyTree(srcWorldDir, staging, progress);
             ResetWorldId(staging);
             if (!string.IsNullOrWhiteSpace(newLevelName)) SetLevelName(staging, newLevelName!.Trim());
+            EnsureNotLocked(srcWorldDir); // The game may have opened the source during a long copy.
             Directory.Move(staging, dst);
         }
         catch

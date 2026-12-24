@@ -1651,18 +1651,8 @@ public sealed partial class LaunchPage : PageBase
 		{
 			return null;
 		}
-		int num = text.LastIndexOf(':');
-		if (num > 0)
-		{
-			return new string[4]
-			{
-				"--server",
-				text.Substring(0, num),
-				"--port",
-				text.Substring(num + 1)
-			};
-		}
-		return new string[4] { "--server", text, "--port", "25565" };
+		var (host, port) = TipCL.Core.Launcher.Servers._split_addr(text);
+		return new[] { "--server", host, "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture) };
 	}
 
 	private async Task StopAsync()
