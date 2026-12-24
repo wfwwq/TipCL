@@ -349,18 +349,33 @@ public static class VersionSettings
 		}
 	}
 
+	// Copy only the launcher-defined link shapes. Independent private folders,
+	// including nonempty folders in a normally shared slot, remain independent.
+	internal static bool TryCopySharedLink(string source, string destination, string instanceDir, string name)
+	{
+		if (!(SHARED_LINKS.Contains(name) || name == "saves" || name == "screenshots")) return false;
+		string shared = PPath.Abs(PPath.Join(instanceDir, name));
+		if (!PointsToSharedDirectory(source, shared)) return false;
+		_junction(destination, shared);
+		if (!PointsToSharedDirectory(destination, shared))
+			throw new IOException("无法保留共享目录链接: " + destination);
+		return true;
+	}
+
+	private static bool PointsToSharedDirectory(string path, string shared)
+	{
+		if (!SingleRoot.IsLink(path)) return false;
+		var target = Directory.ResolveLinkTarget(PPath.Abs(path), returnFinalTarget: false);
+		return target != null && string.Equals(Path.TrimEndingDirectorySeparator(target.FullName),
+			Path.TrimEndingDirectorySeparator(shared), SaveSafety.PathComparison);
+	}
+
 	// 部分隔离切换只拆本启动器指向实例共享目录的链接；保留用户自己的目录或其他链接。
 	private static void EnsurePrivateDir(string gameDir, string instanceDir, string name)
 	{
 		string path = PPath.Join(gameDir, name);
-		if (SingleRoot.IsLink(path))
-		{
-			var target = Directory.ResolveLinkTarget(PPath.Abs(path), returnFinalTarget: false);
-			string shared = PPath.Abs(PPath.Join(instanceDir, name));
-			if (target != null && string.Equals(Path.TrimEndingDirectorySeparator(target.FullName),
-				Path.TrimEndingDirectorySeparator(shared), SaveSafety.PathComparison) && !SingleRoot.DropLink(path))
-				throw new IOException("无法取消目录共享: " + path);
-		}
+		if (PointsToSharedDirectory(path, PPath.Abs(PPath.Join(instanceDir, name))) && !SingleRoot.DropLink(path))
+			throw new IOException("无法取消目录共享: " + path);
 		Utils.EnsureDir(path);
 	}
 

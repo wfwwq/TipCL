@@ -68,14 +68,14 @@ public static class ModpackDistribution
             .ToList();
     }
 
-    /// <summary>mods 目录的指纹(文件名 + 大小 + 修改时间):变了就不复用缓存。</summary>
+    /// <summary>mods 目录的指纹(完整路径 + 大小 + 修改时间):切换隔离版本时也不能复用另一目录的结果。</summary>
     public static string Signature(Instance inst, string format)
     {
         var parts = new List<string> { inst.name, NormalizeFormat(format) };
         foreach (string jar in ModJars(inst))
         {
             DateTime t = File.GetLastWriteTimeUtc(PPath.Abs(jar));
-            parts.Add(new PPath(jar).Name + ":" + LocalFs.Size(jar) + ":" + t.Ticks);
+            parts.Add(PPath.Abs(jar) + ":" + LocalFs.Size(jar) + ":" + t.Ticks);
         }
         return string.Join("|", parts);
     }

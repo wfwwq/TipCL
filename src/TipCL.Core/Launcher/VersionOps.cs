@@ -93,10 +93,30 @@ public static class VersionOps
 		if (LocalFs.Exists(dest))
 			throw new VersionOpError(Py.Fmt("已存在版本 {0}", newId));
 
+		if (rename)
+		{
+			foreach (string id in instance.InstalledIds())
+			{
+				if (string.Equals(id, oldName, SaveSafety.PathComparison) || instance.VersionJson(id) is not PyDict manifest)
+					continue;
+				if (string.Equals(manifest.Get("inheritsFrom") as string, oldName, SaveSafety.PathComparison) ||
+				    string.Equals(manifest.Get("jar") as string, oldName, SaveSafety.PathComparison))
+					throw new VersionOpError(Py.Fmt("无法重命名 {0}：版本 {1} 依赖它。", oldName, id));
+			}
+		}
+
 		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
 		try
 		{
-			LocalFs.CopyTree(src, staging);
+			Directory.CreateDirectory(staging);
+			foreach (string entry in LocalFs.Children(src))
+			{
+				string name = new PPath(entry).Name;
+				string target = PPath.Join(staging, name);
+				if (VersionSettings.TryCopySharedLink(entry, target, instance.path, name)) continue;
+				if (LocalFs.IsDir(entry)) LocalFs.CopyTree(entry, target);
+				else LocalFs.Copy2(entry, target);
+			}
 			_rewrite_ids(staging, oldName, newId, clearHidden: !rename);
 			if (rename)
 				PublishRenamedCopy(src, staging, dest);

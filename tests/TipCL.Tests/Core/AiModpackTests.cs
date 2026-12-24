@@ -235,6 +235,47 @@ public class AiModpackTests : IDisposable
     }
 
     [Fact]
+    public void Export_SwitchingIsolatedVersions_UsesTheirOwnModrinthFiles()
+    {
+        using var t = new NfTempInstance("mp-switch");
+        var source = new MpFakeSource();
+        var opt = new ModpackExportOptions { Source = source };
+        var stamp = new DateTime(2025, 3, 4, 12, 0, 0, DateTimeKind.Utc);
+
+        string Export(string version, byte marker)
+        {
+            t.Version(version);
+            VersionSettings.Save(t.Inst, version, PyDict.Of("isolation", "all"));
+            t.Inst.SetMeta("dev_version", version);
+            string mods = t.PathOf("versions", version, "mods");
+            Directory.CreateDirectory(mods);
+            string jar = Path.Combine(mods, "common.jar");
+            using (var zip = ZipFile.Open(jar, ZipArchiveMode.Create))
+            {
+                var e = zip.CreateEntry("version.txt", CompressionLevel.NoCompression);
+                e.LastWriteTime = new DateTimeOffset(stamp);
+                using var contents = e.Open();
+                contents.WriteByte(marker);
+            }
+            File.SetLastWriteTimeUtc(jar, stamp);
+            string sha = Utils.Sha1File(jar);
+            string url = "https://cdn.modrinth.com/data/test/versions/" + version + "/common.jar";
+            source.MrBySha1[sha] = PyDict.Of("id", version, "project_id", "test",
+                "files", Py.L(PyDict.Of("url", url, "hashes", PyDict.Of("sha1", sha))));
+            string output = t.PathOf(version + ".mrpack");
+            ModpackExport.Export(t.Inst, output, opt);
+            using var pack = ZipFile.OpenRead(output);
+            using var reader = new StreamReader(pack.GetEntry("modrinth.index.json")!.Open());
+            PyDict file = Py.D(Assert.Single(Py.ListOr(Py.D(PyJson.Loads(reader.ReadToEnd())).Get("files"))));
+            Assert.Equal(sha, Py.S(Py.D(file.Get("hashes")).Get("sha1")));
+            return Py.S(Assert.Single(Py.ListOr(file.Get("downloads"))));
+        }
+
+        Assert.EndsWith("/1.20.1/common.jar", Export("1.20.1", 1));
+        Assert.EndsWith("/1.20.2/common.jar", Export("1.20.2", 2));
+    }
+
+    [Fact]
     public void Distribution_CacheIsReusedUntilModsChange()
     {
         using var f = new MpFixture();

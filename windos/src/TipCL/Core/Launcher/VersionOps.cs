@@ -90,6 +90,7 @@ public static class VersionOps
 		string dest = PPath.Join(instance.VersionsDir(), newId);
 		if (LocalFs.Exists(dest))
 			throw new VersionOpError(Py.Fmt("已存在版本 {0}", newId));
+		if (rename) EnsureNoDependents(instance, oldName);
 
 		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
 		try
@@ -105,6 +106,21 @@ public static class VersionOps
 		finally
 		{
 			Utils.RemoveTree(staging);
+		}
+	}
+
+	// A rename removes the old directory, which may still own a loader profile's
+	// parent manifest or client jar. Copy remains safe because it keeps that directory.
+	private static void EnsureNoDependents(Instance instance, string oldName)
+	{
+		var comparison = Utils.IS_WINDOWS ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		foreach (string id in instance.InstalledIds())
+		{
+			if (string.Equals(id, oldName, comparison)) continue;
+			if (!(instance.VersionJson(id) is PyDict manifest)) continue;
+			if (string.Equals(manifest.Get("inheritsFrom") as string, oldName, comparison) ||
+				string.Equals(manifest.Get("jar") as string, oldName, comparison))
+				throw new VersionOpError(Py.Fmt("无法重命名 {0}：版本 {1} 依赖它。", oldName, id));
 		}
 	}
 
