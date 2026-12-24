@@ -251,7 +251,17 @@ public static class Feedback
 			pyDict["sysinfo"] = _sysinfo_text(Sysinfo.Collect(force: true, scan_system_java));
 		}
 		PyDict pyDict2 = _post("/api/v1/feedback", pyDict, 25.0);
-		_history_add(PyDict.Of("id", Py.Or(pyDict2["id"], ""), "ts", Py.Time(), "category", cat, "title", text, "ok", true));
+		try
+		{
+			_history_add(PyDict.Of("id", Py.Or(pyDict2["id"], ""), "ts", Py.Time(), "category", cat, "title", text, "ok", true));
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is OSError)
+		{
+			// The server accepted it. Do not turn a local history failure into a reason to resubmit.
+			string warning = I18nCore.Tr("反馈已提交，但本地历史记录未能保存。");
+			string message = Py.S(pyDict2.Get("message"));
+			pyDict2["message"] = message.Length == 0 ? warning : message + "\n" + warning;
+		}
 		return pyDict2;
 	}
 

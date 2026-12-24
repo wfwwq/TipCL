@@ -171,7 +171,9 @@ public sealed class PluginInstaller
 	}
 
 	/// <summary>卸载(或取消开发链接)。deleteData 时连 plugin-data/&lt;id&gt; 一起删。</summary>
-	public PluginRecord Uninstall(string id, bool deleteData)
+	public PluginRecord Uninstall(string id, bool deleteData) => Uninstall(id, deleteData, null);
+
+	internal PluginRecord Uninstall(string id, bool deleteData, Action afterCommit)
 	{
 		PluginRecord r = _store.Get(id);
         PluginLifecycle.RejectForeign(r);
@@ -179,10 +181,12 @@ public sealed class PluginInstaller
 		{
 			throw new ValueError(I18nCore.Tr("扩展不存在:") + id);
 		}
+		// Persist the removal before stopping the runtime or erasing its data.
+		PluginRemoval.Commit(_store, id, r?.Source == "dev" ? null : _dirs.PluginDir(id));
+		afterCommit?.Invoke();
 		// 开发链接只解除记录,开发文件夹本身不动(照参考版语义)
 		if (r?.Source != "dev")
 		{
-			TryDeleteDir(_dirs.PluginDir(id));
 			TryDeleteDir(Path.Combine(_dirs.BackupRoot, id));
 		}
 		if (deleteData)
@@ -191,7 +195,6 @@ public sealed class PluginInstaller
 			TryDeleteFile(_dirs.LogFile(id));
 			TryDeleteFile(_dirs.SecretsFile(id));
 		}
-		_store.Remove(id);
 		try
 		{
 			TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);

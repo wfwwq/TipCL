@@ -666,14 +666,10 @@ public sealed partial class PluginHost : IDisposable
 	public PyDict Uninstall(string id, bool deleteData)
 	{
         Management().GuardRemoval(id);
-		try
+		PluginRecord r = Installer.Uninstall(id, deleteData, () =>
 		{
-			Runtime.Stop(id);
-		}
-		catch (Exception)
-		{
-		}
-		PluginRecord r = Installer.Uninstall(id, deleteData);
+			try { Runtime.Stop(id); } catch (Exception) { }
+		});
         if (deleteData) Management().DeleteHistory(id);
 		lock (_stateLock)
 		{

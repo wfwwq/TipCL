@@ -197,9 +197,20 @@ public static class Feedback
 
 	public static void _history_add(PyDict row)
 	{
-		List<object> list = _history_load();
-		list.Insert(0, row);
-		Utils.WriteJson(HISTORY_FILE, list.Take(30).ToList());
+        string path = HISTORY_FILE;
+        lock (Utils.JsonFileLock(path))
+        {
+            List<object> rows;
+            try
+            {
+                rows = PyJson.Loads(Utils.DecodeUtf8Sig(File.ReadAllBytes(Utils.AbsPath(path)))) as List<object>
+                    ?? throw new InvalidDataException("Invalid feedback history");
+            }
+            catch (FileNotFoundException) { rows = new(); }
+            catch (DirectoryNotFoundException) { rows = new(); }
+            rows.Insert(0, row);
+            Ai.AiFs.WriteBytesAtomic(path, Encoding.UTF8.GetBytes(PyJson.Dumps(rows.Take(MAX_HISTORY).ToList(), 2, ensureAscii: false)));
+        }
 	}
 
 	private static string CpSlice(string s, int n)
@@ -259,7 +270,13 @@ public static class Feedback
 			pyDict["sysinfo"] = _sysinfo_text(Sysinfo.Collect(force: true, scan_system_java));
 		}
 		PyDict pyDict2 = _post("/api/v1/feedback", pyDict, 25.0);
-		_history_add(PyDict.Of("id", Py.Or(pyDict2["id"], ""), "ts", Py.Time(), "category", cat, "title", text, "ok", true));
+        try { _history_add(PyDict.Of("id", Py.Or(pyDict2["id"], ""), "ts", Py.Time(), "category", cat, "title", text, "ok", true)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OSError or ValueError or InvalidDataException)
+        {
+            // The service already accepted this request. A local history failure is not a reason to submit it again.
+            pyDict2["history_saved"] = false;
+            Utils.log.Warning("反馈已提交，未能保存本地记录: %s", Py.ExcStr(ex)); // i18n:ignore(日志)
+        }
 		return pyDict2;
 	}
 

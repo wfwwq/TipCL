@@ -2757,7 +2757,7 @@ public partial class BackendApi
 
 	public object set_version_isolation(object version, object mode, [Def(false)] object seed = null, object instance = null)
 	{
-		PyDict result = VersionSettings.SetIsolation(_instance_existing(instance), version, mode, Py.Truthy(seed));
+		PyDict result = VersionSettings.SaveIsolationChoice(_instance_existing(instance), version, mode, Py.Truthy(seed), Py.Truthy(is_game_running()));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -3987,12 +3987,21 @@ public partial class BackendApi
 		Directory.CreateDirectory(PPath.Abs(text4));
 		_prune_uploads(text4, 86400L);
 		string text5 = PPath.Join(text4, (text3.Length > 0) ? text3 : "upload.bin");
-		if (LocalFs.Exists(text5))
+		FileStream stream;
+		try { stream = new FileStream(PPath.Abs(text5), FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && LocalFs.Exists(text5))
 		{
 			PPath pPath = new PPath(text5);
-			text5 = PPath.Join(text4, pPath.Stem + "-" + (long)Py.Time() + pPath.Suffix);
+			text5 = PPath.Join(text4, pPath.Stem + "-" + Guid.NewGuid().ToString("N") + pPath.Suffix);
+			stream = new FileStream(PPath.Abs(text5), FileMode.CreateNew, FileAccess.Write, FileShare.None);
 		}
-		File.WriteAllBytes(PPath.Abs(text5), array);
+		try { using (stream) stream.Write(array, 0, array.Length); }
+		catch
+		{
+			try { File.Delete(PPath.Abs(text5)); }
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+			throw;
+		}
 		return text5;
 	}
 

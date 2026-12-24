@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
@@ -18,12 +19,20 @@ public static class Playtime
 
 	private static PyDict _load()
 	{
-		object obj = Utils.ReadJson(_path(), PyDict.Of("instances", new PyDict()));
-		if (!Py.Truthy(obj))
+		// Only missing history is empty. Never overwrite interrupted/unreadable history on the next game exit.
+		lock (_lock)
 		{
-			obj = PyDict.Of("instances", new PyDict());
+			byte[] bytes;
+			try { bytes = File.ReadAllBytes(Utils.AbsPath(_path())); }
+			catch (FileNotFoundException) { return PyDict.Of("instances", new PyDict()); }
+			catch (DirectoryNotFoundException) { return PyDict.Of("instances", new PyDict()); }
+			if (PyJson.Loads(Utils.DecodeUtf8Sig(bytes)) is not PyDict data)
+				throw new InvalidDataException("playtime.json: expected a history object");
+			if (data.Count == 0) data["instances"] = new PyDict();
+			if (data.Get("instances") is not PyDict)
+				throw new InvalidDataException("playtime.json: expected an instance map");
+			return data;
 		}
-		return (PyDict)obj;
 	}
 
 	private static void _write_safe(PyDict data)

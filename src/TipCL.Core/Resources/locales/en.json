@@ -5255,6 +5255,7 @@
  "高级网络选项": "Advanced network options",
  "此项仅适用于自定义 AI 接口，请先查看接入方式。": "This setting requires a custom AI provider. Check the connection mode first.",
  "其他登录方式": "Other sign-in methods",
+ "未能保存本地提交记录，无需重新提交。": "Local history could not be saved. You do not need to submit again.",
  "账号详情": "Account details",
  "上一页": "Previous page",
  "下一页": "Next page",

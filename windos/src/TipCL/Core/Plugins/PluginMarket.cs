@@ -629,39 +629,21 @@ public sealed partial class PluginMarket
 		PluginRecord r = _mgr.State.Get(id);
 		if (r?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(r));
 		bool restart = p.IsDotnet && p.DotNetLoaded;
-		// Cancel the queued replacement before removing its installed record.
 		string pending = Path.Combine(_mgr.Dirs.PluginsRoot, ".pending", id);
-		if (Directory.Exists(pending) && Utils.ForceRemoveTree(pending) is { } failure)
-			throw new IOException(I18nCore.Tr("删除失败：") + id, failure.error);
+		string dir = r?.Source == "dev" ? null : _mgr.Dirs.PluginDir(id);
+		// Loaded .NET assemblies may be locked until restart. Do not unlink a
+		// live registration or destroy its queued upgrade until removal commits.
+		string marker = restart && Directory.Exists(dir) ? Path.Combine(dir, ".tipcl-uninstall") : null;
+		bool addedMarker = marker != null && !File.Exists(marker);
+		if (addedMarker) File.WriteAllText(marker, "1");
+		try { PluginRemoval.Commit(_mgr.State, id, pending, marker == null ? dir : null); }
+		catch
+		{
+			if (addedMarker) File.Delete(marker);
+			throw;
+		}
 		_mgr.Unload(id);
 		_mgr.ClearRegistrations(id, keepManifest: false);
-		bool isDev = r != null && r.Source == "dev";
-		if (!isDev)
-		{
-			string dir = _mgr.Dirs.PluginDir(id);
-			if (Directory.Exists(dir))
-			{
-				try
-				{
-					Utils.RemoveTree(dir);
-				}
-				catch (Exception)
-				{
-					if (!restart)
-					{
-						throw;
-					}
-					// .NET 程序集被占用：记一个待删，下次启动删
-					try
-					{
-						File.WriteAllText(Path.Combine(dir, ".tipcl-uninstall"), "1");
-					}
-					catch (Exception)
-					{
-					}
-				}
-			}
-		}
 		if (deleteData)
 		{
 			try
@@ -677,7 +659,6 @@ public sealed partial class PluginMarket
 			}
 			p.Secrets?.DeleteAll();
 		}
-		_mgr.State.Remove(id);
 		_mgr.RemoveInstance(id);
 		_mgr.EmitChanged();
 		_mgr.EmitUiChanged();
@@ -693,7 +674,7 @@ public sealed partial class PluginMarket
 		}
 		foreach (string d in Directory.GetDirectories(_mgr.Dirs.PluginsRoot))
 		{
-			if (File.Exists(Path.Combine(d, ".tipcl-uninstall")))
+			if (File.Exists(Path.Combine(d, ".tipcl-uninstall")) && _mgr.State.Get(Path.GetFileName(d)) == null)
 			{
 				try
 				{

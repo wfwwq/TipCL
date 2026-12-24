@@ -1031,16 +1031,7 @@ public static class Sysinfo
 		{
 			return 0L;
 		}
-		try
-		{
-			return (from l in Py.SplitLines(File.ReadAllText("/proc/cpuinfo"))
-				where l.StartsWith("physical id")
-				select Py.Strip(l.Split(':').Last())).Distinct().LongCount();
-		}
-		catch (Exception)
-		{
-			return 0L;
-		}
+		return Py.IntOr(SystemInfo.Cpu().Get("cores_physical"), 0L);
 	}
 
 	public static PyDict GetSmartRecommendation()

@@ -8,9 +8,24 @@ namespace TipCL.Core.Launcher;
 
 public static partial class VersionSettings
 {
+    // The dedicated isolation menu can explicitly request a repair of the current
+    // layout and can seed a newly private mods folder. Never seed an unrelated edit.
+    public static PyDict SaveIsolationChoice(Instance instance, object version_id, object mode, bool seed, bool gameRunning)
+    {
+#if !NETFRAMEWORK
+        ExternalInstances.RequireManaged(instance);
+#endif
+        if (!IsIsoLabel(mode)) throw new ValueError(Py.Fmt("未知的隔离模式: {0!r}", mode));
+        return SaveEditedCore(instance, version_id, PyDict.Of("isolation", mode), gameRunning, true, seed);
+    }
+
     // Changing the effective layout is a single operation. Prepare the new JSON first;
     // readers using the settings lock only see its publication after every folder is ready.
     public static PyDict SaveEdited(Instance instance, object version_id, object data, bool gameRunning)
+        => SaveEditedCore(instance, version_id, data, gameRunning, false, false);
+
+    private static PyDict SaveEditedCore(Instance instance, object version_id, object data, bool gameRunning,
+        bool explicitLayout, bool seed)
     {
         if (!(data is PyDict edit) || !edit.ContainsKey("isolation")) return Save(instance, version_id, data);
         string path = _file(instance, version_id);
@@ -19,7 +34,7 @@ public static partial class VersionSettings
             var previous = Load(instance, version_id);
             object request = edit.Get("isolation");
             string mode = Py.S(ResolveIsolation(instance, IsIsoLabel(request) ? request : null));
-            if (Py.Eq(previous.Get("isolation"), mode)) return Save(instance, version_id, data);
+            if (!explicitLayout && Py.Eq(previous.Get("isolation"), mode)) return Save(instance, version_id, data);
             if (gameRunning) throw new IOException(I18nCore.Tr("游戏运行中，请先退出游戏"));
             string game = GameDir(instance, version_id, PyDict.Of("isolation", mode));
             foreach (string dir in new[] { GameDir(instance, version_id, previous), game }.Distinct())
@@ -45,6 +60,8 @@ public static partial class VersionSettings
                     if (File.Exists(path)) File.Replace(staged, path, null);
                     else File.Move(staged, path);
                 });
+                if (seed && IsIsolated(result) && !IsIsolated(previous))
+                    _seed_from_shared(instance, Py.Str(version_id));
                 return result;
             }
             finally { if (File.Exists(staged)) File.Delete(staged); }

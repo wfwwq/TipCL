@@ -47,6 +47,31 @@ public class VersionManagerSelectionTests
         Assert.Equal("none", VersionSettings.Load(new Instance(selected), "SharedId").Get("isolation"));
     });
 
+    [Fact]
+    public Task RejectedIsolationChangeRedrawsTheSwitchFromTheStoredSetting() => WithPage(async (page, selected) =>
+    {
+        var inst = new Instance(selected);
+        Config.CONFIG.Set("default_isolation", "all");
+        string path=VersionSettings._file(inst,"SharedId"), held=path+".fixture";
+        File.Move(path,held);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path,"existing"),"keep me");
+        try
+        {
+            CheckBox Switch() => page.GetLogicalDescendants().OfType<CheckBox>()
+                .Single(b => ToolTip.GetTip(b) is string tip && tip.Contains("mods"));
+            Assert.True(Switch().IsChecked);
+            var rows=Folders(page);
+            var before=rows.Children.First();
+            Switch().IsChecked=false;
+            await WaitForRender(rows,before);
+            Assert.True(Switch().IsChecked);
+            Assert.Equal("all",VersionSettings.Load(inst,"SharedId").Get("isolation"));
+            Assert.Equal("keep me",File.ReadAllText(Path.Combine(path,"existing")));
+        }
+        finally{Directory.Delete(path,true);File.Move(held,path);}
+    });
+
     private static StackPanel Folders(VersionManagePage page) =>
         (StackPanel)typeof(VersionManagePage).GetField("_folders", Private)!.GetValue(page)!;
 

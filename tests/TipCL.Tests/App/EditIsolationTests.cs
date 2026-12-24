@@ -163,4 +163,48 @@ public class EditIsolationTests
         }
         finally { Utils.SetRoot(oldRoot); Config.Reset(); Directory.Delete(root, true); }
     }
+
+    [Theory]
+    [InlineData("set_version_isolation", true)]
+    [InlineData("toggle_version_isolation", false)]
+    public void MenuIsolationChangesUseTheSameWorldGuardsAndKeepSeedSemantics(string method, bool seed)
+    {
+        string oldRoot=Utils.ROOT, root=Directory.CreateTempSubdirectory("tipcl-menu-isolation-").FullName;
+        try
+        {
+            Utils.SetRoot(root); Config.Reset();
+#if WPF_CLIENT_TESTS
+            var rpc = new RpcDispatcher(new BackendApi(new EventBus()));
+            object? Call(string name, PyDict a) => rpc.Call(name,a);
+#else
+            object? Call(string name, PyDict a) => InProcessApi.Instance.CallAsync<object>(name,a).GetAwaiter().GetResult();
+#endif
+            const string instance="layout-menu", version="v1";
+            Call("create_instance",PyDict.Of("name",instance));
+            var inst=new Instance(instance);
+            string game=Directory.CreateDirectory(Path.Combine(inst.VersionsDir(),version)).FullName;
+            Utils.WriteJson(Path.Combine(game,version+".json"),PyDict.Of("id",version));
+            var old=VersionSettings.Save(inst,version,PyDict.Of("isolation","saves"));
+            string shared=Directory.CreateDirectory(Path.Combine(inst.path,"mods")).FullName;
+            string local=Path.Combine(game,"mods");
+            if (OperatingSystem.IsWindows()) VersionSettings.ApplyIsolation(inst,version,old);
+            else Directory.CreateSymbolicLink(local,shared);
+            File.WriteAllText(Path.Combine(shared,"shared.jar"),"original");
+            string live=Directory.CreateDirectory(Path.Combine(game,"saves","Current")).FullName;
+            var args=PyDict.Of("instance",instance,"version",version,"seed",seed);
+            if(method=="set_version_isolation") args["mode"]="all";else args["isolated"]=true;
+            using (new FileStream(Path.Combine(live,"session.lock"),FileMode.Create,FileAccess.ReadWrite,FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(()=>Call(method,args));
+                Assert.True(SingleRoot.IsLink(local));
+                Assert.Equal("saves",Py.S(VersionSettings.Load(inst,version).Get("isolation")));
+            }
+            Call(method,args);
+            Assert.Equal("all",Py.S(VersionSettings.Load(inst,version).Get("isolation")));
+            Assert.False(SingleRoot.IsLink(local));
+            Assert.Equal(seed,File.Exists(Path.Combine(local,"shared.jar")));
+            Assert.Equal("original",File.ReadAllText(Path.Combine(shared,"shared.jar")));
+        }
+        finally {Utils.SetRoot(oldRoot);Config.Reset();Directory.Delete(root,true);}
+    }
 }

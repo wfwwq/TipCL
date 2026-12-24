@@ -1468,6 +1468,7 @@ public sealed class InProcessApi : IApi
                     Py.Or(args.Get("body"), args.Get("text")), args.Get("contact"),
                     args.Get("include_sysinfo") ?? true);
                 return PyDict.Of("ok", true,
+                    "history_saved", r.Get("history_saved") ?? true,
                     "message", Py.Or(r.Get("message"), I18nCore.Tr("已提交")),
                     "id", Py.Or(r.Get("id"), ""));
             }
@@ -1788,7 +1789,8 @@ public sealed class InProcessApi : IApi
     /// <summary>切换 / 设置版本隔离并广播 ui_changed(照 Windows set·toggle_version_isolation)。</summary>
     private PyDict SetVersionIsolation(Instance inst, object version, object mode, bool seed)
     {
-        PyDict r = VersionSettings.SetIsolation(inst, version, mode, seed);
+        PyDict r = VersionSettings.SaveIsolationChoice(inst, version, mode, seed,
+            LaunchCore.IsRunning || TipCL.Core.Launcher.Ai.LaunchedGames.Alive().Count != 0);
         RaiseEvent(new ApiEvent { Event = "ui_changed" });
         return r;
     }

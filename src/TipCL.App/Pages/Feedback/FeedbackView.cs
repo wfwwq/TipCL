@@ -40,7 +40,7 @@ internal sealed class FeedbackView : SettingsSubView
     public FeedbackView() : base("settings:feedback", I18nCore.Tr("反馈与帮助"), "遇到问题先看帮助,解决不了再提反馈")
     {
         // ── 提交反馈 ──
-        var submit = U.Btn(I18nCore.Tr("提交反馈"), BtnKind.Primary, (_, _) => Run(SubmitAsync, I18nCore.Tr("提交失败")), "Send");
+        var submit = U.Btn(I18nCore.Tr("提交反馈"), BtnKind.Primary, glyph: "Send");
         var sysInfo = U.Btn(I18nCore.Tr("查看系统信息"), BtnKind.Chip, (_, _) => Run(SysInfoAsync, I18nCore.Tr("读取失败")), "Info");
         var attach = U.Btn(I18nCore.Tr("添加附件"), BtnKind.Chip, (_, _) => Run(async () => { await AttachAsync(); }, I18nCore.Tr("附件没能上传")), "Import");
         var form = UiClass.V(10,
@@ -55,6 +55,13 @@ internal sealed class FeedbackView : SettingsSubView
         // [R32-LINMORE] 四张卡不再挂进 _stack(下面 UseBlockHost 会把它们作为 content 块的内容)——
         // 否则同一控件两个父级(先用 V(...) 装进容器、容器再挂树,Avalonia 直接抛)。
         var formCard = UiClass.Card(form, 14);
+        submit.Click += (_, _) => Run(async () =>
+        {
+            if (!form.IsEnabled) return;
+            form.IsEnabled = false;
+            try { await SubmitAsync(); }
+            finally { form.IsEnabled = true; }
+        }, I18nCore.Tr("提交失败"));
 
         // ── 我提交过的 ──
         var historyCard = UiClass.Card(UiClass.V(10, UiClass.Section(I18nCore.Tr("我提交过的")), _history), 14);
@@ -205,6 +212,8 @@ internal sealed class FeedbackView : SettingsSubView
                 include_sysinfo = _sys.IsChecked == true,
             });
             string message = res == null ? "" : Py.S(res.Get("message"));
+            if (res?.Get("history_saved") is false)
+                message = (message + " " + I18nCore.Tr("未能保存本地提交记录，无需重新提交。")).Trim();
             Toast(I18nCore.Tr("已提交"), message, ToastKind.Success);
             _title.Text = "";
             _body.Text = "";

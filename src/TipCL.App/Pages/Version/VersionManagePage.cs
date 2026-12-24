@@ -535,7 +535,13 @@ public sealed class VersionManagePage : PageBase
             }
             seed = pick == 2;
         }
-        await Api.CallAsync<PyDict>("toggle_version_isolation", new { instance, version, isolated, seed });
+        try { await Api.CallAsync<PyDict>("toggle_version_isolation", new { instance, version, isolated, seed }); }
+        catch
+        {
+            // The checkbox has already changed visually; redraw it from the still-committed setting.
+            await LoadAsync();
+            throw;
+        }
         Toast(isolated ? I18nCore.Tr("已转为独立模组") : I18nCore.Tr("已改回共用"),
             isolated
                 ? $"「{version}」以后用自己的 mods / config" + (seed ? ",已复制一份现有模组" : "")

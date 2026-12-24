@@ -307,7 +307,7 @@ public sealed partial class PluginManager
 			foreach (string d in Directory.GetDirectories(Dirs.PluginsRoot))
 			{
 				string id = Path.GetFileName(d);
-				if (id.StartsWith(".", StringComparison.Ordinal) || known.Contains(id) || !PluginManifest.IsValidId(id) || !File.Exists(Path.Combine(d, PluginManifest.FileName)))
+				if (id.StartsWith(".", StringComparison.Ordinal) || known.Contains(id) || !PluginManifest.IsValidId(id) || File.Exists(Path.Combine(d, ".tipcl-uninstall")) || !File.Exists(Path.Combine(d, PluginManifest.FileName)))
 				{
 					continue;
 				}
