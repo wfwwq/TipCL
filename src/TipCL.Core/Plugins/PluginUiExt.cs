@@ -532,11 +532,11 @@ public static class PluginSettingsSchema
 			}
 			double? min = Num(field.Get("min"));
 			double? max = Num(field.Get("max"));
-			if (min.HasValue && d.Value < min.Value - 1E-09)
+			if (min.HasValue && d.Value < min.Value)
 			{
 				throw new PluginSchemaException(key + " 不能小于 " + min.Value.ToString(CultureInfo.InvariantCulture));
 			}
-			if (max.HasValue && d.Value > max.Value + 1E-09)
+			if (max.HasValue && d.Value > max.Value)
 			{
 				throw new PluginSchemaException(key + " 不能大于 " + max.Value.ToString(CultureInfo.InvariantCulture));
 			}

@@ -62,6 +62,18 @@ public static class Modpack
 		return (Py.Or(((mf["minecraft"] as PyDict) ?? new PyDict())["modLoaders"], mf["modLoaders"], new List<object>()) as List<object>) ?? new List<object>();
 	}
 
+	private static bool IsContentOnlyVanillaPack(PyDict manifest, string root)
+	{
+		// An explicitly empty loader list is how our CurseForge exporter represents vanilla.
+		if (!(Gt(manifest["minecraft"], "modLoaders") is List<object> loaders) || loaders.Count != 0
+			|| !(manifest["files"] is List<object> files) || files.Count != 0)
+			return false;
+		string overrides = Py.S(manifest["overrides"]);
+		if (overrides.Length == 0) return true;
+		string mods = PPath.Join(root, overrides, "mods");
+		return !LocalFs.IsDir(mods) || !LocalFs.Children(mods).Any();
+	}
+
 	private static string MkdTemp(string prefix)
 	{
 		string text = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -958,22 +970,27 @@ public static class Modpack
 			installer.InstallVersion(text7, force, java);
 			List<object> list2 = CfManifestLoaders(pyDict);
 			PyDict pyDict2 = list2.OfType<PyDict>().FirstOrDefault((PyDict l) => Py.Truthy(l["primary"])) ?? ((list2.Count > 0) ? (list2[0] as PyDict) : null);
-			if (pyDict2 == null || !Py.Truthy(pyDict2["id"]))
+			string text9 = null;
+			string text10 = null;
+			if (list2.Count != 0 || !IsContentOnlyVanillaPack(pyDict, text5))
 			{
-				throw new ModpackError("整合包没有声明 Forge/Fabric 加载器（manifest.json 的 minecraft.modLoaders）。只装原版的话，游戏不会加载 mods 文件夹。");
+				if (pyDict2 == null || !Py.Truthy(pyDict2["id"]))
+				{
+					throw new ModpackError("整合包没有声明 Forge/Fabric 加载器（manifest.json 的 minecraft.modLoaders）。只装原版的话，游戏不会加载 mods 文件夹。");
+				}
+				text9 = Py.Str(pyDict2.ContainsKey("id") ? pyDict2["id"] : "");
+				Match match = Regex.Match(text9, "^([a-zA-Z]+)-(.+)$", RegexOptions.Singleline);
+				if (!match.Success)
+				{
+					throw new ModpackError("无法解析加载器 id: " + text9);
+				}
+				string value = match.Groups[1].Value;
+				string value2 = match.Groups[2].Value;
+				value = ((value == "fabric") ? "fabric-loader" : ((value == "quilt") ? "quilt-loader" : value));
+				_emit(on_progress, "安装加载器 " + value + " " + value2 + " (Minecraft " + text7 + ")");
+				text10 = InstallLoader(installer, value, value2, text7, force);
+				_emit(on_progress, "加载器安装完成: " + text10);
 			}
-			string text9 = Py.Str(pyDict2.ContainsKey("id") ? pyDict2["id"] : "");
-			Match match = Regex.Match(text9, "^([a-zA-Z]+)-(.+)$", RegexOptions.Singleline);
-			if (!match.Success)
-			{
-				throw new ModpackError("无法解析加载器 id: " + text9);
-			}
-			string value = match.Groups[1].Value;
-			string value2 = match.Groups[2].Value;
-			value = ((value == "fabric") ? "fabric-loader" : ((value == "quilt") ? "quilt-loader" : value));
-			_emit(on_progress, "安装加载器 " + value + " " + value2 + " (Minecraft " + text7 + ")");
-			string text10 = InstallLoader(installer, value, value2, text7, force);
-			_emit(on_progress, "加载器安装完成: " + text10);
 			List<object> list3 = _prepare_target_version(instance, Py.Or(text10, text7), version_name, isolate, on_progress);
 			string text11 = (string)list3[0];
 			string text12 = (string)list3[1];

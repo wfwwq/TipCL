@@ -84,9 +84,11 @@ public static class LaunchedGames
         public string Instance = "";
         public string Version = "";
         public DateTime StartedAt;
+        internal long Order;
     }
 
     private static readonly object _gate = new();
+    private static long _order;
     private static readonly Dictionary<string, Entry> _byTask = new(StringComparer.Ordinal);
 
     /// <summary>登记(同一任务重复登记以后一次为准)。taskId 为空时不登记。</summary>
@@ -98,7 +100,7 @@ public static class LaunchedGames
         }
         lock (_gate)
         {
-            _byTask[taskId] = new Entry { TaskId = taskId, Proc = proc, Instance = instance ?? "", Version = version ?? "", StartedAt = DateTime.Now };
+            _byTask[taskId] = new Entry { TaskId = taskId, Proc = proc, Instance = instance ?? "", Version = version ?? "", StartedAt = DateTime.Now, Order = ++_order };
         }
     }
 
@@ -185,6 +187,14 @@ public static class LaunchedGames
             return e.Proc.HasExited ? "already_exited" : "kill_failed";
         }
     }
+
+    // The global launcher button follows the latest still-running session; task-specific controls stay scoped.
+    internal static Entry? LatestAlive()
+    {
+        lock (_gate) return _byTask.Values.Where(e => !e.Proc.HasExited).MaxBy(e => e.Order);
+    }
+
+    internal static bool StopLatest() => LatestAlive() is { } target && KillEntry(target) == "stopped";
 
     /// <summary>还活着的登记(诊断 / 测试用)。</summary>
     public static List<Entry> Alive()

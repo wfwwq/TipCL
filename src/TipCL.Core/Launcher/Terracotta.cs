@@ -1372,14 +1372,10 @@ public static class Terracotta
 		return Servers._split_addr(text);
 	}
 
-	private static string _default_game_dir()
-	{
-		throw new PyException("ImportError", "cannot import name 'DEFAULT_INSTANCE_NAME' from 'mclauncher.instances'");
-	}
 
 	public static string RememberLobby(string url, string gameDir = null)
 	{
-		string text = ((gameDir != null) ? PPath.Norm(gameDir) : _default_game_dir());
+		string text = ((gameDir != null) ? PPath.Norm(gameDir) : new Instance(Instances.EffectiveDefault()).path);
 		string text2 = text + "|" + url;
 		if (_last_lobby == text2)
 		{

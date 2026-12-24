@@ -664,7 +664,7 @@ internal sealed class PlaytimeView : SettingsSubView
     private readonly ComboBox _inst = UiClass.Combo(null, null, 190);
     private bool _sync;
 
-    private const string AllInstances = "全部实例";
+    private int _reloadId;
 
     public PlaytimeView() : base("settings:playtime", I18nCore.Tr("游戏时长"), I18nCore.Tr("按实例与版本统计，每次退出游戏后自动累加"))
     {
@@ -706,7 +706,7 @@ internal sealed class PlaytimeView : SettingsSubView
         _sync = true;
         var sel = _inst.SelectedItem as string;
         _inst.Items.Clear();
-        _inst.Items.Add(AllInstances);
+        _inst.Items.Add(new ComboBoxItem { Content = I18nCore.Tr("全部实例") });
         foreach (var n in names) _inst.Items.Add(n);
         if (!string.IsNullOrEmpty(sel) && _inst.Items.Contains(sel)) _inst.SelectedItem = sel;
         else _inst.SelectedIndex = 0;
@@ -717,12 +717,13 @@ internal sealed class PlaytimeView : SettingsSubView
     private async Task ReloadAsync()
     {
         string? inst = _inst.SelectedItem as string;
-        long total = await Api.TryCallAsync("get_total_playtime", 0L);
-        _total.Text = Format(total);
-        if (inst is null or AllInstances)
+        int request = ++_reloadId;
+        if (inst == null)
         {
-            var all = await Api.TryCallAsync<Dictionary<string, object>>("get_all_playtime");
-            _sub.Text = all == null ? I18nCore.Tr("读不到时长统计(playtime.json 可能损坏)，暂无数据") : $"{all.Count} 个实例有记录";
+            var all = await Api.TryCallAsync<PyDict>("get_all_playtime");
+            if (request != _reloadId) return;
+            _total.Text = Playtime.FormatDuration(all?.Sum(kv => Secs(kv.Value)) ?? 0L);
+            _sub.Text = all == null ? I18nCore.Tr("读不到时长统计(playtime.json 可能损坏)，暂无数据") : string.Format(I18nCore.Tr("{0} 个实例有记录"), all.Count);
             _list.Children.Clear();
             if (all == null || all.Count == 0)
             {
@@ -733,45 +734,38 @@ internal sealed class PlaytimeView : SettingsSubView
             {
                 long secs = Secs(kv.Value);
                 var row = UiClass.G(null, "*,Auto");
-                var duration = UiClass.Small(Format(secs)).Wrap();
+                var duration = UiClass.Small(Playtime.FormatDuration(secs)).Wrap();
                 row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 14, bold: true), duration), 0);
                 TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
-                row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
+                row.Add(UiClass.Txt(Playtime.FormatDuration(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
                 _list.Children.Add(UiClass.Card(row, 14));
             }
         }
         else
         {
-            var data = await Api.TryCallAsync<Dictionary<string, object>>("get_playtime", new Dictionary<string, object>(), new { instance = inst });
-            _sub.Text = $"实例「{inst}」";
+            var data = await Api.TryCallAsync<PyDict>("get_playtime", null, new { instance = inst });
+            if (request != _reloadId) return;
+            var versions = data?.Get("versions") as PyDict;
+            _total.Text = Playtime.FormatDuration(Secs(data));
+            _sub.Text = string.Format(I18nCore.Tr("实例「{0}」"), inst);
             _list.Children.Clear();
-            if (data == null || data.Count == 0)
+            if (versions == null || versions.Count == 0)
             {
                 _list.Children.Add(UiClass.Empty("⏱", I18nCore.Tr("这个实例还没有记录"), I18nCore.Tr("启动一次游戏后这里就有数据了")));
                 return;
             }
-            foreach (var kv in data.Where(kv => kv.Key != "total" && kv.Key != "sessions").OrderByDescending(kv => Py.IntOr(kv.Value, 0)))
+            foreach (var kv in versions.OrderByDescending(kv => Py.IntOr(kv.Value, 0)))
             {
                 long secs = Py.IntOr(kv.Value, 0);
                 var row = UiClass.G(null, "*,Auto");
-                var duration = UiClass.Small(Format(secs));
+                var duration = UiClass.Small(Playtime.FormatDuration(secs));
                 row.Add(UiClass.V(6, UiClass.Txt(kv.Key, 13.5, bold: true), duration), 0);
                 TipCL.Presentation.SimpleLayoutHost.Bind(row, "play.metric-row", duration);
-                row.Add(UiClass.Txt(Format(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
+                row.Add(UiClass.Txt(Playtime.FormatDuration(secs), 13, bold: true, "B.AccentDeep").VCenter(), 0, 1);
                 _list.Children.Add(UiClass.Card(row, 13));
             }
         }
     }
 
-    private static long Secs(object o)
-    {
-        if (Py.D(o).Get("total") is object t) return Py.IntOr(t, 0);
-        return Py.IntOr(o, 0);
-    }
-
-    private static string Format(long secs)
-    {
-        if (secs <= 0) return I18nCore.Tr("0 分钟");
-        return secs >= 3600 ? $"{secs / 3600.0:0.0} 小时" : $"{secs / 60.0:0} 分钟";
-    }
+    private static long Secs(object? value) => Py.IntOr((value as PyDict)?.Get("total") ?? 0L, 0);
 }

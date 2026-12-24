@@ -180,7 +180,7 @@ public static class PluginSettingsForm
 				VerticalAlignment = VerticalAlignment.Center
 			};
 			TextBlock val = Ui.Small("");
-			string Fmt(double d) => integer ? Math.Round(d).ToString(CultureInfo.InvariantCulture) : d.ToString("0.##", CultureInfo.InvariantCulture);
+			string Fmt(double d) => integer ? Math.Round(d).ToString(CultureInfo.InvariantCulture) : d.ToString("R", CultureInfo.InvariantCulture);
 			val.Text = Fmt(s.Value);
 			double saved = s.Value;
 			s.ValueChanged += delegate
@@ -189,7 +189,7 @@ public static class PluginSettingsForm
 			};
 			void Commit()
 			{
-				if (Math.Abs(s.Value - saved) < 1e-9)
+				if (s.Value == saved)
 				{
 					return;
 				}

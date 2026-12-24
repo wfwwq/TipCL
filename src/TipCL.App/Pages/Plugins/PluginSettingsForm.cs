@@ -38,8 +38,8 @@ public static class PluginSettingsForm
         {
             null => "",
             bool b => b ? "true" : "false",
-            double d => d.ToString("0.################", CultureInfo.InvariantCulture),
-            float f => ((double)f).ToString("0.################", CultureInfo.InvariantCulture),
+            double d => d.ToString("R", CultureInfo.InvariantCulture),
+            float f => f.ToString("R", CultureInfo.InvariantCulture),
             _ => Py.S(v),
         };
     }
@@ -194,7 +194,7 @@ public static class PluginSettingsForm
                     Width = 220,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
-                string Fmt(double d) => integer ? Math.Round(d).ToString(CultureInfo.InvariantCulture) : d.ToString("0.##", CultureInfo.InvariantCulture);
+                string Fmt(double d) => integer ? Math.Round(d).ToString(CultureInfo.InvariantCulture) : d.ToString("R", CultureInfo.InvariantCulture);
                 TextBlock val = U.Small(Fmt(s.Value));
                 double saved = s.Value;
                 bool reverting = false;
@@ -203,7 +203,7 @@ public static class PluginSettingsForm
                 debounce.Tick += delegate
                 {
                     debounce.Stop();
-                    if (Math.Abs(s.Value - saved) < 1e-9)
+                    if (s.Value == saved)
                     {
                         return;
                     }

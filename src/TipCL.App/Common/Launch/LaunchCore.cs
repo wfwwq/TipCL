@@ -4,13 +4,13 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TipCL.App.Common.Plugins;
 using TipCL.Core;
 using TipCL.Core.Launcher;
+using LaunchedGames = TipCL.Core.Launcher.Ai.LaunchedGames;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.App.Common.Launch;
@@ -22,37 +22,11 @@ namespace TipCL.App.Common.Launch;
 /// </summary>
 public static class LaunchCore
 {
-    private static readonly object _gameLock = new();
-    private static Process _gameProc;
+    /// <summary>是否还有本启动器启动的游戏在运行（多开时不只看最后一局）。</summary>
+    public static bool IsRunning => LaunchedGames.LatestAlive() != null;
 
-    /// <summary>当前游戏进程是否存活（is_game_running）。</summary>
-    public static bool IsRunning
-    {
-        get
-        {
-            lock (_gameLock)
-            {
-                var p = _gameProc;
-                if (p == null) return false;
-                try { return !p.HasExited; }
-                catch (Exception) { return false; }
-            }
-        }
-    }
-
-    /// <summary>杀掉当前游戏进程（stop_game）。</summary>
-    public static bool Stop()
-    {
-        Process p;
-        lock (_gameLock) p = _gameProc;
-        if (p == null) return false;
-        try
-        {
-            if (!p.HasExited) p.Kill(entireProcessTree: true);
-            return true;
-        }
-        catch (Exception) { return false; }
-    }
+    /// <summary>只结束最近启动且仍存活的那一局。</summary>
+    public static bool Stop() => LaunchedGames.StopLatest();
 
     /// <summary>
     /// 启动游戏主流程（在 IApi.StartTaskAsync 的 work 回调里执行）。
@@ -256,12 +230,11 @@ public static class LaunchCore
             tmLaunch?.Discard();
             throw;
         }
-        lock (_gameLock) _gameProc = gp.proc;
         // AI3-moddev:按启动任务 id 登记这个进程(run_test_launch 只关自己那次 launch_game 拉起的进程,
         // 开了「允许多开」时不误关用户正在玩的别的实例)。任务在登记前已被取消(测试启动超时 / 用户点了取消)
         // ⇒ 进程刚起来就关掉,不留一个没人管的游戏窗口。
         var tracked = new TipCL.Core.Launcher.Ai.SystemGameProcess(gp.proc);
-        TipCL.Core.Launcher.Ai.LaunchedGames.Register(progress.TaskId, tracked, inst.name, version);
+        LaunchedGames.Register(progress.TaskId, tracked, inst.name, version);
         if (ct.IsCancellationRequested)
         {
             try { tracked.Kill(); } catch (Exception) { }
@@ -317,11 +290,7 @@ public static class LaunchCore
                 }
                 catch (Exception) { }
             }
-            lock (_gameLock)
-            {
-                if (_gameProc == gp.proc) _gameProc = null;
-            }
-            TipCL.Core.Launcher.Ai.LaunchedGames.Unregister(progress.TaskId, tracked);
+            LaunchedGames.Unregister(progress.TaskId, tracked);
             api.RaiseEvent(new ApiEvent { Event = "game_exited", Message = instName, Text = version, Current = pid });
 
             // 时光机:退出后算 diff、聚类成「操作」并落时间线。放后台,别让「游戏已退出」等它。
