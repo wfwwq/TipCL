@@ -1942,12 +1942,16 @@ public sealed class InProcessApi : IApi
         string dir = PPath.Join(Utils.ROOT, "uploads");
         Directory.CreateDirectory(PPath.Abs(dir));
         string dest = PPath.Join(dir, safe.Length > 0 ? safe : "upload.bin");
-        if (LocalFs.Exists(dest))
+        FileStream stream;
+        try { stream = new FileStream(PPath.Abs(dest), FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+        catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && LocalFs.Exists(dest))
         {
             var p = new PPath(dest);
-            dest = PPath.Join(dir, p.Stem + "-" + Py.Int(Py.Time()) + p.Suffix);
+            dest = PPath.Join(dir, p.Stem + "-" + Guid.NewGuid().ToString("N") + p.Suffix);
+            stream = new FileStream(PPath.Abs(dest), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         }
-        File.WriteAllBytes(PPath.Abs(dest), bytes);
+        try { using (stream) stream.Write(bytes); }
+        catch { try { File.Delete(PPath.Abs(dest)); } catch (IOException) { } throw; }
         return dest;
     }
 
