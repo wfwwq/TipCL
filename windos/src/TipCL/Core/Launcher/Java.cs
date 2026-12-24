@@ -35,7 +35,7 @@ public static class Java
 
 	public static Func<string, string> VersionOutputHook;
 
-	private static readonly Regex _VER_RE = new Regex("version \"([^\"]+)\"", RegexOptions.CultureInvariant);
+	private static readonly Regex _VER_RE = new Regex(@"version ""([0-9]+(?:\.[0-9]+)*)(?:[-_][a-zA-Z0-9][^""\s]*|\+[0-9][^""\s]*)?""", RegexOptions.CultureInvariant);
 
 	private static readonly string[] _JAVA_HINTS = new string[17]
 	{
