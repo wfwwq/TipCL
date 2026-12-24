@@ -476,6 +476,7 @@ internal sealed class ServersView : SettingsSubView
         public string Ip = "";
         public int Port = 25565;
         public string Description = "";
+        public object Expected => new { name = Name, ip = Ip, port = Port, description = Description };
     }
 
     private readonly ComboBox _inst = UiClass.Combo(null, null, 200);
@@ -523,6 +524,7 @@ internal sealed class ServersView : SettingsSubView
         string inst = KeyOf();
         if (string.IsNullOrEmpty(inst)) return;
         var rows = await Api.TryCallAsync<List<object>>("list_servers", new List<object>(), new { instance = inst });
+        if (inst != KeyOf()) return;
         var servers = rows?.Select(r =>
         {
             var d = Py.D(r);
@@ -553,14 +555,12 @@ internal sealed class ServersView : SettingsSubView
                 UiClass.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true),
                 UiClass.Small(Servers.FormatAddress(r.Ip, r.Port) + (string.IsNullOrWhiteSpace(r.Description) ? "" : "  ·  " + r.Description))).VCenter(), 0, 1);
             var ops = UiClass.H(6,
-                UiClass.Btn(I18nCore.Tr("编辑"), BtnKind.Chip, (_, _) => Run(() => EditAsync(r, idx))),
+                UiClass.Btn(I18nCore.Tr("编辑"), BtnKind.Chip, (_, _) => Run(() => EditAsync(r, idx, inst))),
                 UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(async () =>
                 {
-                    if (await Dlg.Confirm(I18nCore.Tr("删除服务器"), r.Name, I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true))
-                    {
-                        await Api.CallAsync<object?>("delete_server", new { instance = KeyOf(), index = idx });
-                        await ReloadAsync();
-                    }
+                    if (inst != KeyOf()) return;
+                    if (await Dlg.Confirm(I18nCore.Tr("删除服务器"), r.Name, I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true) && inst == KeyOf())
+                        await CommitAsync("delete_server", new { instance = inst, index = idx, expected = r.Expected });
                 })));
             row.Add(ops.VCenter(), 0, 2);
             _list.Children.Add(UiClass.Card(row, 13));
@@ -630,21 +630,27 @@ internal sealed class ServersView : SettingsSubView
         }
     }
 
-    private async Task EditAsync(ServerRow? row, int index)
+    private async Task CommitAsync(string method, object args)
+    {
+        try { await Api.CallAsync<object?>(method, args); }
+        finally { await ReloadAsync(); }
+    }
+
+    private async Task EditAsync(ServerRow? row, int index, string? source = null)
     {
         string inst = KeyOf();
-        if (string.IsNullOrEmpty(inst)) return;
+        if (string.IsNullOrEmpty(inst) || source != null && source != inst) return;
         var name = UiClass.Input(I18nCore.Tr("显示名"), row?.Name ?? "");
         var ip = UiClass.Input("mc.example.com", row?.Ip ?? "");
         var port = UiClass.Input("25565", (row?.Port ?? 25565).ToString());
         var desc = UiClass.Input(I18nCore.Tr("备注（可空）"), row?.Description ?? "");
         if (!await Dlg.Ask(row == null ? I18nCore.Tr("添加服务器") : I18nCore.Tr("编辑服务器"), UiClass.V(8, name, ip, port, desc), I18nCore.Tr("保存"))) return;
+        if (inst != KeyOf()) return;
         int p = int.TryParse(port.Text?.Trim(), out var v) ? v : 25565;
         if (row != null)
-            await Api.CallAsync<object?>("update_server", new { instance = inst, index, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
+            await CommitAsync("update_server", new { instance = inst, index, expected = row.Expected, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
         else
-            await Api.CallAsync<object?>("add_server", new { instance = inst, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
-        await ReloadAsync();
+            await CommitAsync("add_server", new { instance = inst, name = name.Text?.Trim() ?? "", ip = ip.Text?.Trim() ?? "", port = p, description = desc.Text?.Trim() ?? "" });
     }
 }
 

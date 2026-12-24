@@ -228,7 +228,19 @@ public static class Servers
 		throw new TypeError("'<' not supported between instances of '" + Py.TypeName(index) + "' and 'int'");
 	}
 
+	private static void CheckCurrent(PyDict row, PyDict? expected)
+	{
+		if (expected == null) return;
+		var actual = _normalize(row);
+		foreach (string key in new[] { "name", "ip", "port", "description" })
+			if (!Py.Eq(actual.Get(key), expected.Get(key)))
+				throw new ServerError(I18nCore.Tr("服务器列表已变化，请重新选择服务器。"));
+	}
+
 	public static PyDict UpdateServer(Instance instance, object index, PyDict kwargs)
+		=> UpdateServer(instance, index, kwargs, null);
+
+	public static PyDict UpdateServer(Instance instance, object index, PyDict kwargs, PyDict? expected)
 	{
 		List<object> list = _read_servers(instance);
 		long num = IndexArg(index);
@@ -259,6 +271,7 @@ public static class Servers
 			{
 				throw new ServerError(Py.Fmt("服务器数据损坏: {0}", index));
 			}
+			CheckCurrent(pyDict, expected);
 			kwargs = kwargs ?? new PyDict();
 			if (kwargs.ContainsKey("name"))
 			{
@@ -303,6 +316,9 @@ public static class Servers
 	}
 
 	public static void DeleteServer(Instance instance, object index)
+		=> DeleteServer(instance, index, null);
+
+	public static void DeleteServer(Instance instance, object index, PyDict? expected)
 	{
 		List<object> list = _read_servers(instance);
 		long num = IndexArg(index);
@@ -329,6 +345,7 @@ public static class Servers
 			{
 				throw new TypeError("list indices must be integers or slices, not float");
 			}
+			if (expected != null) CheckCurrent((PyDict)list[(int)num], expected);
 			list.RemoveAt((int)num);
 			_write_servers(instance, list);
 			return;

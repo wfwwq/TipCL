@@ -150,8 +150,10 @@ public static class PluginSettingsForm
                     string l = Py.S(o.Get("label"));
                     return l.Length > 0 ? l : Text(o.Get("value"));
                 }).ToList();
-                int idx = opts.FindIndex(o => Text(o.Get("value")) == Text(cur));
-                ComboBox combo = UiF.Combo(labels, idx >= 0 ? labels[idx] : null, 260);
+                string currentKey = PluginSettingsSchema.ValueKey(cur);
+                int idx = opts.FindIndex(o => PluginSettingsSchema.ValueKey(o.Get("value")) == currentKey);
+                ComboBox combo = UiF.Combo(labels, width: 260);
+                combo.SelectedIndex = idx;
                 int last = combo.SelectedIndex;
                 bool reverting = false;
                 combo.SelectionChanged += delegate

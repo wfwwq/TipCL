@@ -858,10 +858,10 @@ public sealed class InProcessApi : IApi
                 foreach (string k in new[] { "name", "ip", "port", "description", "icon", "hidden" })
                     if (args.Get(k) != null)
                         kw[k] = args.Get(k);
-                return Servers.UpdateServer(Inst(), args.Get("index"), kw);
+                return Servers.UpdateServer(Inst(), args.Get("index"), kw, args.Get("expected") as PyDict);
             }
             case "delete_server":
-                Servers.DeleteServer(Inst(), args.Get("index"));
+                Servers.DeleteServer(Inst(), args.Get("index"), args.Get("expected") as PyDict);
                 return PyDict.Of("ok", true);
             case "import_servers":
                 return Servers.ImportServersTxt(Inst(), args.Get("text"));

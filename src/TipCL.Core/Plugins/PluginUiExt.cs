@@ -443,7 +443,7 @@ public static class PluginSettingsSchema
 		return outList;
 	}
 
-	private static string ValueKey(object v)
+	internal static string ValueKey(object v)
 	{
 		return v switch
 		{
