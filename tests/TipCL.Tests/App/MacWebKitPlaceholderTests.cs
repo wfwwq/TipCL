@@ -19,6 +19,37 @@ public class MacWebKitPlaceholderTests
     }
 
     [Fact]
+    public void LaterNavigationReportsItsOwnResultAndIgnoresSupersededCallbacks() => TestApp.Run(() =>
+    {
+        var embed = new MacWebKitEmbed("file:///first.html");
+        int completed = 0;
+        string? error = null;
+        embed.LoadFinished += () => ++completed;
+        embed.LoadFailed += reason => error = reason;
+
+        embed.OnLoadStarted(new IntPtr(1));
+        embed.OnLoadEnded(new IntPtr(1), null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, completed);
+
+        // WebKit, not Navigate(), starts a navigation when a user follows a link.
+        embed.OnLoadStarted(new IntPtr(2));
+        embed.OnLoadEnded(new IntPtr(2), "missing page");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("missing page", error);
+
+        embed.OnLoadStarted(new IntPtr(3));
+        embed.OnLoadEnded(new IntPtr(3), null); // queued before the replacement
+        embed.OnLoadStarted(new IntPtr(4));
+        embed.OnLoadEnded(new IntPtr(3), "cancelled");
+        embed.OnLoadEnded(new IntPtr(4), null);
+        embed.OnLoadEnded(new IntPtr(4), null); // duplicate terminal callback
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, completed);
+        Assert.Equal("missing page", error);
+    });
+
+    [Fact]
     public void MissingWebKitReturnsOwnedPlatformPlaceholderAndReportsFallback() => TestApp.Run(() =>
     {
         if (OperatingSystem.IsMacOS()) return; // The absent WebKit probe is deterministic off macOS.

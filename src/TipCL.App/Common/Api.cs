@@ -235,15 +235,17 @@ public sealed class InProcessApi : IApi
 
     public bool CancelTask(string taskId)
     {
+        TaskRow? row;
         lock (_tasks)
         {
-            if (_tasks.TryGetValue(taskId, out var cts))
-            {
-                cts.Cancel();
-                return true;
-            }
+            if (!_tasks.TryGetValue(taskId, out var cts)) return false;
+            cts.Cancel();
+            row = TaskStore.Get(taskId);
+            if (row is not { Finished: false }) return true;
+            row.CancelRequested = true;
         }
-        return false;
+        TaskStore.Update(row);
+        return true;
     }
 
     // ───────────────────────────── snake_case 方法表 ─────────────────────────────
@@ -602,7 +604,7 @@ public sealed class InProcessApi : IApi
                     Py.Or(args.Get("version"), ""), Py.Int(Py.Or(args.Get("memory_mb"), 0L)), Py.S(args.Get("java")));
             }
             case "build_launch_command":
-                return BuildLaunchCmd(args);
+                return BuildLaunchCmd(args).cmd.Cast<object>().ToList();
             case "launch_game":
             {
                 // 立即返回 task_id，启动流程在 StartTaskAsync 里跑（对齐 Windows 版语义）
@@ -1297,8 +1299,7 @@ public sealed class InProcessApi : IApi
                     var cmd = BuildLaunchCmd(args);
                     string dest = Py.S(args.Get("dest"));
                     if (dest.Length == 0) throw new ValueError(I18nCore.Tr("请先选择保存位置"));
-                    string inst = Py.S(Py.Or(args.Get("instance"), "")) is { Length: > 0 } ins ? ins : Instances.RootName();
-                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd, InstancesApi.ResolveNoCreate(inst).path);
+                    string text = WriteLaunchScript(dest, Py.S(args.Get("version")), cmd.cmd, cmd.game_dir);
                     prog.Log("已写入 " + text);
                     return Task.CompletedTask;
                 }).Id;
@@ -1800,7 +1801,7 @@ public sealed class InProcessApi : IApi
     /// <summary>
     /// 组装某个版本的实际启动命令行(build_launch_command 与 export_launch_script 共用)。
     /// </summary>
-    private static List<object> BuildLaunchCmd(PyDict args)
+    private static McLauncher.LaunchCommand BuildLaunchCmd(PyDict args)
     {
         var inst = InstancesApi.ResolveNoCreate(args.Get("instance"));
         string vid = Py.S(args.Get("version"));
@@ -1808,31 +1809,32 @@ public sealed class InProcessApi : IApi
         var accounts = new AccountManager();
         PyDict acc = LaunchCore.RequireLaunchAccount(accounts, args.Get("account"), args.Get("username"));
         PyDict props = accounts.LaunchProps(acc);
-        string authServer = Py.Strip(Py.Str(Py.Or(VersionSettings.Load(inst, vid).Get("auth_server"), "")));
+        PyDict settings = VersionSettings.Load(inst, vid);
+        string authServer = Py.Strip(Py.Str(Py.Or(settings.Get("auth_server"), "")));
         if (authServer.Length > 0 && !Py.Truthy(props.Get("authlib_api")))
         {
             props = new PyDict(props);
             props["authlib_api"] = authServer;
         }
         object java0 = args.Get("java");
-        var lc = McLauncher.BuildLaunchCommand(inst, vid, props,
+        return McLauncher.BuildLaunchCommand(inst, vid, props,
             TipCL.Core.Launcher.Instance.IsAutoJava(java0) ? "" : java0,
-            args.Get("memory_mb"), args.Get("width"), args.Get("height"), new List<object>(), new PyDict(), "", props.Get("authlib_api"));
-        return lc.cmd.Cast<object>().ToList();
+            args.Get("memory_mb"), args.Get("width"), args.Get("height"), new List<object>(), new PyDict(),
+            VersionSettings.GameDir(inst, vid, settings), props.Get("authlib_api"));
     }
 
     /// <summary>
     /// 写一份可执行的启动脚本。Windows 用 `VersionOps.ExportLaunchBat`(批处理),
     /// Linux 上写 `#!/bin/sh` + exec(照同一调用链,只换脚本方言)。
     /// </summary>
-    private static string WriteLaunchScript(string dest, string version, List<object> cmd, string cwd)
+    private static string WriteLaunchScript(string dest, string version, List<string> cmd, string cwd)
     {
         var lines = new List<string>
         {
             "#!/bin/sh",
             "# TipCL Linux 版本 " + version + " 启动脚本(由启动器导出)",
             "cd " + ShellQuote(cwd) + " || exit 1",
-            "exec " + string.Join(" ", cmd.Select(x => ShellQuote(Py.Str(x)))),
+            "exec " + string.Join(" ", cmd.Select(ShellQuote)),
             "",
         };
         Directory.CreateDirectory(PPath.Abs(new PPath(dest).Parent.ToString()));

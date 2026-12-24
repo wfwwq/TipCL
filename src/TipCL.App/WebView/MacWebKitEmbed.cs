@@ -39,6 +39,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     private string _url;
     private IntPtr _view;
     private IntPtr _delegate;
+    private IntPtr _navigation;
     private bool _signalled;
     private bool _readyFired;
 
@@ -62,7 +63,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         }
         try
         {
-            _view = MacWebKit.CreateWebView(_url, parent.Handle);
+            _view = MacWebKit.CreateWebView(parent.Handle);
             if (_view == IntPtr.Zero)
             {
                 PostFatal("WKWebView 创建失败");
@@ -70,7 +71,9 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
             }
             Live[_view] = this;
             _delegate = MacWebKit.CreateNavigationDelegate(_view);
+            _navigation = IntPtr.Zero;
             _signalled = false;
+            MacWebKit.Load(_view, _url);
             // 控件已挂上,标题栏的「重新加载」可以点了
             Dispatcher.UIThread.Post(delegate
             {
@@ -126,7 +129,6 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         _url = url ?? "";
         if (_view != IntPtr.Zero)
         {
-            _signalled = false;
             MacWebKit.Load(_view, _url);
         }
     }
@@ -135,7 +137,6 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     {
         if (_view != IntPtr.Zero)
         {
-            _signalled = false;
             MacWebKit.Reload(_view);
         }
     }
@@ -164,40 +165,34 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
 
     // ───────────────────────── 导航代理回调(由 ObjC 调回来) ─────────────────────────
 
-    internal static void OnLoadFinished(IntPtr webView)
+    internal static MacWebKitEmbed? ForView(IntPtr webView)
+        => Live.TryGetValue(webView, out var embed) ? embed : null;
+
+    internal void OnLoadStarted(IntPtr navigation)
     {
-        if (Live.TryGetValue(webView, out MacWebKitEmbed? embed) && !embed._signalled)
-        {
-            embed._signalled = true;
-            Dispatcher.UIThread.Post(delegate
-            {
-                try
-                {
-                    embed.LoadFinished?.Invoke();
-                }
-                catch (Exception)
-                {
-                }
-            });
-        }
+        _navigation = navigation;
+        _signalled = false;
     }
 
-    internal static void OnLoadFailed(IntPtr webView, string message)
+    internal void OnLoadEnded(IntPtr navigation, string? error)
     {
-        if (Live.TryGetValue(webView, out MacWebKitEmbed? embed) && !embed._signalled)
+        if (_navigation != navigation || _signalled)
+            return;
+        _signalled = true;
+        IntPtr view = _view;
+        Dispatcher.UIThread.Post(() =>
         {
-            embed._signalled = true;
-            Dispatcher.UIThread.Post(delegate
+            if (_view != view || _navigation != navigation)
+                return;
+            try
             {
-                try
-                {
-                    embed.LoadFailed?.Invoke(message ?? "");
-                }
-                catch (Exception)
-                {
-                }
-            });
-        }
+                if (error == null) LoadFinished?.Invoke();
+                else LoadFailed?.Invoke(error);
+            }
+            catch (Exception)
+            {
+            }
+        });
     }
 }
 
@@ -373,8 +368,8 @@ internal static class MacWebKit
         }
     }
 
-    /// <summary>建 WKWebView、挂到父 NSView、发起首次导航,返回 webView 指针。</summary>
-    public static IntPtr CreateWebView(string url, IntPtr parentView)
+    /// <summary>建 WKWebView 并挂到父 NSView；由宿主装好导航代理后发起首次导航。</summary>
+    public static IntPtr CreateWebView(IntPtr parentView)
     {
         Probe();
         if (_webkit == IntPtr.Zero || _msgSend == IntPtr.Zero)
@@ -407,7 +402,6 @@ internal static class MacWebKit
         }
         // 让 AppKit 跟着父视图放大缩小(宽高可伸缩)
         Fn<SendVoid1>()(view, Sel("setAutoresizingMask:"), new IntPtr(18));
-        Load(view, url);
         return view;
     }
 
@@ -499,6 +493,7 @@ internal static class MacWebKit
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void DidFailFn(IntPtr self, IntPtr cmd, IntPtr webView, IntPtr navigation, IntPtr error);
 
+    private static DidFinishFn? _didStart;
     private static DidFinishFn? _didFinish;
     private static DidFailFn? _didFail;
 
@@ -506,7 +501,7 @@ internal static class MacWebKit
     {
         try
         {
-            MacWebKitEmbed.OnLoadFinished(webView);
+            MacWebKitEmbed.ForView(webView)?.OnLoadEnded(navigation, null);
         }
         catch (Exception)
         {
@@ -533,7 +528,7 @@ internal static class MacWebKit
         }
         try
         {
-            MacWebKitEmbed.OnLoadFailed(webView, message.Length > 0 ? message : "加载失败");
+            MacWebKitEmbed.ForView(webView)?.OnLoadEnded(navigation, message.Length > 0 ? message : "加载失败");
         }
         catch (Exception)
         {
@@ -572,6 +567,7 @@ internal static class MacWebKit
             }
             try
             {
+                _didStart ??= (_, _, view, navigation) => MacWebKitEmbed.ForView(view)?.OnLoadStarted(navigation);
                 _didFinish ??= DidFinish;
                 _didFail ??= DidFail;
                 IntPtr cls = objc_allocateClassPair(Cls("NSObject"), "TipCLWKNavigationDelegate", IntPtr.Zero);
@@ -579,6 +575,7 @@ internal static class MacWebKit
                 {
                     return IntPtr.Zero;
                 }
+                class_addMethod(cls, Sel("webView:didStartProvisionalNavigation:"), Marshal.GetFunctionPointerForDelegate(_didStart), "v@:@@");
                 class_addMethod(cls, Sel("webView:didFinishNavigation:"), Marshal.GetFunctionPointerForDelegate(_didFinish), "v@:@@");
                 class_addMethod(cls, Sel("webView:didFailProvisionalNavigation:withError:"), Marshal.GetFunctionPointerForDelegate(_didFail), "v@:@@@");
                 class_addMethod(cls, Sel("webView:didFailNavigation:withError:"), Marshal.GetFunctionPointerForDelegate(_didFail), "v@:@@@");

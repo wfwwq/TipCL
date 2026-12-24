@@ -964,7 +964,7 @@ public partial class BackendApi
 
 	public object delete_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_existing(instance);
 		string mods_dir = _mods_folder(instance2, version);
 		Mods.DeleteMod(instance2, filename, mods_dir);
 		Emit("ui_changed", new PyDict());
@@ -973,7 +973,7 @@ public partial class BackendApi
 
 	public object disable_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_existing(instance);
 		string result = Mods.SetModEnabled(instance2, filename, enabled: false, _mods_folder(instance2, version));
 		Emit("ui_changed", new PyDict());
 		return result;
@@ -981,7 +981,7 @@ public partial class BackendApi
 
 	public object enable_mod(object instance, object filename, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_existing(instance);
 		string result = Mods.SetModEnabled(instance2, filename, enabled: true, _mods_folder(instance2, version));
 		Emit("ui_changed", new PyDict());
 		return result;
@@ -1027,7 +1027,7 @@ public partial class BackendApi
 
 	private object DeleteContent(object instance, string sub, object filename, object version = null)
 	{
-		Mods.DeleteContentFile(_instance(instance), sub, filename, version);
+		Mods.DeleteContentFile(_instance_existing(instance), sub, filename, version);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -2730,29 +2730,29 @@ public partial class BackendApi
 			name = Instances.EffectiveDefault();
 			s = text;
 		}
-		new Installer(_instance(name)).UninstallVersion(Py.Strip(s));
+		new Installer(_instance_existing(name)).UninstallVersion(Py.Strip(s));
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
 
 	public object rename_version(object instance, object version, object new_id)
 	{
-		return VersionOps.RenameVersion(_instance(instance), version, new_id);
+		return VersionOps.RenameVersion(_instance_existing(instance), version, new_id);
 	}
 
 	public object copy_version(object instance, object version, object new_id)
 	{
-		return VersionOps.CopyVersion(_instance(instance), version, new_id);
+		return VersionOps.CopyVersion(_instance_existing(instance), version, new_id);
 	}
 
 	public object hide_version(object instance, object version, [Def(true)] object hidden = null)
 	{
-		return VersionOps.SetHidden(_instance(instance), version, hidden);
+		return VersionOps.SetHidden(_instance_existing(instance), version, hidden);
 	}
 
 	public object open_version_folder(object instance, [Def("")] object version = null, [Def("root")] object which = null)
 	{
-		return VersionOps.OpenFolder(_instance(instance), version, which);
+		return VersionOps.OpenFolder(_instance_existing(instance), version, which);
 	}
 
 	public object get_version_settings(object instance, object version, object for_edit = null)
@@ -2762,7 +2762,7 @@ public partial class BackendApi
 
 	public object save_version_settings(object instance, object version, object data)
 	{
-		PyDict result = VersionSettings.Save(_instance(instance), version, Py.Truthy(data) ? data : new PyDict());
+		PyDict result = VersionSettings.Save(_instance_existing(instance), version, Py.Truthy(data) ? data : new PyDict());
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -2774,7 +2774,7 @@ public partial class BackendApi
 
 	public object set_version_isolation(object version, object mode, [Def(false)] object seed = null, object instance = null)
 	{
-		PyDict result = VersionSettings.SetIsolation(_instance(instance), version, mode, Py.Truthy(seed));
+		PyDict result = VersionSettings.SetIsolation(_instance_existing(instance), version, mode, Py.Truthy(seed));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -3669,7 +3669,17 @@ public partial class BackendApi
 	internal Instance _instance_ro(object name = null)
 	{
 		name = Py.Or(name, Instances.EffectiveDefault());
-		return new Instance(name);
+		return Instance.LookupNamed(name);
+	}
+
+	// The editor refers to an existing instance, not a new installation. A stale
+	// named target must never resolve to the shared game root or be recreated.
+	private Instance _instance_existing(object name)
+	{
+		Instance instance = _instance_ro(name);
+		if (!instance.is_root && !LocalFs.IsDir(instance.path))
+			throw new InstanceError(Py.Fmt("实例 {0} 不存在。", instance.name));
+		return instance;
 	}
 
 	public object get_instances()

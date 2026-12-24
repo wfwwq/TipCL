@@ -290,13 +290,13 @@ public sealed class VersionManagePage : PageBase
 			@default = ""
 		}, "");
 		_rootPath = (await PageBase.Api.TryCallAsync("game_root_path", null, "")) ?? "";
-		if (!_instances.Any((InstanceInfo i) => i.Name == _folder))
+		if (!_folderPreset && !_instances.Any((InstanceInfo i) => i.Name == _folder))
 		{
 			_folder = (_instances.Any((InstanceInfo i) => i.Name == _defaultInstance) ? _defaultInstance : (_instances.FirstOrDefault()?.Name ?? ""));
 		}
 		// 嵌入态（实例详情「设置」分段）：文件夹已由详情页定死，隐藏文件夹列表栏（与实例库重复）；
-		// 若预选实例失效被回落，说明不是有效嵌入，恢复双栏
-		bool embedded = _folderPreset && _instances.Any((InstanceInfo i) => i.Name == _folder);
+		// 即使实例已删除或重命名，也不能把这个详情页改指向别的实例。
+		bool embedded = _folderPreset;
 		// L4:内嵌态左栏与分隔条一起收起(等价于原列宽置 0 + 卡片 Collapsed);该形态不读写比例
 		_leftShown = !embedded;
 		if (_split != null && _host != null && _host.IsNativeDefault)
@@ -316,6 +316,11 @@ public sealed class VersionManagePage : PageBase
 	private async Task ReloadVersionsAsync()
 	{
 		string folder = _folder;
+		if (_folderPreset && !_instances.Any(i => i.Name == folder))
+		{
+			_vers.Clear();
+			return;
+		}
 		List<VersionRowDto> source = (await PageBase.Api.TryCallAsync("get_version_rows", new
 		{
 			instance = folder, include_hidden = true
@@ -336,7 +341,7 @@ public sealed class VersionManagePage : PageBase
 
 	private void SelectFolder(string name)
 	{
-		if (!(_folder == name))
+		if (!_folderPreset && _folder != name)
 		{
 			_folder = name;
 			_vers.Clear();
@@ -387,7 +392,7 @@ public sealed class VersionManagePage : PageBase
 	{
 		((Panel)_folders).Children.Clear();
 		_folderRows.Clear();
-		foreach (InstanceInfo instance in _instances)
+		foreach (InstanceInfo instance in _folderPreset ? _instances.Where(i => i.Name == _folder) : _instances)
 		{
 			FolderRow folderRow = BuildFolderRow(instance);
 			_folderRows.Add(folderRow);

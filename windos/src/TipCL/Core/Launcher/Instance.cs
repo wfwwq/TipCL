@@ -27,6 +27,9 @@ public class Instance
 		is_root = new PPath(path).Equals(new PPath(Config.CONFIG.instances_dir).Resolve());
 	}
 
+	// Explicit lookup must preserve the name, even if the instance was removed.
+	internal static Instance LookupNamed(object name) => new Instance(Py.SS(name));
+
 	internal static Instance CreateNamed(object name, PyDict meta = null)
 	{
 		var instance = new Instance(Py.SS(name));

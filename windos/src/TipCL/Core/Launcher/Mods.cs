@@ -727,14 +727,9 @@ public static class Mods
 		return null;
 	}
 
-	private static string StrOrNull(object x)
-	{
-		if (x != null)
-		{
-			return Py.Str(x);
-		}
-		return null;
-	}
+	// A version fetched by ID has nested hashes; ListVersions exposes the same values as flat fields.
+	private static string ModrinthFileHash(object file, string algorithm) =>
+		(Gt(file, "hashes") as PyDict)?.Get(algorithm) as string ?? Gt(file, algorithm) as string;
 
 	public static string _resolve_mods_dir(Instance instance, string mods_dir = null)
 	{
@@ -822,7 +817,7 @@ public static class Mods
 					on_progress?.Invoke("下载模组 " + new PPath(text).Name, 0L, 1L);
 					string text2 = Py.Str(Gt(o, "url"));
 					List<string> list = (use_mirror ? ModrinthDownloadUrls(text2) : new List<string> { text2 });
-					dm.Download(list[0], text, StrOrNull(Gt(o, "sha1")), SizeOf(Gt(o, "size")), force: false, null, StrOrNull(Gt(o, "sha512")), null, list.Cast<object>().ToList());
+					dm.Download(list[0], text, ModrinthFileHash(o, "sha1"), SizeOf(Gt(o, "size")), force: false, null, ModrinthFileHash(o, "sha512"), null, list.Cast<object>().ToList());
 					downloaded.Add(text);
 					foreach (object item in Iter(Py.Or(Gt(v, "dependencies"), new List<object>())))
 					{
@@ -1183,7 +1178,7 @@ public static class Mods
 		string text2 = _download_dest(text, Gt(o, "filename"));
 		on_progress?.Invoke("下载 " + new PPath(text2).Name, 0L, 1L);
 		List<string> list2 = ModrinthDownloadUrls(Py.Str(Gt(o, "url")));
-		dm.Download(list2[0], text2, StrOrNull(Gt(o, "sha1")), SizeOf(Gt(o, "size")), force: false, 900L, StrOrNull(Gt(o, "sha512")), null, list2.Cast<object>().ToList());
+		dm.Download(list2[0], text2, ModrinthFileHash(o, "sha1"), SizeOf(Gt(o, "size")), force: false, 900L, ModrinthFileHash(o, "sha512"), null, list2.Cast<object>().ToList());
 		return PyDict.Of("source", "modrinth", "slug", slug, "files", Py.L(new PPath(text2).Name));
 	}
 
