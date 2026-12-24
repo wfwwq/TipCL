@@ -36,6 +36,7 @@
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Java.VersionProbe.cs" Link="Core\Launcher\Java.VersionProbe.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Search.cs" Link="Pages\SettingsPage.Search.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\ModpackCopy.cs" Link="Core\Launcher\ModpackCopy.cs" />
+    <Compile Include="..\..\..\src\TipCL.Core\Launcher\ModpackLink.cs" Link="Core\Launcher\ModpackLink.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\FullClientArchive*.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />

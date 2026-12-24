@@ -18,6 +18,8 @@ public sealed class ServersPage : PageBase
 
 	private readonly TextBlock _lan = Ui.Small("");
 
+	private int _reloadGeneration;
+
 	public override string Title => I18n.L("服务器");
 
 	public ServersPage()
@@ -68,7 +70,10 @@ public sealed class ServersPage : PageBase
 
 	private async Task ReloadAsync()
 	{
+		int generation = ++_reloadGeneration;
 		string inst = _inst.Str();
+		_list.Children.Clear();
+		_count.Text = "";
 		if (string.IsNullOrEmpty(inst))
 		{
 			return;
@@ -77,7 +82,7 @@ public sealed class ServersPage : PageBase
 		{
 			instance = inst
 		}, new List<ServerRow>())) ?? new List<ServerRow>();
-		_list.Children.Clear();
+		if (generation != _reloadGeneration || inst != _inst.Str()) return;
 		_count.Text = I18n.L("{0} 个", list.Count);
 		if (list.Count == 0)
 		{
@@ -93,22 +98,18 @@ public sealed class ServersPage : PageBase
 			grid.Add(Ui.V(3.0, Ui.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true).Trim(), Ui.Small(TipCL.Core.Launcher.Servers.FormatAddress(r.Ip, r.Port) + (string.IsNullOrWhiteSpace(r.Description) ? "" : ("  ·  " + r.Description)))).VCenter(), 0, 1);
 			grid.Add(Ui.H(6.0, Ui.Btn(I18n.L("进入"), BtnKind.Soft, delegate
 			{
-				PageBase.Run(() => JoinAsync(r));
+				PageBase.Run(() => JoinAsync(r, inst));
 			}, "\ue768"), Ui.Btn(I18n.L("编辑"), BtnKind.Chip, delegate
 			{
-				PageBase.Run(() => EditAsync(r, idx));
+				PageBase.Run(() => EditAsync(r, idx, inst));
 			}), Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
 			{
 				PageBase.Run(async delegate
 				{
-					if (await Dlg.Confirm(I18n.L("删除服务器"), r.Name, I18n.L("删除"), I18n.L("取消"), danger: true))
+					if (inst != _inst.Str()) return;
+					if (await Dlg.Confirm(I18n.L("删除服务器"), r.Name, I18n.L("删除"), I18n.L("取消"), danger: true) && inst == _inst.Str())
 					{
-						await PageBase.Api.CallAsync("delete_server", new
-						{
-							instance = inst,
-							index = idx
-						});
-						await ReloadAsync();
+						await CommitAsync("delete_server", new { instance = inst, index = idx, expected = Expected(r) });
 					}
 				});
 			})).VCenter(), 0, 2);
@@ -119,13 +120,14 @@ public sealed class ServersPage : PageBase
 		Motion.Stagger(_list, 24.0);
 	}
 
-	private async Task JoinAsync(ServerRow row)
+	private async Task JoinAsync(ServerRow row, string inst)
 	{
-		string inst = _inst.Str();
+		if (inst != _inst.Str()) return;
 		List<string> list = (await PageBase.Api.TryCallAsync("get_installed_versions", new
 		{
 			instance = inst
 		}, new List<string>())) ?? new List<string>();
+		if (inst != _inst.Str()) return;
 		if (list.Count == 0)
 		{
 			PageBase.Toast(I18n.L("这个实例没有版本"), I18n.L("先去下载页装一个"), ToastKind.Warning);
@@ -134,8 +136,9 @@ public sealed class ServersPage : PageBase
 		ComboBox pick = Ui.Combo(list);
 		if (await Dlg.Ask(I18n.L("进入 {0}", row.Name), Ui.V(8.0, Ui.Muted(TipCL.Core.Launcher.Servers.FormatAddress(row.Ip, row.Port)), pick), I18n.L("启动并直连")))
 		{
+			if (inst != _inst.Str()) return;
 			string text = await AccountGate.EnsureAsync(PageBase.Win?.Prefs.LastUser);
-			if (text != null)
+			if (text != null && inst == _inst.Str())
 			{
 				BridgeClient api = PageBase.Api;
 				string version = pick.Str();
@@ -162,9 +165,18 @@ public sealed class ServersPage : PageBase
 		}
 	}
 
-	private async Task EditAsync(ServerRow? row, int index)
+	private static object Expected(ServerRow row) => new { name = row.Name, ip = row.Ip, port = row.Port, description = row.Description };
+
+	private async Task CommitAsync(string method, object args)
+	{
+		try { await PageBase.Api.CallAsync(method, args); }
+		finally { await ReloadAsync(); }
+	}
+
+	private async Task EditAsync(ServerRow? row, int index, string? source = null)
 	{
 		string inst = _inst.Str();
+		if (string.IsNullOrEmpty(inst) || source != null && source != inst) return;
 		TextBox name = Ui.Input(I18n.L("显示名"), row?.Name ?? "");
 		TextBox ip = Ui.Input("mc.example.com", row?.Ip ?? "");
 		TextBox port = Ui.Input("25565", (row?.Port ?? 25565).ToString());
@@ -172,14 +184,16 @@ public sealed class ServersPage : PageBase
 		SPanel body = Ui.V(8.0, name, ip, port, desc);
 		if (await Dlg.Ask((row == null) ? I18n.L("添加服务器") : I18n.L("编辑服务器"), body, I18n.L("保存")))
 		{
+			if (inst != _inst.Str()) return;
 			int result;
 			int port2 = (int.TryParse(port.Text?.Trim(), out result) ? result : 25565);
 			if (row != null)
 			{
-				await PageBase.Api.CallAsync("update_server", new
+				await CommitAsync("update_server", new
 				{
 					instance = inst,
 					index = index,
+					expected = Expected(row),
 					name = (name.Text?.Trim() ?? ""),
 					ip = (ip.Text?.Trim() ?? ""),
 					port = port2,
@@ -188,7 +202,7 @@ public sealed class ServersPage : PageBase
 			}
 			else
 			{
-				await PageBase.Api.CallAsync("add_server", new
+				await CommitAsync("add_server", new
 				{
 					instance = inst,
 					name = (name.Text?.Trim() ?? ""),
@@ -197,19 +211,21 @@ public sealed class ServersPage : PageBase
 					description = (desc.Text?.Trim() ?? "")
 				});
 			}
-			await ReloadAsync();
 		}
 	}
 
 	private async Task ImportAsync()
 	{
+		string inst = _inst.Str();
+		if (string.IsNullOrEmpty(inst)) return;
 		string file = Dlg.PickFile(I18n.L("服务器列表 (*.txt)|*.txt|全部文件|*.*"), I18n.L("导入服务器"));
 		if (file != null)
 		{
 			string text = await Task.Run(() => File.ReadAllText(file));
+			if (inst != _inst.Str()) return;
 			int num = await PageBase.Api.CallAsync<int>("import_servers", new
 			{
-				instance = _inst.Str(),
+				instance = inst,
 				text = text
 			});
 			PageBase.Toast(I18n.L("已导入"), I18n.L("{0} 个服务器", num), ToastKind.Success);

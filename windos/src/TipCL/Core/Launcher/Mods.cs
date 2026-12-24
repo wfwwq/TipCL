@@ -35,7 +35,7 @@ public static class Mods
 
 	public const int CF_DEP_MAX_DEPTH = 3;
 
-	private static readonly Regex _CF_RE = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/[^/]+/files/(\\d+)");
+	private static readonly Regex _CF_RE = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)/files/(\\d+)");
 
 	private static readonly Regex _CF_SLUG_RE = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)");
 
@@ -1047,7 +1047,28 @@ public static class Mods
 		Match match = _CF_RE.Match(url);
 		if (match.Success)
 		{
-			string value = match.Groups[2].Value;
+			string value = match.Groups[3].Value;
+			if (match.Groups[1].Value == "mc-mods")
+			{
+				string slug = match.Groups[2].Value;
+				PyDict project = null;
+				PyDict file = null;
+				try
+				{
+					project = CfBySlug(dm, slug, CF_CLASS_MOD) as PyDict;
+					if (project != null && string.Equals(Py.S(project.Get("slug")), slug, StringComparison.OrdinalIgnoreCase)
+						&& Py.Truthy(project.Get("id")) && (!Py.Truthy(project.Get("classId")) || Py.Eq(project.Get("classId"), CF_CLASS_MOD)))
+						file = FindCfFile(dm, project.Get("id"), value, null);
+				}
+				catch (ModError) { } // Retain legacy file-page support where the API is unavailable.
+				if (file != null && Py.Truthy(file["fileName"]))
+				{
+					string filename = Py.S(file["fileName"]);
+					string dest = _download_dest(text, filename);
+					DownloadCurseForgeFile(dm, project.Get("id"), file, filename, dest, on_progress);
+					return PyDict.Of("source", "curseforge", "files", Py.L(new PPath(dest).Name));
+				}
+			}
 			string input = dm.FetchText(url, 60L);
 			Match match2 = Regex.Match(input, "\"projectID\"\\s*:\\s*(\\d+)");
 			if (!match2.Success)

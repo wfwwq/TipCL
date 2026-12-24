@@ -920,7 +920,7 @@ public sealed class InProcessApi : IApi
                     Py.Or(args.Get("title"), ""),
                     Py.Or(args.Get("text"), args.Get("body")),
                     args.Get("contact"),
-                    Py.Or(args.Get("include_sysinfo"), true),
+                    args.Get("include_sysinfo") ?? true,
                     args.Get("crash"));
             case "feedback_history":
                 return Feedback.History();
@@ -1466,7 +1466,7 @@ public sealed class InProcessApi : IApi
                 string cat = Py.Or(args.Get("category"), "other") as string ?? "other";
                 PyDict r = Feedback.Submit(cat, Py.Or(args.Get("title"), ""),
                     Py.Or(args.Get("body"), args.Get("text")), args.Get("contact"),
-                    Py.Or(args.Get("include_sysinfo"), true));
+                    args.Get("include_sysinfo") ?? true);
                 return PyDict.Of("ok", true,
                     "message", Py.Or(r.Get("message"), I18nCore.Tr("已提交")),
                     "id", Py.Or(r.Get("id"), ""));
@@ -1752,6 +1752,10 @@ public sealed class InProcessApi : IApi
                 Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
             }
         }
+        else if (extra.Get("url") is string link && !string.IsNullOrWhiteSpace(link))
+        {
+            res = ModpackLink.Install(dm, link, inst, dm.on_progress, dm.cancel);
+        }
         else
         {
             PyDict pick = Py.Truthy(extra.Get("slug")) || Py.Truthy(extra.Get("id"))
@@ -1888,7 +1892,8 @@ public sealed class InProcessApi : IApi
     // ───────────────────── M4-H P4:反馈页 / 崩溃界面辅助 ─────────────────────
 
     /// <summary>崩溃报告缓存(照 Windows BackendApi._crashes:按 task_id 存最近 40 份,超过裁到 20)。</summary>
-    private static readonly Dictionary<string, PyDict> Crashes = new();
+    private static readonly Dictionary<string, (long order, PyDict report)> Crashes = new();
+    private static long _crashOrder;
 
     private static readonly object CrashGate = new();
 
@@ -1898,10 +1903,10 @@ public sealed class InProcessApi : IApi
         if (report == null || report.Count == 0) return;
         lock (CrashGate)
         {
-            Crashes[taskId] = report;
+            Crashes[taskId] = (++_crashOrder, report);
             if (Crashes.Count > 40)
-                foreach (string key in Crashes.Keys.Take(Crashes.Count - 20).ToList())
-                    Crashes.Remove(key);
+                foreach (var old in Crashes.OrderBy(row => row.Value.order).Take(Crashes.Count - 20).ToList())
+                    Crashes.Remove(old.Key);
         }
     }
 
@@ -1909,8 +1914,8 @@ public sealed class InProcessApi : IApi
     {
         lock (CrashGate)
         {
-            if (taskId.Length > 0 && Crashes.TryGetValue(taskId, out var hit)) return hit;
-            return Crashes.Count > 0 ? Crashes[Crashes.Keys.Last()] : new PyDict();
+            if (taskId.Length > 0) return Crashes.TryGetValue(taskId, out var hit) ? hit.report : new PyDict();
+            return Crashes.Count > 0 ? Crashes.Values.MaxBy(entry => entry.order).report : new PyDict();
         }
     }
 

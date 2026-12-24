@@ -174,17 +174,18 @@ public static class WorldId
 
     // —— 登记表 ——
 
-    private static PyDict? LoadRegistry(string path)
+    private static PyDict? LoadRegistry(string path) => ReadRegistryFile(path)?.Get("ids") as PyDict;
+
+    private static PyDict? ReadRegistryFile(string path)
     {
         try
         {
-            if (!File.Exists(path)) return new PyDict();
-            return Utils.ReadJson(path) is PyDict d && d.Get("ids") is PyDict ids ? ids : new PyDict();
+            if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) return null;
+            return Utils.ReadJson(path) is PyDict root && root.Get("ids") is PyDict ? root : null;
         }
-        catch (Exception)
-        {
-            return new PyDict();
-        }
+        catch (FileNotFoundException) { return PyDict.Of("ids", new PyDict()); }
+        catch (DirectoryNotFoundException) { return PyDict.Of("ids", new PyDict()); }
+        catch (Exception) { return null; }
     }
 
     private static void Register(string id, string worldDir, string registryPath)
@@ -192,16 +193,18 @@ public static class WorldId
         try
         {
             if (string.IsNullOrWhiteSpace(worldDir) || !Directory.Exists(worldDir)) return;
-            PyDict registry = LoadRegistry(registryPath) ?? new PyDict();
-            registry[id.ToLowerInvariant()] = PyDict.Of(
-                "path", NormalizePath(worldDir),
-                "name", Path.GetFileName(worldDir ?? ""),
-                "seen", (long)Py.Time());
-            PyDict root = PyDict.Of("ids", registry);
-            Directory.CreateDirectory(Path.GetDirectoryName(registryPath)!);
-            string tmp = registryPath + ".tmp";
-            Utils.WriteJson(tmp, root);
-            Files.MoveOverwrite(tmp, registryPath);
+            lock (Utils.JsonFileLock(registryPath))
+            {
+                // Only a genuinely missing registry is empty. Keep unreadable, corrupt or
+                // unfamiliar records available for recovery, including any future fields.
+                var root = ReadRegistryFile(registryPath);
+                if (!(root?.Get("ids") is PyDict ids)) return;
+                ids[id.ToLowerInvariant()] = PyDict.Of(
+                    "path", NormalizePath(worldDir),
+                    "name", Path.GetFileName(worldDir),
+                    "seen", (long)Py.Time());
+                Utils.WriteJson(registryPath, root);
+            }
         }
         catch (Exception)
         {

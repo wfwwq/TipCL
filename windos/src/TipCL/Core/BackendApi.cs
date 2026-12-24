@@ -1330,6 +1330,10 @@ public partial class BackendApi
 				version_name: string.IsNullOrEmpty(member) ? null : name, clientMember: member);
 			if (Py.Eq(pyDict["source"], "full-client")) return FullClientArchive.Summary(pyDict);
 		}
+		else if (extra["url"] is string link && !string.IsNullOrWhiteSpace(link))
+		{
+			pyDict = ModpackLink.Install(downloadManager, link, instance, on_progress, downloadManager.cancel);
+		}
 		else
 		{
 			pyDict = _install_modpack_online(ctx, downloadManager, instance, name, source, extra, text);
@@ -4284,25 +4288,36 @@ public partial class BackendApi
 		return Servers.ListServers(_instance_ro(instance));
 	}
 
+	private Instance _server_instance(object name)
+	{
+		Instance instance = _instance_existing(name);
+		if (!LocalFs.IsDir(instance.path)) instance.Create();
+		else instance.EnsureStandardDirs();
+		return instance;
+	}
+
 	public object add_server(object instance, object name, object ip, [Def(25565L)] object port = null, [Def("")] object description = null)
 	{
-		return Servers.AddServer(_instance(instance), name, ip, port, description);
+		return Servers.AddServer(_server_instance(instance), name, ip, port, description);
 	}
 
 	public object update_server(object instance, object index, [VarKw] PyDict kwargs = null)
 	{
-		return Servers.UpdateServer(_instance(instance), index, kwargs);
+		return Servers.UpdateServer(_server_instance(instance), index, kwargs, kwargs?.Get("expected") as PyDict);
 	}
 
-	public object delete_server(object instance, object index)
+	[RpcHidden]
+	public object delete_server(object instance, object index) => delete_server(instance, index, null);
+
+	public object delete_server(object instance, object index, [Def(null)] PyDict expected = null)
 	{
-		Servers.DeleteServer(_instance(instance), index);
+		Servers.DeleteServer(_server_instance(instance), index, expected);
 		return null;
 	}
 
 	public object import_servers(object instance, object text)
 	{
-		return Servers.ImportServersTxt(_instance(instance), text);
+		return Servers.ImportServersTxt(_server_instance(instance), text);
 	}
 
 	public object export_servers(object instance)

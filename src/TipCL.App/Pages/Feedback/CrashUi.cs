@@ -100,7 +100,7 @@ public static class CrashUi
         });
         Extra(I18nCore.Tr("导出报告"), "Export", async () =>
         {
-            string? dest = await Dlg.SaveFile(I18nCore.Tr("导出崩溃报告"), "tipcl-crash.txt");
+            string? dest = await Dlg.SaveFile(I18nCore.Tr("导出崩溃报告"), "tipcl-crash.zip");
             if (dest == null) return;
             string path = await api.CallAsync<string>("export_crash_report", new { task_id = taskId, dest }) ?? dest;
             ToastHost.Show(I18nCore.Tr("已导出"), path, ToastKind.Success);
