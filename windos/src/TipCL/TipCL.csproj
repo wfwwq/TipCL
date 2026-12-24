@@ -32,6 +32,7 @@
   <ItemGroup>
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Java.VendorArchive.cs" Link="Core\Launcher\Java.VendorArchive.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\Java.MojangRuntime.cs" Link="Core\Launcher\Java.MojangRuntime.cs" />
+    <Compile Include="..\..\..\src\TipCL.Core\Launcher\Java.VersionProbe.cs" Link="Core\Launcher\Java.VersionProbe.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Search.cs" Link="Pages\SettingsPage.Search.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\FullClientArchive*.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Reference Include="System.Net.Http" />

@@ -24,10 +24,6 @@ public static partial class Java
 
 	public static readonly string PLATFORM_KEY = _PlatformKey();
 
-	private static readonly Dictionary<string, long> _MAJOR_CACHE = new Dictionary<string, long>();
-
-	private static readonly object _MAJOR_LOCK = new object();
-
 	private static double _SYS_JAVA_T;
 
 	private static List<object> _SYS_JAVA_DATA;
@@ -35,8 +31,6 @@ public static partial class Java
 	private static readonly object _SYS_JAVA_LOCK = new object();
 
 	public static Func<string, string> VersionOutputHook;
-
-	private static readonly Regex _VER_RE = new Regex(@"version ""([0-9]+(?:\.[0-9]+)*)(?:[-_][a-zA-Z0-9][^""\s]*|\+[0-9][^""\s]*)?""", RegexOptions.CultureInvariant);
 
 	private static readonly string[] _JAVA_HINTS = new string[17]
 	{
@@ -244,55 +238,6 @@ public static partial class Java
 		{
 			return Encoding.UTF8;
 		}
-	}
-
-	public static long? GetJavaMajor(object java_exe)
-	{
-		string key = Py.Str(java_exe);
-		lock (_MAJOR_LOCK)
-		{
-			if (_MAJOR_CACHE.TryGetValue(key, out var value))
-			{
-				return value;
-			}
-		}
-		string input = JavaVersionOutput(java_exe);
-		Match match = _VER_RE.Match(input);
-		if (!match.Success)
-		{
-			return null;
-		}
-		string value2 = match.Groups[1].Value;
-		long value3;
-		try
-		{
-			string[] array = value2.Split('.');
-			if (value2.StartsWith("1."))
-			{
-				if (array.Length < 2)
-				{
-					return null;
-				}
-				value3 = Py.Int(array[1]);
-			}
-			else
-			{
-				value3 = Py.Int(array[0]);
-			}
-		}
-		catch (ValueError)
-		{
-			return null;
-		}
-		catch (TypeError)
-		{
-			return null;
-		}
-		lock (_MAJOR_LOCK)
-		{
-			_MAJOR_CACHE[key] = value3;
-		}
-		return value3;
 	}
 
 	public static void ResetCaches()

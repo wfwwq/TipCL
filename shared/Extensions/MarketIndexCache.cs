@@ -13,6 +13,14 @@ public sealed partial class PluginMarket
     private DateTime _cachedAt;
     private long _latestFetch;
 
+    // Ignore unusable metadata before assigning this ID to its first catalog.
+    private static bool HasCatalogDownload(PyDict download)
+    {
+        if (download == null || string.IsNullOrWhiteSpace(Py.S(download.Get("url")))) return false;
+        string digest = Py.S(download.Get("sha256"));
+        return digest.Length == 64 && digest.All(Uri.IsHexDigit);
+    }
+
     public List<PyDict> Entries(bool refresh) => ReadIndex(refresh).Entries;
 
     private (List<string> Sources, List<PyDict> Entries, List<object> Errors) ReadIndex(bool refresh)

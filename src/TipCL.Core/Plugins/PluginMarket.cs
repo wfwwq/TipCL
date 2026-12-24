@@ -70,7 +70,7 @@ public sealed partial class PluginMarket
 					continue;
 				}
 				PyDict dl = e.Get("download") as PyDict;
-				if (dl == null || Py.S(dl.Get("url")).Length == 0 || Py.S(dl.Get("sha256")).Length != 64)
+				if (!HasCatalogDownload(dl))
 				{
 					continue;
 				}

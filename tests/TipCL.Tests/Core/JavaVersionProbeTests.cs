@@ -39,4 +39,42 @@ public class JavaVersionProbeTests
             File.Delete(exe);
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RuntimeReplacedAtSamePathIsReprobedBeforeLaunch(bool stableLauncher)
+    {
+        var dir = Directory.CreateTempSubdirectory("tipcl-java-cache-");
+        var previous = Java.VersionOutputHook;
+        try
+        {
+            string bin = Path.Combine(dir.FullName, "bin");
+            Directory.CreateDirectory(bin);
+            string exe = Path.Combine(bin, OperatingSystem.IsWindows() ? "java.exe" : "java");
+            string release = Path.Combine(dir.FullName, "release");
+            string source = stableLauncher ? release : exe;
+            File.WriteAllText(exe, "loader");
+            File.WriteAllText(source, "17");
+            var stamp = DateTime.UtcNow.AddMinutes(-3);
+            File.SetLastWriteTimeUtc(source, stamp);
+            int probes = 0;
+            Java.VersionOutputHook = _ => { probes++; return "openjdk version \"" + File.ReadAllText(source) + "\""; };
+            var required = PyDict.Of("javaVersion", PyDict.Of("majorVersion", 21L));
+            Assert.False(Java.JavaUsableFor(required, exe));
+            Assert.Equal(17L, Java.GetJavaMajor(exe));
+            Assert.Equal(1, probes); // An unchanged runtime does not start another version probe.
+
+            File.WriteAllText(source, "21");
+            File.SetLastWriteTimeUtc(source, stamp.AddMinutes(1));
+            Assert.True(Java.JavaUsableFor(required, exe));
+            Assert.Equal(21L, Java.GetJavaMajor(exe));
+            Assert.Equal(2, probes);
+            File.WriteAllText(source, "8");
+            File.SetLastWriteTimeUtc(source, stamp.AddMinutes(2));
+            Assert.False(Java.JavaUsableFor(required, exe));
+            Assert.Equal(3, probes);
+        }
+        finally { Java.VersionOutputHook = previous; Java.ResetCaches(); dir.Delete(true); }
+    }
 }
