@@ -38,9 +38,25 @@ public static class NbtIo
         }
     }
 
-    private static NbtTag Read(byte[] data, int offset, int count)
+    // servers.dat may be legacy gzip with ordinary UTF-8, or vanilla plain NBT.
+    // Keep this compatibility local so world/chunk reading keeps its existing rules.
+    internal static NbtTag ReadServerFile(Stream stream, bool legacyUtf8)
     {
-        Reader r = new Reader(data, offset, count);
+        using var ms = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = stream.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            if (ms.Length + count > 64L * 1024 * 1024)
+                throw new InvalidDataException("servers.dat exceeds decoded size limit");
+            ms.Write(buffer, 0, count);
+        }
+        return Read(ms.GetBuffer(), 0, checked((int)ms.Length), legacyUtf8 ? new UTF8Encoding(false, true) : null);
+    }
+
+    private static NbtTag Read(byte[] data, int offset, int count, Encoding? legacyStrings = null)
+    {
+        Reader r = new Reader(data, offset, count, legacyStrings);
         byte type = r.U8();
         if (type != (byte)NbtTagType.Compound)
         {
@@ -122,8 +138,11 @@ public static class NbtIo
         private readonly int _end;
         private int _p;
 
-        public Reader(byte[] data, int offset, int count)
+        private readonly Encoding? _legacyStrings;
+
+        public Reader(byte[] data, int offset, int count, Encoding? legacyStrings)
         {
+            _legacyStrings = legacyStrings;
             _d = data;
             _p = offset;
             _end = offset + count;
@@ -168,7 +187,13 @@ public static class NbtIo
         {
             int len = (ushort)I16();
             Need(len);
-            string s = ModifiedUtf8.Decode(_d, _p, len);
+            string s;
+            if (_legacyStrings == null) s = ModifiedUtf8.Decode(_d, _p, len);
+            else
+            {
+                try { s = _legacyStrings.GetString(_d, _p, len); }
+                catch (DecoderFallbackException) { s = ModifiedUtf8.Decode(_d, _p, len); }
+            }
             _p += len;
             return s;
         }

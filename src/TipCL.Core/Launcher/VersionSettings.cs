@@ -7,7 +7,7 @@ using System.Text;
 
 namespace TipCL.Core.Launcher;
 
-public static class VersionSettings
+public static partial class VersionSettings
 {
 	public const string FILE_NAME = "tipcl.json";
 
@@ -85,9 +85,13 @@ public static class VersionSettings
 		return IsIsoLabel(value) ? value : ISOLATION_NONE;
 	}
 
+
 	public static PyDict Save(Instance instance, object version_id, object data)
-	{
-		string path = _file(instance, version_id);
+        => SaveTo(instance, version_id, data, settings => Utils.WriteJson(_file(instance, version_id), settings));
+
+    private static PyDict SaveTo(Instance instance, object version_id, object data, Action<PyDict> persist)
+    {
+        string path = _file(instance, version_id);
 		PyDict settings = ReadStored(path);
 		bool changesIsolation = false;
 		if (Py.Truthy(data))
@@ -103,7 +107,7 @@ public static class VersionSettings
 		// older unrecognized value must not change the game directory on a partial edit.
 		if (changesIsolation && !IsIsoLabel(settings.Get("isolation")))
 			settings.Remove("isolation");
-		Utils.WriteJson(path, settings);
+		persist(settings);
 		if (!changesIsolation)
 			settings["isolation"] = ResolveIsolation(instance, settings.Get("isolation"));
 		return settings;
@@ -218,6 +222,11 @@ public static class VersionSettings
 				return;
 			}
 		}
+		CreateSharedLink(link, target);
+	}
+
+	private static void CreateSharedLink(string link, string target)
+	{
 		Utils.EnsureDir(target);
 		Utils.EnsureDir(new PPath(link).Parent.ToString());
 		if (Utils.IS_WINDOWS)
@@ -411,7 +420,7 @@ public static class VersionSettings
 		{
 			foreach (string item2 in SHARED_LINKS.Concat<string>(SAVES_LINKS).Concat(new string[1] { "screenshots" }).Distinct())
 			{
-				SingleRoot.DropLink(PPath.Join(text, item2));
+				if (SingleRoot.IsLink(PPath.Join(text, item2))) EnsurePrivateDir(text, instance.path, item2);
 			}
 			string[] sHARED_LINKS = new string[5] { "mods", "config", "saves", "resourcepacks", "shaderpacks" };
 			foreach (string text4 in sHARED_LINKS)

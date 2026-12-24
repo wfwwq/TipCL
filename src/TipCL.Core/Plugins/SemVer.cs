@@ -238,6 +238,7 @@ public sealed class SemVer : IComparable<SemVer>
 
 	private static bool SatisfiesSet(SemVer v, string set)
 	{
+		if (set == "*" || set.Equals("x", StringComparison.OrdinalIgnoreCase)) return true;
 		// 连字符范围 a - b
 		int hy = set.IndexOf(" - ", StringComparison.Ordinal);
 		if (hy >= 0)
@@ -246,8 +247,8 @@ public sealed class SemVer : IComparable<SemVer>
 			string hiText = set.Substring(hy + 3).Trim();
 			SemVer hi = ParsePartial(hiText, out int hiParts);
 			bool okLo = v.CompareTo(lo) >= 0;
-			bool okHi = hiParts >= 3 ? v.CompareTo(hi) <= 0 : v.CompareTo(BumpAt(hi, hiParts)) < 0;
-			return okLo && okHi;
+			bool okHi = hiParts >= 3 ? v.CompareTo(hi) <= 0 : BelowNextRelease(v, BumpAt(hi, hiParts));
+			return okLo && okHi && (PreOk(v, lo) || PreOk(v, hi));
 		}
 		// 把 ">= 1.2" 这种运算符和版本中间有空格的写法并起来
 		List<string> toks = new List<string>();
@@ -263,9 +264,10 @@ public sealed class SemVer : IComparable<SemVer>
 			}
 		}
 		bool matches = true;
+		bool permitsPrerelease = v.Pre.Length == 0;
 		// Validate the entire set, even if an earlier comparator already excluded v.
-		foreach (string tok in toks) matches &= SatisfiesComparator(v, tok);
-		return matches;
+		foreach (string tok in toks) matches &= SatisfiesComparator(v, tok, ref permitsPrerelease);
+		return matches && permitsPrerelease;
 	}
 
 	private static bool IsBareOp(string t)
@@ -273,7 +275,7 @@ public sealed class SemVer : IComparable<SemVer>
 		return t == ">" || t == ">=" || t == "<" || t == "<=" || t == "=" || t == "^" || t == "~";
 	}
 
-	private static bool SatisfiesComparator(SemVer v, string c)
+	private static bool SatisfiesComparator(SemVer v, string c, ref bool permitsPrerelease)
 	{
 		string op = "";
 		foreach (string o in new[] { ">=", "<=", ">", "<", "=", "^", "~" })
@@ -295,6 +297,7 @@ public sealed class SemVer : IComparable<SemVer>
 			return true;
 		}
 		SemVer b = ParsePartial(c, out int parts);
+		permitsPrerelease |= PreOk(v, b);
 		switch (op)
 		{
 		case ">=":
@@ -302,9 +305,9 @@ public sealed class SemVer : IComparable<SemVer>
 		case ">":
 			return parts >= 3 ? v.CompareTo(b) > 0 : v.CompareTo(BumpAt(b, parts)) >= 0;
 		case "<":
-			return v.CompareTo(b) < 0;
+			return parts >= 3 ? v.CompareTo(b) < 0 : BelowNextRelease(v, b);
 		case "<=":
-			return parts >= 3 ? v.CompareTo(b) <= 0 : v.CompareTo(BumpAt(b, parts)) < 0;
+			return parts >= 3 ? v.CompareTo(b) <= 0 : BelowNextRelease(v, BumpAt(b, parts));
 		case "^":
 		{
 			SemVer upper;
@@ -320,12 +323,12 @@ public sealed class SemVer : IComparable<SemVer>
 			{
 				upper = Of(0, 0, b.Patch + 1);
 			}
-			return v.CompareTo(b) >= 0 && v.CompareTo(upper) < 0 && PreOk(v, b);
+			return v.CompareTo(b) >= 0 && BelowNextRelease(v, upper);
 		}
 		case "~":
 		{
 			SemVer upper = parts == 1 ? Of(b.Major + 1) : Of(b.Major, b.Minor + 1);
-			return v.CompareTo(b) >= 0 && v.CompareTo(upper) < 0 && PreOk(v, b);
+			return v.CompareTo(b) >= 0 && BelowNextRelease(v, upper);
 		}
 		default:
 			// 精确或 1.x 这类通配
@@ -333,9 +336,14 @@ public sealed class SemVer : IComparable<SemVer>
 			{
 				return v.CompareTo(b) == 0;
 			}
-			return v.CompareTo(b) >= 0 && v.CompareTo(BumpAt(b, parts)) < 0;
+			return v.CompareTo(b) >= 0 && BelowNextRelease(v, BumpAt(b, parts));
 		}
 	}
+
+	// The exclusive upper bound of a partial/caret/tilde range starts before
+	// every prerelease of the next tuple, even if another comparator names it.
+	private static bool BelowNextRelease(SemVer v, SemVer next) =>
+		v.CompareTo(next) < 0 && (v.Major != next.Major || v.Minor != next.Minor || v.Patch != next.Patch);
 
 	/// <summary>预发布版只在同一 major.minor.patch 下才能匹配带预发布的范围（npm 规则的简化版）。</summary>
 	private static bool PreOk(SemVer v, SemVer b)

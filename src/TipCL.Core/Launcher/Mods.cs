@@ -875,7 +875,9 @@ public static class Mods
 		return (PyDict)list[0];
 	}
 
-	public static PyDict InstallModrinthMod(DownloadManager dm, object slug, Instance instance, object mc_version = null, string loader = null, Action<string, long, long> on_progress = null, bool use_mirror = true, object version_id = null, string mods_dir = null, bool loaderGiven = false)
+	public static PyDict InstallModrinthMod(DownloadManager dm, object slug, Instance instance, object mc_version = null, string loader = null, Action<string, long, long> on_progress = null, bool use_mirror = true, object version_id = null, string mods_dir = null, bool loaderGiven = false) => InstallModrinthModCore(dm, slug, instance, mc_version, loader, on_progress, use_mirror, version_id, mods_dir, loaderGiven, false);
+
+	private static PyDict InstallModrinthModCore(DownloadManager dm, object slug, Instance instance, object mc_version, string loader, Action<string, long, long> on_progress, bool use_mirror, object version_id, string mods_dir, bool loaderGiven, bool projectScoped)
 	{
 		instance.EnsureStandardDirs();
 		string dest_dir = _resolve_mods_dir(instance, mods_dir);
@@ -892,7 +894,8 @@ public static class Mods
 		{
 			try
 			{
-				obj = dm.FetchJson("https://api.modrinth.com/v2/version/" + Py.Str(version_id), API_TIMEOUT);
+				string endpoint = projectScoped ? MODRINTH_API + "/project/" + Py.Str(slug) + "/version/" : MODRINTH_API + "/version/";
+				obj = dm.FetchJson(endpoint + Uri.EscapeDataString(Py.Str(version_id)), API_TIMEOUT);
 			}
 			catch (Exception e)
 			{
@@ -1208,10 +1211,12 @@ public static class Mods
 		string text2 = Py.Str(source);
 		if (HttpPrefix.IsMatch(text2))
 		{
-			Match match = Regex.Match(text2, "modrinth\\.com/mod(?:s)?/([^/?#]+)");
+			Match match = Regex.Match(text2, @"^https?://(?:www\.)?modrinth\.com/mods?/([^/?#]+)(?:/version/([^/?#]+))?", RegexOptions.IgnoreCase);
 			if (match.Success)
 			{
-				return InstallModrinthMod(dm, match.Groups[1].Value, instance, mc_version, loader, on_progress, use_mirror: true, version_id, text);
+				bool linked = !Py.Truthy(version_id) && match.Groups[2].Success;
+				return InstallModrinthModCore(dm, match.Groups[1].Value, instance, mc_version, loader, on_progress, true,
+					linked ? Uri.UnescapeDataString(match.Groups[2].Value) : version_id, text, false, linked);
 			}
 			if (text2.Contains("curseforge.com"))
 			{

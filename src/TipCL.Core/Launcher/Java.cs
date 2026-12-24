@@ -943,65 +943,6 @@ public static partial class Java
 		return null;
 	}
 
-	public static string PickJavaForVersion(PyDict version_json, object prefer = null)
-	{
-		long required = RequiredJavaMajor(version_json);
-		if (Py.Truthy(prefer))
-		{
-			string text = _PreferToExe(prefer);
-			if (text != null)
-			{
-				long? javaMajor = GetJavaMajor(text);
-				if (javaMajor.HasValue && javaMajor.Value >= required)
-				{
-					return text;
-				}
-			}
-		}
-		bool needX86 = _IsLegacy32bit(version_json);
-		string text2 = Match(ListInstalledJavas());
-		if (text2 != null)
-		{
-			return text2;
-		}
-		return Match(FindSystemJavas());
-		string Match(List<object> javas)
-		{
-			List<PyDict> list = (from PyDict j in javas
-				where Py.Eq(j.Get("major"), required)
-				select j).ToList();
-			if (needX86)
-			{
-				List<PyDict> list2 = list.Where((PyDict j) => Py.S(j.Get("dir")).Contains("x86") || Py.S(j.Get("exe")).Contains("x86")).ToList();
-				if (list2.Count == 0)
-				{
-					return null;
-				}
-				list = list2;
-			}
-			if (list.Count > 0)
-			{
-				return Py.Str(list[0]["exe"]);
-			}
-			List<PyDict> list3 = (from PyDict j in javas
-				where Py.Truthy(j.Get("major")) && Py.Cmp(j["major"], required) > 0
-				select j).ToList();
-			if (list3.Count > 0 && required >= 17)
-			{
-				PyDict pyDict = list3[0];
-				foreach (PyDict item in list3)
-				{
-					if (Py.Cmp(item["major"], pyDict["major"]) < 0)
-					{
-						pyDict = item;
-					}
-				}
-				return Py.Str(pyDict["exe"]);
-			}
-			return null;
-		}
-	}
-
 	public static object GetRuntimeManifest(DownloadManager dm, bool force = false)
 	{
 		string text = PPath.Join(Utils.ROOT, "cache", "java_runtime_manifest.json");
@@ -1239,37 +1180,6 @@ public static partial class Java
 		}
 		string arch = (_IsLegacy32bit(version_json) ? "x86" : null);
 		return InstallAdoptium(dm, Py.Int(o), on_progress, force, arch);
-	}
-
-	public static string JavaForInstaller(string loader, DownloadManager dm, Action<string, long, long> on_progress = null, long minMajor = 17L)
-	{
-		if (loader == "forge-legacy")
-		{
-			foreach (PyDict item in ListInstalledJavas().Concat<object>(FindSystemJavas()))
-			{
-				if (Py.Eq(item.Get("major"), 8L))
-				{
-					return Py.Str(item["exe"]);
-				}
-			}
-			return InstallAdoptium(dm, 8L, on_progress);
-		}
-		long num = Math.Max(17L, minMajor);
-		foreach (PyDict item2 in ListInstalledJavas())
-		{
-			if (Py.Truthy(item2.Get("major")) && Py.Cmp(item2["major"], num) >= 0)
-			{
-				return Py.Str(item2["exe"]);
-			}
-		}
-		foreach (PyDict item3 in FindSystemJavas())
-		{
-			if (Py.Truthy(item3.Get("major")) && Py.Cmp(item3["major"], num) >= 0)
-			{
-				return Py.Str(item3["exe"]);
-			}
-		}
-		return InstallAdoptium(dm, num, on_progress);
 	}
 
 	public static void CheckVendorMajor(object vendor, long major)

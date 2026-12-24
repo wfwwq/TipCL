@@ -3,6 +3,7 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using TipCL.Core;
 using TipCL.Core.Launcher;
 using Xunit;
 
@@ -89,6 +90,47 @@ public class JavaVendorRepairTests
             Assert.Empty(Directory.GetDirectories(dir, ".tipcl-java-install-*"));
         }
         finally { Java.VersionOutputHook = oldHook; }
+    }
+
+    [Theory]
+    [InlineData("forge", 21, "17", "21")]
+    [InlineData("neoforge", 21, "unknown", "25")]
+    [InlineData("forge-legacy", 8, "17", "8")]
+    [InlineData("game", 21, "17", "21")]
+    [InlineData("ensure-game", 21, "17", "21")]
+    [InlineData("game", 21, "unknown", "25")]
+    [InlineData("game", 21, "25", "21")]
+    [InlineData("game", 17, "25", "21")]
+    [InlineData("prefer", 21, "21", "25")]
+    public void RuntimeSelectionUsesRunnableMajorNotOldMetadata(string entry, int required, string stale, string working)
+    {
+        using var home = new IsolatedJavaHome();
+        string root = Config.CONFIG.java_dir;
+        var previous = Java.VersionOutputHook;
+        string Fixture(string folder, int label, string observed)
+        {
+            string dir = Path.Combine(root, folder);
+            string exe = Path.Combine(dir, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
+            Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+            File.WriteAllText(exe, observed);
+            Utils.WriteJson(Path.Combine(dir, "runtime.meta.json"), PyDict.Of("major", (long)label));
+            return Path.GetFullPath(exe);
+        }
+        try
+        {
+            Fixture("aa-stale", required, stale);
+            string expected = Fixture("bb-working", 7, working);
+            Java.VersionOutputHook = path => path.StartsWith(root, StringComparison.Ordinal)
+                ? "openjdk version \"" + File.ReadAllText(path) + "\"" : "";
+            var offline = new DownloadManager(cancel: () => true);
+            var manifest = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("majorVersion", (long)required));
+            string selected = entry == "prefer" ? Java.PickJavaForVersion(manifest, expected)
+                : entry == "game" ? Java.PickJavaForVersion(manifest)
+                : entry == "ensure-game" ? Java.EnsureJavaForVersion(manifest, offline)
+                : Java.JavaForInstaller(entry, offline, minMajor: required);
+            Assert.Equal(expected, Path.GetFullPath(selected));
+        }
+        finally { Java.VersionOutputHook = previous; }
     }
 
     private sealed class IsolatedJavaHome : IDisposable

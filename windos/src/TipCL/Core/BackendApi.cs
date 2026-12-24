@@ -2762,7 +2762,7 @@ public partial class BackendApi
 
 	public object save_version_settings(object instance, object version, object data)
 	{
-		PyDict result = VersionSettings.Save(_instance_existing(instance), version, Py.Truthy(data) ? data : new PyDict());
+		PyDict result = VersionSettings.SaveEdited(_instance_existing(instance), version, Py.Truthy(data) ? data : new PyDict(), Py.Truthy(is_game_running()));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -5064,7 +5064,7 @@ public partial class BackendApi
 		{
 			throw new TerracottaError(I18nCore.Tr("请输入房主的公网地址，例如 1.2.3.4:25565"));
 		}
-		return _launch_into_server($"{text}:{num}", I18nCore.Tr("请到游戏「多人游戏」双击「陶瓦联机大厅」。"));
+		return _launch_into_server(Servers.FormatAddress(text, num), I18nCore.Tr("请到游戏「多人游戏」双击「陶瓦联机大厅」。"));
 	}
 
 	private object _launch_into_server(string url, string alreadyMsg)

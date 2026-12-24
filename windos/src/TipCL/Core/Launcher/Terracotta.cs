@@ -26,31 +26,6 @@ public static class Terracotta
 		public (string name, string sha)[] files;
 	}
 
-	private sealed class Buf
-	{
-		private readonly byte[] _b;
-
-		private int _pos;
-
-		public Buf(byte[] b)
-		{
-			_b = b;
-		}
-
-		public byte[] Read(int n)
-		{
-			if (n < 0)
-			{
-				n = _b.Length - _pos;
-			}
-			int num = Math.Max(0, Math.Min(n, _b.Length - _pos));
-			byte[] array = new byte[num];
-			Array.Copy(_b, _pos, array, 0, num);
-			_pos += num;
-			return array;
-		}
-	}
-
 	public class StructError : PyException
 	{
 		public StructError(string m)
@@ -166,8 +141,6 @@ public static class Terracotta
 	public const string HMCL_CUSTOM_NODE = "https://terracotta.glavo.site/acebc7d8-1208-47fd-b212-d03ac49e36e0";
 
 	public const string LOBBY_NAME = "陶瓦联机大厅";
-
-	private static readonly Encoding Utf8Replace = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
 	private static uint[] _crcTable;
 
@@ -1420,24 +1393,22 @@ public static class Terracotta
 		{
 			text = text.Split(new string[1] { "://" }, 2, StringSplitOptions.None)[1];
 		}
-		if (text.Contains(":"))
+		// Only a bracketed IPv6 literal can carry an explicit port; keep strict port validation.
+		bool explicitPort = text.StartsWith("[", StringComparison.Ordinal)
+			? text.IndexOf("]:", StringComparison.Ordinal) >= 0
+			: text.Count(c => c == ':') == 1;
+		if (explicitPort)
 		{
-			int num = text.LastIndexOf(':');
-			string text2 = text.Substring(0, num);
-			string o = text.Substring(num + 1);
-			return (host: (text2.Length > 0) ? text2 : "127.0.0.1", port: Py.Int(o));
+			long port = Py.Int(text.Substring(text.LastIndexOf(':') + 1));
+			if (port < 1 || port > 65535) throw new ServerError("端口号必须在 1-65535 之间");
+			if (text[0] == ':') return ("127.0.0.1", port);
 		}
-		return (host: (text.Length > 0) ? text : "127.0.0.1", port: 25565L);
-	}
-
-	private static string _default_game_dir()
-	{
-		throw new PyException("ImportError", "cannot import name 'DEFAULT_INSTANCE_NAME' from 'mclauncher.instances'");
+		return text.Length == 0 ? ("127.0.0.1", 25565L) : Servers._split_addr(text);
 	}
 
 	public static string RememberLobby(string url, string gameDir = null)
 	{
-		string text = ((gameDir != null) ? PPath.Norm(gameDir) : _default_game_dir());
+		string text = ((gameDir != null) ? PPath.Norm(gameDir) : new Instance(Instances.EffectiveDefault()).path);
 		string text2 = text + "|" + url;
 		if (_last_lobby == text2)
 		{
@@ -1451,23 +1422,18 @@ public static class Terracotta
 	public static string WriteLobbyServer(string gameDir, string url)
 	{
 		(string host, long port) tuple = SplitJoinUrl(url);
-		string item = tuple.host;
-		long item2 = tuple.port;
-		string text = ((item2 == 25565) ? item : $"{item}:{item2}");
+		string text = Servers.FormatAddress(tuple.host, tuple.port, omitDefaultPort: true);
 		string text2 = PPath.Join(gameDir, "servers.dat");
 		Utils.EnsureDir(new PPath(text2).Parent.ToString());
-		List<object> list = _read_servers(text2);
-		List<object> list2 = new List<object>();
-		list2.Add(PyDict.Of("name", "陶瓦联机大厅", "ip", text, "hidden", 0L));
-		List<object> list3 = list2;
-		foreach (PyDict item3 in list)
-		{
-			if (!(Py.Str(Py.Or(item3["name"], "")) == "陶瓦联机大厅") && !(Py.Str(Py.Or(item3["ip"], "")) == text))
-			{
-				list3.Add(item3);
-			}
-		}
-		_write_servers(text2, list3);
+		const string lobbyName = "陶瓦联机大厅";
+		var servers = GameServerFile.Read(text2);
+		var lobby = servers.OfType<PyDict>().FirstOrDefault(row => Py.S(row["ip"]) == text) ?? new PyDict();
+		lobby["name"] = lobbyName;
+		lobby["ip"] = text;
+		lobby["hidden"] = 0L;
+		servers.RemoveAll(s => s is PyDict row && (Py.S(row["name"]) == lobbyName || Py.S(row["ip"]) == text));
+		servers.Insert(0, lobby);
+		GameServerFile.Write(text2, servers);
 		return text2;
 	}
 
@@ -1567,197 +1533,15 @@ public static class Terracotta
 
 	public static List<object> ReadGameServers(string path)
 	{
-		return _read_servers(path);
+		return GameServerFile.Read(path);
 	}
 
 	public static string WriteGameServers(string path, List<object> servers)
 	{
 		string text = new PPath(path).ToString();
 		Utils.EnsureDir(new PPath(text).Parent.ToString());
-		_write_servers(text, servers);
+		GameServerFile.Write(text, servers);
 		return text;
-	}
-
-	private static int _read_u8(Buf buf)
-	{
-		byte[] array = buf.Read(1);
-		if (array.Length == 0)
-		{
-			throw new TerracottaError("servers.dat 已损坏");
-		}
-		return array[0];
-	}
-
-	private static int UnpackU16(byte[] d)
-	{
-		if (d.Length != 2)
-		{
-			throw new ValueError("unpack requires a buffer of 2 bytes");
-		}
-		return (d[0] << 8) | d[1];
-	}
-
-	private static int UnpackI32(byte[] d)
-	{
-		if (d.Length != 4)
-		{
-			throw new ValueError("unpack requires a buffer of 4 bytes");
-		}
-		return (d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3];
-	}
-
-	private static string _read_str(Buf buf)
-	{
-		int n = UnpackU16(buf.Read(2));
-		return Utf8Replace.GetString(buf.Read(n));
-	}
-
-	private static void _skip_nbt(Buf buf, int tag)
-	{
-		switch (tag)
-		{
-		case 1:
-			buf.Read(1);
-			break;
-		case 2:
-			buf.Read(2);
-			break;
-		case 3:
-		case 5:
-			buf.Read(4);
-			break;
-		case 4:
-		case 6:
-			buf.Read(8);
-			break;
-		case 7:
-			buf.Read(UnpackI32(buf.Read(4)));
-			break;
-		case 8:
-			_read_str(buf);
-			break;
-		case 9:
-		{
-			int tag2 = _read_u8(buf);
-			int val = UnpackI32(buf.Read(4));
-			for (int i = 0; i < Math.Max(val, 0); i++)
-			{
-				_skip_nbt(buf, tag2);
-			}
-			break;
-		}
-		case 10:
-			while (true)
-			{
-				int num = _read_u8(buf);
-				if (num != 0)
-				{
-					_read_str(buf);
-					_skip_nbt(buf, num);
-					continue;
-				}
-				break;
-			}
-			break;
-		case 11:
-			buf.Read(UnpackI32(buf.Read(4)) * 4);
-			break;
-		case 12:
-			buf.Read(UnpackI32(buf.Read(4)) * 8);
-			break;
-		default:
-			throw new TerracottaError("servers.dat 含未知标签");
-		case 0:
-			break;
-		}
-	}
-
-	private static PyDict _read_compound_body(Buf buf)
-	{
-		PyDict pyDict = new PyDict();
-		while (true)
-		{
-			int num = _read_u8(buf);
-			if (num == 0)
-			{
-				break;
-			}
-			string key = _read_str(buf);
-			switch (num)
-			{
-			case 1:
-			{
-				byte[] array = buf.Read(1);
-				if (array.Length == 0)
-				{
-					throw new IndexError("index out of range");
-				}
-				pyDict[key] = (long)array[0];
-				break;
-			}
-			case 8:
-				pyDict[key] = _read_str(buf);
-				break;
-			case 9:
-			{
-				int num2 = _read_u8(buf);
-				int val = UnpackI32(buf.Read(4));
-				List<object> list = new List<object>();
-				for (int i = 0; i < Math.Max(val, 0); i++)
-				{
-					if (num2 == 10)
-					{
-						list.Add(_read_compound_body(buf));
-					}
-					else
-					{
-						_skip_nbt(buf, num2);
-					}
-				}
-				pyDict[key] = list;
-				break;
-			}
-			default:
-				_skip_nbt(buf, num);
-				break;
-			}
-		}
-		return pyDict;
-	}
-
-	private static List<object> _read_servers(string path)
-	{
-		if (!LocalFs.IsFile(path))
-		{
-			return new List<object>();
-		}
-		try
-		{
-			Buf buf = new Buf(GzipDecompress(File.ReadAllBytes(PPath.Abs(path))));
-			if (_read_u8(buf) != 10)
-			{
-				return new List<object>();
-			}
-			_read_str(buf);
-			PyDict pyDict = _read_compound_body(buf);
-			object obj = (Py.Truthy(pyDict["servers"]) ? pyDict["servers"] : new List<object>());
-			List<object> list = new List<object>();
-			if (obj is List<object> list2)
-			{
-				foreach (object item in list2)
-				{
-					if (item is PyDict)
-					{
-						list.Add(item);
-					}
-				}
-			}
-			return list;
-		}
-		catch (Exception)
-		{
-			return new List<object>();
-		}
 	}
 
 	public static byte[] GzipDecompress(byte[] data)
@@ -1769,57 +1553,7 @@ public static class Terracotta
 		return memoryStream.ToArray();
 	}
 
-	private static void _write_str(MemoryStream buf, string text)
-	{
-		byte[] bytes = Encoding.UTF8.GetBytes(text ?? "");
-		if (bytes.Length > 65535)
-		{
-			throw new StructError("'H' format requires 0 <= number <= 65535");
-		}
-		buf.WriteByte((byte)(bytes.Length >> 8));
-		buf.WriteByte((byte)bytes.Length);
-		buf.Write(bytes, 0, bytes.Length);
-	}
-
-	public static byte[] ServersNbt(List<object> servers)
-	{
-		MemoryStream memoryStream = new MemoryStream();
-		memoryStream.WriteByte(10);
-		_write_str(memoryStream, "");
-		memoryStream.WriteByte(9);
-		_write_str(memoryStream, "servers");
-		memoryStream.WriteByte(10);
-		int count = servers.Count;
-		memoryStream.WriteByte((byte)(count >> 24));
-		memoryStream.WriteByte((byte)(count >> 16));
-		memoryStream.WriteByte((byte)(count >> 8));
-		memoryStream.WriteByte((byte)count);
-		foreach (object server in servers)
-		{
-			PyDict obj = (server as PyDict) ?? throw new AttributeError("'" + Py.TypeName(server) + "' object has no attribute 'get'");
-			string text = Py.Str(Py.Or(obj["name"], "陶瓦联机大厅"));
-			string text2 = Py.Str(Py.Or(obj["ip"], ""));
-			int num = (Py.Truthy(obj["hidden"]) ? 1 : 0);
-			memoryStream.WriteByte(8);
-			_write_str(memoryStream, "name");
-			_write_str(memoryStream, text);
-			memoryStream.WriteByte(8);
-			_write_str(memoryStream, "ip");
-			_write_str(memoryStream, text2);
-			memoryStream.WriteByte(1);
-			_write_str(memoryStream, "hidden");
-			memoryStream.WriteByte((byte)num);
-			memoryStream.WriteByte(0);
-		}
-		memoryStream.WriteByte(0);
-		return memoryStream.ToArray();
-	}
-
-	private static void _write_servers(string path, List<object> servers)
-	{
-		byte[] data = ServersNbt(servers);
-		File.WriteAllBytes(PPath.Abs(path), GzipCompress(data));
-	}
+	public static byte[] ServersNbt(List<object> servers) => GameServerFile.Encode(servers);
 
 	public static byte[] GzipCompress(byte[] data, long? mtime = null)
 	{

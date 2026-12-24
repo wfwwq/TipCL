@@ -1263,7 +1263,8 @@ public sealed class InProcessApi : IApi
                 return VersionSettings.Load(Inst(), args.Get("version"), forEdit: args.Get("for_edit") is true);
             case "save_version_settings":
             {
-                PyDict saved = VersionSettings.Save(Inst(), args.Get("version"), Py.D(args.Get("data")));
+                PyDict saved = VersionSettings.SaveEdited(Inst(), args.Get("version"), Py.D(args.Get("data")),
+                    LaunchCore.IsRunning || TipCL.Core.Launcher.Ai.LaunchedGames.Alive().Count != 0);
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return saved;
             }

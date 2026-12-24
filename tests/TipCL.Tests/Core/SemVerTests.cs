@@ -180,6 +180,29 @@ public class SemVerTests
         Assert.False(SemVer.Satisfies("1.2.4", range));
     }
 
+    [Theory]
+    [InlineData("1.4.0-beta.2", ">=1.2.0 <2.0.0", false)]
+    [InlineData("1.4.0-beta.2", "1.x", false)]
+    [InlineData("1.4.0-beta.2", "1.0.0 - 1.9.0", false)]
+    [InlineData("1.4.0-beta.2", ">=1.3.0-beta.1 <2.0.0", false)]
+    [InlineData("1.4.0-beta.2", ">=1.4.0-beta.1 <2.0.0", true)]
+    [InlineData("1.4.0-beta.2", "1.4.0-beta.1 - 1.9.0", true)]
+    [InlineData("1.4.0-beta.2", "^1.2.0 >=1.4.0-beta.1", true)]
+    [InlineData("1.4.0-beta.2", ">=1.2.0 <1.3.0 || >=1.4.0-beta.1 <1.5.0", true)]
+    [InlineData("1.4.0-beta.2", "^1.2.0 || >=1.2.0 <2.0.0", false)]
+    [InlineData("2.0.0-beta.1", "^1.2.0 >=2.0.0-beta.1", false)]
+    [InlineData("1.5.0-beta.1", ">=1.5.0-beta.1 <1.5", false)]
+    [InlineData("1.5.0-beta.1", ">=1.5.0-beta.1 <=1.4", false)]
+    [InlineData("1.4.0", ">=1.2.0 <2.0.0", true)]
+    [InlineData("1.4.0-beta.2", "* || 1.2.0", true)]
+    [InlineData("1.4.0-beta.2", "*", true)] // TipCL's explicit no-constraint shortcut
+    public void EngineRangesAdmitAnExplicitPrereleaseOnlyWithinItsComparatorGroup(string version, string range, bool expected)
+    {
+        var m = PluginManifest.FromDict(PyDict.Of("id", "engine-example", "version", "1.0.0",
+            "runtime", "node", "main", "main.js", "engines", PyDict.Of("tipcl", range)));
+        Assert.Equal(expected, m.EngineOk(version, out _));
+    }
+
     [Fact]
     public void CompareTo_NullIsSmallerThanAnything()
     {
