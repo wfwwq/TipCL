@@ -869,8 +869,13 @@ public class PluginHostApiTests
 			rt.Api.Handle(id, "plugin.reload", new PyDict());
 			Assert.True(WaitUntil(() => ui.Toasts.Count > before, 15000),
 				"plugin.reload 没有真的重载插件；toast=" + ui.Toasts.Count + " log=" + host.ReadLog(id));
-			Assert.True(WaitUntil(() => PluginTools.Get("e2e_ping") != null, 8000), "重载后工具没有重新注册");
+			// The self-reload RPC only queues work. A toast or one registered tool can precede the rest of apply().
+			// After the second toast, IsLoaded marks completion of the new plugin.load (including all registrations).
+			Assert.True(WaitUntil(() => rt.IsLoaded(id), 15000), "重载未完成：" + host.ReadLog(id));
+			Assert.NotNull(PluginTools.Get("e2e_ping"));
 			Assert.True(PluginHooks.Any("launch.before"));
+			var (reloaded, _) = LaunchHooks.Before(cmd, "net.minecraft.client.main.Main", "实例A", "1.20.1", PyDict.Of("name", "Steve"), t => log.Add(t));
+			Assert.Equal(hooked.ToArray(), reloaded.ToArray());
 
 			// Stop 之后注册要清掉：死掉的插件不能继续占着工具名/钩子
 			host.Stop(id);
