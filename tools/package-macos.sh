@@ -125,14 +125,22 @@ for RID in "${RIDS[@]}"; do
     codesign --verify --deep "$APP"
     echo "签名: $SIGN_ID"
 
-    (cd "$DIST" && rm -f "TipCL-$RID.zip" && ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "TipCL-$RID.zip")
-    echo "zip: $DIST/TipCL-$RID.zip ($(du -h "$DIST/TipCL-$RID.zip" | cut -f1))"
-
-    if command -v hdiutil >/dev/null 2>&1; then
-        rm -f "$DIST/TipCL-$RID.dmg"
-        hdiutil create -quiet -volname "TipCL" -srcfolder "$APP" -ov -format UDZO "$DIST/TipCL-$RID.dmg"
-        echo "dmg: $DIST/TipCL-$RID.dmg ($(du -h "$DIST/TipCL-$RID.dmg" | cut -f1))"
-    fi
+    # 先在同一文件系统生成整组归档。打包工具失败时保留上次的可用文件。
+    (
+        cd "$DIST"
+        stage="$(mktemp -d "./.archives-$RID.XXXXXX")"
+        trap 'rm -rf "$stage"' EXIT
+        ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "$stage/TipCL-$RID.zip"
+        if command -v hdiutil >/dev/null 2>&1; then
+            hdiutil create -quiet -volname "TipCL" -srcfolder "$APP" -ov -format UDZO "$stage/TipCL-$RID.dmg"
+        fi
+        mv -f "$stage/TipCL-$RID.zip" "TipCL-$RID.zip"
+        echo "zip: $DIST/TipCL-$RID.zip ($(du -h "TipCL-$RID.zip" | cut -f1))"
+        if [ -f "$stage/TipCL-$RID.dmg" ]; then
+            mv -f "$stage/TipCL-$RID.dmg" "TipCL-$RID.dmg"
+            echo "dmg: $DIST/TipCL-$RID.dmg ($(du -h "TipCL-$RID.dmg" | cut -f1))"
+        fi
+    )
 
     rm -rf "$OUT"
 done

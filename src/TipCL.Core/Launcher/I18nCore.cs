@@ -129,7 +129,7 @@ public static class I18nCore
 			{
 				Config.CONFIG.UpdateAndSave(PyDict.Of("language", selected));
 			}
-			catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+			catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or PermissionError)
 			{
 				// A read-only profile must not prevent startup in its selected language.
 				Utils.log.Warning("语言配置迁移写入失败: %s", Py.ExcStr(ex));

@@ -28,8 +28,15 @@ class MacPackaging(unittest.TestCase):
 echo "codesign:$*" >> "$LOG"
 for arg do [ "$arg" != "$FAIL_AT" ] || exit 19; done
 """)
-        self.stub("ditto", 'echo ditto >> "$LOG"; for last do :; done; touch "$last"')
-        self.stub("hdiutil", 'echo hdiutil >> "$LOG"; for last do :; done; touch "$last"')
+        for tool in ("ditto", "hdiutil"):
+            self.stub(tool, """
+tool=${0##*/}
+echo "$tool" >> "$LOG"
+for last do :; done
+printf partial > "$last"
+[ "$tool" != "$FAIL_AT" ] || exit 23
+printf "%s archive" "$tool" > "$last"
+""")
 
     def stub(self, name, body):
         path = self.bin / name
@@ -58,6 +65,25 @@ for arg do [ "$arg" != "$FAIL_AT" ] || exit 19; done
         trace = (self.root / "tool.log").read_text()
         self.assertIn("--sign Fixture ID", trace)
         self.assertLess(trace.index("--verify"), trace.index("ditto"))
+
+    def test_archiver_failure_preserves_previous_archives_until_retry(self):
+        self.dist.mkdir()
+        zip_path = self.dist / "TipCL-osx-arm64.zip"
+        dmg_path = self.dist / "TipCL-osx-arm64.dmg"
+        for tool in ("ditto", "hdiutil"):
+            with self.subTest(tool=tool):
+                zip_path.write_bytes(b"previous zip")
+                dmg_path.write_bytes(b"previous dmg")
+                result = self.package("Darwin", tool)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual(b"previous zip", zip_path.read_bytes())
+                self.assertEqual(b"previous dmg", dmg_path.read_bytes())
+                self.assertFalse(list(self.dist.glob(".archives-*")))
+        result = self.package("Darwin")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertEqual(b"ditto archive", zip_path.read_bytes())
+        self.assertEqual(b"hdiutil archive", dmg_path.read_bytes())
+        self.assertFalse(list(self.dist.glob(".archives-*")))
 
     def test_signing_failure_never_archives(self):
         app = self.dist / "TipCL-osx-arm64.app"
