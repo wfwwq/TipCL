@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using TipCL.Core.Plugins;
 using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
@@ -105,6 +106,10 @@ public static class PluginSettingsForm
 		{
 			cur = Prop(f, "default");
 		}
+		// Slider coordinates are doubles, so a full-width integer uses the exact text editor.
+		if (type == "slider" && J.Bool(f, "integer") &&
+			PluginInteger.NeedsTextSlider(Text(Prop(f, "min")), Text(Prop(f, "max")), Text(cur)))
+			type = "number";
 		FrameworkElement control;
 		switch (type)
 		{
@@ -294,14 +299,17 @@ public static class PluginSettingsForm
 				object? v = tb.Text;
 				if (number)
 				{
-					if (!double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+					bool integer = J.Bool(f, "integer");
+					long n = 0L;
+					double d = 0.0;
+					if (integer ? !PluginInteger.TryParse(tb.Text, out n) : !double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) || double.IsNaN(d) || double.IsInfinity(d))
 					{
 						AppServices.Toast(I18n.L("设置没有保存"), I18n.L("{0} 必须是数字", label), ToastKind.Warning);
 						saved = prev;
 						tb.Text = prev;
 						return;
 					}
-					v = J.Bool(f, "integer") ? (object)(long)Math.Round(d) : d;
+					v = integer ? (object)n : d;
 				}
 				Save(plugin, key, v, delegate
 				{

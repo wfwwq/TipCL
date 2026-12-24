@@ -151,7 +151,7 @@ public static class Worlds
 			// A release bundle can wrap one playable world in several enclosing folders.
 			// The ZIP entry paths inside that world are case-sensitive.
 			var levels = list2.Where(parts => parts.Count > 0 && parts[parts.Count - 1] == "level.dat").Take(2).ToList();
-			string[] world = levels.Count == 1 && levels[0].Count > 2
+			string[] world = levels.Count == 1 && levels[0].Count > 1
 				? levels[0].Take(levels[0].Count - 1).ToArray() : null;
 			if (world != null)
 			{

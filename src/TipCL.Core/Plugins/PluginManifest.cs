@@ -545,14 +545,8 @@ public sealed class PluginManifest
 			}
 			break;
 		case "integer":
-			try
-			{
-				v = (v is string isv) ? long.Parse(isv.Trim()) : Py.Int(v);
-			}
-			catch (Exception)
-			{
-				throw new ValueError(key + " 必须是整数");
-			}
+			if (!PluginInteger.TryParse(v, out long integer)) throw new ValueError(key + " 必须是整数");
+			v = integer;
 			break;
 		case "number":
 			try
@@ -568,11 +562,13 @@ public sealed class PluginManifest
 			v = (v == null) ? "" : ((v is string s) ? s : Py.Str(v));
 			break;
 		}
-		if ((t == "integer" || t == "number") && f.Get("min") != null && Py.Float(v) < Py.Float(f["min"]))
+		if ((t == "integer" && PluginInteger.Compare((long)v, f.Get("min")) < 0)
+			|| (t == "number" && f.Get("min") != null && Py.Float(v) < Py.Float(f["min"])))
 		{
 			throw new ValueError(key + " 不能小于 " + Py.Str(f["min"]));
 		}
-		if ((t == "integer" || t == "number") && f.Get("max") != null && Py.Float(v) > Py.Float(f["max"]))
+		if ((t == "integer" && PluginInteger.Compare((long)v, f.Get("max")) > 0)
+			|| (t == "number" && f.Get("max") != null && Py.Float(v) > Py.Float(f["max"])))
 		{
 			throw new ValueError(key + " 不能大于 " + Py.Str(f["max"]));
 		}

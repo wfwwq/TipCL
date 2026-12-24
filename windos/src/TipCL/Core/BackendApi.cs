@@ -3078,12 +3078,17 @@ public partial class BackendApi
 		}
 		PyDict account2 = _require_launch_account(account, username);
 		PyDict pyDict = accounts.LaunchProps(account2);
-		string text = Py.Strip(Py.Str(Py.Or(VersionSettings.Load(instance2, version).Get("auth_server"), "")));
+		PyDict prep = LaunchFlow.Preview(instance2, Py.Str(version), memory_mb);
+		object[] resolution = LaunchFlow.ResolveResolution(prep, width, height);
+		string text = Py.Strip(Py.Str(Py.Or(prep.Get("auth_server"), "")));
 		if (text.Length > 0 && !Py.Truthy(pyDict.Get("authlib_api")))
 		{
 			pyDict = new PyDict(pyDict) { ["authlib_api"] = text };
 		}
-		return McLauncher.BuildLaunchCommand(java_exe: (Py.Eq(java, "自动选择") || Py.Eq(java, "")) ? "自动选择" : java, instance: instance2, version_id: Py.Str(version), account_props: pyDict, memory_mb: memory_mb, width: width, height: height, extra_game_args: null, extra_jvm_args: null, game_directory: null, authlib_api: pyDict.Get("authlib_api")).cmd.Cast<object>().ToList();
+		return McLauncher.BuildLaunchCommand(java_exe: (Py.Eq(java, "自动选择") || Py.Eq(java, "")) ? "自动选择" : java,
+			instance: instance2, version_id: Py.Str(version), account_props: pyDict, memory_mb: prep["memory_mb"],
+			width: resolution[0], height: resolution[1], extra_game_args: (List<object>)prep["extra_game_args"],
+			extra_jvm_args: prep["jvm_args"], game_directory: (string)prep["game_dir"], authlib_api: pyDict.Get("authlib_api")).cmd.Cast<object>().ToList();
 	}
 
 	public object get_launch_command(object instance, object version, [Def("")] object account = null, [Def("")] object username = null, [Def(0L)] object memory_mb = null)
@@ -3115,8 +3120,9 @@ public partial class BackendApi
 		}
 		PyDict account2 = _require_launch_account(account, username);
 		PyDict account_props = accounts.LaunchProps(account2);
-		PyDict pyDict2 = LaunchFlow.Prepare(inst, version_id, null, Py.Or(memory_mb, Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L))));
-		McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(inst, version_id, account_props, text, pyDict2["memory_mb"], null, null, (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"]);
+		PyDict pyDict2 = LaunchFlow.Preview(inst, version_id, Py.Or(memory_mb, Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 4096L))));
+		object[] resolution = LaunchFlow.ResolveResolution(pyDict2);
+		McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(inst, version_id, account_props, text, pyDict2["memory_mb"], resolution[0], resolution[1], (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"]);
 		return string.Join(" ", launchCommand.cmd);
 	}
 
@@ -3133,7 +3139,8 @@ public partial class BackendApi
 			{
 				ctx.Log(t);
 			});
-			McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(instance2, text, pyDict, java_exe, Py.Or(pyDict2["memory_mb"], 4096L), null, null, (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"], pyDict.Get("authlib_api"));
+			object[] resolution = LaunchFlow.ResolveResolution(pyDict2);
+			McLauncher.LaunchCommand launchCommand = McLauncher.BuildLaunchCommand(instance2, text, pyDict, java_exe, Py.Or(pyDict2["memory_mb"], 4096L), resolution[0], resolution[1], (List<object>)pyDict2["extra_game_args"], pyDict2["jvm_args"], (string)pyDict2["game_dir"], pyDict.Get("authlib_api"));
 			string text2 = VersionOps.ExportLaunchBat(PPath.Norm(Py.Truthy(dest) ? Py.Str(dest) : PPath.Join(Utils.ROOT, "exports", "launch-" + instance2.name + "-" + text + ".bat")), launchCommand.cmd.Cast<object>(), launchCommand.game_dir);
 			ctx.Log("已写出 " + text2);
 			return text2;

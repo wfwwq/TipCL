@@ -44,4 +44,32 @@ public sealed class WorldBundleLayoutTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Fact]
+    public void UnrelatedReleaseExtrasAreNotInstalledOverOtherSaves()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var instance = new Instance("world-extras") { path = Path.Combine(home, "instance") };
+            string saves = Path.Combine(instance.path, "saves");
+            string neighbor = Directory.CreateDirectory(Path.Combine(saves, "Screenshots")).FullName;
+            string original = Path.Combine(neighbor, "level.dat");
+            File.WriteAllText(original, "my unrelated world");
+            string archive = Path.Combine(home, "release.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry("Moon/level.dat").Open())) writer.Write("map");
+                using (var writer = new StreamWriter(zip.CreateEntry("Screenshots/preview.png").Open())) writer.Write("preview");
+                using (var writer = new StreamWriter(zip.CreateEntry("readme.txt").Open())) writer.Write("notes");
+            }
+            var installed = Worlds.InstallWorld(null!, PyDict.Of("path", archive), instance);
+            Assert.Equal("my unrelated world", File.ReadAllText(original));
+            Assert.False(File.Exists(Path.Combine(neighbor, "preview.png")));
+            Assert.False(File.Exists(Path.Combine(saves, "readme.txt")));
+            Assert.Equal("map", File.ReadAllText(Path.Combine(saves, "Moon", "level.dat")));
+            Assert.Equal("Moon", Assert.Single(Py.ListOr(installed.Get("files"))));
+        }
+        finally { Directory.Delete(home, true); }
+    }
 }

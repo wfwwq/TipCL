@@ -190,10 +190,15 @@ public sealed partial class PluginsPage
                     changes.Add((r.Key, null));
                     continue;
                 }
-                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
-                    || (r.Type == "integer" && Math.Abs(d - Math.Round(d)) > 1e-9))
+                if (r.Type == "integer")
                 {
-                    ToastHost.Show(I18nCore.Tr("填写有误"), string.Format(I18nCore.Tr("「{0}」要填{1}"), r.Label, (r.Type == "integer" ? I18nCore.Tr("整数") : I18nCore.Tr("数字"))), ToastKind.Warning);
+                    try { changes.Add((r.Key, m.CoerceConfig(r.Key, text))); }
+                    catch (ValueError ex) { ToastHost.Show(I18nCore.Tr("填写有误"), ex.Message, ToastKind.Warning); return; }
+                    continue;
+                }
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+                {
+                    ToastHost.Show(I18nCore.Tr("填写有误"), string.Format(I18nCore.Tr("「{0}」要填{1}"), r.Label, I18nCore.Tr("数字")), ToastKind.Warning);
                     return;
                 }
                 if ((r.Min.HasValue && d < r.Min.Value) || (r.Max.HasValue && d > r.Max.Value))
@@ -201,7 +206,7 @@ public sealed partial class PluginsPage
                     ToastHost.Show(I18nCore.Tr("填写有误"), string.Format(I18nCore.Tr("「{0}」超出范围"), r.Label), ToastKind.Warning);
                     return;
                 }
-                changes.Add((r.Key, r.Type == "integer" ? (object)(long)Math.Round(d) : d));
+                changes.Add((r.Key, d));
             }
             else
             {

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using TipCL.Core.Plugins;
 using TipCL.Services;
 
 namespace TipCL.Pages.Plugins;
@@ -30,9 +31,9 @@ public sealed partial class PluginsPage
 
 		public bool Clear;
 
-		public double? Min;
+		public string? Min;
 
-		public double? Max;
+		public string? Max;
 
 		public string Label = "";
 	}
@@ -203,11 +204,11 @@ public sealed partial class PluginsPage
 		};
 		if (J.TryGet(spec, "min", out JsonElement mn) && mn.ValueKind == JsonValueKind.Number)
 		{
-			row.Min = mn.GetDouble();
+			row.Min = mn.GetRawText();
 		}
 		if (J.TryGet(spec, "max", out JsonElement mx) && mx.ValueKind == JsonValueKind.Number)
 		{
-			row.Max = mx.GetDouble();
+			row.Max = mx.GetRawText();
 		}
 		List<string> en = new List<string>();
 		if (J.TryGet(spec, "enum", out JsonElement enumEl) && enumEl.ValueKind == JsonValueKind.Array)
@@ -308,17 +309,24 @@ public sealed partial class PluginsPage
 					changes.Add((r, null));
 					continue;
 				}
-				if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) || (r.Type == "integer" && Math.Abs(d - Math.Round(d)) > 1E-09))
+				bool integer = r.Type == "integer";
+				long n = 0L;
+				double d = 0.0;
+				if (integer ? !PluginInteger.TryParse(text, out n) : !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || double.IsNaN(d) || double.IsInfinity(d))
 				{
 					PageBase.Toast(I18n.L("填写有误"), I18n.L("「{0}」要填{1}", r.Label, (r.Type == "integer") ? I18n.L("整数") : I18n.L("数字")), ToastKind.Warning);
 					return;
 				}
-				if ((r.Min.HasValue && d < r.Min.Value) || (r.Max.HasValue && d > r.Max.Value))
+				bool outside = integer
+					? PluginInteger.Compare(n, r.Min) < 0 || PluginInteger.Compare(n, r.Max) > 0
+					: (double.TryParse(r.Min, NumberStyles.Float, CultureInfo.InvariantCulture, out double min) && d < min) ||
+					  (double.TryParse(r.Max, NumberStyles.Float, CultureInfo.InvariantCulture, out double max) && d > max);
+				if (outside)
 				{
-					PageBase.Toast(I18n.L("填写有误"), I18n.L("「{0}」超出范围 {1} ~ {2}", r.Label, r.Min?.ToString(CultureInfo.InvariantCulture) ?? "-∞", r.Max?.ToString(CultureInfo.InvariantCulture) ?? "∞"), ToastKind.Warning);
+					PageBase.Toast(I18n.L("填写有误"), I18n.L("「{0}」超出范围 {1} ~ {2}", r.Label, r.Min ?? "-∞", r.Max ?? "∞"), ToastKind.Warning);
 					return;
 				}
-				changes.Add((r, (r.Type == "integer") ? ((object)(long)Math.Round(d)) : ((object)d)));
+				changes.Add((r, integer ? (object)n : d));
 			}
 			else
 			{

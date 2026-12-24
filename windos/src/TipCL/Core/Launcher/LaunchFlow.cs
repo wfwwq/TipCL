@@ -24,10 +24,19 @@ public static class LaunchFlow
 	private const string _CMD_UNSAFE = "&|<>^()%!\r\n";
 
 	public static PyDict Prepare(Instance instance, string version_id, IEnumerable<object> extra_game_args = null, object memory_mb = null)
+		=> ResolveOptions(instance, version_id, extra_game_args, memory_mb, prepareFiles: true);
+
+	// Preview the same settings without creating isolation links or installing global mods.
+	internal static PyDict Preview(Instance instance, string version_id, object memory_mb = null)
+		=> ResolveOptions(instance, version_id, null, memory_mb, prepareFiles: false);
+
+	private static PyDict ResolveOptions(Instance instance, string version_id, IEnumerable<object> extra_game_args, object memory_mb, bool prepareFiles)
 	{
 		PyDict pyDict = VersionSettings.Load(instance, version_id);
-		string text = VersionSettings.ApplyIsolation(instance, version_id, pyDict);
-		long num = GlobalMods.Apply(PPath.Join(text, "mods"));
+		string text = prepareFiles
+			? VersionSettings.ApplyIsolation(instance, version_id, pyDict)
+			: VersionSettings.GameDir(instance, version_id, pyDict);
+		long num = prepareFiles ? GlobalMods.Apply(PPath.Join(text, "mods")) : 0L;
 		object obj = Py.Or(pyDict.Get("memory_mb"), memory_mb);
 		List<object> list = new List<object>();
 		foreach (object item in extra_game_args ?? new List<object>())

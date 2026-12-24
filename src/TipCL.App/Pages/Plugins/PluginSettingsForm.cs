@@ -114,6 +114,8 @@ public static class PluginSettingsForm
         {
             cur = f.Get("default");
         }
+        if (type == "slider" && Py.Truthy(f.Get("integer")) && PluginInteger.NeedsTextSlider(f.Get("min"), f.Get("max"), cur))
+            type = "number";
         Control control;
         switch (type)
         {
@@ -321,14 +323,14 @@ public static class PluginSettingsForm
                     object? v = now;
                     if (number)
                     {
-                        if (!double.TryParse(now.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+                        try { v = PluginSettingsSchema.Coerce(f, now); }
+                        catch (PluginSchemaException ex)
                         {
-                            ToastHost.Show(I18nCore.Tr("设置没有保存"), I18nCore.Tr("{label} 必须是数字").Replace("{label}", label), ToastKind.Warning);
+                            ToastHost.Show(I18nCore.Tr("设置没有保存"), ex.Message, ToastKind.Warning);
                             saved = prev;
                             tb.Text = prev;
                             return;
                         }
-                        v = Py.Truthy(f.Get("integer")) ? (object)(long)Math.Round(d) : d;
                     }
                     Save(plugin, key, v, delegate
                     {

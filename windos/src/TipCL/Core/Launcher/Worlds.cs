@@ -147,7 +147,7 @@ public static class Worlds
 			// A release bundle can wrap one playable world in several enclosing folders.
 			// The ZIP entry paths inside that world are case-sensitive.
 			var levels = list2.Where(parts => parts.Count > 0 && parts[parts.Count - 1] == "level.dat").Take(2).ToList();
-			string[] world = levels.Count == 1 && levels[0].Count > 2
+			string[] world = levels.Count == 1 && levels[0].Count > 1
 				? levels[0].Take(levels[0].Count - 1).ToArray() : null;
 			if (world != null)
 			{
@@ -219,6 +219,7 @@ public static class Worlds
 			string target = PPath.Join(dest_root, name);
 			if (LocalFs.IsDir(target)) SaveManager.EnsureNotLocked(target);
 		}
+		foreach (string name in topNames) _backup_same_name(dest_root, name);
 		foreach (KeyValuePair<ZipArchiveEntry, PPath> item in list)
 		{
 			Directory.CreateDirectory(PPath.Abs(item.Value.Parent.ToString()));
@@ -226,5 +227,32 @@ public static class Worlds
 			using FileStream destination = new FileStream(PPath.Abs(item.Value.ToString()), FileMode.Create, FileAccess.Write);
 			stream.CopyTo(destination);
 		}
+	}
+	/// <summary>
+	/// 同名世界先备份成 &lt;name&gt;.bak-&lt;时间戳&gt; 并从原位置移走。移动而不是复制:
+	/// 备份的同时把旧目录清空，导入后不会出现新旧 region 混在一个存档里。
+	/// </summary>
+	private static void _backup_same_name(string dest_root, string name)
+	{
+		string path = PPath.Join(dest_root, name);
+		if (!LocalFs.Exists(path) && !SingleRoot.IsSymlink(path))
+		{
+			return;
+		}
+		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+		string backup = PPath.Join(dest_root, name + ".bak-" + stamp);
+		for (int n = 2; LocalFs.Exists(backup) || SingleRoot.IsSymlink(backup); n++)
+		{
+			backup = PPath.Join(dest_root, name + ".bak-" + stamp + "-" + n);
+		}
+		if (LocalFs.IsDir(path))
+		{
+			Directory.Move(PPath.Abs(path), PPath.Abs(backup));
+		}
+		else
+		{
+			File.Move(PPath.Abs(path), PPath.Abs(backup));
+		}
+		Utils.log.Info("同名世界已备份: %s -> %s", path, backup); // i18n:ignore(写进日志文件,界面不显示)
 	}
 }

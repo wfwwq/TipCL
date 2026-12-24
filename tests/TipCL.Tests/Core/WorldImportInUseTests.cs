@@ -75,4 +75,33 @@ public sealed class WorldImportInUseTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Fact]
+    public void ReplacementKeepsOldRegionFilesOnlyInBackup()
+    {
+        string home = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var instance = new Instance("world-replace") { path = Path.Combine(home, "instance") };
+            string saves = Path.Combine(instance.path, "saves");
+            string world = Directory.CreateDirectory(Path.Combine(saves, "Moon")).FullName;
+            string region = Directory.CreateDirectory(Path.Combine(world, "region")).FullName;
+            File.WriteAllText(Path.Combine(world, "level.dat"), "old level");
+            File.WriteAllText(Path.Combine(region, "old.mca"), "old region");
+            string archive = Path.Combine(home, "Moon.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry("level.dat").Open())) writer.Write("new level");
+                using (var writer = new StreamWriter(zip.CreateEntry("region/new.mca").Open())) writer.Write("new region");
+            }
+            Worlds.InstallWorld(null!, PyDict.Of("path", archive), instance);
+            Assert.False(File.Exists(Path.Combine(region, "old.mca")));
+            Assert.Equal("new level", File.ReadAllText(Path.Combine(world, "level.dat")));
+            Assert.Equal("new region", File.ReadAllText(Path.Combine(region, "new.mca")));
+            string backup = Assert.Single(Directory.GetDirectories(saves, "Moon.bak-*"));
+            Assert.Equal("old level", File.ReadAllText(Path.Combine(backup, "level.dat")));
+            Assert.Equal("old region", File.ReadAllText(Path.Combine(backup, "region", "old.mca")));
+        }
+        finally { Directory.Delete(home, true); }
+    }
 }

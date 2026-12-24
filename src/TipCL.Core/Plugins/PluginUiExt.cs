@@ -332,14 +332,15 @@ public static class PluginSettingsSchema
 			{
 				min = min ?? 0.0;
 				max = max ?? 100.0;
-				f["min"] = min.Value;
-				f["max"] = max.Value;
+				f["min"] = Py.Truthy(f.Get("integer")) && PluginInteger.TryParse(f.Get("min"), out long lo) ? (object)lo : min.Value;
+				f["max"] = Py.Truthy(f.Get("integer")) && PluginInteger.TryParse(f.Get("max"), out long hi) ? (object)hi : max.Value;
 				if (Num(f.Get("step")) is not double st || st <= 0)
 				{
 					f["step"] = Py.Truthy(f.Get("integer")) ? 1.0 : (max.Value - min.Value) / 100.0;
 				}
 			}
-			if (min.HasValue && max.HasValue && min.Value > max.Value)
+			if (min.HasValue && max.HasValue && (Py.Truthy(f.Get("integer")) && PluginInteger.TryParse(f.Get("min"), out long exactMin)
+				? PluginInteger.Compare(exactMin, f.Get("max")) > 0 : min.Value > max.Value))
 			{
 				throw new PluginSchemaException(key + "：min 不能大于 max");
 			}
@@ -389,6 +390,7 @@ public static class PluginSettingsSchema
 		case "number":
 		case "slider":
 		{
+			if (Py.Truthy(f.Get("integer")) && PluginInteger.TryParse(f.Get("min"), out long min)) return min;
 			double d = Num(f.Get("min")) ?? 0.0;
 			return Py.Truthy(f.Get("integer")) ? (object)(long)Math.Round(d) : d;
 		}
@@ -510,15 +512,17 @@ public static class PluginSettingsSchema
 		case "number":
 		case "slider":
 		{
+			if (Py.Truthy(field.Get("integer")))
+			{
+				if (!PluginInteger.TryParse(value, out long integer)) throw new PluginSchemaException(key + " 必须是整数");
+				if (PluginInteger.Compare(integer, field.Get("min")) < 0) throw new PluginSchemaException(key + " 不能小于 " + Py.S(field.Get("min")));
+				if (PluginInteger.Compare(integer, field.Get("max")) > 0) throw new PluginSchemaException(key + " 不能大于 " + Py.S(field.Get("max")));
+				return integer;
+			}
 			double? d = Num(value);
 			if (!d.HasValue || double.IsNaN(d.Value) || double.IsInfinity(d.Value))
 			{
 				throw new PluginSchemaException(key + " 必须是数字");
-			}
-			bool integer = Py.Truthy(field.Get("integer"));
-			if (integer && Math.Abs(d.Value - Math.Round(d.Value)) > 1E-09)
-			{
-				throw new PluginSchemaException(key + " 必须是整数");
 			}
 			double? min = Num(field.Get("min"));
 			double? max = Num(field.Get("max"));
@@ -530,7 +534,7 @@ public static class PluginSettingsSchema
 			{
 				throw new PluginSchemaException(key + " 不能大于 " + max.Value.ToString(CultureInfo.InvariantCulture));
 			}
-			return integer ? (object)(long)Math.Round(d.Value) : d.Value;
+			return d.Value;
 		}
 		case "select":
 		{
