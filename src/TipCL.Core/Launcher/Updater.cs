@@ -75,6 +75,22 @@ public static class Updater
 		return _SHA256_RE.IsMatch(Py.Strip(Py.S(value)));
 	}
 
+	private static string IncompatiblePackageMessage(string address)
+	{
+		if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)) return "";
+		string file = Path.GetFileName(uri.AbsolutePath);
+		if (!file.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase)) return "";
+		if (Utils.OS_NAME == "linux")
+		{
+			bool wrongArch = new[] { "x64", "arm64", "x86" }.Any(arch =>
+				file.EndsWith("-linux-" + arch + ".AppImage", StringComparison.OrdinalIgnoreCase) &&
+				arch != Utils.ARCH);
+			if (!wrongArch) return "";
+		}
+		return I18nCore.Tr("此更新包不适用于当前系统或架构。请从发行页下载匹配的版本。") +
+			" https://github.com/wfwwq/TipCL/releases";
+	}
+
 	public static PyDict Check(DownloadManager dm = null)
 	{
 		string url = ManifestUrl();
@@ -91,7 +107,7 @@ public static class Updater
 			string sha = Py.SS(manifest["sha256"]).ToLowerInvariant();
 			string address = (Py.Or(manifest["url"], manifest["download"]) as string ?? "").Trim();
 			string error = newer && !ValidSha256(sha) ? "更新清单缺少有效 SHA-256，已拒绝自动更新"
-				: newer && address.Length == 0 ? "更新清单没有下载地址" : "";
+				: newer && address.Length == 0 ? "更新清单没有下载地址" : IncompatiblePackageMessage(address);
 			return PyDict.Of("ok", error.Length == 0, "current", AppInfo.APP_VERSION, "latest", version,
 				"has_update", newer && error.Length == 0,
 				"message", error.Length != 0 ? error : (newer ? "发现 " + version : "已是最新版本"),
@@ -256,6 +272,8 @@ public static class Updater
 		{
 			throw new RuntimeError("更新包缺少有效 SHA-256，已拒绝下载");
 		}
+		string incompatible = IncompatiblePackageMessage(text);
+		if (incompatible.Length != 0) throw new RuntimeError(incompatible);
 		dm = dm ?? new DownloadManager(4L);
 		string text3 = PPath.Join(Utils.ROOT, "cache", "TipCL-" + Py.Str(Py.Or(info["latest"], "update")) + ".bin");
 		DownloadManager downloadManager = dm;

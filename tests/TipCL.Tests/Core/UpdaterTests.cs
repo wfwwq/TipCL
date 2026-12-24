@@ -53,7 +53,7 @@ public class UpdaterTests : IDisposable
     private static PyDict Manifest(string version, string? sha256 = null, string notes = "notes")
     {
         var d = PyDict.Of("version", version, "notes", notes,
-                          "url", "https://example.invalid/TipCL-linux-x64.AppImage");
+                          "url", "https://example.invalid/TipCL-test-package.bin");
         if (sha256 != null)
             d["sha256"] = sha256;
         return d;

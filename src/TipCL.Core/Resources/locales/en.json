@@ -1,4 +1,5 @@
 {
+ "此更新包不适用于当前系统或架构。请从发行页下载匹配的版本。": "This update package is not for your operating system or architecture. Download a matching version from the releases page.",
  "Settings.Search.Placeholder": "Search settings",
  "选中了 {count} 个模组，单次分发许可检查上限为 {limit} 个。请先排除或禁用部分模组。": "Selected {count} mods, but only {limit} can be checked for distribution at once. Exclude or disable some mods and try again.",
  "Settings.Search.Clear": "Clear search",

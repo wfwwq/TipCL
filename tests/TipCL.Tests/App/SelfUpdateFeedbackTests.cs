@@ -84,7 +84,7 @@ public class SelfUpdateFeedbackTests
             var toasts = new List<(string Title, string Body, ToastKind Kind)>();
             try
             {
-                Updater.JsonFetcher = _ => Manifest("99.0.1", server.Url("/pkg.AppImage"), new string('0', 64));
+                Updater.JsonFetcher = _ => Manifest("99.0.1", server.Url("/pkg.bin"), new string('0', 64));
 
                 await SelfUpdate.StartAsync(InProcessApi.Instance, (t, b, k) => toasts.Add((t, b, k)));
 
@@ -95,7 +95,7 @@ public class SelfUpdateFeedbackTests
                 Assert.Equal("更新失败", toasts[0].Title);
                 Assert.Equal(ToastKind.Error, toasts[0].Kind);
                 Assert.Contains("sha256 校验失败", toasts[0].Body);
-                Assert.Contains("pkg.AppImage", toasts[0].Body);          // 原因里要有到底是哪个地址失败的
+                Assert.Contains("pkg.bin", toasts[0].Body);          // 原因里要有到底是哪个地址失败的
 
                 // 事件流:`finished` 且 Success=false(SelfUpdate 盯的就是这一条)
                 Assert.True(
@@ -158,7 +158,7 @@ public class SelfUpdateFeedbackTests
                 TestWriteGuard.AssertInsideIsolation(Updater.UpdateTarget(), "本用例期间产品的就地替换目标");
                 TestWriteGuard.AssertInsideIsolation(Path.Combine(Utils.ROOT, "cache", "TipCL-99.0.2.bin"), "本用例的更新包落点");
 
-                Updater.JsonFetcher = _ => Manifest("99.0.2", server.Url("/pkg.AppImage"), sha);
+                Updater.JsonFetcher = _ => Manifest("99.0.2", server.Url("/pkg.bin"), sha);
 
                 await SelfUpdate.StartAsync(InProcessApi.Instance, (t, b, k) => toasts.Add((t, b, k)));
 
@@ -276,7 +276,7 @@ public class SelfUpdateFeedbackTests
             using var server = new LocalPackageServer(Encoding.UTF8.GetBytes("x"));
             try
             {
-                Updater.JsonFetcher = _ => Manifest("99.0.0", server.Url("/pkg.AppImage"), PlaceholderSha);
+                Updater.JsonFetcher = _ => Manifest("99.0.0", server.Url("/pkg.bin"), PlaceholderSha);
 
                 PyDict? res = await InProcessApi.Instance.CallAsync<PyDict>("check_update");
 
