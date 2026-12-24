@@ -521,7 +521,7 @@ public static class Mods
 				return instance.path;
 			}
 			// 版本目录里还没有任何游戏目录:隔离没有真正生效过，退回共享目录(与旧行为一致，避免导出空包)。
-			foreach (string sub in new string[5] { "mods", "config", "saves", "resourcepacks", "shaderpacks" })
+			foreach (string sub in new[] { "mods", "config", "saves", "resourcepacks", "shaderpacks", "datapacks" })
 			{
 				if (LocalFs.Exists(PPath.Join(dir, sub)))
 				{

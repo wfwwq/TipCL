@@ -719,6 +719,32 @@ public class AiModpackTests : IDisposable
         Assert.Equal(version, Py.S(deps.Get(loader + "-loader")));
     }
 
+    [Theory]
+    [InlineData("datapacks", "all")]
+    [InlineData("shaderpacks", "all")]
+    [InlineData("datapacks", "none")]
+    public void ExportIncludesTheFirstContentInstalledInAnIsolatedProfile(string folder, string isolation)
+    {
+        using var t = new NfTempInstance("first-content");
+        const string id = "1.20.1";
+        t.Version(id);
+        VersionSettings.Save(t.Inst, id, PyDict.Of("isolation", isolation));
+        string path = t.PathOf("chosen.zip");
+        using (var z = ZipFile.Open(path, ZipArchiveMode.Create)) z.CreateEntry("chosen");
+        string shared = Directory.CreateDirectory(t.PathOf(folder)).FullName;
+        File.WriteAllText(Path.Combine(shared, "shared-only.txt"), "unrelated");
+        Mods.InstallContentFromSource(new DownloadManager(1), t.Inst, folder, PyDict.Of("path", path), version_id: id);
+        string expected = Path.Combine(VersionSettings.GameDir(t.Inst, id), folder, "chosen.zip");
+        Assert.True(File.Exists(expected));
+        string output = t.PathOf("export.mrpack");
+        var opt = ModpackExportOptions.Legacy();
+        opt.Source = new MpFakeSource();
+        ModpackExport.Export(t.Inst, output, opt);
+        using var zip = ZipFile.OpenRead(output);
+        Assert.NotNull(zip.GetEntry("overrides/" + folder + "/chosen.zip"));
+        Assert.Equal(isolation == "none", zip.GetEntry("overrides/" + folder + "/shared-only.txt") != null);
+    }
+
     [Fact]
     public void LoaderDetection_ReadsInstalledVersionIds()
     {

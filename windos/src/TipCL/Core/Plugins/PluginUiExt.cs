@@ -392,10 +392,15 @@ public static class PluginSettingsSchema
 		case "number":
 		case "slider":
 		{
-			if (Py.Truthy(f.Get("integer")) && PluginInteger.TryParse(f.Get("min"), out long integer))
-				return integer;
-			double d = Num(f.Get("min")) ?? 0.0;
-			return Py.Truthy(f.Get("integer")) ? (object)(long)Math.Round(d) : d;
+			var lo = Num(f.Get("min"));
+			var hi = Num(f.Get("max"));
+			if (!Py.Truthy(f.Get("integer"))) return lo ?? Math.Min(0.0, hi ?? 0.0);
+			// Prefer the declared minimum; with only a negative maximum, zero is not a valid fallback.
+			object bound = lo.HasValue ? f.Get("min") : hi < 0 ? f.Get("max") : 0L;
+			if (PluginInteger.TryParse(bound, out long exact)) return Coerce(f, exact);
+			if (bound is string text && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal dec) && dec != 0)
+				return Coerce(f, lo.HasValue ? Math.Max((decimal)long.MinValue, decimal.Ceiling(dec)) : decimal.Floor(dec));
+			return Coerce(f, lo.HasValue ? Math.Max((double)long.MinValue, Math.Ceiling(lo.Value)) : Math.Floor(hi.Value));
 		}
 		case "select":
 			return (Py.ListOr(f.Get("options")).FirstOrDefault() as PyDict)?.Get("value") ?? "";
