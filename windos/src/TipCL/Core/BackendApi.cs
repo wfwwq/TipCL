@@ -3180,7 +3180,8 @@ public partial class BackendApi
 				text2 = "";
 			}
 		}
-		PyDict pyDict = Preflight.CheckLaunch(_instance(instance), text, Py.Int(Py.Or(memory_mb, 0L)), text2);
+		Instance inst = _instance_existing(instance);
+		PyDict pyDict = Preflight.CheckLaunch(inst, text, Py.Int(Py.Or(memory_mb, 0L)), text2);
 		List<PyDict> list = Py.ListOr(Py.Or(pyDict.Get("items"), new List<object>())).Cast<PyDict>().ToList();
 		foreach (string notice in Modules.LaunchView.Notices(list)) action(notice);
 		if (!Py.Truthy(pyDict.Get("ok", true)))
@@ -3197,7 +3198,6 @@ public partial class BackendApi
 			}
 			action("[预检:强制启动] 忽略 " + list2.Count + " 条 error 强制启动：" + string.Join("; ", list2.Select((PyDict e) => Py.Str(e.Get("code")) + "·" + Py.Str(e.Get("title")))));
 		}
-		Instance inst = _instance(instance);
 		action("实例: " + inst.name + " | 版本: " + text);
 		action("实例 Java 设置: " + inst.JavaPref());
 		object obj2 = Py.Or(VersionSettings.Load(inst, text).Get("login_account"), "");
@@ -4207,7 +4207,7 @@ public partial class BackendApi
 	{
 		return StartTask("备份存档 " + Py.Str(name), delegate(TaskContext ctx)
 		{
-			PyDict pyDict = Saves.BackupSave(_instance(instance), name, version, delegate(string text, long cur, long total)
+			PyDict pyDict = Saves.BackupSave(_instance_existing(instance), name, version, delegate(string text, long cur, long total)
 			{
 				ctx.Progress(cur, total, text);
 			});
@@ -4224,14 +4224,14 @@ public partial class BackendApi
 
 	public object restore_save_backup(object instance, object backup_name, [Def("")] object version = null, [Def(false)] object overwrite = null)
 	{
-		PyDict result = Saves.RestoreBackup(_instance(instance), backup_name, version, "", Py.Truthy(overwrite));
+		PyDict result = Saves.RestoreBackup(_instance_existing(instance), backup_name, version, "", Py.Truthy(overwrite));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
 
 	public object delete_save_backup(object instance, object backup_name, [Def("")] object version = null)
 	{
-		Saves.DeleteBackup(_instance(instance), backup_name, version);
+		Saves.DeleteBackup(_instance_existing(instance), backup_name, version);
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -4248,7 +4248,7 @@ public partial class BackendApi
 
 	public object delete_save(object instance, object name, [Def("")] object version = null)
 	{
-		Saves.DeleteSave(_instance(instance), name, version);
+		Saves.DeleteSave(_instance_existing(instance), name, version);
 		return null;
 	}
 
@@ -4259,7 +4259,7 @@ public partial class BackendApi
 
 	public object install_datapack_into_save(object instance, object filename, object save_name, [Def("")] object version = null)
 	{
-		return Saves.InstallDatapackIntoSave(_instance(instance), filename, save_name, version);
+		return Saves.InstallDatapackIntoSave(_instance_existing(instance), filename, save_name, version);
 	}
 
 	public object list_media(object instance, object kind, [Def("")] object version = null)

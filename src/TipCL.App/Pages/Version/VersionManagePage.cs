@@ -668,7 +668,8 @@ public sealed class VersionManagePage : PageBase
                 string? dest = await Dlg.SaveFile(I18nCore.Tr("导出启动脚本"), $"launch-{inst}-{id}.sh");
                 if (dest == null) return;
                 await Api.CallAsync<string>("export_launch_script", new { instance = inst, version = id, dest });
-                ToastHost.Show(I18nCore.Tr("已导出"), dest, ToastKind.Success);
+                ToastHost.Show(I18nCore.Tr("已加入队列"), dest, ToastKind.Info);
+                if (this.GetVisualRoot() is MainWindow w) w.Navigate("tasks");
             }),
             new MenuItemFx("修复(补全缺失文件)", async () =>
             {

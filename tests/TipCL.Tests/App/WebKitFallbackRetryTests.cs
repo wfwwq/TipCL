@@ -49,6 +49,38 @@ public class WebKitFallbackRetryTests
         finally { processField.SetValue(embed, null); }
     });
 
+    [Fact]
+    public System.Threading.Tasks.Task NavigationAndReloadWaitForTheirOwnResults() => TestApp.RunAsync(async () =>
+    {
+        var page = new WebKitPage("fixture", "file:///first.html", null, new WebKitCheck(true, ""), null, null);
+        page.TryStartEmbed(true, allowExternal: false);
+        var embed = Assert.Single(page.GetLogicalDescendants().OfType<IWebViewEmbed>());
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Action Signal(string name) => (Action)embed.GetType().GetField(name, flags)!.GetValue(embed)!;
+        Signal("Ready")();
+        Signal("LoadFinished")();
+        Assert.True(await page.WaitForLoadAsync(TimeSpan.Zero));
+
+        page.Navigate("file:///second.html");
+        var second = page.WaitForLoadAsync(TimeSpan.FromSeconds(5));
+        Assert.False(page.LoadCompleted);
+        Assert.False(second.IsCompleted);
+        var fail = (Action<string>)embed.GetType().GetField("LoadFailed", flags)!.GetValue(embed)!;
+        fail("missing page");
+        Assert.False(await second);
+        Assert.Contains("missing page", page.ErrorText);
+
+        var retry = Assert.Single(page.GetLogicalDescendants().OfType<Button>(), b =>
+            AutomationProperties.GetName(b) == I18nCore.Tr("重新加载"));
+        retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var retried = page.WaitForLoadAsync(TimeSpan.FromSeconds(5));
+        Assert.False(retried.IsCompleted);
+        Signal("LoadFinished")();
+        Assert.True(await retried);
+        Assert.True(page.LoadCompleted);
+        Assert.Null(page.ErrorText);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -82,6 +114,9 @@ public class WebKitFallbackRetryTests
         var page = new WebKitPage("fixture", "https://example.invalid/first", null,
             new WebKitCheck(false, "libwebkit2gtk unavailable"), attempts.Add, () => true);
         page.TryStartEmbed(true, allowExternal: false);
+        var fallback = page.WaitForLoadAsync(TimeSpan.FromSeconds(5));
+        Assert.True(fallback.IsCompletedSuccessfully);
+        Assert.False(fallback.GetAwaiter().GetResult());
         const string next = "https://example.invalid/next";
         page.Navigate(next);
         Assert.Empty(attempts);

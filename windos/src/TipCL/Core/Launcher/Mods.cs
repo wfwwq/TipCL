@@ -1149,7 +1149,11 @@ public static class Mods
 	public static PyDict InstallModrinthContent(DownloadManager dm, object slug, Instance instance, string subdir, object mc_version = null, Action<string, long, long> on_progress = null, object version_id = null)
 	{
 		instance.EnsureStandardDirs();
-		string text = PPath.Join(instance.path, subdir);
+		return InstallModrinthContentAt(dm, slug, ContentDir(instance, subdir), mc_version, on_progress, version_id);
+	}
+
+	private static PyDict InstallModrinthContentAt(DownloadManager dm, object slug, string text, object mc_version, Action<string, long, long> on_progress, object version_id)
+	{
 		Utils.EnsureDir(text);
 		List<object> list;
 		if (Py.Truthy(version_id))
@@ -1303,7 +1307,7 @@ public static class Mods
 		{
 			throw new ModError("缺少 slug / 文件 / 链接");
 		}
-		return InstallModrinthContent(dm, obj2, instance, subdir, obj, on_progress, extra["version_id"]);
+		return InstallModrinthContentAt(dm, obj2, text, obj, on_progress, extra["version_id"]);
 	}
 
 	internal static object Gt(object o, string k)

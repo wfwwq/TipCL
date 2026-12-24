@@ -457,9 +457,11 @@ public sealed class InProcessApi : IApi
                 return Saves.ListSaves(Inst(), args.Get("version"));
             case "open_instance_folder":
             {
-                var inst = Inst();
-                Crash.ShellOpen(inst.GameDataPath);
-                return inst.GameDataPath;
+                string name = Py.SS(Py.Or(args.Get("name"), args.Get("instance")));
+                var inst = name.Length > 0 ? NamedInstance(name) : Inst();
+                string path = inst.GameDataPath;
+                Crash.ShellOpen(path);
+                return path;
             }
             case "uninstall_version":
             {

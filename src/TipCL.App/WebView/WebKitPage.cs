@@ -35,7 +35,7 @@ public sealed class WebKitPage : PageBase
     private readonly TextBlock _errorText;
     private readonly TextBlock _urlText;
     private readonly Button _reloadBtn;
-    private readonly TaskCompletionSource<bool> _loadDone =
+    private TaskCompletionSource<bool>? _pendingLoad =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private IWebViewEmbed? _embed;
@@ -73,7 +73,10 @@ public sealed class WebKitPage : PageBase
         _reloadBtn = U.IconBtn("↻", I18nCore.Tr("重新加载"), (_, _) =>
         {
             if (_embed != null)
+            {
+                BeginLoad();
                 _embed.Reload();
+            }
             else
                 OpenExternal();
         }, 14);
@@ -173,10 +176,23 @@ public sealed class WebKitPage : PageBase
     /// <summary>等待网页加载完成(用于 --webview-smoke 截图前对齐)。</summary>
     public async Task<bool> WaitForLoadAsync(TimeSpan timeout)
     {
-        if (_loadDone.Task.IsCompleted)
-            return _loadDone.Task.Result;
-        Task finished = await Task.WhenAny(_loadDone.Task, Task.Delay(timeout));
-        return ReferenceEquals(finished, _loadDone.Task) && _loadDone.Task.Result;
+        Task<bool>? pending = _pendingLoad?.Task;
+        if (pending == null) return _loaded;
+        return await Task.WhenAny(pending, Task.Delay(timeout)) == pending && await pending;
+    }
+
+    private void BeginLoad()
+    {
+        _loaded = false;
+        _pendingLoad?.TrySetResult(false); // Superseded navigation.
+        _pendingLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private void EndLoad(bool success)
+    {
+        _loaded = success;
+        _pendingLoad?.TrySetResult(success);
+        _pendingLoad = null;
     }
 
     /// <summary>导航(嵌入中交给辅助进程;降级状态则重开浏览器)。</summary>
@@ -185,7 +201,10 @@ public sealed class WebKitPage : PageBase
         _url = url ?? "";
         _urlText.Text = _url;
         if (_embed != null)
+        {
+            BeginLoad();
             _embed.Navigate(_url);
+        }
         else if (ExternalFallback && _allowAutoOpen)
             OpenExternal();
     }
@@ -249,21 +268,19 @@ public sealed class WebKitPage : PageBase
             };
             embed.LoadFinished += () =>
             {
-                _loaded = true;
-                _loadDone.TrySetResult(true);
+                EndLoad(true);
                 _errorBar.IsVisible = false;
             };
             embed.LoadFailed += message =>
             {
                 ShowError(I18nCore.Tr("网页加载失败：") + message);
-                _loadDone.TrySetResult(false);
+                EndLoad(false);
             };
             embed.Fatal += message =>
             {
                 if (!ReferenceEquals(_embed, embed)) return; // Ignore a duplicate fatal event after detaching.
                 _embed = null;
                 _reloadBtn.IsEnabled = false;
-                _loadDone.TrySetResult(false);
                 string notice = allowExternal
                     ? Py.Fmt(I18nCore.Tr("内嵌网页失败（{0}），已在浏览器打开"), message)
                     : I18nCore.Tr("无法内嵌网页") + "：" + message;
@@ -282,6 +299,7 @@ public sealed class WebKitPage : PageBase
 
     private void ShowFallback(string notice)
     {
+        EndLoad(false);
         ExternalFallback = true;
         _fallbackNotice = notice;
         ShowError(notice);
