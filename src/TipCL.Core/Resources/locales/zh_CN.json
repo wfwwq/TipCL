@@ -1,5 +1,6 @@
 {
  "Settings.Search.Placeholder": "搜索设置",
+ "选中了 {count} 个模组，单次分发许可检查上限为 {limit} 个。请先排除或禁用部分模组。": "选中了 {count} 个模组，单次分发许可检查上限为 {limit} 个。请先排除或禁用部分模组。",
  "Settings.Search.Clear": "清除搜索",
  "Settings.Search.Empty": "没有匹配的设置，请尝试其他关键词。",
  "Settings.Search.FrameRate": "显示帧率",

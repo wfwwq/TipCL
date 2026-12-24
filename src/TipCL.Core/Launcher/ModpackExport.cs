@@ -249,8 +249,23 @@ public static class ModpackExport
 
         if (check)
         {
-            dist = ModpackDistribution.Check(inst, format, source,
-                (file, i, n) => onNote?.Invoke(Tr("解析模组 {name}").Replace("{name}", file), i, n), useCache: true);
+            var selected = ModpackDistribution.ModJars(inst);
+            if (selected.Count > ModpackDistribution.MAX_MODS)
+            {
+                // A capped standalone check is a preview, never a complete export plan.
+                selected.RemoveAll(jar =>
+                {
+                    string file = Path.GetFileName(jar);
+                    if (!opt.Exclude.Contains(file)) return false;
+                    excluded.Add(file);
+                    return true;
+                });
+                if (selected.Count > ModpackDistribution.MAX_MODS)
+                    throw new ModpackError(Tr("选中了 {count} 个模组，单次分发许可检查上限为 {limit} 个。请先排除或禁用部分模组。")
+                        .Replace("{count}", selected.Count.ToString()).Replace("{limit}", ModpackDistribution.MAX_MODS.ToString()));
+            }
+            dist = ModpackDistribution.CheckJars(inst, format, selected, source,
+                (file, i, n) => onNote?.Invoke(Tr("解析模组 {name}").Replace("{name}", file), i, n));
             foreach (string key in new[] { "linkable", "bundle", "forbidden" })
             {
                 foreach (object raw in Py.ListOr(dist.Get(key)))

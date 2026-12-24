@@ -1,5 +1,6 @@
 {
  "Settings.Search.Placeholder": "Search settings",
+ "选中了 {count} 个模组，单次分发许可检查上限为 {limit} 个。请先排除或禁用部分模组。": "Selected {count} mods, but only {limit} can be checked for distribution at once. Exclude or disable some mods and try again.",
  "Settings.Search.Clear": "Clear search",
  "Settings.Search.Empty": "No matching settings. Try another keyword.",
  "Settings.Search.FrameRate": "Show frame rate",

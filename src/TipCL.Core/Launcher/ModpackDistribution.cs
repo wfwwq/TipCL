@@ -69,10 +69,12 @@ public static class ModpackDistribution
     }
 
     /// <summary>mods 目录的指纹(完整路径 + 大小 + 修改时间):切换隔离版本时也不能复用另一目录的结果。</summary>
-    public static string Signature(Instance inst, string format)
+    public static string Signature(Instance inst, string format) => Signature(inst, format, ModJars(inst));
+
+    private static string Signature(Instance inst, string format, IEnumerable<string> jars)
     {
         var parts = new List<string> { inst.name, NormalizeFormat(format) };
-        foreach (string jar in ModJars(inst))
+        foreach (string jar in jars)
         {
             DateTime t = File.GetLastWriteTimeUtc(PPath.Abs(jar));
             parts.Add(PPath.Abs(jar) + ":" + LocalFs.Size(jar) + ":" + t.Ticks);
@@ -81,9 +83,10 @@ public static class ModpackDistribution
     }
 
     /// <summary>10 分钟内、mods 目录没变过的上一次检查结果(预览与导出复用,不重复联网)。</summary>
-    public static PyDict? Cached(Instance inst, string format)
+    public static PyDict? Cached(Instance inst, string format) => Cached(Signature(inst, format));
+
+    private static PyDict? Cached(string sig)
     {
-        string sig = Signature(inst, format);
         lock (CacheLock)
         {
             return Cache.TryGetValue(sig, out var hit) && DateTime.UtcNow - hit.At < TimeSpan.FromMinutes(10) ? hit.Result : null;
@@ -131,15 +134,14 @@ public static class ModpackDistribution
     /// needs_consent,以及能链接时的 url(mrpack)或 project_id + file_id(curseforge)。
     /// </summary>
     public static PyDict Check(Instance inst, string format, IModpackSource? source = null, Action<string, long, long>? onNote = null, bool useCache = true)
+        => CheckJars(inst, format, ModJars(inst), source, onNote, useCache);
+
+    internal static PyDict CheckJars(Instance inst, string format, List<string> jars, IModpackSource? source, Action<string, long, long>? onNote, bool useCache = true)
     {
         format = NormalizeFormat(format);
-        if (useCache && Cached(inst, format) is { } hit)
-        {
-            return hit;
-        }
-        string sig = Signature(inst, format);
+        string sig = Signature(inst, format, jars);
+        if (useCache && Cached(sig) is { } hit) return hit;
         source ??= ModpackSources.Get();
-        List<string> jars = ModJars(inst);
         bool truncated = jars.Count > MAX_MODS;
         jars = jars.Take(MAX_MODS).ToList();
         var errors = new List<object>();
@@ -344,7 +346,7 @@ public static class ModpackDistribution
                 ? "有禁止分发的模组:导出会被拒绝。先把它们换成 Modrinth 上有的同类模组、禁用,或在 export_modpack 的 exclude 里排除。"
                 : consent > 0
                     ? "有来源不明 / 许可未知的 jar:默认不打包(包里会缺这些模组)。只有用户明确同意时才传 allow_bundled_jars=true。"
-                    : "全部模组都能合规导出。");
+                    : truncated ? $"只检查了前 {MAX_MODS} 个模组，其余模组的许可尚未核对。" : "全部模组都能合规导出。");
         lock (CacheLock)
         {
             Cache[sig] = (DateTime.UtcNow, result);

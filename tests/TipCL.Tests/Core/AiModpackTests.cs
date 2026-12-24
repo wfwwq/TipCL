@@ -745,6 +745,40 @@ public class AiModpackTests : IDisposable
         Assert.Equal(isolation == "none", zip.GetEntry("overrides/" + folder + "/shared-only.txt") != null);
     }
 
+    [Theory]
+    [InlineData("over", false)]
+    [InlineData("early-exclusion", true)]
+    [InlineData("at-limit", true)]
+    public void CheckedExportNeverPublishesOnlyTheFirst400Jars(string mode, bool fits)
+    {
+        using var t = new NfTempInstance("pack-limit");
+        int limit = ModpackDistribution.MAX_MODS;
+        int count = mode == "at-limit" ? limit : limit + 1;
+        string mods = Directory.CreateDirectory(t.PathOf("mods")).FullName;
+        string first = "mod-000.jar";
+        t.FabricJar(first, "fixture");
+        for (int i = 1; i < count; i++) File.Copy(Path.Combine(mods, first), Path.Combine(mods, $"mod-{i:D3}.jar"));
+        var source = new MpFakeSource();
+        var opt = new ModpackExportOptions { Source = source, AllowBundledJars = true, Overwrite = true };
+        if (mode == "early-exclusion") opt.Exclude.Add(first);
+        string dest = t.PathOf("out.mrpack");
+        File.WriteAllText(dest, "previous export");
+        if (!fits)
+        {
+            var error = Assert.Throws<ModpackError>(() => ModpackExport.Export(t.Inst, dest, opt));
+            Assert.Contains(limit.ToString(), error.Message);
+            Assert.Equal("previous export", File.ReadAllText(dest));
+            Assert.Equal(0, source.MrCalls);
+            return;
+        }
+        var result = ModpackExport.Export(t.Inst, dest, opt);
+        using var archive = ZipFile.OpenRead(dest);
+        Assert.Equal(limit, archive.Entries.Count(e => e.FullName.StartsWith("overrides/mods/", StringComparison.Ordinal)));
+        Assert.NotNull(archive.GetEntry($"overrides/mods/mod-{count - 1:D3}.jar"));
+        Assert.Equal(mode != "early-exclusion", archive.GetEntry("overrides/mods/" + first) != null);
+        Assert.Equal(mode == "early-exclusion", Py.ListOr(result.Get("excluded")).Contains(first));
+    }
+
     [Fact]
     public void LoaderDetection_ReadsInstalledVersionIds()
     {
