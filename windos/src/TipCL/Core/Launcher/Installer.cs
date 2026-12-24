@@ -1911,6 +1911,8 @@ public class Installer
 		{
 			throw new InstallError(Py.Fmt("版本 {0} 未安装", version_id));
 		}
+		if (VersionOps.FindDependentVersion(instance, text) is string dependent)
+			throw new InstallError(Py.Fmt("无法卸载 {0}：版本 {1} 依赖它。", text, dependent));
 		Utils.RemoveTree(text3);
 		Utils.log.Info("已卸载版本 %s", version_id);
 	}

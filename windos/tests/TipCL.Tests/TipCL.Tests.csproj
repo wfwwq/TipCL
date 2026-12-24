@@ -36,6 +36,7 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ContentExportPublicationTests.cs" Link="ContentExportPublicationTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldDownloadCacheTests.cs" Link="WorldDownloadCacheTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\FullClientArchiveTests.cs" Link="FullClientArchiveTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\VersionUninstallDependencyTests.cs" Link="VersionUninstallDependencyTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\CatalogFallbackTests.cs" Link="CatalogFallbackTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\SemVerTests.cs" Link="SemVerTests.cs" />

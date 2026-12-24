@@ -196,7 +196,7 @@ public static class Sysinfo
 		return new PyDict(pyDict);
 	}
 
-	private static List<object> _gpu_info()
+	internal static List<object> GpuInfoCached()
 	{
 		double num = Py.Time();
 		lock (_STATIC_LOCK)
@@ -502,6 +502,9 @@ public static class Sysinfo
 
 	private static List<object> _probe_gpus()
 	{
+		if (Utils.IS_MAC)
+			return SystemInfo.ParseMacGpus(_run(new[] { "/usr/sbin/system_profiler", "SPDisplaysDataType",
+				"-detailLevel", "mini", "-json", "-timeout", "4" }, 5));
 		List<object> list = new List<object>();
 		if (Utils.IS_WINDOWS)
 		{
@@ -789,7 +792,7 @@ public static class Sysinfo
 				return new PyDict(_cacheData);
 			}
 		}
-		PyDict pyDict = PyDict.Of("collected_at", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), "hostname", HostName(), "os", _os_info(), "cpu", CpuInfoCached(), "memory", MemoryInfo(), "gpus", _gpu_info(), "disks", _disk_info(), "display", _display_info(), "java", _java_info(scan_system_java), "launcher", PyDict.Of("name", "TipCL", "version", AppInfo.APP_VERSION, "frozen", true, "python", "", "root", PPath.Norm(Utils.ROOT), "memory_mb", Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 0L)), "download_threads", Py.Int(Py.Or(Config.CONFIG.Get("download_threads"), 0L)), "download_source", Py.Or(Config.CONFIG.Get("download_source"), "auto"), "community_source", Py.Or(Config.CONFIG.Get("community_source"), "auto")), "instances", _instance_info());
+		PyDict pyDict = PyDict.Of("collected_at", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture), "hostname", HostName(), "os", _os_info(), "cpu", CpuInfoCached(), "memory", MemoryInfo(), "gpus", GpuInfoCached(), "disks", _disk_info(), "display", _display_info(), "java", _java_info(scan_system_java), "launcher", PyDict.Of("name", "TipCL", "version", AppInfo.APP_VERSION, "frozen", true, "python", "", "root", PPath.Norm(Utils.ROOT), "memory_mb", Py.Int(Py.Or(Config.CONFIG.Get("memory_mb"), 0L)), "download_threads", Py.Int(Py.Or(Config.CONFIG.Get("download_threads"), 0L)), "download_source", Py.Or(Config.CONFIG.Get("download_source"), "auto"), "community_source", Py.Or(Config.CONFIG.Get("community_source"), "auto")), "instances", _instance_info());
 		pyDict["summary"] = Summarize(pyDict);
 		lock (_LOCK)
 		{

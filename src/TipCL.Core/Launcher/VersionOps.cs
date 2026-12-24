@@ -93,17 +93,8 @@ public static class VersionOps
 		if (LocalFs.Exists(dest))
 			throw new VersionOpError(Py.Fmt("已存在版本 {0}", newId));
 
-		if (rename)
-		{
-			foreach (string id in instance.InstalledIds())
-			{
-				if (string.Equals(id, oldName, SaveSafety.PathComparison) || instance.VersionJson(id) is not PyDict manifest)
-					continue;
-				if (string.Equals(manifest.Get("inheritsFrom") as string, oldName, SaveSafety.PathComparison) ||
-				    string.Equals(manifest.Get("jar") as string, oldName, SaveSafety.PathComparison))
-					throw new VersionOpError(Py.Fmt("无法重命名 {0}：版本 {1} 依赖它。", oldName, id));
-			}
-		}
+		if (rename && FindDependentVersion(instance, oldName) is string dependent)
+			throw new VersionOpError(Py.Fmt("无法重命名 {0}：版本 {1} 依赖它。", oldName, dependent));
 
 		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
 		try
@@ -128,6 +119,19 @@ public static class VersionOps
 		{
 			Utils.RemoveTree(staging);
 		}
+	}
+
+	// Removing this directory would break another installed profile's manifest or client JAR.
+	internal static string FindDependentVersion(Instance instance, string oldName)
+	{
+		var comparison = SaveSafety.PathComparison;
+		foreach (string id in instance.InstalledIds())
+		{
+			if (string.Equals(id, oldName, comparison) || !(instance.VersionJson(id) is PyDict manifest)) continue;
+			if (string.Equals(manifest.Get("inheritsFrom") as string, oldName, comparison) ||
+				string.Equals(manifest.Get("jar") as string, oldName, comparison)) return id;
+		}
+		return null;
 	}
 
 	private static void PublishRenamedCopy(string src, string staged, string dest)

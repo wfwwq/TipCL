@@ -20,7 +20,7 @@ namespace TipCL.Core.Launcher;
 
 /// <summary>
 /// 硬件探测(只读)。Linux 读 /proc、/sys 与 lspci;Windows(在 Windows 上跑 Avalonia 版时)
-/// 走注册表 + CIM;macOS 与探测失败时回退到 .NET 运行时能给出的值(逻辑核数、GC 可见内存)。
+/// 走注册表 + CIM;macOS 读 sysctl、vm_stat 与简略的显卡清单。失败时仅返回已知值。
 /// 结果缓存 <see cref="CacheSeconds"/> 秒,<c>force</c> 绕过缓存。
 /// </summary>
 public static class SystemInfo
@@ -158,10 +158,7 @@ public static class SystemInfo
             {
                 return WindowsGpus();
             }
-            if (Utils.IS_MAC)
-            {
-                return new List<object>();
-            }
+            if (Utils.IS_MAC) return Sysinfo.GpuInfoCached();
             List<object> drm = GpusFromDrm("/sys/class/drm");
             List<object> nvidia = GpusFromNvidiaProc("/proc/driver/nvidia/gpus");
             string lspci = Sysinfo._run(new List<string> { "lspci", "-mm" }, 5.0);
@@ -607,6 +604,32 @@ public static class SystemInfo
     }
 
     // ───────────────────────────── 内部 ─────────────────────────────
+
+    internal static List<object> ParseMacGpus(string output)
+    {
+        var gpus = new List<object>();
+        var report = PyJson.LoadsOr(output, null) as PyDict;
+        foreach (object entry in Py.ListOr(report?.Get("SPDisplaysDataType")))
+        {
+            if (entry is not PyDict gpu || gpu.Get("sppci_model") is not string model ||
+                string.IsNullOrWhiteSpace(model)) continue;
+            // Copy only GPU fields, never the nested display inventory. Shared/unified
+            // memory is not dedicated VRAM, and Metal support is not a driver version.
+            string name = model.Trim();
+            string identity = name + " " + (gpu.Get("spdisplays_vendor") as string);
+            string vendor = identity.Contains("apple", StringComparison.OrdinalIgnoreCase) ? "Apple" : VendorFromName(identity);
+            long mib = 0;
+            string[] size = (gpu.Get("spdisplays_vram") as string ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (size.Length == 2 && long.TryParse(size[0], NumberStyles.None, CultureInfo.InvariantCulture, out long count))
+            {
+                if (size[1].Equals("MB", StringComparison.OrdinalIgnoreCase)) mib = count;
+                else if (size[1].Equals("GB", StringComparison.OrdinalIgnoreCase) && count <= long.MaxValue / 1024)
+                    mib = count * 1024;
+            }
+            gpus.Add(PyDict.Of("name", name, "vendor", vendor, "driver", "", "vram_mb", mib));
+        }
+        return gpus;
+    }
 
     private static string VendorFromName(string name)
     {
