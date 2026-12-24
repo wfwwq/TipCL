@@ -1042,48 +1042,23 @@ public static class Mods
 			throw new ModError("模组文件信息缺失");
 		}
 		string filename = Py.Str(Py.Or(Gt(obj2, "fileName"), "mod-" + Py.Str(addon_id) + "-" + Py.Str(file_id) + ".jar"));
-		object download_url = Gt(obj2, "downloadUrl");
 		string text2 = _download_dest(text, filename);
-		_download_cf_file(dm, addon_id, file_id, filename, download_url, text2, on_progress);
+		DownloadCurseForgeFile(dm, addon_id, obj2, filename, text2, on_progress);
 		List<object> list4 = Py.L(PyDict.Of("addon_id", addon_id, "title", pyDict["name"], "files", Py.L(new PPath(text2).Name)));
 		HashSet<string> seen_addons = new HashSet<string> { Py.Str(addon_id) };
 		List<object> list5 = _install_cf_required_deps(dm, obj2, text, mc_version, loader, api_key, on_progress, seen_addons, 0);
 		return PyDict.Of("source", "curseforge", "title", pyDict["name"], "files", Py.L(new PPath(text2).Name), "dependencies", list5, "installed", list4);
 	}
 
-	private static void _download_cf_file(DownloadManager dm, object addon_id, object file_id, string filename, object download_url, string dest, Action<string, long, long> on_progress)
+	private static void DownloadCurseForgeFile(DownloadManager dm, object addonId, object file, string filename, string dest, Action<string, long, long> onProgress)
 	{
-		Exception ex = null;
-		List<List<object>> list = new List<List<object>>();
-		if (Py.Truthy(download_url))
-		{
-			list.Add(Py.L(download_url));
-		}
-		list.Add(CfModDownloadUrls(addon_id, file_id, filename));
-		list.Add(CfModDownloadUrls(addon_id, file_id));
-		HashSet<string> hashSet = new HashSet<string>();
-		foreach (List<object> item in list)
-		{
-			foreach (object item2 in item)
-			{
-				string text = Py.Str(item2);
-				if (hashSet.Add(text))
-				{
-					try
-					{
-						on_progress?.Invoke("下载 CurseForge 模组 " + filename, 0L, 1L);
-						dm.Download(text, dest, null, null, force: false, 900L);
-						return;
-					}
-					catch (Exception ex2)
-					{
-						ex = ex2;
-						Utils.RemoveTree(dest);
-					}
-				}
-			}
-		}
-		throw new ModError("CurseForge 模组下载失败: " + ((ex == null) ? "None" : Py.ExcStr(ex)));
+		var hashes = Gt(file, "hashes") as List<object>;
+		string sha1 = hashes?.OfType<PyDict>().Where(h => Py.Eq(h["algo"], 1L))
+			.Select(h => h["value"] as string).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
+		var urls = CfModDownloadUrls(addonId, Gt(file, "id"), filename, Gt(file, "downloadUrl"));
+		onProgress?.Invoke("下载 " + filename, 0L, 1L);
+		// The previous release can have the same name and size. Only reuse a digest-verified file.
+		dm.Download(urls[0], dest, sha1, SizeOf(Gt(file, "fileLength")), force: sha1 == null, timeout: 900L, urls: urls);
 	}
 
 	private static List<object> _install_cf_required_deps(DownloadManager dm, object file_obj, string dest_dir, object mc_version, string loader, string api_key, Action<string, long, long> on_progress, HashSet<string> seen_addons, int depth)
@@ -1119,7 +1094,7 @@ public static class Mods
 				{
 					string text = Py.Str(Py.Or(Gt(obj2, "fileName"), "mod-" + Py.Str(obj) + "-" + Py.Str(obj3) + ".jar"));
 					string dest = _download_dest(dest_dir, text);
-					_download_cf_file(dm, obj, obj3, text, Gt(obj2, "downloadUrl"), dest, on_progress);
+					DownloadCurseForgeFile(dm, obj, obj2, text, dest, on_progress);
 					list.Add(Py.Or(pyDict["name"], text));
 					list.AddRange(_install_cf_required_deps(dm, obj2, dest_dir, mc_version, loader, api_key, on_progress, seen_addons, depth + 1));
 				}
@@ -1341,38 +1316,8 @@ public static class Mods
 		file_id = Gt(obj, "id");
 		string text2 = Py.Str(Py.Or(Gt(obj, "fileName"), "file-" + Py.Str(addon_id) + "-" + Py.Str(file_id) + ".zip"));
 		string text3 = _download_dest(text, text2);
-		object obj2 = Gt(obj, "downloadUrl");
-		Exception ex = null;
-		List<object> list3 = new List<object>();
-		if (Py.Truthy(obj2))
-		{
-			list3.Add(obj2);
-		}
-		list3.AddRange(CfModDownloadUrls(addon_id, file_id, text2));
-		HashSet<string> hashSet = new HashSet<string>();
-		foreach (object item in list3)
-		{
-			if (!Py.Truthy(item))
-			{
-				continue;
-			}
-			string text4 = Py.Str(item);
-			if (hashSet.Add(text4))
-			{
-				try
-				{
-					on_progress?.Invoke("下载 " + text2, 0L, 1L);
-					dm.Download(text4, text3, null, null, force: false, 900L);
-					return PyDict.Of("source", "curseforge", "id", addon_id, "files", Py.L(new PPath(text3).Name));
-				}
-				catch (Exception ex2)
-				{
-					ex = ex2;
-					Utils.RemoveTree(text3);
-				}
-			}
-		}
-		throw new ModError("下载失败: " + ((ex == null) ? "None" : Py.ExcStr(ex)));
+		DownloadCurseForgeFile(dm, addon_id, obj, text2, text3, on_progress);
+		return PyDict.Of("source", "curseforge", "id", addon_id, "files", Py.L(new PPath(text3).Name));
 	}
 
 	public static PyDict InstallContentFromSource(DownloadManager dm, Instance instance, string subdir, PyDict extra = null, Action<string, long, long> on_progress = null, object version_id = null)

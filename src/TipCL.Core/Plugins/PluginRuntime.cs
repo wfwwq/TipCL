@@ -942,7 +942,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 		return cfg;
 	}
 
-    /// <summary>Publish an already-committed form edit to this extension's live Node host, without restarting it.</summary>
+    /// <summary>Publish committed configuration edits to this extension's live Node host, without restarting it.</summary>
     public void NotifyCommittedConfig(PluginManifest m, IEnumerable<string> keys)
     {
         if (!IsLoaded(m.Id)) return;
@@ -969,6 +969,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			r.Config[key] = v;
 		});
+		NotifyCommittedConfig(m, new[] { key });
 	}
 
 	/// <summary>manifest 的 contributes.agentPresets → AI 预设注册表（加载时登记，卸载时撤回）。</summary>
