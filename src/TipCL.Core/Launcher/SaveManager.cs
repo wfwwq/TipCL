@@ -735,6 +735,7 @@ public static class SaveManager
             {
                 done++;
                 string rel = e.FullName.Replace('\\', '/').Substring(prefix.Length);
+                if (ReferenceEquals(e, level)) rel = "level.dat"; // The game requires this spelling on case-sensitive volumes.
                 if (rel.Length == 0) continue;
                 string target = System.IO.Path.GetFullPath(System.IO.Path.Combine(staging, rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
                 if (!target.StartsWith(stagingFull, PathCmp))

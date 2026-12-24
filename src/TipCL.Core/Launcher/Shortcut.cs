@@ -197,10 +197,14 @@ public static class Shortcut
 	/// <summary>启动参数:**必须与 CommandLine.Parse 的接受形状严格一致**(`-i &lt;实例&gt; launch &lt;版本&gt; [--account X|--username Y]`)。</summary>
 	public static List<string> LaunchArgs(object instance, object version, object? username = null, object? account = null)
 	{
+		// The CLI requires an explicit identity; "None" or an empty -i cannot launch.
+		string target = Py.S(instance);
+		if (target.Length == 0) target = Py.S(Config.CONFIG.Get("default_instance"));
+		if (target.Length == 0) target = Instances.RootName();
 		List<string> list = new List<string>
 		{
 			"-i",
-			Py.Str(instance),
+			target,
 			"launch",
 			Py.Str(version)
 		};
@@ -360,9 +364,7 @@ public static class Shortcut
 		string target = command[0];
 		Func<string, string> quote = Utils.IS_MAC ? MacShellQuote : Quote;
 		string arguments = string.Join(" ", command.Skip(1).Concat(LaunchArgs(instance, version, username, account)).Select(quote));
-		string safeName = SafeFilename(Py.Truthy(instance)
-			? Py.Or(name, Py.Str(version) + " - " + Py.Str(instance))
-			: version);
+		string safeName = Py.Truthy(name) ? SafeFilename(name) : ShortcutName(instance, version);
 		string description = DescriptionPrefix + Py.Str(Py.Or(instance, "default")) + " / " + Py.Str(version);
 		string workdir = Path.GetDirectoryName(target) ?? Utils.ROOT;
 		string icon = ShortcutIcon.Ensure();

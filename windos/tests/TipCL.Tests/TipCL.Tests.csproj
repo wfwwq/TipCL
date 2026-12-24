@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\VersionSharedLinkCopyTests.cs" Link="VersionSharedLinkCopyTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\EmptyWorldBackupTests.cs" Link="EmptyWorldBackupTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\App\EditIsolationTests.cs" Link="EditIsolationTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldImportInUseTests.cs" Link="WorldImportInUseTests.cs" />

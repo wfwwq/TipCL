@@ -47,6 +47,10 @@ public sealed class PluginDirectPublicationTests
         try
         {
             if (update) Install("1.0.0");
+            // A prior release used this fixed path for the only recovery copy.
+            string recovery = Directory.CreateDirectory(Path.Combine(dirs.BackupRoot, id)).FullName;
+            string oldBytes = Path.Combine(recovery, "previous-package.txt");
+            File.WriteAllText(oldBytes, "retained");
             string current = dirs.PluginDir(id);
             string blocked = dirs.StateFile + ".tmp";
             Directory.CreateDirectory(blocked);
@@ -62,6 +66,7 @@ public sealed class PluginDirectPublicationTests
             var installed = new PluginStateStore(dirs.StateFile).Get(id);
             Assert.Equal("2.0.0", installed.Version);
             Assert.False(installed.Enabled);
+            Assert.Equal("retained", File.ReadAllText(oldBytes));
         }
         finally
         {

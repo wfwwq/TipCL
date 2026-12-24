@@ -442,7 +442,7 @@ public sealed partial class PluginMarket
 	private string SwapAndLoad(PluginManifest m, string staging, InstallOptions opt, List<string> granted, bool isUpdate)
 	{
 		string target = _mgr.Dirs.PluginDir(m.Id);
-		string backup = Path.Combine(_mgr.Dirs.BackupRoot, m.Id);
+		string backup = Path.Combine(_mgr.Dirs.BackupRoot, m.Id + "-" + Guid.NewGuid().ToString("N"));
 		PluginRecord oldRec = _mgr.State.Get(m.Id);
 		PyDict oldRecDict = oldRec?.ToDict();
 		PluginInstance inst = _mgr.Get(m.Id);
@@ -468,10 +468,6 @@ public sealed partial class PluginMarket
         bool wasActive = inst != null && (inst.State == "running" || inst.State == "loading");
         if (inst != null && (m.IsDeclarative || (inst.IsNode && wasActive)))
             _mgr.Unload(m.Id);
-		if (Directory.Exists(backup))
-		{
-			Utils.RemoveTree(backup);
-		}
 		Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
         string viewReceipt = m.IsDeclarative
             ? PluginManager.ViewDigest(File.ReadAllBytes(Path.Combine(staging, PluginManifest.FileName))) : "";
@@ -497,12 +493,22 @@ public sealed partial class PluginMarket
 	            r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
 			});
 		}
-		catch
+		catch (Exception publicationError)
 		{
-			// Publish the directory and its saved record together. Restore the
-			// previous installation before cleaning up this failed attempt.
-			if (movedNew) Directory.Move(target, staging);
-			if (movedOld) Directory.Move(backup, target);
+			// Each attempt owns its backup: later retries must not consume the only
+			// intact copy when a lock or an occupied path prevents restoration.
+			try
+			{
+				if (movedNew) Directory.Move(target, staging);
+				if (movedOld) Directory.Move(backup, target);
+			}
+			catch (Exception recoveryError) when (recoveryError is IOException || recoveryError is UnauthorizedAccessException)
+			{
+				string location = movedOld ? backup : target;
+				throw new IOException(I18nCore.Tr("回档失败") + "\n" +
+					(movedOld ? I18nCore.Tr("备份") : I18nCore.Tr("位置")) + ": " + location,
+					new AggregateException(publicationError, recoveryError));
+			}
 			if (movedNew) Utils.RemoveTree(staging);
 			if (wasActive) _mgr.LoadEnabled();
 			throw;

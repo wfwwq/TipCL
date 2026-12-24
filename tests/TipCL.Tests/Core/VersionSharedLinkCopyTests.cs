@@ -24,6 +24,26 @@ public sealed class VersionSharedLinkCopyTests
             Utils.WriteJson(Path.Combine(source, "source.json"), PyDict.Of("id", "source"));
             VersionSettings.SetIsolation(instance, "source", mode);
             string common = Path.Combine(home, shared);
+#if WPF_CLIENT_TESTS
+            // On Windows this must be a real launcher-created junction or directory
+            // symlink. The net48 Linux test runner cannot publish either via kernel32.
+            if (!OperatingSystem.IsWindows() && !SingleRoot.IsLink(Path.Combine(source, shared)))
+            {
+                Directory.CreateDirectory(common);
+                Directory.CreateSymbolicLink(Path.Combine(source, shared), common);
+                File.WriteAllText(Path.Combine(common, "before"), "original");
+                File.WriteAllText(Path.Combine(source, local, "personal"), "private");
+                Assert.ThrowsAny<IOException>(() => rename ? VersionOps.RenameVersion(instance, "source", "new-id")
+                                                         : VersionOps.CopyVersion(instance, "source", "new-id"));
+                Assert.True(SingleRoot.IsLink(Path.Combine(source, shared)));
+                Assert.Equal("original", File.ReadAllText(Path.Combine(common, "before")));
+                Assert.Equal("private", File.ReadAllText(Path.Combine(source, local, "personal")));
+                Assert.False(Directory.Exists(Path.Combine(versions, "new-id")));
+                Assert.Empty(Directory.GetDirectories(versions, ".tipcl-*"));
+                return;
+            }
+            Assert.True(SingleRoot.IsLink(Path.Combine(source, shared)));
+#endif
             File.WriteAllText(Path.Combine(common, "before"), "shared");
             Assert.True(File.Exists(Path.Combine(source, shared, "before")));
             File.WriteAllText(Path.Combine(source, local, "personal"), "own");

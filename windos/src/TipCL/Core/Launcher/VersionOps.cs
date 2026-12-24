@@ -95,7 +95,15 @@ public static class VersionOps
 		string staging = PPath.Join(instance.VersionsDir(), ".tipcl-copy-" + Guid.NewGuid().ToString("N"));
 		try
 		{
-			LocalFs.CopyTree(src, staging);
+            Directory.CreateDirectory(staging);
+            foreach (string entry in LocalFs.Children(src))
+            {
+                string name = new PPath(entry).Name;
+                string target = PPath.Join(staging, name);
+                if (VersionSettings.TryCopySharedLink(entry, target, instance.path, name)) continue;
+                if (LocalFs.IsDir(entry)) LocalFs.CopyTree(entry, target);
+                else LocalFs.Copy2(entry, target);
+            }
 			_rewrite_ids(staging, oldName, newId, clearHidden: !rename);
 			if (rename)
 				PublishRenamedCopy(src, staging, dest);

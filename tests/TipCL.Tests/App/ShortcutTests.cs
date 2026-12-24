@@ -291,6 +291,33 @@ public class ShortcutTests : IDisposable
 
     // ───────────────────────── CLI 入口 ─────────────────────────
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData(null, false)]
+    public void DefaultShortcutKeepsItsNameAndPinsTheCurrentInstance(string? omitted, bool preferNamed) => TestApp.RunAsync(async () =>
+    {
+        var cfg = Config.CONFIG;
+        object old = cfg.Get("default_instance");
+        try
+        {
+            cfg.Set("default_instance", preferNamed ? _inst : "");
+            string expected = preferNamed ? _inst : Instances.RootName();
+            const string label = "Family Shortcut";
+            string path = await _api.CallAsync<string>("create_desktop_shortcut",
+                new { instance = omitted, version = Ver, name = label }) ?? "";
+            Assert.Equal(label, Path.GetFileNameWithoutExtension(path));
+            Assert.Contains(expected, File.ReadAllText(path));
+            var cmd = CommandLine.Parse(Shortcut.LaunchArgs(omitted!, Ver));
+            Assert.Empty(cmd.Error);
+            Assert.Equal(expected, cmd.Instance);
+            var removed = await _api.CallAsync<PyDict>("delete_desktop_shortcut", new { name = label });
+            Assert.True(Py.Truthy(removed?.Get("ok")));
+            Assert.False(File.Exists(path));
+        }
+        finally { cfg.Set("default_instance", old); }
+    });
+
     [Fact]
     public void Cli_Parses_ShortcutShape()
     {

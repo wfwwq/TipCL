@@ -11,6 +11,32 @@ namespace TipCL.Tests.Core;
 public sealed class WorldImportInUseTests
 {
     [Theory]
+    [InlineData("level.dat")]
+    [InlineData("Level.DAT")]
+    public void ImportedZipPublishesTheRecognizedLevelFileWithThePortableGameName(string archived)
+    {
+        string root = Directory.CreateTempSubdirectory("tipcl-world-case-").FullName;
+        try
+        {
+            string archive = Path.Combine(root, "map.zip");
+            var data = new TipCL.Core.Launcher.Rollback.Nbt.NbtCompound().Set("LevelName",new TipCL.Core.Launcher.Rollback.Nbt.NbtString("Harbor"));
+            var bytes = TipCL.Core.Launcher.Rollback.Nbt.NbtIo.WriteGzip(new TipCL.Core.Launcher.Rollback.Nbt.NbtCompound().Set("Data",data));
+            using (var zip=System.IO.Compression.ZipFile.Open(archive,System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using var output=zip.CreateEntry("Map/"+archived).Open();
+                output.Write(bytes,0,bytes.Length);
+            }
+            string result=SaveManager.Import(archive,Path.Combine(root,"saves"));
+            string level=Assert.Single(Directory.GetFiles(result));
+            Assert.Equal("level.dat",Path.GetFileName(level));
+            Assert.Equal(bytes,File.ReadAllBytes(level));
+            Assert.True(SaveManager.LooksLikeWorld(result));
+            Assert.Equal("Harbor",SaveManager.Describe(root,"Map").LevelName);
+        }
+        finally {Directory.Delete(root,true);}
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ImportWaitsForExistingWorldToCloseBeforeChangingAnyDestination(bool multiple)

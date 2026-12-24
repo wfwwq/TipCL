@@ -78,10 +78,14 @@ public static class Shortcut
 
 	public static List<string> LaunchArgs(object instance, object version, object username = null, object account = null)
 	{
+		// The CLI requires an explicit identity; "None" or an empty -i cannot launch.
+		string target = Py.S(instance);
+		if (target.Length == 0) target = Py.S(Config.CONFIG.Get("default_instance"));
+		if (target.Length == 0) target = Instances.RootName();
 		List<string> list = new List<string>
 		{
 			"-i",
-			Py.Str(instance),
+			target,
 			"launch",
 			Py.Str(version)
 		};
@@ -224,7 +228,7 @@ public static class Shortcut
 		string target = list[0];
 		IEnumerable<string> source = list.Skip(1).Concat<string>(LaunchArgs(instance, version, username, account));
 		string arguments = string.Join(" ", source.Select(_quote));
-		string name2 = SafeFilename(Py.Truthy(instance) ? Py.Or(name, Py.Str(version) + " - " + Py.Str(instance)) : version);
+		string name2 = SafeFilename(Py.Or(name, Py.Truthy(instance) ? Py.Str(version) + " - " + Py.Str(instance) : version));
 		string icon = "";
 		string[] array = new string[2]
 		{

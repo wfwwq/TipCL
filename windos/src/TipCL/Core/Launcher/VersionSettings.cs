@@ -381,6 +381,17 @@ public static partial class VersionSettings
 		finally { CloseHandle(handle); }
 	}
 
+    internal static bool TryCopySharedLink(string source, string destination, string instanceDir, string name)
+    {
+        if (!(SHARED_LINKS.Contains(name) || name == "saves" || name == "screenshots")) return false;
+        string shared = PPath.Abs(PPath.Join(instanceDir, name));
+        if (!PointsToSharedDirectory(source, shared)) return false;
+        CreateSharedLink(destination, shared);
+        if (!PointsToSharedDirectory(destination, shared))
+            throw new IOException("无法保留共享目录链接: " + destination);
+        return true;
+    }
+
     private static bool PointsToSharedDirectory(string path, string shared)
         => SingleRoot.IsLink(path) && Directory.Exists(shared)
             && string.Equals(FinalDirectory(path), FinalDirectory(shared), StringComparison.Ordinal);
