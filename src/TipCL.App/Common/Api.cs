@@ -1965,10 +1965,20 @@ public sealed class InProcessApi : IApi
         object instance = Py.Or(Py.Or(action.Get("instance"), report.Get("instance")),
             Instances.EffectiveDefault());
         object version = Py.Or(Py.Or(action.Get("version"), report.Get("version")), "");
+        Instance ReportTarget()
+        {
+            var target = InstancesApi.FindInstance(instance)
+                ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
+            if (Py.Truthy(version) && !target.HasVersion(Utils.SafeVersionId(version)))
+                throw new InstanceError(I18nCore.Tr("请选择已安装的目标版本"));
+            return target;
+        }
         switch (id)
         {
             case "disable_mods":
             {
+                var target = ReportTarget();
+                string dir = ModsFolder(target, Py.Truthy(version) ? version : null!);
                 var mods = Py.ListCtor(Py.Or(action.Get("mods"), new List<object>()));
                 var ok = new List<object>();
                 var failed = new List<string>();
@@ -1976,7 +1986,7 @@ public sealed class InProcessApi : IApi
                 {
                     try
                     {
-                        Mods.SetModEnabled(new Instance(Py.S(instance)), m, false, ModsFolder(new Instance(Py.S(instance)), Py.Truthy(version) ? version : null!));
+                        Mods.SetModEnabled(target, m, false, dir);
                         ok.Add(m);
                     }
                     catch (Exception e) { failed.Add(Py.Str(m) + ": " + Py.ExcStr(e)); }
@@ -2017,7 +2027,7 @@ public sealed class InProcessApi : IApi
             }
             case "open_mods_folder":
             {
-                var inst = new Instance(Py.S(instance));
+                var inst = ReportTarget();
                 string dir = ModsFolder(inst, Py.Truthy(version) ? version : null!);
                 Directory.CreateDirectory(dir);
                 Crash.OpenPath(dir);
@@ -2036,17 +2046,10 @@ public sealed class InProcessApi : IApi
                     I18nCore.Tr("显卡/OpenGL 相关崩溃：请更新显卡驱动，关闭独显强制、超采样/滤镜，并确认不是远程桌面/虚拟机缺 OpenGL。"));
             case "reset_jvm_args":
             {
-                Config.CONFIG.Set("default_jvm_args", "");
-                Config.CONFIG.Save();
-                try
-                {
-                    var inst = new Instance(Py.S(instance));
-                    if (Py.Truthy(version))
-                    {
-                        VersionSettings.Save(inst, version, PyDict.Of("jvm_args", ""));
-                    }
-                }
-                catch (Exception) { }
+                if (Py.Truthy(version))
+                    VersionSettings.Save(ReportTarget(), version, PyDict.Of("jvm_args", ""));
+                if (Py.Truthy(Config.CONFIG.Get("default_jvm_args")))
+                    Config.CONFIG.UpdateAndSave(PyDict.Of("default_jvm_args", ""));
                 Instance.RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true, "message", I18nCore.Tr("已清空自定义 JVM 参数"));
             }

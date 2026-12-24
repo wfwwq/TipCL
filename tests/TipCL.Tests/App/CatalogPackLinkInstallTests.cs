@@ -11,6 +11,9 @@ using Xunit;
 
 namespace TipCL.Tests.App;
 
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
 public sealed class CatalogPackLinkInstallTests
 {
     [Theory]

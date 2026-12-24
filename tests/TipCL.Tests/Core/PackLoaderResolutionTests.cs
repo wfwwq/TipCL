@@ -8,6 +8,9 @@ using Xunit;
 
 namespace TipCL.Tests.Core;
 
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
 public sealed class PackLoaderResolutionTests
 {
     [Theory]

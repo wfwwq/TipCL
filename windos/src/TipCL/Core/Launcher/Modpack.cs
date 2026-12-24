@@ -555,7 +555,19 @@ public static class Modpack
 	{
 		string text = Py.Str(source);
 		string text2 = Py.Lower(new PPath(text).Suffix);
-		if (HttpRe.IsMatch(text) || LocalFs.IsDir(PPath.Norm(text)))
+		if (HttpRe.IsMatch(text))
+		{
+			// A downloaded archive can be a PCL wrapper too. Inspect the owned file once, as for a local pack.
+			string temp = Path.Combine(Path.GetTempPath(), "tipcl_pack_" + Guid.NewGuid().ToString("N") + ".zip");
+			try
+			{
+				_emit(on_progress, "下载整合包: " + text);
+				DownloadTemporaryPack(dm, text, temp, 900L);
+				return _install_auto(dm, temp, instance, on_progress, cancel, force, java, isolate, version_name, depth);
+			}
+			finally { Downloader.SafeUnlink(temp); }
+		}
+		if (LocalFs.IsDir(PPath.Norm(text)))
 		{
 			if (!(text2 == ".mrpack"))
 			{
@@ -1382,7 +1394,7 @@ public static class Modpack
 		}
 		try
 		{
-			return InstallCfZip(dm, text2, instance, on_progress, cancel, force: false, null, isolate, version_name);
+			return _install_auto(dm, text2, instance, on_progress, cancel, false, null, isolate, version_name, 0);
 		}
 		finally
 		{
