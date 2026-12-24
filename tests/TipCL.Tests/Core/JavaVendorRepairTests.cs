@@ -107,7 +107,9 @@ public class JavaVendorRepairTests
             Java.VersionOutputHook = path => path.StartsWith(root, StringComparison.Ordinal)
                 ? "openjdk version \"" + File.ReadAllText(path) + "\"" : "";
             var offline = new DownloadManager(cancel: () => true);
-            var manifest = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("majorVersion", (long)required));
+            var manifest = PyDict.Of("id", "1.21.5", "arguments", PyDict.Of("game", Py.L(), "jvm", Py.L()),
+                "javaVersion", PyDict.Of("majorVersion", (long)required));
+            Assert.False(Manifest.IsLegacyVersion(manifest)); // Win-x64 legacy manifests intentionally require an x86 JRE.
             string selected = entry == "prefer" ? Java.PickJavaForVersion(manifest, expected)
                 : entry == "game" ? Java.PickJavaForVersion(manifest)
                 : entry == "ensure-game" ? Java.EnsureJavaForVersion(manifest, offline)
@@ -147,7 +149,8 @@ public class JavaVendorRepairTests
             Java.VersionOutputHook = path => path.StartsWith(dir, StringComparison.Ordinal) && File.Exists(path)
                 ? "openjdk version \"" + File.ReadAllText(path) + "\"" : "";
             var offline = new DownloadManager(cancel: () => true);
-            var manifest = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("majorVersion", (long)required));
+            var manifest = PyDict.Of("id", "1.21.5", "arguments", PyDict.Of("game", Py.L(), "jvm", Py.L()),
+                "javaVersion", PyDict.Of("majorVersion", (long)required));
             string Choose() => route == "game" ? Java.EnsureJavaForVersion(manifest, offline)
                 : Java.JavaForInstaller(route == "legacy-installer" ? "forge-legacy" : "neoforge", offline, minMajor: required);
             CacheFixture(archive, entry, "17");
@@ -192,7 +195,8 @@ public class JavaVendorRepairTests
         {
             Java.VersionOutputHook = path => path.StartsWith(dir, StringComparison.Ordinal) ? "openjdk version \"21\"" : "";
             var dm = new DownloadManager(cancel: () => cancelled, token: token.Token);
-            var version = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("component", component, "majorVersion", 21L));
+            var version = PyDict.Of("id", "1.21.5", "arguments", PyDict.Of("game", Py.L(), "jvm", Py.L()),
+                "javaVersion", PyDict.Of("component", component, "majorVersion", 21L));
             void Cancel(string note, long _, long __)
             {
                 if (note.Contains("Adoptium", StringComparison.Ordinal)) fallback = true;

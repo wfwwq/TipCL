@@ -141,7 +141,8 @@ public class MojangRuntimePublicationTests
                 };
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes(payload)) };
             });
-            var version = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("component", component, "majorVersion", 21L));
+            var version = PyDict.Of("id", "1.21.5", "arguments", PyDict.Of("game", Py.L(), "jvm", Py.L()),
+                "javaVersion", PyDict.Of("component", component, "majorVersion", 21L));
             bool fallback = false;
             void Progress(string note, long _, long __)
             {
