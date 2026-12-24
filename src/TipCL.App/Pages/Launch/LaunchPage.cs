@@ -1180,10 +1180,8 @@ public sealed partial class LaunchPage : PageBase
         string text = _server.Text?.Trim() ?? "";
         if (text.Length == 0)
             return null;
-        int i = text.LastIndexOf(':');
-        if (i > 0)
-            return new[] { "--server", text.Substring(0, i), "--port", text.Substring(i + 1) };
-        return new[] { "--server", text, "--port", "25565" };
+        var (host, port) = Servers._split_addr(text);
+        return new[] { "--server", host, "--port", port.ToString(CultureInfo.InvariantCulture) };
     }
 
     // ————— 事件流 —————

@@ -13,7 +13,7 @@ public static class Saves
 {
 	public const string BACKUP_DIR_NAME = "backups";
 
-	private static readonly Regex _STAMP_RE = new Regex("-(\\d{8}-\\d{6})(?:-\\d+)?$");
+	private static readonly Regex _STAMP_RE = new Regex("-(\\d{8}-\\d{6})(?:-\\d+)?(?:\\.tm-rollback)?$");
 
 	internal static string StripStamp(string stem)
 	{

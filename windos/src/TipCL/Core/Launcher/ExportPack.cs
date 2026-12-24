@@ -20,7 +20,20 @@ public static class ExportPack
 		string output = PPath.Abs(dest);
 		Utils.EnsureDir(new PPath(dest).Parent.ToString());
 		dm = dm ?? new DownloadManager(4L);
-		string text = PPath.Join(inst.path, "mods");
+		PyDict pyDict4 = Py.DictOr(Py.Or(inst.Meta(), new PyDict()));
+		PyDict pyDict5 = (pyDict4["modpack"] as PyDict) ?? new PyDict();
+		var installed = inst.InstalledIds();
+		string selected = Py.S(Py.Or(pyDict5["version_id"], pyDict4["mc_version"]));
+		if (selected.Length == 0 && installed.Count == 1) selected = Py.S(installed[0]);
+		string gameDir = inst.path;
+		if (installed.Contains(selected))
+		{
+			string scoped = VersionSettings.GameDir(inst, selected);
+			// Older installs can have just a profile JSON and all game contents still in the shared root.
+			if (scoped != inst.path && OVERRIDE_DIRS.Concat(new[] { "mods", "saves" }).Any(d => LocalFs.IsDir(PPath.Join(scoped, d))))
+				gameDir = scoped;
+		}
+		string text = PPath.Join(gameDir, "mods");
 		List<object> list = new List<object>();
 		List<KeyValuePair<string, string>> list2 = new List<KeyValuePair<string, string>>();
 		if (LocalFs.IsDir(text))
@@ -61,7 +74,7 @@ public static class ExportPack
 		string[] oVERRIDE_DIRS = OVERRIDE_DIRS;
 		foreach (string text4 in oVERRIDE_DIRS)
 		{
-			string text5 = PPath.Join(inst.path, text4);
+			string text5 = PPath.Join(gameDir, text4);
 			if (!LocalFs.IsDir(text5))
 			{
 				continue;
@@ -74,14 +87,12 @@ public static class ExportPack
 				list2.Add(new KeyValuePair<string, string>(text6.Replace("\\", "/"), item2));
 			}
 		}
-		PyDict pyDict4 = Py.DictOr(Py.Or(inst.Meta(), new PyDict()));
-		PyDict pyDict5 = (pyDict4["modpack"] as PyDict) ?? new PyDict();
 		object obj2 = Py.Or(pyDict5["name"], inst.name);
 		object obj3 = Py.Or(pyDict5["version"], "1.0.0");
 		object obj4 = Py.Or(pyDict5["mc_version"], pyDict4["mc_version"], "");
 		PyDict pyDict6 = (Py.Truthy(obj4) ? PyDict.Of("minecraft", obj4) : new PyDict());
 		// A standalone loader install stores its local profile ID (not the game version) in mc_version.
-		if (!Py.Truthy(pyDict5["mc_version"]) && obj4 is string profileId && inst.InstalledIds().Contains(profileId)
+		if (!Py.Truthy(pyDict5["mc_version"]) && obj4 is string profileId && installed.Contains(profileId)
 			&& inst.VersionJson(profileId) is PyDict profile && profile["inheritsFrom"] is string parent
 			&& Manifest.LooksLikeMinecraftVersion(parent))
 		{

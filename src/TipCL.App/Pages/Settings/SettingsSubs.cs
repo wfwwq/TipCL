@@ -551,7 +551,7 @@ internal sealed class ServersView : SettingsSubView
             row.Add(UiClass.Pane(UiClass.Txt("S", 14, bold: true, "B.OnAccentStrong").Center(), "B.Accent", 18, 10), 0);
             row.Add(UiClass.V(3,
                 UiClass.Txt(string.IsNullOrWhiteSpace(r.Name) ? r.Ip : r.Name, 13.5, bold: true),
-                UiClass.Small($"{r.Ip}:{r.Port}" + (string.IsNullOrWhiteSpace(r.Description) ? "" : "  ·  " + r.Description))).VCenter(), 0, 1);
+                UiClass.Small(Servers.FormatAddress(r.Ip, r.Port) + (string.IsNullOrWhiteSpace(r.Description) ? "" : "  ·  " + r.Description))).VCenter(), 0, 1);
             var ops = UiClass.H(6,
                 UiClass.Btn(I18nCore.Tr("编辑"), BtnKind.Chip, (_, _) => Run(() => EditAsync(r, idx))),
                 UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(async () =>

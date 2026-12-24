@@ -6,10 +6,23 @@ namespace TipCL.Core.Launcher;
 
 public static partial class Java
 {
+	// Installation IDs are already persisted as osx[-arm64]. Only the upstream
+	// index uses mac-os[-arm64]; prefer that key without renaming an existing JRE.
+	internal static PyDict RuntimePlatform(PyDict index, string platformKey)
+	{
+		string official = platformKey switch
+		{
+			"osx" => "mac-os",
+			"osx-arm64" => "mac-os-arm64",
+			_ => platformKey
+		};
+		return index.Get(official) as PyDict ?? index.Get(platformKey) as PyDict;
+	}
+
 	public static string InstallMojangRuntime(DownloadManager dm, string component,
 		Action<string, long, long> on_progress = null, bool force = false)
 	{
-		var platform = Py.DictOr(GetRuntimeManifest(dm)).Get(PLATFORM_KEY) as PyDict;
+		var platform = RuntimePlatform(Py.DictOr(GetRuntimeManifest(dm)), PLATFORM_KEY);
 		if (!Py.Truthy(platform))
 		{
 			Utils.log.Warning("Mojang 运行时清单中没有平台 %s", PLATFORM_KEY);

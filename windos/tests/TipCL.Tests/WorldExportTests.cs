@@ -67,4 +67,22 @@ public sealed class WorldExportTests
         Assert.Equal("preserved content", reader.ReadToEnd());
         Assert.Equal(2110, File.GetLastWriteTime(level).Year);
     }
+
+    [Theory]
+    [InlineData("Moon-20251231-120000.tm-rollback.zip")]
+    [InlineData("Moon-20251231-120000-1.tm-rollback.zip")]
+    [InlineData("Moon-20251231-120000-1.zip")]
+    public void PortableBackupIsListedAndRestoredUnderItsOriginalWorldName(string name)
+    {
+        using var home = new TestHome();
+        var instance = new Instance("portable-backup") { path = home.Dir };
+        string backups = Directory.CreateDirectory(Saves.BackupsDir(instance)).FullName;
+        using (var archive = ZipFile.Open(Path.Combine(backups, name), ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry("Moon/level.dat").Open()))
+            writer.Write("world snapshot");
+        Assert.Single(Saves.ListBackups(instance, "Moon"));
+        var restored = Saves.RestoreBackup(instance, name);
+        Assert.Equal("Moon", (string)restored["name"]);
+        Assert.Equal("world snapshot", File.ReadAllText(Path.Combine(home.Dir, "saves", "Moon", "level.dat")));
+    }
 }
