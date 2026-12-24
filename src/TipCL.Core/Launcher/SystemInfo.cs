@@ -91,7 +91,7 @@ public static class SystemInfo
             else
             {
                 mem = Sysinfo.MemoryInfo();
-                source = Utils.IS_WINDOWS ? "GlobalMemoryStatusEx" : "";
+                source = Utils.IS_WINDOWS ? "GlobalMemoryStatusEx" : Utils.IS_MAC ? "sysctl/vm_stat" : "";
             }
         }
         catch (Exception)

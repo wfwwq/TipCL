@@ -9,6 +9,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
@@ -302,7 +303,7 @@ public static class Sysinfo
 			}
 			return version.Major + "." + version.Minor;
 		}
-		return ReadProc("/proc/sys/kernel/osrelease");
+		return Utils.IS_MAC ? _run(new[] { "/usr/bin/uname", "-r" }, 3) : ReadProc("/proc/sys/kernel/osrelease");
 	}
 
 	public static string PlatVersion()
@@ -312,7 +313,7 @@ public static class Sysinfo
 			Version version = WinVer();
 			return $"{version.Major}.{version.Minor}.{version.Build}";
 		}
-		return ReadProc("/proc/sys/kernel/version");
+		return Utils.IS_MAC ? _run(new[] { "/usr/bin/uname", "-v" }, 3) : ReadProc("/proc/sys/kernel/version");
 	}
 
 	public static string PlatProcessor()
@@ -335,6 +336,11 @@ public static class Sysinfo
 		if (Utils.IS_WINDOWS)
 		{
 			source = "Windows-" + PlatRelease() + "-" + PlatVersion() + "-SP0";
+		}
+		else if (Utils.IS_MAC)
+		{
+			string product = _run(new[] { "/usr/bin/sw_vers", "-productVersion" }, 3);
+			source = (Version.TryParse(product, out _) ? "macOS-" + product : "Darwin-" + PlatRelease()) + "-" + PlatMachine();
 		}
 		else
 		{
@@ -364,7 +370,8 @@ public static class Sysinfo
 
 	private static PyDict _os_info()
 	{
-		string text = PlatPlatform();
+		string platform = PlatPlatform();
+		string text = platform;
 		string text2 = PlatVersion();
 		string text3 = PlatRelease();
 		if (Utils.IS_WINDOWS)
@@ -393,7 +400,7 @@ public static class Sysinfo
 			text2 = ((text6.Length > 0) ? text6 : text2);
 			text3 = ((text5.Length > 0) ? text5 : text3);
 		}
-		return PyDict.Of("name", Utils.OS_NAME, "platform", PlatPlatform(), "system", PlatSystem(), "release", text3, "version", text2, "display", text, "arch", Utils.ARCH, "machine", PlatMachine());
+		return PyDict.Of("name", Utils.OS_NAME, "platform", platform, "system", PlatSystem(), "release", text3, "version", text2, "display", text, "arch", Utils.ARCH, "machine", PlatMachine());
 	}
 
 	private static PyDict _probe_cpu()
@@ -893,6 +900,26 @@ public static class Sysinfo
 	[DllImport("kernel32.dll")]
 	private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX st);
 
+	internal static (long Total, long Available, long Load) MacMemorySample(string memsize, string vmStat)
+	{
+		static bool Read(string text, out long value) =>
+			long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+		if (!Read(memsize.Trim(), out long total) || total <= 0) return default;
+		if (!Read(Regex.Match(vmStat, @"page size of ([0-9]+) bytes").Groups[1].Value, out long size) || size <= 0)
+			return (total, 0, 0);
+		// vm_stat reports non-speculative free pages separately. Count each
+		// reclaimable category once; these are an estimate, not Activity Monitor pressure.
+		long pages = 0, maxPages = total / size;
+		foreach (string kind in new[] { "free", "inactive", "speculative" })
+		{
+			var m = Regex.Match(vmStat, @"^Pages " + kind + @":[ \t]*([0-9]+)\.[ \t]*\r?$", RegexOptions.Multiline);
+			if (!Read(m.Groups[1].Value, out long count) || count > maxPages - pages) return (total, 0, 0);
+			pages += count;
+		}
+		long available = pages * size;
+		return (total, available, Py.RoundInt((total - available) * 100.0 / total));
+	}
+
 	public static PyDict MemoryInfo()
 	{
 		long num = 0L;
@@ -917,7 +944,13 @@ public static class Sysinfo
 			{
 			}
 		}
-		else if (!Utils.IS_MAC)
+		else if (Utils.IS_MAC)
+		{
+			(num, num2, num3) = MacMemorySample(
+				_run(new[] { "/usr/sbin/sysctl", "-n", "hw.memsize" }, 3),
+				_run(new[] { "/usr/bin/vm_stat" }, 3));
+		}
+		else
 		{
 			try
 			{

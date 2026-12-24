@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
+using System.Threading.Tasks;
 using TipCL.Core.Launcher;
 
 namespace TipCL.Core.Plugins;
@@ -85,12 +85,15 @@ public sealed partial class PluginManager
         if (_pendingViewReviews.ContainsKey(p.Id))
             return PyDict.Of("ok", true, "pending", true, "state", p.State);
         _pendingViewReviews[p.Id] = ticket;
-        ThreadPool.QueueUserWorkItem(_ =>
+        _ = FinishReviewAsync();
+        return PyDict.Of("ok", true, "pending", true, "state", p.State);
+
+        async Task FinishReviewAsync()
         {
             try
             {
-                if (ConfirmPermissions(p.Id, m.Permissions, m.Permissions, false, "enable",
-                    PyDict.Of("runtime", "declarative", "name", m.Name, "version", m.Version))) Apply();
+                if (await ConfirmPermissionsAsync(p.Id, m.Permissions, m.Permissions, false, "enable",
+                    PyDict.Of("runtime", "declarative", "name", m.Name, "version", m.Version)).ConfigureAwait(false)) Apply();
             }
             catch (Exception ex)
             {
@@ -103,8 +106,7 @@ public sealed partial class PluginManager
                 lock (_loadLock) if (IsCurrent()) _pendingViewReviews.Remove(p.Id);
                 EmitChanged();
             }
-        });
-        return PyDict.Of("ok", true, "pending", true, "state", p.State);
+        }
     }
 
     // Separate from the public legacy reload RPC; never a code reload.

@@ -101,6 +101,7 @@ public sealed partial class PluginManager
 	private readonly List<UiContribution> _ui = new List<UiContribution>();
 
 	private readonly ConcurrentDictionary<string, TaskCompletionSource<object>> _waiters = new ConcurrentDictionary<string, TaskCompletionSource<object>>();
+	private TimeSpan _permissionReviewTimeout = TimeSpan.FromMinutes(10.0);
 
 	private readonly Dictionary<string, object> _services = new Dictionary<string, object>(StringComparer.Ordinal);
 
@@ -119,6 +120,7 @@ public sealed partial class PluginManager
 	private ManualResetEventSlim _hostHello = new ManualResetEventSlim(false);
 
 	private volatile bool _shuttingDown;
+	private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
 
 	private Thread _busThread;
 
@@ -198,6 +200,7 @@ public sealed partial class PluginManager
 	/// <summary>发现 + 按依赖顺序加载全部已启用扩展，然后后台检查更新。</summary>
 	public void StartAll()
 	{
+		if (_shuttingDown) return;
 		StartBusBridge();
 		try
 		{
@@ -209,17 +212,19 @@ public sealed partial class PluginManager
 		}
 		Discover();
 		LoadEnabled();
-		ThreadPool.QueueUserWorkItem(delegate
+		_ = CheckUpdatesAfterStartupAsync();
+	}
+
+	private async Task CheckUpdatesAfterStartupAsync()
+	{
+		try
 		{
-			try
-			{
-				Thread.Sleep(5000);
-				Market.CheckUpdates(refresh: true);
-			}
-			catch (Exception)
-			{
-			}
-		});
+			await Task.Delay(TimeSpan.FromSeconds(5), _shutdown.Token).ConfigureAwait(false);
+			if (!_shuttingDown) Market.CheckUpdates(refresh: true);
+		}
+		catch (Exception)
+		{
+		}
 	}
 
 	/// <summary>App 退出：卸载全部扩展，关 Node 宿主。</summary>
@@ -230,6 +235,7 @@ public sealed partial class PluginManager
 			return;
 		}
 		_shuttingDown = true;
+		_shutdown.Cancel();
         lock (_loadLock) Providers.Clear();
 		foreach (PluginInstance p in Snapshot())
 		{
@@ -1175,8 +1181,41 @@ public sealed partial class PluginManager
 	/// </summary>
 	public bool ConfirmPermissions(string plugin, List<string> permissions, List<string> newPermissions, bool verified, string action, PyDict extra = null)
 	{
+		var (rid, tcs) = PublishPermissionReview(plugin, permissions, newPermissions, verified, action, extra);
+		try
+		{
+			if (!tcs.Task.Wait(_permissionReviewTimeout)) return false;
+			return Py.Truthy(tcs.Task.Result);
+		}
+		finally
+		{
+			_waiters.TryRemove(rid, out _);
+		}
+	}
+
+	// The declarative review prompt is queued synchronously, so a busy worker
+	// pool cannot hide a pending review. Only the reply wait is asynchronous.
+	private async Task<bool> ConfirmPermissionsAsync(string plugin, List<string> permissions, List<string> newPermissions, bool verified, string action, PyDict extra)
+	{
+		var (rid, tcs) = PublishPermissionReview(plugin, permissions, newPermissions, verified, action, extra);
+		try
+		{
+			using var timeout = new CancellationTokenSource();
+			Task delay = Task.Delay(_permissionReviewTimeout, timeout.Token);
+			if (await Task.WhenAny(tcs.Task, delay).ConfigureAwait(false) != tcs.Task) return false;
+			timeout.Cancel();
+			return Py.Truthy(await tcs.Task.ConfigureAwait(false));
+		}
+		finally
+		{
+			_waiters.TryRemove(rid, out _);
+		}
+	}
+
+	private (string rid, TaskCompletionSource<object> tcs) PublishPermissionReview(string plugin, List<string> permissions, List<string> newPermissions, bool verified, string action, PyDict extra)
+	{
 		string rid = "pc_" + Guid.NewGuid().ToString("N").Substring(0, 16);
-		TaskCompletionSource<object> tcs = new TaskCompletionSource<object>();
+		var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 		_waiters[rid] = tcs;
 		try
 		{
@@ -1186,15 +1225,12 @@ public sealed partial class PluginManager
 				ev.Update(extra);
 			}
 			Bus.Emit("plugins.confirm", ev);
-			if (!tcs.Task.Wait(TimeSpan.FromMinutes(10.0)))
-			{
-				return false;
-			}
-			return Py.Truthy(tcs.Task.Result);
+			return (rid, tcs);
 		}
-		finally
+		catch
 		{
 			_waiters.TryRemove(rid, out _);
+			throw;
 		}
 	}
 
@@ -1641,7 +1677,7 @@ public sealed partial class PluginManager
 		{
 			try
 			{
-				foreach (PyDict item in q.GetConsumingEnumerable())
+				foreach (PyDict item in q.GetConsumingEnumerable(_shutdown.Token))
 				{
 					if (_shuttingDown)
 					{

@@ -1833,10 +1833,10 @@ public static class Modpack
 		List<object> list = ModrinthVersions(dm, slug);
 		if (Py.Truthy(version_id))
 		{
-			List<object> list2 = list.Where((object v) => Py.Str(Gt(v, "id")) == Py.Str(version_id)).ToList();
-			if (list2.Count > 0)
+			list = list.Where(v => Py.Str(Gt(v, "id")) == Py.Str(version_id)).ToList();
+			if (list.Count == 0)
 			{
-				list = list2;
+				throw new ModpackError("整合包 " + Py.Str(slug) + " 没有版本 " + Py.Str(version_id));
 			}
 		}
 		if (list.Count == 0)
