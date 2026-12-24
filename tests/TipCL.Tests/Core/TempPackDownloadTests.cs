@@ -44,6 +44,7 @@ public class TempPackDownloadTests
             if (afterPublish) Assert.Throws<TaskCancelled>(Import);
             else Assert.Contains("用户取消", Assert.Throws<DownloadError>(Import).Message);
             Assert.True(existed);
+            Assert.Equal(ext, Path.GetExtension(path));
             Assert.False(File.Exists(path));
             Assert.False(File.Exists(path + ".part"));
         }

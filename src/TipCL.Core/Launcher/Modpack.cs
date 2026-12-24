@@ -560,7 +560,8 @@ public static class Modpack
 		if (HttpRe.IsMatch(text))
 		{
 			// A downloaded archive can be a PCL wrapper too. Inspect the owned file once, as for a local pack.
-			string temp = Path.Combine(Path.GetTempPath(), "tipcl_pack_" + Guid.NewGuid().ToString("N") + ".zip");
+			string suffix = Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.AbsolutePath.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) ? ".mrpack" : ".zip";
+			string temp = Path.Combine(Path.GetTempPath(), "tipcl_pack_" + Guid.NewGuid().ToString("N") + suffix);
 			try
 			{
 				_emit(on_progress, "下载整合包: " + text);
