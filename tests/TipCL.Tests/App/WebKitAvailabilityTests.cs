@@ -16,6 +16,15 @@ namespace TipCL.Tests.App;
 
 public class WebKitAvailabilityTests
 {
+    [Fact]
+    public void GtkEmbedKeepsTheAddressRequestedBeforeAttachment() => TestApp.Run(() =>
+    {
+        var embed = new WebKitEmbed("file:///first.html");
+        embed.Navigate("file:///second.html");
+        embed.Reload();
+        Assert.Equal("file:///second.html", embed.CurrentUrl);
+    });
+
     private sealed class FakeProbe : IWebKitProbe
     {
         public bool HasLibWebKit { get; init; } = true;

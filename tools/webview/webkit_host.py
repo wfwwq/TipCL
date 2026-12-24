@@ -11,7 +11,7 @@ NuGet 包,构建机不需要 WebKit —— 只要有 python3-gi 和 libwebkit2gt
   argv[3]  初始高(像素,可选)
   stdout   第一行 = 窗口 X11 window id(十进制),之后仅供调试
   stderr   WEBKIT-START / WEBKIT-DONE / WEBKIT-FAIL / WEBKIT-CONSOLE 事件
-  stdin    resize W H | load URL | focus | quit(逐行)
+  stdin    resize W H | load URL | reload | focus | quit(逐行)
 """
 import os
 import sys
@@ -190,6 +190,8 @@ class WebKitHost:
         elif command == "load" and rest:
             self.url = normalize_url(rest)
             self.web.load_uri(self.url)
+        elif command == "reload":
+            self.web.reload()
         elif command == "focus":
             self.web.grab_focus()
         elif command == "quit":

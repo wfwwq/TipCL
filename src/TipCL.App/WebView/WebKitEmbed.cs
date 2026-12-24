@@ -38,7 +38,7 @@ internal sealed class WebKitEmbed : NativeControlHost, IWebViewEmbed
     private const string ResourceName = "TipCL.App.WebView.webkit_host.py";
     private const int RevertToParent = 1;
 
-    private readonly string _url;
+    private string _url;
     private Process? _process;
     private IntPtr _display;
     private IntPtr _xid;
@@ -221,12 +221,12 @@ internal sealed class WebKitEmbed : NativeControlHost, IWebViewEmbed
     /// <summary>导航到新地址(交给辅助进程执行,失败时进程/页面自己会报错)。</summary>
     public void Navigate(string url)
     {
-        string clean = (url ?? "").Replace("\r", "").Replace("\n", "");
-        WriteCommand("load " + clean);
+        _url = (url ?? "").Replace("\r", "").Replace("\n", "");
+        WriteCommand("load " + _url);
     }
 
     /// <summary>重新加载当前地址。</summary>
-    public void Reload() => WriteCommand("load " + _url.Replace("\r", "").Replace("\n", ""));
+    public void Reload() => WriteCommand("reload");
 
     /// <summary>把键盘焦点交给网页窗口(点击标题栏后再点网页时的兜底)。</summary>
     public void FocusWebView()
