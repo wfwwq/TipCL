@@ -1378,7 +1378,7 @@ public static class Modpack
 		PyDict pyDict;
 		if (Py.Truthy(file_id))
 		{
-			object obj = Mods.CfFiles(dm, addon_id, api_key, null, null, 50L).FirstOrDefault((object x) => Py.Str(Gt(x, "id")) == Py.Str(file_id));
+			object obj = Mods.FindCfFile(dm, addon_id, file_id, api_key);
 			if (obj == null)
 			{
 				throw new ModpackError("找不到整合包文件 " + Py.Str(file_id));

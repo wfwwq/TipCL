@@ -95,8 +95,8 @@ public static class Shortcut
 			home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 		}
 
-		// Linux:XDG 桌面目录(桌面重定向 / 非英文桌面目录名)
-		if (!WinPaths)
+		// XDG 桌面位置只适用于 Linux;Mac 的终端有时会继承相同的环境变量或 dotfiles。
+		if (!WinPaths && !Utils.IS_MAC)
 		{
 			string xdg = XdgDesktopDir(home);
 			if (!string.IsNullOrEmpty(xdg) && Directory.Exists(xdg))

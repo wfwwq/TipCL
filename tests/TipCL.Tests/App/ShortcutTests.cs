@@ -132,7 +132,13 @@ public class ShortcutTests : IDisposable
         {
             return; // macOS 交付物是 .command,只在 mac 上断言
         }
+        // XDG settings shared with a Linux shell must not redirect Finder shortcuts.
+        string linuxDesktop = Path.Combine(_home, "LinuxDesktop");
+        Directory.CreateDirectory(linuxDesktop);
+        Environment.SetEnvironmentVariable("XDG_DESKTOP_DIR", linuxDesktop);
         string path = await _api.CallAsync<string>("create_desktop_shortcut", new { instance = _inst, version = Ver }) ?? "";
+        Assert.Equal(_desktop, Path.GetDirectoryName(path));
+        Assert.Empty(Directory.GetFileSystemEntries(linuxDesktop));
         Assert.EndsWith(".command", path);
         Assert.True(File.Exists(path));
         string text = File.ReadAllText(path);

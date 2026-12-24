@@ -405,6 +405,25 @@ public static class Mods
 		throw new ModError("获取 CurseForge 详情失败: 项目 " + Py.Str(addon_id) + " 无有效数据");
 	}
 
+	// A file shown by a game-version-filtered catalog need not be in the project's recent unfiltered page.
+	internal static PyDict FindCfFile(DownloadManager dm, object addonId, object fileId, string apiKey, IEnumerable<object> known = null)
+	{
+		bool Matches(PyDict file) => Py.S(file["id"]) == Py.S(fileId)
+			&& (!Py.Truthy(file["modId"]) || Py.S(file["modId"]) == Py.S(addonId));
+		var cached = known?.OfType<PyDict>().FirstOrDefault(Matches);
+		if (cached != null) return cached;
+		try
+		{
+			if (CfFetch(dm, "/mods/" + Py.S(addonId) + "/files/" + Py.S(fileId), apiKey) is PyDict response)
+			{
+				var file = response["data"] as PyDict ?? response;
+				if (Matches(file)) return (PyDict)CfNormalizeFile(file);
+			}
+		}
+		catch (ModError) { } // Older mirrors may support only the list endpoint.
+		return CfFiles(dm, addonId, apiKey).OfType<PyDict>().FirstOrDefault(Matches);
+	}
+
 	public static List<object> CfFiles(DownloadManager dm, object addon_id, string api_key = null, object game_version = null, object mod_loader = null, long page_size = 50L)
 	{
 		if (string.IsNullOrEmpty(api_key))
@@ -982,7 +1001,7 @@ public static class Mods
 		}
 		PyDict pyDict = CfDetail(dm, addon_id, api_key);
 		List<object> list = Iter(Py.Or(pyDict["latestFiles"], new List<object>()));
-		if (list.Count == 0)
+		if (list.Count == 0 && !Py.Truthy(file_id))
 		{
 			try
 			{
@@ -996,18 +1015,7 @@ public static class Mods
 		object obj2;
 		if (Py.Truthy(file_id))
 		{
-			object obj = list.FirstOrDefault((object x) => Py.Str(Gt(x, "id")) == Py.Str(file_id));
-			if (obj == null)
-			{
-				try
-				{
-					list = CfFiles(dm, addon_id, api_key, null, null, 100L);
-				}
-				catch (Exception)
-				{
-				}
-				obj = list.FirstOrDefault((object x) => Py.Str(Gt(x, "id")) == Py.Str(file_id));
-			}
+			object obj = FindCfFile(dm, addon_id, file_id, api_key, list);
 			if (obj == null)
 			{
 				throw new ModError("找不到 CurseForge 文件 " + Py.Str(file_id));
@@ -1286,23 +1294,18 @@ public static class Mods
 		string text = (Py.Truthy(dest_dir) ? dest_dir : PPath.Join(instance.GameDataPath, subdir));
 		Utils.EnsureDir(text);
 		List<object> list = Iter(Py.Or(CfDetail(dm, addon_id, api_key)["latestFiles"], new List<object>()));
-		if (list.Count == 0)
+		if (list.Count == 0 && !Py.Truthy(file_id))
 		{
 			list = CfFiles(dm, addon_id, api_key, null, null, 50L);
 		}
-		if (list.Count == 0)
+		if (list.Count == 0 && !Py.Truthy(file_id))
 		{
 			throw new ModError("没有可下载文件");
 		}
 		object obj;
 		if (Py.Truthy(file_id))
 		{
-			obj = list.FirstOrDefault((object x) => Py.Str(Gt(x, "id")) == Py.Str(file_id));
-			if (obj == null)
-			{
-				list = CfFiles(dm, addon_id, api_key, null, null, 50L);
-				obj = list.FirstOrDefault((object x) => Py.Str(Gt(x, "id")) == Py.Str(file_id));
-			}
+			obj = FindCfFile(dm, addon_id, file_id, api_key, list);
 			if (obj == null)
 			{
 				throw new ModError("找不到文件 " + Py.Str(file_id));
