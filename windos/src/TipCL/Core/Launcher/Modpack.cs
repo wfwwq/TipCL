@@ -348,56 +348,7 @@ public static class Modpack
 		return PPath.Norm(text);
 	}
 
-	private static void _copy_tree_over(string src, string dest)
-	{
-		Walk(src);
-		void Walk(string d)
-		{
-			foreach (string item in LocalFs.Children(d))
-			{
-				string text = new PPath(item).RelativeTo(src).ToString();
-				string text2 = PPath.Join(dest, text);
-				if (LocalFs.IsDir(item))
-				{
-					Directory.CreateDirectory(PPath.Abs(text2));
-				}
-				else if (LocalFs.IsFile(item))
-				{
-					Directory.CreateDirectory(PPath.Abs(new PPath(text2).Parent.ToString()));
-					LocalFs.Copy2(item, text2);
-				}
-			}
-			foreach (string item2 in LocalFs.Children(d))
-			{
-				if (LocalFs.IsDir(item2) && !SingleRoot.IsSymlink(item2))
-				{
-					Walk(item2);
-				}
-			}
-		}
-	}
-
-	private static void _copy_mc_tree(string root, string dest)
-	{
-		HashSet<string> hashSet = new HashSet<string> { "versions", "logs", "crash-reports" };
-		foreach (string item in LocalFs.Children(root))
-		{
-			string name = new PPath(item).Name;
-			if (hashSet.Contains(name))
-			{
-				continue;
-			}
-			string dst = PPath.Join(dest, name);
-			if (LocalFs.IsDir(item))
-			{
-				LocalFs.CopyTree(item, dst, dirsExistOk: true);
-			}
-			else if (LocalFs.IsFile(item))
-			{
-				LocalFs.Copy2(item, dst);
-			}
-		}
-	}
+	private static void _copy_tree_over(string src, string dest, Instance instance) => ModpackCopy.Apply(src, dest, instance);
 
 	private static void EnsureInstance(Instance instance)
 	{
@@ -841,7 +792,7 @@ public static class Modpack
 				if (LocalFs.IsDir(text17))
 				{
 					_emit(on_progress, "复制 " + text16);
-					_copy_tree_over(text17, text13);
+					_copy_tree_over(text17, text13, instance);
 				}
 			}
 			PyDict pyDict5 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict["versionId"], "mc_version", text8, "version_id", text12, "loader", (text9 != null) ? (text9 + "-" + Py.Str(pyDict2[text9])) : null, "source", "modrinth", "instance", instance.name);
@@ -1013,7 +964,7 @@ public static class Modpack
 				string text14 = PPath.Join(text5, Py.Str(o));
 				if (LocalFs.IsDir(text14))
 				{
-					_copy_tree_over(text14, text12);
+					_copy_tree_over(text14, text12, instance);
 				}
 			}
 			PyDict pyDict4 = PyDict.Of("name", pyDict.ContainsKey("name") ? pyDict["name"] : stem, "version", pyDict.ContainsKey("version") ? pyDict["version"] : "?", "mc_version", text7, "version_id", text11, "loader", text9, "source", "curseforge", "instance", instance.name);
@@ -1089,7 +1040,7 @@ public static class Modpack
 		List<object> list3 = _prepare_target_version(instance, Py.Or(a, text5), version_name, isolate, on_progress);
 		string text9 = (string)list3[0];
 		string dest = (string)list3[1];
-		_copy_mc_tree(text, dest);
+		ModpackCopy.Apply(text, dest, instance, plain: true);
 		PyDict pyDict = PyDict.Of("name", new PPath(packPath).Stem, "version", "?", "mc_version", (text5.Length > 0) ? text5 : null, "version_id", text9, "loader", Py.Truthy(text6) ? (text6 + "-" + text7) : "vanilla", "source", "plain-zip", "instance", instance.name);
 		instance.SetMeta("modpack", pyDict);
 		instance.SetMeta("mc_version", Py.Or(text9, ""));

@@ -333,6 +333,12 @@ public sealed class InProcessApi : IApi
                 ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
         }
 
+        Instance ServerTarget()
+        {
+            string name = Py.SS(args.Get("instance"));
+            return name.Length == 0 || name == Instances.RootName() ? new Instance("") : NamedInstance(name);
+        }
+
         switch (method)
         {
             // —— 版本清单 ——
@@ -849,24 +855,24 @@ public sealed class InProcessApi : IApi
 
             // —— 服务器(设置页「服务器」内层导航)——
             case "list_servers":
-                return Servers.ListServers(Inst());
+                return Servers.ListServers(ServerTarget());
             case "add_server":
-                return Servers.AddServer(Inst(), args.Get("name"), args.Get("ip"), args.Get("port"), args.Get("description"));
+                return Servers.AddServer(ServerTarget(), args.Get("name"), args.Get("ip"), args.Get("port"), args.Get("description"));
             case "update_server":
             {
                 var kw = new PyDict();
                 foreach (string k in new[] { "name", "ip", "port", "description", "icon", "hidden" })
                     if (args.Get(k) != null)
                         kw[k] = args.Get(k);
-                return Servers.UpdateServer(Inst(), args.Get("index"), kw, args.Get("expected") as PyDict);
+                return Servers.UpdateServer(ServerTarget(), args.Get("index"), kw, args.Get("expected") as PyDict);
             }
             case "delete_server":
-                Servers.DeleteServer(Inst(), args.Get("index"), args.Get("expected") as PyDict);
+                Servers.DeleteServer(ServerTarget(), args.Get("index"), args.Get("expected") as PyDict);
                 return PyDict.Of("ok", true);
             case "import_servers":
-                return Servers.ImportServersTxt(Inst(), args.Get("text"));
+                return Servers.ImportServersTxt(ServerTarget(), args.Get("text"));
             case "export_servers":
-                return Servers.ExportServersTxt(Inst());
+                return Servers.ExportServersTxt(ServerTarget());
 
             // —— 清理 / 智能推荐(设置页「通用」)——
             case "cleaner_preview":

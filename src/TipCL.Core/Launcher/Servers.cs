@@ -13,12 +13,14 @@ public static class Servers
 
 	private static string _server_path(Instance instance)
 	{
-		return PPath.Join(instance.path, "servers.json");
+		return instance.IsExternal
+			? PPath.Join(ExternalInstances.StateDirectory(instance), "server-list", SERVER_FILE)
+			: PPath.Join(instance.path, SERVER_FILE);
 	}
 
 	private static string _game_path(Instance instance)
 	{
-		return PPath.Join(instance.path, "servers.dat");
+		return PPath.Join(instance.GameDataPath, GAME_FILE);
 	}
 
 	private static bool PyIsDigit(string s)
@@ -90,7 +92,12 @@ public static class Servers
 
 	private static List<object> _read_json_rows(Instance instance)
 	{
-		return (Utils.ReadJson(_server_path(instance), new List<object>()) as List<object>) ?? new List<object>();
+		string path = _server_path(instance);
+		// Old TipCL notes are unambiguous only when the original root is itself this profile's game directory.
+		// Migrate those notes on the next edit; never write into the original launcher's sidecar.
+		if (instance.IsExternal && !LocalFs.IsFile(path) && LauncherDiscovery.SamePath(instance.GameDataPath, instance.path))
+			path = PPath.Join(instance.path, SERVER_FILE);
+		return (Utils.ReadJson(path, new List<object>()) as List<object>) ?? new List<object>();
 	}
 
 	private static string AddrKey(string h, long p)
@@ -132,7 +139,8 @@ public static class Servers
 
 	private static void _write_servers(Instance instance, List<object> servers)
 	{
-		Utils.EnsureDir(instance.path);
+		string gameFile = _game_path(instance);
+		string notesFile = _server_path(instance);
 		List<object> list = new List<object>();
 		List<object> list2 = new List<object>();
 		foreach (object server in servers)
@@ -150,8 +158,8 @@ public static class Servers
 				}
 			}
 		}
-		Terracotta.WriteGameServers(_game_path(instance), list);
-		Utils.WriteJson(_server_path(instance), list2);
+		Terracotta.WriteGameServers(gameFile, list);
+		Utils.WriteJson(notesFile, list2);
 	}
 
 	public static List<object> ListServers(Instance instance)

@@ -349,86 +349,7 @@ public static class Modpack
 		return PPath.Norm(text);
 	}
 
-	private static void _copy_tree_over(string src, string dest, Instance instance)
-	{
-		// 覆盖前把将被覆盖的文件备份到 <实例>/.backup/<时间戳>/<目标相对路径>:
-		// 装包到已有实例时 overrides 里的 config / 资源包会静默盖掉用户自己的文件，留一份可回溯的副本。
-		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-		string relDest = new PPath(dest).IsRelativeTo(instance.path) ? new PPath(dest).RelativeTo(instance.path).ToString() : new PPath(dest).Name;
-		string backupRoot = PPath.Join(instance.path, ".backup", stamp);
-		if (relDest.Length > 0 && relDest != ".")
-		{
-			backupRoot = PPath.Join(backupRoot, relDest);
-		}
-		if (LocalFs.Exists(backupRoot))
-		{
-			int n = 2;
-			while (LocalFs.Exists(backupRoot + "-" + n))
-			{
-				n++;
-			}
-			backupRoot += "-" + n;
-		}
-		int backed = 0;
-		Walk(src);
-		if (backed > 0)
-		{
-			Utils.log.Info("整合包覆盖了 %d 个已有文件，原文件已备份到 %s", backed, backupRoot); // i18n:ignore(写进日志文件,界面不显示)
-		}
-		void Walk(string d)
-		{
-			foreach (string item in LocalFs.Children(d))
-			{
-				string text = new PPath(item).RelativeTo(src).ToString();
-				string text2 = PPath.Join(dest, text);
-				if (LocalFs.IsDir(item))
-				{
-					Directory.CreateDirectory(PPath.Abs(text2));
-				}
-				else if (LocalFs.IsFile(item))
-				{
-					Directory.CreateDirectory(PPath.Abs(new PPath(text2).Parent.ToString()));
-					if (LocalFs.IsFile(text2))
-					{
-						string text3 = PPath.Join(backupRoot, text);
-						Directory.CreateDirectory(PPath.Abs(new PPath(text3).Parent.ToString()));
-						LocalFs.Copy2(text2, text3);
-						backed++;
-					}
-					LocalFs.Copy2(item, text2);
-				}
-			}
-			foreach (string item2 in LocalFs.Children(d))
-			{
-				if (LocalFs.IsDir(item2) && !SingleRoot.IsSymlink(item2))
-				{
-					Walk(item2);
-				}
-			}
-		}
-	}
-
-	private static void _copy_mc_tree(string root, string dest)
-	{
-		HashSet<string> hashSet = new HashSet<string> { "versions", "logs", "crash-reports" };
-		foreach (string item in LocalFs.Children(root))
-		{
-			string name = new PPath(item).Name;
-			if (hashSet.Contains(name))
-			{
-				continue;
-			}
-			string dst = PPath.Join(dest, name);
-			if (LocalFs.IsDir(item))
-			{
-				LocalFs.CopyTree(item, dst, dirsExistOk: true);
-			}
-			else if (LocalFs.IsFile(item))
-			{
-				LocalFs.Copy2(item, dst);
-			}
-		}
-	}
+	private static void _copy_tree_over(string src, string dest, Instance instance) => ModpackCopy.Apply(src, dest, instance);
 
 	private static void EnsureInstance(Instance instance)
 	{
@@ -1121,7 +1042,7 @@ public static class Modpack
 		List<object> list3 = _prepare_target_version(instance, Py.Or(a, text5), version_name, isolate, on_progress);
 		string text9 = (string)list3[0];
 		string dest = (string)list3[1];
-		_copy_mc_tree(text, dest);
+		ModpackCopy.Apply(text, dest, instance, plain: true);
 		PyDict pyDict = PyDict.Of("name", new PPath(packPath).Stem, "version", "?", "mc_version", (text5.Length > 0) ? text5 : null, "version_id", text9, "loader", Py.Truthy(text6) ? (text6 + "-" + text7) : "vanilla", "source", "plain-zip", "instance", instance.name);
 		instance.SetMeta("modpack", pyDict);
 		instance.SetMeta("mc_version", Py.Or(text9, ""));
