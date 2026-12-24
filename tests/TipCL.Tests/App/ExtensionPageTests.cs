@@ -99,6 +99,55 @@ public class ExtensionPageTests
     });
 
     [Fact]
+    public void DeveloperLogPickerSeparatesTheHostFromAnExtensionNamedHost() => TestApp.Run(() =>
+    {
+        using var context = new MarketplaceUiContext();
+        using var packs = ExtensionScope.Use(typeof(TipCL.Core.Launcher.Ai.ModDevOps).Assembly);
+        var profile = Directory.CreateTempSubdirectory("tipcl-dev-log-");
+        var dirs = new PluginDirs(profile.FullName);
+        using var host = new PluginHost(dirs);
+        var window = new Window { Width = 1060, Height = 740 };
+        object? previous = Config.CONFIG.Get(PluginMarket.SettingIndexes);
+        try
+        {
+            var index = Path.Combine(profile.FullName, "market.json");
+            File.WriteAllText(index, """{"schema":1,"plugins":[]}""");
+            Config.CONFIG.Set(PluginMarket.SettingIndexes, new List<object> { index });
+            host.StateStore.Update("host", r => r.Enabled = false);
+            host.AppendLog("host", "EXTENSION MARKER");
+            Directory.CreateDirectory(dirs.LogsRoot);
+            File.WriteAllLines(host.HostLogFile, Enumerable.Range(0, 405).Select(i => $"host-row-{i}"));
+            host.AppendHostLog("HOST MARKER");
+
+            var page = new PluginsPage(dirs, host.StateStore, ExtensionPacks.Store);
+            window.Content = page;
+            page.ShowTab("dev");
+            window.Show();
+            var ready = page.ReloadAllAsync();
+            PumpUntil(() => ready.IsCompleted);
+            ready.GetAwaiter().GetResult();
+            window.UpdateLayout();
+            var picker = Assert.Single(page.GetVisualDescendants().OfType<ComboBox>());
+            var log = Assert.Single(page.GetVisualDescendants().OfType<TextBox>());
+            Assert.Equal(2, picker.Items.Count);
+            Assert.Contains("EXTENSION MARKER", log.Text);
+            picker.SelectedIndex = 1;
+            PumpUntil(() => log.Text?.Contains("HOST MARKER") == true);
+            var lines = log.Text!.Split('\n');
+            Assert.Equal(400, lines.Length);
+            Assert.Equal("host-row-6", lines[0]);
+            Assert.DoesNotContain("EXTENSION MARKER", log.Text);
+        }
+        finally
+        {
+            window.Close();
+            if (previous == null) Config.CONFIG.data.Remove(PluginMarket.SettingIndexes);
+            else Config.CONFIG.Set(PluginMarket.SettingIndexes, previous);
+            profile.Delete(true);
+        }
+    });
+
+    [Fact]
     public void FailedMarketIndexShowsOnlyOrdinalAndOrigin()
     {
         string url = "https://example:password@mirror.invalid:8443/private/key?token=secret#part";

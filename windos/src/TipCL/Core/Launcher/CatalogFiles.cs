@@ -134,7 +134,9 @@ public static class CatalogFiles
 
 	public static string _game_version(PyDict extra)
 	{
-		string text = Py.Strip(Py.Str(Py.Or(extra["game_version"], extra["mc_version"], Py.Or(extra["version"], ""))));
+		// The picker sends its install destination in "version", even when the online filter is explicitly All.
+		object filter = extra.ContainsKey("game_version") ? extra["game_version"] : Py.Or(extra["mc_version"], extra["version"]);
+		string text = Py.Strip(Py.S(filter));
 		string text2 = Py.Lower(text);
 		if (text.Length == 0 || text2.StartsWith("全部", StringComparison.Ordinal) || text2.StartsWith("all", StringComparison.Ordinal))
 		{

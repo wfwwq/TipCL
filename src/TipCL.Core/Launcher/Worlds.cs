@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace TipCL.Core.Launcher;
 
@@ -38,11 +40,14 @@ public static class Worlds
 		object o2 = extra["url"];
 		if (Py.Truthy(o2) && Py.Str(o2).StartsWith("http", StringComparison.Ordinal))
 		{
-			string text2 = Py.Str(o2).Split('/').Last()
-				.Split('?')[0];
-			string text3 = PPath.Join(Utils.ROOT, "cache", (text2.Length > 0) ? text2 : "world.zip");
+			string url = Py.Str(o2);
+			string name = Path.GetFileName(new Uri(url).AbsolutePath);
+			using var hash = SHA256.Create();
+			string key = Utils.Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(url)));
+			string text3 = Utils.SafeChildPath(PPath.Join(Utils.ROOT, "cache", "worlds", key),
+				name.Length > 0 ? name : "world.zip");
 			on_progress?.Invoke("下载世界", 0L, 1L);
-			dm.Download(Py.Str(o2), text3, null, null, force: false, 900L);
+			dm.Download(url, text3, null, null, force: false, 900L);
 			return _extract_world(text3, text);
 		}
 		object obj = extra["id"];
@@ -109,6 +114,7 @@ public static class Worlds
 		if (Py.Lower(pPath.Suffix) != ".zip")
 		{
 			string text = PPath.Join(dest_root, pPath.Stem);
+			if (LocalFs.IsDir(text)) SaveManager.EnsureNotLocked(text);
 			// 同名导入先备份再清空，避免旧目录里的残留文件混进来。
 			_backup_same_name(dest_root, pPath.Stem);
 			Utils.EnsureDir(text);
@@ -192,6 +198,12 @@ public static class Worlds
 				}
 				list.Add(new KeyValuePair<ZipArchiveEntry, PPath>(entry, pPath2));
 			}
+		}
+		// Check every destination before moving or writing the first one.
+		foreach (string name in topNames)
+		{
+			string target = PPath.Join(dest_root, name);
+			if (LocalFs.IsDir(target)) SaveManager.EnsureNotLocked(target);
 		}
 		// 所有路径校验通过后再备份:非法压缩包不能先把旧世界挪走。
 		// 只覆盖同名文件会让上次的 region 留在原目录里(新旧区块混在一起)，所以先把旧目录整体备份并移走。

@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.LogicalTree;
 using TipCL.App.WebView;
 using TipCL.Core.Launcher;
@@ -13,6 +16,39 @@ namespace TipCL.Tests.App;
 
 public class WebKitFallbackRetryTests
 {
+    [Fact]
+    public void GtkFailedLoadKeepsItsErrorUntilTheNextSuccessfulLoad() => TestApp.Run(() =>
+    {
+        if (OperatingSystem.IsMacOS()) return;
+        const string url = "file:///missing.html";
+        var page = new WebKitPage("fixture", url, null, new WebKitCheck(true, ""), null, null);
+        page.TryStartEmbed(true, allowExternal: false);
+        var embed = Assert.Single(page.GetLogicalDescendants().OfType<WebKitEmbed>());
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var marker = new Process(); // Unstarted: there is no process to signal or terminate.
+        var processField = typeof(WebKitEmbed).GetField("_process", flags)!;
+        processField.SetValue(embed, marker);
+        var receive = typeof(WebKitEmbed).GetMethod("OnHelperLine", flags)!;
+        void Emit(string line)
+        {
+            receive.Invoke(embed, new object[] { line });
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            Emit("WEBKIT-START " + url);
+            Emit("WEBKIT-FAIL " + url + " file not found");
+            Emit("WEBKIT-DONE " + url); // WebKitGTK always emits FINISHED after failure.
+            Assert.False(page.LoadCompleted);
+            Assert.Contains("file not found", page.ErrorText);
+            Emit("WEBKIT-START " + url);
+            Emit("WEBKIT-DONE " + url);
+            Assert.True(page.LoadCompleted);
+            Assert.Null(page.ErrorText);
+        }
+        finally { processField.SetValue(embed, null); }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

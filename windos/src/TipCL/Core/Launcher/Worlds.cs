@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace TipCL.Core.Launcher;
 
@@ -38,11 +40,14 @@ public static class Worlds
 		object o2 = extra["url"];
 		if (Py.Truthy(o2) && Py.Str(o2).StartsWith("http", StringComparison.Ordinal))
 		{
-			string text2 = Py.Str(o2).Split('/').Last()
-				.Split('?')[0];
-			string text3 = PPath.Join(Utils.ROOT, "cache", (text2.Length > 0) ? text2 : "world.zip");
+			string url = Py.Str(o2);
+			string name = Path.GetFileName(new Uri(url).AbsolutePath);
+			using var hash = SHA256.Create();
+			string key = Utils.Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(url)));
+			string text3 = Utils.SafeChildPath(PPath.Join(Utils.ROOT, "cache", "worlds", key),
+				name.Length > 0 ? name : "world.zip");
 			on_progress?.Invoke("下载世界", 0L, 1L);
-			dm.Download(Py.Str(o2), text3, null, null, force: false, 900L);
+			dm.Download(url, text3, null, null, force: false, 900L);
 			return _extract_world(text3, text);
 		}
 		object obj = extra["id"];
@@ -107,6 +112,7 @@ public static class Worlds
 		if (Py.Lower(pPath.Suffix) != ".zip")
 		{
 			string text = PPath.Join(dest_root, pPath.Stem);
+			if (LocalFs.IsDir(text)) SaveManager.EnsureNotLocked(text);
 			Utils.EnsureDir(text);
 			LocalFs.Copy2(archive, PPath.Join(text, pPath.Name));
 			return PyDict.Of("files", Py.L(pPath.Stem), "source", "file");
@@ -148,14 +154,14 @@ public static class Worlds
 					}
 				}
 			}
-			_extract_members(zipArchive, dest_root, text2);
+			_extract_members(zipArchive, dest_root, text2, hashSet);
 			List<string> list3 = hashSet.ToList();
 			list3.Sort(string.CompareOrdinal);
 			return PyDict.Of("files", list3.Cast<object>().ToList(), "source", "zip");
 		}
 	}
 
-	private static void _extract_members(ZipArchive zf, string dest_root, string prefix)
+	private static void _extract_members(ZipArchive zf, string dest_root, string prefix, IEnumerable<string> topNames)
 	{
 		PPath pPath = new PPath(dest_root).Resolve();
 		List<KeyValuePair<ZipArchiveEntry, PPath>> list = new List<KeyValuePair<ZipArchiveEntry, PPath>>();
@@ -188,6 +194,12 @@ public static class Worlds
 				}
 				list.Add(new KeyValuePair<ZipArchiveEntry, PPath>(entry, pPath2));
 			}
+		}
+		// Check every destination before moving or writing the first one.
+		foreach (string name in topNames)
+		{
+			string target = PPath.Join(dest_root, name);
+			if (LocalFs.IsDir(target)) SaveManager.EnsureNotLocked(target);
 		}
 		foreach (KeyValuePair<ZipArchiveEntry, PPath> item in list)
 		{

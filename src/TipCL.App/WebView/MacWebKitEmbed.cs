@@ -387,8 +387,16 @@ internal static class MacWebKit
             return IntPtr.Zero;
         }
         IntPtr config = Send(Cls("WKWebViewConfiguration"), "new");
-        IntPtr alloc = Send(cls, "alloc");
-        IntPtr view = Fn<SendRect1>()(alloc, Sel("initWithFrame:configuration:"), default, config);
+        IntPtr view;
+        try
+        {
+            IntPtr alloc = Send(cls, "alloc");
+            view = Fn<SendRect1>()(alloc, Sel("initWithFrame:configuration:"), default, config);
+        }
+        finally
+        {
+            Release(config); // WKWebView copies the configuration passed to its initializer.
+        }
         if (view == IntPtr.Zero)
         {
             return IntPtr.Zero;
@@ -470,6 +478,17 @@ internal static class MacWebKit
         catch (Exception)
         {
         }
+        finally
+        {
+            Release(navigationDelegate);
+            Release(view);
+        }
+    }
+
+    private static void Release(IntPtr owned)
+    {
+        if (owned != IntPtr.Zero)
+            Fn<SendVoid0>()(owned, Sel("release"));
     }
 
     // ───────────────────────── 导航代理(自建 ObjC 类) ─────────────────────────
@@ -521,7 +540,7 @@ internal static class MacWebKit
         }
     }
 
-    /// <summary>建一次代理类并挂到 webView 上;返回代理对象(强引用由本进程持有,不释放)。</summary>
+    /// <summary>建一次代理类并挂到 webView 上;返回由宿主持有并在拆卸时释放的代理。</summary>
     public static IntPtr CreateNavigationDelegate(IntPtr webView)
     {
         Probe();

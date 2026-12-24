@@ -397,6 +397,9 @@ internal sealed class WebKitEmbed : NativeControlHost, IWebViewEmbed
         }
         if (line.StartsWith("WEBKIT-DONE", StringComparison.Ordinal))
         {
+            // WebKitGTK emits FINISHED after load-failed as well as after success.
+            if (_lastError.Length != 0)
+                return;
             AppLog.Info("内嵌网页加载完成: " + line);
             Post(() => LoadFinished?.Invoke());
             return;
@@ -411,6 +414,7 @@ internal sealed class WebKitEmbed : NativeControlHost, IWebViewEmbed
         }
         if (line.StartsWith("WEBKIT-START", StringComparison.Ordinal))
         {
+            _lastError = "";
             AppLog.Info("内嵌网页开始加载: " + line);
             return;
         }

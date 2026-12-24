@@ -32,6 +32,7 @@ internal sealed class DeveloperPanel : IDeveloperPanel
     private readonly StackPanel _providerHost = new() { Spacing = 8 };
     private readonly ComboBox _logPick = new() { Width = 240 };
     private readonly TextBox _logBox = U.LogBox();
+    private const string HostLogId = "_host"; // Not a valid extension ID.
     private readonly List<string> _logIds = new();
     public Control View { get; private set; } = null!;
 
@@ -98,7 +99,7 @@ internal sealed class DeveloperPanel : IDeveloperPanel
         string keep = _logPick.SelectedIndex >= 0 && _logPick.SelectedIndex < _logIds.Count ? _logIds[_logPick.SelectedIndex] : "";
         _logIds.Clear();
         _logIds.AddRange(_page.InstalledForDev.Select(p => p.Id));
-        _logIds.Add("host");
+        _logIds.Add(HostLogId);
         var names = _page.InstalledForDev.Select(p => p.DisplayName).ToList();
         names.Add(I18nCore.Tr("宿主"));
         await Dispatcher.UIThread.InvokeAsync(delegate
@@ -132,6 +133,15 @@ internal sealed class DeveloperPanel : IDeveloperPanel
             return;
         }
         string id = _logIds[i];
-        _logBox.Text = id == "host" ? I18nCore.Tr("没有宿主进程,宿主日志不适用。每个扩展的日志在各自那一项里。") : await PluginsPage.ReadLogAsync(id);
+        var dirs = _page.DirsForDev;
+        string path = id == HostLogId ? Path.Combine(dirs.LogsRoot, "_host.log") : dirs.LogFile(id);
+        string text;
+        try
+        {
+            text = await Task.Run(() => File.Exists(path)
+                ? string.Join("\n", File.ReadLines(path).TakeLast(400)) : I18nCore.Tr("(日志是空的)"));
+        }
+        catch (Exception ex) { text = I18nCore.Tr("读不到日志:") + ex.Message; }
+        if (_logPick.SelectedIndex == i && i < _logIds.Count && _logIds[i] == id) _logBox.Text = text;
     }
 }
