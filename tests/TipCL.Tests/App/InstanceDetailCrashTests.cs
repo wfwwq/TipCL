@@ -156,6 +156,88 @@ public class InstanceDetailCrashTests
         return page;
     }
 
+    [Fact]
+    public void DetailModSwitchDoesNotDisableAnIdenticallyNamedSharedMod() => TestApp.RunAsync(async () =>
+    {
+        await SetupAsync();
+        using var watch = new Watch();
+        Window? win = null;
+        try
+        {
+            var instance = new Instance(_inst);
+            VersionSettings.SetIsolation(instance, Ver, "all");
+            string shared = Path.Combine(instance.GameDataPath, "mods", "same.jar");
+            string local = Path.Combine(VersionSettings.ModsDir(instance, Ver), "same.jar");
+            File.WriteAllText(shared, "shared");
+            File.WriteAllText(local, "version");
+            var page = new InstanceDetailPage(null!, new InstanceDetailPage.InstInfo { Name = _inst, Versions = 1 }, () => { }, Ver);
+            win = NewHost(page);
+            var picker = page.GetLogicalDescendants().OfType<ComboBox>().Single();
+            Assert.True(await watch.WaitAsync(win, () => picker.SelectedIndex == 0));
+            page.GetLogicalDescendants().OfType<ToggleButton>().Single(t => Equals(t.Content, I18nCore.Tr("模组")))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(await watch.WaitAsync(win, () => RowHost(page).GetLogicalDescendants().OfType<CheckBox>().Any()));
+            var toggle = RowHost(page).GetLogicalDescendants().OfType<CheckBox>().Single();
+            toggle.IsChecked = false;
+            Assert.True(await watch.WaitAsync(win, () => File.Exists(local + ".disabled") || File.Exists(shared + ".disabled")));
+            Assert.Equal("version", File.ReadAllText(local + ".disabled"));
+            Assert.Equal("shared", File.ReadAllText(shared));
+        }
+        finally { win?.Close(); await TeardownAsync(); }
+    });
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("saves")]
+    public void DetailSavesAndManagementFollowTheSelectedVersion(string isolation) => TestApp.RunAsync(async () =>
+    {
+        await SetupAsync();
+        using var watch = new Watch();
+        Window? win = null;
+        try
+        {
+            var instance = new Instance(_inst);
+            const string next = "next-test-version";
+            string nextVersion = Directory.CreateDirectory(Path.Combine(instance.VersionsDir(), next)).FullName;
+            Utils.WriteJson(Path.Combine(nextVersion, next + ".json"), PyDict.Of("id", next));
+            foreach (string version in new[] { Ver, next })
+            {
+                VersionSettings.SetIsolation(instance, version, isolation);
+                Directory.CreateDirectory(Path.Combine(instance.VersionsDir(), version, "saves", version + "-world"));
+            }
+            Directory.CreateDirectory(Path.Combine(instance.GameDataPath, "saves", "shared-world"));
+            var page = new InstanceDetailPage(null!, new InstanceDetailPage.InstInfo { Name = _inst, Versions = 2 }, () => { }, Ver);
+            win = NewHost(page);
+            var picker = page.GetLogicalDescendants().OfType<ComboBox>().Single();
+            Assert.True(await watch.WaitAsync(win, () => picker.Items.Count == 2 && picker.SelectedIndex >= 0));
+            ToggleButton saves = page.GetLogicalDescendants().OfType<ToggleButton>()
+                .Single(t => Equals(t.Content, I18nCore.Tr("存档")));
+            Assert.True(saves.IsVisible);
+            saves.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            bool Row(string name) => RowHost(page).GetLogicalDescendants().OfType<TextBlock>().Any(x => x.Text == name);
+            Assert.True(await watch.WaitAsync(win, () => Row(Ver + "-world") || Row("shared-world")));
+            Assert.True(Row(Ver + "-world"));
+            Assert.False(Row("shared-world"));
+            picker.SelectedIndex = Enumerable.Range(0, picker.Items.Count).Single(i => picker.Items[i]?.ToString()?.StartsWith(next) == true);
+            Assert.True(await watch.WaitAsync(win, () => Row(next + "-world"), timeoutMs: 4000));
+            Assert.False(Row(Ver + "-world"));
+            var manage = RowHost(page).GetLogicalDescendants().OfType<Button>().Single(b => Avalonia.Automation.AutomationProperties.GetName(b) == I18nCore.Tr("管理"));
+            manage.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            string expected = Path.Combine(nextVersion, "saves", next + "-world");
+            Assert.True(await watch.WaitAsync(win, () => win.OwnedWindows.OfType<Window>().Any(w =>
+                w.GetLogicalDescendants().OfType<TextBlock>().Any(tb => tb.Text == expected)), timeoutMs: 5000));
+        }
+        finally
+        {
+            if (win != null)
+            {
+                foreach (var w in win.OwnedWindows.ToList()) w.Close();
+                win.Close();
+            }
+            await TeardownAsync();
+        }
+    });
+
     // ───────────────────────── 缺陷 A:实例详情页的首次布局 ─────────────────────────
 
     /// <summary>崩溃现场本身:实例详情页第一次被布局。</summary>

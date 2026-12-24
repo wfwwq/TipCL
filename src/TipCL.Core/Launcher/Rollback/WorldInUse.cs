@@ -147,7 +147,10 @@ public static class WorldInUse
                 string? target;
                 try
                 {
-                    target = new FileInfo(fd).LinkTarget;
+                    // ResolveLinkTarget reports a vanished descriptor at readlink time. LinkTarget
+                    // instead returns null for both ENOENT and unreadable entries; a later
+                    // Exists check can then see a different descriptor reusing that number.
+                    target = File.ResolveLinkTarget(fd, returnFinalTarget: false)?.FullName;
                 }
                 catch (FileNotFoundException) { continue; }
                 catch (DirectoryNotFoundException) { continue; }
@@ -158,9 +161,8 @@ public static class WorldInUse
                 }
                 if (string.IsNullOrEmpty(target))
                 {
-                    // A descriptor may close between listing it and reading the link.
-                    // A persistent entry whose target is hidden remains inconclusive.
-                    cannotInspect |= File.Exists(fd);
+                    // The entry existed but did not expose a link target.
+                    cannotInspect = true;
                     continue;
                 }
                 const string deleted = " (deleted)";
