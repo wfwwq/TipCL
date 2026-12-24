@@ -5,6 +5,9 @@ namespace TipCL.Core.Launcher;
 
 public static partial class Java
 {
+    private static bool IsAcquisitionCancelled(Exception error)
+        => error is OperationCanceledException || Downloader.IsCancel(error);
+
     // runtime.meta.json describes the original install. The JDK at that path may
     // have changed since; use the current executable's version before running it.
     private static string FindRunnableJava(long required, bool allowHigher, bool preferExact, bool needX86 = false)
@@ -62,7 +65,7 @@ public static partial class Java
                 string exe = InstallMojangRuntimeCore(dm, Py.Str(component), on_progress, force, required);
                 if (exe != null && GetJavaMajor(exe) >= required) return exe;
             }
-            catch (Exception e)
+            catch (Exception e) when (!IsAcquisitionCancelled(e))
             {
                 Utils.log.Warning("Mojang 运行时下载失败，回退 Adoptium: %s", Py.ExcStr(e));
             }

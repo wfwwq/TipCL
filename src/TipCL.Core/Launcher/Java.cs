@@ -971,7 +971,7 @@ public static partial class Java
 				Utils.WriteJson(path, PyDict.Of("fetched_at", Py.Time(), "url", text2));
 				return obj2;
 			}
-			catch (Exception ex2)
+			catch (Exception ex2) when (!IsAcquisitionCancelled(ex2))
 			{
 				ex = ex2;
 				Utils.log.Warning("获取 Java 运行时清单失败 %s: %s", text2, Py.ExcStr(ex2));

@@ -503,7 +503,7 @@ public sealed partial class PluginMarket
 		}
 		_mgr.State.Update(m.Id, delegate(PluginRecord r)
 		{
-            r.Enabled = !m.IsDeclarative;
+            r.Enabled = !m.IsDeclarative && (!isUpdate || oldRec?.Enabled != false);
 			r.Version = m.Version;
             r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
             if (m.IsDeclarative) r.ViewReceipt = viewReceipt;

@@ -1246,7 +1246,7 @@ public static class Mods
 			if (Uri.TryCreate(text2, UriKind.Absolute, out Uri direct) && direct.AbsolutePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
 			{
 				string text3 = Path.GetFileName(direct.AbsolutePath);
-				dm.Download(text2, PPath.Join(text, text3), null, null, force: false, 600L);
+				dm.Download(text2, PPath.Join(text, text3), null, null, force: true, 600L);
 				return PyDict.Of("source", "url", "files", Py.L(text3));
 			}
 			throw new ModError("无法识别的链接：支持 Modrinth 模组链接、CurseForge 文件页链接、.jar 直链");
@@ -1375,7 +1375,7 @@ public static class Mods
 			}
 			string text5 = PPath.Join(text, text4);
 			on_progress?.Invoke("下载 " + text4, 0L, 1L);
-			dm.Download(Py.Str(o2), text5, null, null, force: false, 900L);
+			dm.Download(Py.Str(o2), text5, null, null, force: true, 900L);
 			return PyDict.Of("source", "url", "files", Py.L(new PPath(text5).Name));
 		}
 		string text6 = Py.Lower(Py.S(extra["source"]));

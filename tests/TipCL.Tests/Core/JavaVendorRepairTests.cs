@@ -162,6 +162,70 @@ public class JavaVendorRepairTests
         finally { Java.VersionOutputHook = previous; }
     }
 
+    [Theory]
+    [InlineData("download")]
+    [InlineData("token")]
+    [InlineData("callback")]
+    [InlineData("task")]
+    public void CancelledMojangAcquisitionDoesNotPublishCachedFallback(string cancelAt)
+    {
+        using var home = new IsolatedJavaHome();
+        Config.CONFIG.Set("download_source", "official"); // Skip mirror latency probing.
+        var previous = Java.VersionOutputHook;
+        using var token = new System.Threading.CancellationTokenSource();
+        bool cancelled = false;
+        bool fallback = false;
+        const string component = "java-runtime-cancel";
+        string cache = Path.Combine(Utils.ROOT, "cache");
+        Directory.CreateDirectory(cache);
+        Utils.WriteJson(Path.Combine(cache, "java_runtime_manifest.json"), PyDict.Of(Java.PLATFORM_KEY,
+            PyDict.Of(component, Py.L(PyDict.Of("version", PyDict.Of("name", "21"),
+                "manifest", PyDict.Of("url", "https://runtime.invalid/manifest"))))));
+        Utils.WriteJson(Path.Combine(cache, "java_runtime_manifest.meta"),
+            PyDict.Of("fetched_at", DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        string dir = Config.CONFIG.java_dir;
+        Directory.CreateDirectory(dir);
+        string target = Path.Combine(dir, "adoptium-21-" + Utils.ARCH);
+        string archive = target + (OperatingSystem.IsWindows() ? ".zip" : ".tar.gz");
+        CacheFixture(archive, "jdk/bin/" + (OperatingSystem.IsWindows() ? "java.exe" : "java"), "21");
+        try
+        {
+            Java.VersionOutputHook = path => path.StartsWith(dir, StringComparison.Ordinal) ? "openjdk version \"21\"" : "";
+            var dm = new DownloadManager(cancel: () => cancelled, token: token.Token);
+            var version = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("component", component, "majorVersion", 21L));
+            void Cancel(string note, long _, long __)
+            {
+                if (note.Contains("Adoptium", StringComparison.Ordinal)) fallback = true;
+                if (!note.Contains("Mojang", StringComparison.Ordinal)) return;
+                if (cancelAt == "callback") throw new OperationCanceledException();
+                if (cancelAt == "task") throw new TaskCancelled();
+                if (cancelAt == "token") token.Cancel();
+                else cancelled = true;
+            }
+            Exception? error = Record.Exception(() => Java.EnsureJavaForVersion(version, dm, Cancel));
+            Assert.NotNull(error);
+            Assert.True(error is DownloadError or TaskCancelled or OperationCanceledException);
+            Assert.False(fallback);
+            Assert.False(Directory.Exists(target));
+            Assert.True(File.Exists(archive));
+        }
+        finally { Java.VersionOutputHook = previous; }
+    }
+
+    [Fact]
+    public void CancelledManifestRefreshCannotReturnOldIndex()
+    {
+        using var home = new IsolatedJavaHome();
+        Config.CONFIG.Set("download_source", "official"); // Skip mirror latency probing.
+        string cache = Path.Combine(Utils.ROOT, "cache");
+        Directory.CreateDirectory(cache);
+        string path = Path.Combine(cache, "java_runtime_manifest.json");
+        Utils.WriteJson(path, PyDict.Of("old-index", true));
+        var cancelled = new DownloadManager(cancel: () => true);
+        Assert.Throws<DownloadError>(() => Java.GetRuntimeManifest(cancelled, force: true));
+        Assert.True(File.Exists(path)); // Still available for an ordinary offline fallback.
+    }
+
     private static void CacheFixture(string archive, string entry, string contents)
     {
         using var file = File.Create(archive);
