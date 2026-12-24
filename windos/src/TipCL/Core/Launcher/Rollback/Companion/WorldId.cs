@@ -105,7 +105,7 @@ public static class WorldId
             if (registry[key] is not PyDict entry) continue;
             string keptPath = Py.Str(Py.Or(entry.Get("path"), ""));
             if (keptPath.Length == 0 || PathsEqual(keptPath, normalized)) continue;
-            if (!Directory.Exists(keptPath)) continue;
+            if (!Directory.Exists(keptPath) || !string.Equals(TryRead(keptPath), id, StringComparison.OrdinalIgnoreCase)) continue;
 
             string newId = Guid.NewGuid().ToString("D");
             Write(worldDir, newId);
@@ -138,6 +138,17 @@ public static class WorldId
         }
         Register(id, worldDir, registryPath);
         return null;
+    }
+
+    // A rename moves the original identity, not a copy. Never take the registration
+    // away from some third world that already owns this ID.
+    internal static void Moved(string previous, string current)
+    {
+        string? id = TryRead(current);
+        if (id == null) return;
+        var registry = LoadRegistry(RegistryPath);
+        if (registry?.Get(id) is PyDict entry && PathsEqual(Py.Str(entry.Get("path")), previous))
+            Register(id, current, RegistryPath);
     }
 
     /// <summary>给一批世界登记 / 解决冲突；返回实际改过 id 的复制品。</summary>

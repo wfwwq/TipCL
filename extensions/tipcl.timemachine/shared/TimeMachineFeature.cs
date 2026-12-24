@@ -79,8 +79,8 @@ internal sealed partial class TimeMachineFeature : ITimeMachineFeature
         TipCL.Core.Launcher.Rollback.Companion.WorldId.Ensure(worldDir);
         SnapshotStore store = RollbackService.StoreFor(gameDir, folder);
         _ = RollbackService.TableFor(store);
-        string id = "manual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        store.TakeSnapshot(store.WorldPath, id, store.Latest(), progress);
+        string id = "manual-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
+        store.TakeSnapshot(store.WorldPath, id, store.Latest(), progress, forceRehash: true);
         return id;
     }
 #else

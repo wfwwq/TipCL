@@ -454,6 +454,7 @@ public static class SaveManager
                 throw;
             }
         }
+        if (!sameFolder) Rollback.Companion.WorldId.Moved(src, dst);
         return dst;
     }
 

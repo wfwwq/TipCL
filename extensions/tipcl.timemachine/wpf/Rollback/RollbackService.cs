@@ -51,6 +51,9 @@ public sealed class RollbackService
         public bool Companion;
     }
 
+    private static string NewSnapshotId(string prefix)
+        => prefix + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
+
     internal static string NewSessionId()
         => "s" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4);
 
@@ -68,7 +71,6 @@ public sealed class RollbackService
     {
         if (!Enabled) return 0;
         RollbackOptions options = RollbackOptions.FromConfig();
-        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         List<PendingWorld> pending = new List<PendingWorld>();
         long startedAt = (long)Py.Time();
         List<string> worlds = ListWorlds(gameDir);
@@ -85,7 +87,7 @@ public sealed class RollbackService
                 Anvil.BlockStateTable table = TableFor(store);
                 _ = table;
                 SnapshotManifest? previous = store.Latest();
-                string id = "base-" + stamp;
+                string id = NewSnapshotId("base");
                 store.TakeSnapshot(store.WorldPath, id, previous, progress);
                 pending.Add(new PendingWorld
                 {
@@ -158,7 +160,7 @@ public sealed class RollbackService
                 try
                 {
                     SnapshotManifest head = store.TakeSnapshot(store.WorldPath,
-                        "head-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), store.Latest());
+                        NewSnapshotId("head"), store.Latest());
                     headId = head.Id;
                 }
                 catch (Exception ex)
@@ -403,7 +405,7 @@ public sealed class RollbackService
         SnapshotStore store = StoreFor(instance.path, world);
         Anvil.BlockStateTable table = TableFor(store);
         // forceRehash：size+mtime 只到秒，同一秒内的改动会被误判成「没变」，撤销会话就会记错内容。
-        SnapshotManifest before = store.TakeSnapshot(worldDir, "base-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), store.Latest(), null,
+        SnapshotManifest before = store.TakeSnapshot(worldDir, NewSnapshotId("base"), store.Latest(), null,
             forceRehash: true);
         long startedAt = (long)Py.Time();
 

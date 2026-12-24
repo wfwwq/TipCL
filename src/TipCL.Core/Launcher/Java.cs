@@ -1128,35 +1128,6 @@ public static partial class Java
 		return Manifest.IsLegacyVersion(version_json);
 	}
 
-	public static string EnsureJavaForVersion(PyDict version_json, DownloadManager dm, Action<string, long, long> on_progress = null, bool force = false)
-	{
-		string text = PickJavaForVersion(version_json);
-		if (text != null && !force)
-		{
-			return text;
-		}
-		PyDict pyDict = Py.DictOr(Py.Or(version_json.Get("javaVersion"), new PyDict()));
-		object obj = pyDict.Get("component");
-		object o = Py.Or(pyDict.Get("majorVersion"), RequiredJavaMajor(version_json));
-		if (Py.Truthy(obj) && !Py.Eq(obj, "jre-legacy"))
-		{
-			try
-			{
-				string text2 = InstallMojangRuntime(dm, Py.Str(obj), on_progress, force);
-				if (text2 != null)
-				{
-					return text2;
-				}
-			}
-			catch (Exception e)
-			{
-				Utils.log.Warning("Mojang 运行时下载失败，回退 Adoptium: %s", Py.ExcStr(e));
-			}
-		}
-		string arch = (_IsLegacy32bit(version_json) ? "x86" : null);
-		return InstallAdoptiumCore(dm, Py.Int(o), on_progress, force, arch, forExecution: true);
-	}
-
 	public static void CheckVendorMajor(object vendor, long major)
 	{
 		if (string.Equals(Py.S(vendor), "microsoft", StringComparison.OrdinalIgnoreCase) && AdoptiumMajor(major) == 8)

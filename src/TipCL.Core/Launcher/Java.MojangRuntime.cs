@@ -21,6 +21,10 @@ public static partial class Java
 
 	public static string InstallMojangRuntime(DownloadManager dm, string component,
 		Action<string, long, long> on_progress = null, bool force = false)
+		=> InstallMojangRuntimeCore(dm, component, on_progress, force, null);
+
+	private static string InstallMojangRuntimeCore(DownloadManager dm, string component,
+		Action<string, long, long> on_progress, bool force, long? minimumMajor)
 	{
 		var platform = RuntimePlatform(Py.DictOr(GetRuntimeManifest(dm)), PLATFORM_KEY);
 		if (!Py.Truthy(platform))
@@ -40,7 +44,11 @@ public static partial class Java
 		string id = component + "-" + PLATFORM_KEY;
 		string target = PPath.Join(dir, id);
 		string existing = Utils.FindExecutable(target);
-		if (!force && existing != null) return existing;
+		if (!force && existing != null)
+		{
+			if (!minimumMajor.HasValue || GetJavaMajor(existing) >= minimumMajor.Value) return existing;
+			force = true;
+		}
 		Utils.EnsureDir(dir);
 		_SafeUnlink(PPath.Join(dir, id + ".zip"));
 		on_progress?.Invoke("下载 Mojang Java 运行时 " + component + " (" + version + ")", 0L, 1L);
@@ -102,6 +110,8 @@ public static partial class Java
 			}
 			detectedMajor = GetJavaMajor(exe);
 			lock (_MAJOR_LOCK) _MAJOR_CACHE.Remove(exe);
+			if (minimumMajor.HasValue && !(detectedMajor >= minimumMajor.Value))
+				throw new DownloadError("Mojang Java " + component + ": 无法提供所需的 Java " + minimumMajor + "。");
 			Utils.WriteJson(PPath.Join(payload, "runtime.meta.json"), PyDict.Of("kind", "mojang",
 				"name", "Mojang " + component + " (" + version + ")", "component", component,
 				"version", version, "major", MajorObj(detectedMajor)));

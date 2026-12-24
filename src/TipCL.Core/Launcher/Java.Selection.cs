@@ -48,4 +48,26 @@ public static partial class Java
         return FindRunnableJava(required, allowHigher: !legacy, preferExact: false)
             ?? InstallAdoptiumCore(dm, required, on_progress, false, null, forExecution: true);
     }
+
+    public static string EnsureJavaForVersion(PyDict version_json, DownloadManager dm, Action<string, long, long> on_progress = null, bool force = false)
+    {
+        string selected = PickJavaForVersion(version_json);
+        if (!force && selected != null) return selected;
+        long required = RequiredJavaMajor(version_json);
+        object component = Py.DictOr(version_json?.Get("javaVersion")).Get("component");
+        if (Py.Truthy(component) && !Py.Eq(component, "jre-legacy"))
+        {
+            try
+            {
+                string exe = InstallMojangRuntimeCore(dm, Py.Str(component), on_progress, force, required);
+                if (exe != null && GetJavaMajor(exe) >= required) return exe;
+            }
+            catch (Exception e)
+            {
+                Utils.log.Warning("Mojang 运行时下载失败，回退 Adoptium: %s", Py.ExcStr(e));
+            }
+        }
+        string arch = _IsLegacy32bit(version_json) ? "x86" : null;
+        return InstallAdoptiumCore(dm, required, on_progress, force, arch, forExecution: true);
+    }
 }
