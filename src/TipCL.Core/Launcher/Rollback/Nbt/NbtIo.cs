@@ -61,9 +61,16 @@ public static class NbtIo
         }
     }
 
-    private static NbtTag Read(byte[] data, int offset, int count)
+    // Early TipCL wrote standard UTF-8 strings inside gzip servers.dat, before adopting Java NBT.
+    internal static NbtTag ReadLegacyUtf8(Stream stream)
     {
-        Reader r = new Reader(data, offset, count);
+        byte[] data = ReadAllCapped(stream, MaxDecodedBytes);
+        return Read(data, 0, data.Length, new UTF8Encoding(false, true));
+    }
+
+    private static NbtTag Read(byte[] data, int offset, int count, Encoding? legacyStrings = null)
+    {
+        Reader r = new Reader(data, offset, count, legacyStrings);
         byte type = r.U8();
         if (type != (byte)NbtTagType.Compound)
         {
@@ -150,9 +157,12 @@ public static class NbtIo
         private readonly int _end;
         private int _p;
 
-        public Reader(byte[] data, int offset, int count)
+        private readonly Encoding? _legacyStrings;
+
+        public Reader(byte[] data, int offset, int count, Encoding? legacyStrings)
         {
             _d = data;
+            _legacyStrings = legacyStrings;
             _p = offset;
             _end = offset + count;
         }
@@ -196,7 +206,14 @@ public static class NbtIo
         {
             int len = (ushort)I16();
             Need(len);
-            string s = ModifiedUtf8.Decode(_d, _p, len);
+            string s;
+            if (_legacyStrings == null) s = ModifiedUtf8.Decode(_d, _p, len);
+            else
+            {
+                // Also accept compressed NBT written by a regular Java writer.
+                try { s = _legacyStrings.GetString(_d, _p, len); }
+                catch (DecoderFallbackException) { s = ModifiedUtf8.Decode(_d, _p, len); }
+            }
             _p += len;
             return s;
         }

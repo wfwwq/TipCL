@@ -122,7 +122,7 @@ public static class Servers
 					{
 						value = new PyDict();
 					}
-					list3.Add(PyDict.Of("name", Py.Or(item2["name"], value["name"], text), "ip", text, "port", num, "icon", Py.Or(value["icon"], ""), "description", Py.Or(value["description"], ""), "hidden", Py.Truthy(item2["hidden"])));
+					list3.Add(GameServerFile.Carry(item2, PyDict.Of("name", Py.Or(item2["name"], value["name"], text), "ip", text, "port", num, "icon", Py.Or(value["icon"], ""), "description", Py.Or(value["description"], ""), "hidden", Py.Truthy(item2["hidden"]))));
 				}
 				return list3;
 			}
@@ -146,7 +146,7 @@ public static class Servers
 					pyDict2["ip"] = text;
 					pyDict2["port"] = num;
 					list2.Add(pyDict2);
-					list.Add(PyDict.Of("name", Py.Or(pyDict["name"], text), "ip", FormatAddress(text, num, omitDefaultPort: true), "hidden", (long)(Py.Truthy(pyDict["hidden"]) ? 1 : 0)));
+					list.Add(GameServerFile.Carry(pyDict, PyDict.Of("name", Py.Or(pyDict["name"], text), "ip", FormatAddress(text, num, omitDefaultPort: true), "hidden", (long)(Py.Truthy(pyDict["hidden"]) ? 1 : 0))));
 				}
 			}
 		}

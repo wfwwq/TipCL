@@ -138,7 +138,8 @@ public static class PluginSettingsForm
 			List<JsonElement> opts = J.Items(Prop(f, "options")).Select((JsonElement o) => o.Clone()).ToList();
 			List<string> labels = opts.Select((JsonElement o) => J.Str(o, "label", Text(Prop(o, "value")))).ToList();
 			int idx = opts.FindIndex((JsonElement o) => Text(Prop(o, "value")) == Text(cur));
-			ComboBox combo = Ui.Combo(labels, (idx >= 0) ? labels[idx] : null, 260.0);
+			ComboBox combo = Ui.Combo(labels, width: 260.0);
+			combo.SelectedIndex = idx;
 			int last = combo.SelectedIndex;
 			bool reverting = false;
 			combo.SelectionChanged += delegate

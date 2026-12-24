@@ -1009,7 +1009,7 @@ public sealed class InProcessApi : IApi
                 var (host, port) = Terracotta.SplitJoinUrl(args.Get("address"));
                 if (host.Length == 0 || host == "127.0.0.1" || host == "localhost")
                     throw new TerracottaError(I18nCore.Tr("请输入房主的公网地址，例如 1.2.3.4:25565"));
-                return LaunchIntoLobby(host + ":" + port);
+                return LaunchIntoLobby(Servers.FormatAddress(host, port));
             }
             // —— M4-H P1:内容目录(下载页六分段 Mod / 整合包 / 数据包 / 资源包 / 光影 / 世界)——
             // 契约与 Windows 版 Core/BackendApi.cs 同名同参;搜索统一落到 CatalogFiles.SearchProjects

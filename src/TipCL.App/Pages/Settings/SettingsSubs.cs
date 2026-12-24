@@ -523,7 +523,7 @@ internal sealed class ServersView : SettingsSubView
     {
         string inst = KeyOf();
         if (string.IsNullOrEmpty(inst)) return;
-        var rows = await Api.TryCallAsync<List<object>>("list_servers", new List<object>(), new { instance = inst });
+        var rows = await Api.TryCallAsync<List<object>>("list_servers", null, new { instance = inst });
         if (inst != KeyOf()) return;
         var servers = rows?.Select(r =>
         {

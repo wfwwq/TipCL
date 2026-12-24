@@ -1217,13 +1217,9 @@ public static class Mods
 			{
 				return InstallCfMod(dm, text2, instance, on_progress, text);
 			}
-			if (Py.Lower(text2.Split('?')[0]).EndsWith(".jar", StringComparison.Ordinal))
+			if (Uri.TryCreate(text2, UriKind.Absolute, out Uri direct) && direct.AbsolutePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
 			{
-				string text3 = text2.Split('/').Last().Split('?')[0];
-				if (text3.Length == 0)
-				{
-					text3 = "mod.jar";
-				}
+				string text3 = Path.GetFileName(direct.AbsolutePath);
 				dm.Download(text2, PPath.Join(text, text3), null, null, force: false, 600L);
 				return PyDict.Of("source", "url", "files", Py.L(text3));
 			}
@@ -1343,10 +1339,10 @@ public static class Mods
 			return PyDict.Of("source", "file", "files", Py.L(new PPath(text3).Name));
 		}
 		object o2 = extra["url"];
-		if (Py.Truthy(o2) && Py.Str(o2).StartsWith("http", StringComparison.Ordinal))
+		if (Py.Truthy(o2) && Uri.TryCreate(Py.Str(o2), UriKind.Absolute, out Uri direct)
+			&& (direct.Scheme == Uri.UriSchemeHttp || direct.Scheme == Uri.UriSchemeHttps))
 		{
-			string text4 = Py.Str(o2).Split('/').Last()
-				.Split('?')[0];
+			string text4 = Path.GetFileName(direct.AbsolutePath);
 			if (text4.Length == 0)
 			{
 				text4 = "pack.zip";
