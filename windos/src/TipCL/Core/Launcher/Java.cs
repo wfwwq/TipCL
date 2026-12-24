@@ -1025,31 +1025,6 @@ public static partial class Java
 		return ".zip";
 	}
 
-	public static string InstallAdoptium(DownloadManager dm, long major, Action<string, long, long> on_progress = null, bool force = false, string arch = null)
-	{
-		major = AdoptiumMajor(major);
-		arch = arch ?? Utils.ARCH;
-		string newValue = _AdoptiumArch(arch);
-		string java_dir = Config.CONFIG.java_dir;
-		string text = PPath.Join(java_dir, "adoptium-" + major + "-" + arch);
-		string text2 = Utils.FindExecutable(text);
-		if (text2 != null && !force)
-		{
-			return text2;
-		}
-		string url = "https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/jre/hotspot/normal/eclipse".Replace("{major}", major.ToString()).Replace("{os}", _AdoptiumOs()).Replace("{arch}", newValue);
-		Utils.EnsureDir(java_dir);
-		string text3 = ArchiveSuffix();
-		string text4 = PPath.Join(java_dir, "adoptium-" + major + "-" + arch + text3);
-		on_progress?.Invoke("下载 Adoptium Java " + major + " (" + arch + ") 运行时", 0L, 1L);
-		return InstallVendorArchive(text, text3, "adoptium", "Adoptium", major, arch, force, archive =>
-		{
-			// Claim the historical cached package once; concurrent attempts use their own archive.
-			try { File.Move(Utils.AbsPath(text4), archive); } catch (FileNotFoundException) { }
-			if (!_ArchiveValid(archive, text3)) dm.Download(url, archive, null, null, force: true);
-		});
-	}
-
 	private static bool _IsLegacy32bit(PyDict version_json)
 	{
 		if (!Utils.IS_WINDOWS || !(Utils.ARCH == "x64"))
@@ -1085,7 +1060,7 @@ public static partial class Java
 			}
 		}
 		string arch = (_IsLegacy32bit(version_json) ? "x86" : null);
-		return InstallAdoptium(dm, Py.Int(o), on_progress, force, arch);
+		return InstallAdoptiumCore(dm, Py.Int(o), on_progress, force, arch, forExecution: true);
 	}
 
 	public static void CheckVendorMajor(object vendor, long major)

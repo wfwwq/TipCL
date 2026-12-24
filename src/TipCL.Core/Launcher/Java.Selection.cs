@@ -46,6 +46,6 @@ public static partial class Java
         bool legacy = loader == "forge-legacy";
         long required = legacy ? 8L : Math.Max(17L, minMajor);
         return FindRunnableJava(required, allowHigher: !legacy, preferExact: false)
-            ?? InstallAdoptium(dm, required, on_progress);
+            ?? InstallAdoptiumCore(dm, required, on_progress, false, null, forExecution: true);
     }
 }

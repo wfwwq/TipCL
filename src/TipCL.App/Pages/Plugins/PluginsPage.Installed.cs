@@ -488,7 +488,7 @@ public sealed partial class PluginsPage
     }
 
     /// <summary>从市场更新:现取一次索引条目(离线/索引里没有就如实报错),再走与市场页相同的安装链。</summary>
-    private async Task UpdateFromMarketAsync(PluginInfo p)
+    internal async Task UpdateFromMarketAsync(PluginInfo p)
     {
         PyDict? entry = null;
         try
@@ -508,7 +508,20 @@ public sealed partial class PluginsPage
         try
         {
             using var doc = JsonDocument.Parse(PyJson.Dumps(entry, ensureAscii: false));
-            await InstallFromMarketAsync(MarketItem.From(doc.RootElement.Clone()), entry);
+            var current = _store.Get(p.Id);
+            if (current == null)
+            {
+                ToastHost.Show(I18nCore.Tr("扩展不存在："), p.Id, ToastKind.Warning);
+                return;
+            }
+            var item = MarketItem.From(doc.RootElement.Clone());
+            if (SemVer.Compare(item.Version, current.Version) <= 0)
+            {
+                ToastHost.Show(I18nCore.Tr("已是最新版本"), p.DisplayName);
+                return;
+            }
+            item.Updatable = true;
+            await InstallFromMarketAsync(item, entry);
         }
         catch (Exception ex)
         {

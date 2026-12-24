@@ -194,7 +194,7 @@ public sealed partial class PluginsPage
         {
             var manager = PluginRuntime.Host.Management();
             if (!await ReviewInstallAsync(manager, I18nCore.Tr("下载并解析扩展依赖"),
-                () => manager.PrepareMarket(entry), owner)) return;
+                () => manager.PrepareMarket(entry, updateOnly: m.Updatable), owner)) return;
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex)

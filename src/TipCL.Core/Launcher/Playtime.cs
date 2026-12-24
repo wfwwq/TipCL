@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Text;
+using TipCL.Core.Launcher.Ai;
 using Modules = TipCL.Core.Plugins.BusinessServices;
 
 namespace TipCL.Core.Launcher;
@@ -19,17 +22,26 @@ public static class Playtime
 
 	private static PyDict _load()
 	{
-		object obj = Utils.ReadJson(_path(), PyDict.Of("instances", new PyDict()));
-		if (!Py.Truthy(obj))
+		// Only a missing file means no history. Never turn a temporarily unreadable or
+		// interrupted history into an empty snapshot that the next game exit overwrites.
+		lock (_lock)
 		{
-			obj = PyDict.Of("instances", new PyDict());
+			byte[] bytes;
+			try { bytes = File.ReadAllBytes(_path()); }
+			catch (FileNotFoundException) { return PyDict.Of("instances", new PyDict()); }
+			catch (DirectoryNotFoundException) { return PyDict.Of("instances", new PyDict()); }
+			if (PyJson.Loads(Utils.DecodeUtf8Sig(bytes)) is not PyDict data)
+				throw new InvalidDataException("playtime.json: expected a history object");
+			if (data.Count == 0) data["instances"] = new PyDict();
+			if (data.Get("instances") is not PyDict)
+				throw new InvalidDataException("playtime.json: expected an instance map");
+			return data;
 		}
-		return (PyDict)obj;
 	}
 
 	private static void _write_safe(PyDict data)
 	{
-		Utils.WriteJson(_path(), data);
+		AiFs.WriteBytesAtomic(_path(), Encoding.UTF8.GetBytes(PyJson.Dumps(data, 2, ensureAscii: false)));
 	}
 
 	private static object Get(object d, string k, object dflt)

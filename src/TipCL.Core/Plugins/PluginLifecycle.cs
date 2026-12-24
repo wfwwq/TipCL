@@ -276,10 +276,30 @@ public sealed class PluginLifecycle
         catch { plan.Dispose(); throw; }
     }
 
-    public Plan PrepareMarket(PyDict entry)
+    public Plan PrepareMarket(PyDict entry) => PrepareMarket(entry, updateOnly: false);
+
+    public Plan PrepareMarket(PyDict entry, bool updateOnly)
     {
+        string before = null;
+        if (updateOnly)
+        {
+            string id = Py.S(entry.Get("id"));
+            var current = _store.Get(id);
+            if (current == null) throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
+            if (current.Source is "dev" or "wpf-view")
+                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            if (SemVer.Compare(Py.S(entry.Get("version")), current.Version) <= 0)
+                throw new ValueError(I18nCore.Tr("已是最新版本"));
+            before = PyJson.Dumps(current.ToDict());
+        }
         var plan = NewPlan();
-        try { Resolve(plan, Download(plan, entry)); return plan; }
+        try
+        {
+            var root = Download(plan, entry);
+            if (updateOnly && root.Before != before) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            Resolve(plan, root);
+            return plan;
+        }
         catch { plan.Dispose(); throw; }
     }
 

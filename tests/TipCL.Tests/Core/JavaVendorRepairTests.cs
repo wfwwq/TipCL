@@ -50,23 +50,7 @@ public class JavaVendorRepairTests
         Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
         File.WriteAllText(exe, "old runtime");
         string archive = target + (OperatingSystem.IsWindows() ? ".zip" : ".tar.gz");
-        void Cache(string name)
-        {
-            using var file = File.Create(archive);
-            if (OperatingSystem.IsWindows())
-            {
-                using var zip = new ZipArchive(file, ZipArchiveMode.Create);
-                using var output = zip.CreateEntry(name).Open();
-                output.Write(Encoding.ASCII.GetBytes("new fixture"));
-            }
-            else
-            {
-                using var gzip = new GZipStream(file, CompressionMode.Compress);
-                using var tar = new TarWriter(gzip);
-                using var data = new MemoryStream(Encoding.ASCII.GetBytes("new fixture"));
-                tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
-            }
-        }
+        void Cache(string name) => CacheFixture(archive, name, "new fixture");
         try
         {
             Java.VersionOutputHook = _ => "openjdk version \"21\"";
@@ -131,6 +115,70 @@ public class JavaVendorRepairTests
             Assert.Equal(expected, Path.GetFullPath(selected));
         }
         finally { Java.VersionOutputHook = previous; }
+    }
+
+    [Theory]
+    [InlineData("game", false)]
+    [InlineData("installer", false)]
+    [InlineData("legacy-installer", false)]
+    [InlineData("game", true)]
+    [InlineData("installer", true)]
+    public void MissingOrWrongManagedJavaIsRepairedBeforeUse(string route, bool fresh)
+    {
+        using var home = new IsolatedJavaHome();
+        var previous = Java.VersionOutputHook;
+        int required = route == "legacy-installer" ? 8 : 21;
+        string dir = Config.CONFIG.java_dir;
+        string target = Path.Combine(dir, $"adoptium-{required}-{Utils.ARCH}");
+        string binary = OperatingSystem.IsWindows() ? "java.exe" : "java";
+        string entry = "jdk/Contents/Home/bin/" + binary;
+        string exe = Path.Combine(target, entry.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(dir);
+        // A fresh but wrong package must not be published for execution. On
+        // repair an existing JDK must survive any failure.
+        if (!fresh)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+            File.WriteAllText(exe, "17");
+        }
+        string archive = target + (OperatingSystem.IsWindows() ? ".zip" : ".tar.gz");
+        try
+        {
+            Java.VersionOutputHook = path => path.StartsWith(dir, StringComparison.Ordinal) && File.Exists(path)
+                ? "openjdk version \"" + File.ReadAllText(path) + "\"" : "";
+            var offline = new DownloadManager(cancel: () => true);
+            var manifest = PyDict.Of("id", "1.21.5", "javaVersion", PyDict.Of("majorVersion", (long)required));
+            string Choose() => route == "game" ? Java.EnsureJavaForVersion(manifest, offline)
+                : Java.JavaForInstaller(route == "legacy-installer" ? "forge-legacy" : "neoforge", offline, minMajor: required);
+            CacheFixture(archive, entry, "17");
+            Assert.Throws<DownloadError>(() => Choose());
+            if (fresh) Assert.False(Directory.Exists(target));
+            else Assert.Equal("17", File.ReadAllText(exe));
+            CacheFixture(archive, entry, required.ToString());
+            Assert.Equal(Path.GetFullPath(exe), Path.GetFullPath(Choose()));
+            Assert.Equal((long)required, Java.GetJavaMajor(exe));
+            Assert.Empty(Directory.GetDirectories(dir, ".tipcl-java-install-*"));
+        }
+        finally { Java.VersionOutputHook = previous; }
+    }
+
+    private static void CacheFixture(string archive, string entry, string contents)
+    {
+        using var file = File.Create(archive);
+        byte[] bytes = Encoding.ASCII.GetBytes(contents);
+        if (OperatingSystem.IsWindows())
+        {
+            using var zip = new ZipArchive(file, ZipArchiveMode.Create);
+            using var output = zip.CreateEntry(entry).Open();
+            output.Write(bytes);
+        }
+        else
+        {
+            using var gzip = new GZipStream(file, CompressionMode.Compress);
+            using var tar = new TarWriter(gzip);
+            using var data = new MemoryStream(bytes);
+            tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, entry) { DataStream = data });
+        }
     }
 
     private sealed class IsolatedJavaHome : IDisposable
