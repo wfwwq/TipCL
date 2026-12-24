@@ -216,15 +216,15 @@ public static class Modpack
 					Match match2 = Regex.Match(text3, "-neoforge-?(.+)$");
 					return PyDict.Of("mc", obj, "loader", "neoforge", "loader_version", match2.Success ? match2.Groups[1].Value : "");
 				}
-				if (text3.StartsWith("fabric-loader-", StringComparison.Ordinal))
+				if (text3.StartsWith("fabric-loader-", StringComparison.Ordinal) || text3.StartsWith("quilt-loader-", StringComparison.Ordinal))
 				{
-					Match match3 = Regex.Match(text3, "^fabric-loader-([^-]+)-(.+)$");
-					return PyDict.Of("mc", match3.Success ? match3.Groups[2].Value : obj, "loader", "fabric-loader", "loader_version", match3.Success ? match3.Groups[1].Value : "");
-				}
-				if (text3.StartsWith("quilt-loader-", StringComparison.Ordinal))
-				{
-					Match match4 = Regex.Match(text3, "^quilt-loader-([^-]+)-(.+)$");
-					return PyDict.Of("mc", match4.Success ? match4.Groups[2].Value : obj, "loader", "quilt-loader", "loader_version", match4.Success ? match4.Groups[1].Value : "");
+					string loader = text3.StartsWith("fabric-", StringComparison.Ordinal) ? "fabric-loader" : "quilt-loader";
+					string tail = text3.Substring(loader.Length + 1);
+					if (text5.Length > 0 && tail.EndsWith("-" + text5, StringComparison.Ordinal) && tail.Length > text5.Length + 1)
+						return PyDict.Of("mc", text5, "loader", loader, "loader_version", tail.Substring(0, tail.Length - text5.Length - 1));
+					int split = tail.IndexOf('-');
+					return PyDict.Of("mc", split > 0 ? tail.Substring(split + 1) : obj, "loader", loader,
+						"loader_version", split > 0 ? tail.Substring(0, split) : "");
 				}
 				if (pyDict == null && Manifest.LooksLikeMinecraftVersion(text3))
 				{

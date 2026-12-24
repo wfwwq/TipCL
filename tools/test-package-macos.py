@@ -26,7 +26,7 @@ class MacPackaging(unittest.TestCase):
         self.stub("dotnet", 'while [ "$1" != -o ]; do shift; done; mkdir -p "$2"; touch "$2/TipCL.App" "$2/libtest.dylib"')
         self.stub("codesign", """
 echo "codesign:$*" >> "$LOG"
-for arg do [ "$arg" != "$FAIL_AT" ] || exit 19; done
+for arg do case "$arg" in "$FAIL_AT"|*/"$FAIL_AT") exit 19;; esac; done
 """)
         for tool in ("ditto", "hdiutil"):
             self.stub(tool, """
@@ -46,7 +46,7 @@ printf "%s archive" "$tool" > "$last"
     def package(self, os_name, fail_at=""):
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                "TEST_OS": os_name, "LOG": str(self.root / "tool.log"), "FAIL_AT": fail_at,
-               "MACOS_SIGN_IDENTITY": "Fixture ID", "TIPCL_USE_RELEASE_PINS": ""}
+               "TMPDIR": str(self.root), "MACOS_SIGN_IDENTITY": "Fixture ID", "TIPCL_USE_RELEASE_PINS": ""}
         return subprocess.run(["bash", str(self.tools / "package-macos.sh"), "osx-arm64"],
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -85,9 +85,39 @@ printf "%s archive" "$tool" > "$last"
         self.assertEqual(b"hdiutil archive", dmg_path.read_bytes())
         self.assertFalse(list(self.dist.glob(".archives-*")))
 
+    def test_failed_repackage_preserves_previous_runnable_app(self):
+        program = self.dist / "TipCL-osx-arm64.app/Contents/MacOS/TipCL.App"
+        program.parent.mkdir(parents=True)
+        program.write_bytes(b"previous working application")
+        program.chmod(0o755)
+        for failed in ("--verify", "ditto", "hdiutil"):
+            with self.subTest(failed=failed):
+                result = self.package("Darwin", failed)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertEqual(b"previous working application", program.read_bytes())
+                self.assertTrue(os.access(program, os.X_OK))
+                self.assertFalse(list(self.dist.glob(".package-*")))
+        result = self.package("Darwin")
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertNotEqual(b"previous working application", program.read_bytes())
+        self.assertTrue(os.access(program, os.X_OK))
+        self.assertFalse(list(self.dist.glob(".package-*")))
+
+    def test_icon_worktree_is_removed_after_archiving(self):
+        (self.tools / "AppImage").mkdir()
+        (self.tools / "AppImage/tipcl.png").write_bytes(b"synthetic icon")
+        self.stub("sips", 'for last do :; done; printf "icon" > "$last"')
+        self.stub("iconutil", 'echo "iconset:$3" >> "$LOG"; printf "icns" > "$5"')
+        result = self.package("Darwin")
+        self.assertEqual(0, result.returncode, result.stdout)
+        icon_dir = next(line.removeprefix("iconset:") for line in
+                        (self.root / "tool.log").read_text().splitlines() if line.startswith("iconset:"))
+        self.assertFalse(Path(icon_dir).exists())
+        self.assertTrue((self.dist / "TipCL-osx-arm64.app/Contents/Resources/tipcl.icns").is_file())
+
     def test_signing_failure_never_archives(self):
         app = self.dist / "TipCL-osx-arm64.app"
-        for error in (str(app / "Contents/MacOS/libtest.dylib"), str(app), "--verify"):
+        for error in (app.name + "/Contents/MacOS/libtest.dylib", app.name, "--verify"):
             with self.subTest(error=error):
                 result = self.package("Darwin", error)
                 self.assertNotEqual(0, result.returncode, result.stdout)

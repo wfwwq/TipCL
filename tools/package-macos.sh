@@ -51,7 +51,7 @@ make_icns() {
         return 1
     fi
     local iconset
-    iconset="$(mktemp -d)/TipCL.iconset"
+    iconset="$2/TipCL.iconset"
     mkdir -p "$iconset"
     for size in 16 32 64 128 256 512; do
         sips -z "$size" "$size" "$ICON_SRC" --out "$iconset/icon_${size}x${size}.png" >/dev/null 2>&1 || true
@@ -90,21 +90,40 @@ write_plist() {
 PLIST
 }
 
-for RID in "${RIDS[@]}"; do
+# rename(2) deliberately does not nest the new .app inside an existing directory.
+# The backup and replacement are siblings on the output volume.
+publish_app() {
+    python3 - "$APP" "$final" "$stage/previous.app" <<'PYAPP'
+from pathlib import Path
+import sys
+
+candidate, final, previous = map(Path, sys.argv[1:])
+if final.exists():
+    final.rename(previous)
+try:
+    candidate.rename(final)
+except OSError:
+    if previous.exists():
+        previous.rename(final)
+    raise
+PYAPP
+    rm -rf "$stage/previous.app"
+}
+
+for RID in "${RIDS[@]}"; do (
     echo ""
     echo "----- $RID -----"
-    OUT="$DIST/_publish-$RID"
-    rm -rf "$OUT"
+    stage="$(mktemp -d "$DIST/.package-$RID.XXXXXX")"
+    final="$DIST/TipCL-$RID.app"
+    # Leave a prior bundle recoverable even if a filesystem error prevented rollback.
+    trap 'if [[ -e "$stage/previous.app" ]]; then echo "保留原应用: $stage/previous.app" >&2; else rm -rf "$stage"; fi' EXIT
+    APP="$stage/TipCL-$RID.app"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     dotnet publish src/TipCL.App/TipCL.App.csproj -c "$CONFIG" -r "$RID" \
         --self-contained true -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false \
-        -o "$OUT"
-
-    APP="$DIST/TipCL-$RID.app"
-    rm -rf "$APP"
-    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-    cp -R "$OUT/." "$APP/Contents/MacOS/"
+        -o "$APP/Contents/MacOS"
     write_plist "$APP/Contents/Info.plist"
-    if make_icns "$APP/Contents/Resources/tipcl.icns"; then
+    if make_icns "$APP/Contents/Resources/tipcl.icns" "$stage"; then
         echo "图标: tipcl.icns"
     else
         echo "图标: 跳过（缺 sips/iconutil 或源 PNG）"
@@ -112,9 +131,9 @@ for RID in "${RIDS[@]}"; do
     chmod +x "$APP/Contents/MacOS/TipCL.App"
 
     if [[ "$(uname -s)" != Darwin ]]; then
-        echo "非 macOS 主机：仅生成未签名的 $APP"
-        rm -rf "$OUT"
-        continue
+        publish_app
+        echo "非 macOS 主机：仅生成未签名的 $final"
+        exit 0
     fi
 
     # 归档前完成并验证签名；签名工具报错时不得发布看似成功的 ZIP / DMG。
@@ -125,24 +144,20 @@ for RID in "${RIDS[@]}"; do
     codesign --verify --deep "$APP"
     echo "签名: $SIGN_ID"
 
-    # 先在同一文件系统生成整组归档。打包工具失败时保留上次的可用文件。
-    (
-        cd "$DIST"
-        stage="$(mktemp -d "./.archives-$RID.XXXXXX")"
-        trap 'rm -rf "$stage"' EXIT
-        ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "$stage/TipCL-$RID.zip"
-        if command -v hdiutil >/dev/null 2>&1; then
-            hdiutil create -quiet -volname "TipCL" -srcfolder "$APP" -ov -format UDZO "$stage/TipCL-$RID.dmg"
-        fi
-        mv -f "$stage/TipCL-$RID.zip" "TipCL-$RID.zip"
-        echo "zip: $DIST/TipCL-$RID.zip ($(du -h "TipCL-$RID.zip" | cut -f1))"
-        if [ -f "$stage/TipCL-$RID.dmg" ]; then
-            mv -f "$stage/TipCL-$RID.dmg" "TipCL-$RID.dmg"
-            echo "dmg: $DIST/TipCL-$RID.dmg ($(du -h "TipCL-$RID.dmg" | cut -f1))"
-        fi
-    )
+    # 完成签名及所有归档后再对外公布 .app；失败不会动用上次可运行的包。
+    (cd "$stage" && ditto -c -k --sequesterRsrc --keepParent "TipCL-$RID.app" "TipCL-$RID.zip")
+    if command -v hdiutil >/dev/null 2>&1; then
+        hdiutil create -quiet -volname TipCL -srcfolder "$APP" -ov -format UDZO "$stage/TipCL-$RID.dmg"
+    fi
 
-    rm -rf "$OUT"
+    publish_app
+    mv -f "$stage/TipCL-$RID.zip" "$DIST/TipCL-$RID.zip"
+    echo "zip: $DIST/TipCL-$RID.zip ($(du -h "$DIST/TipCL-$RID.zip" | cut -f1))"
+    if [[ -f "$stage/TipCL-$RID.dmg" ]]; then
+        mv -f "$stage/TipCL-$RID.dmg" "$DIST/TipCL-$RID.dmg"
+        echo "dmg: $DIST/TipCL-$RID.dmg ($(du -h "$DIST/TipCL-$RID.dmg" | cut -f1))"
+    fi
+)
 done
 
 echo ""
