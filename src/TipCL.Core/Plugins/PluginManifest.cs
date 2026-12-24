@@ -159,6 +159,10 @@ public sealed class PluginManifest
 
 	public bool HasProviders => ProviderManifest.HasProviders(Raw);
 
+	// Set only by the host after reading a manifest from disk, never from manifest JSON.
+	private string? _sourceDirectory;
+	internal string SourceDirectory(PluginDirs dirs) => _sourceDirectory ?? dirs.PluginDir(Id);
+
 	public static bool IsValidId(string id)
 	{
 		return id != null && IdRe.IsMatch(id) && !id.Contains("..");
@@ -172,7 +176,9 @@ public sealed class PluginManifest
 		{
 			throw new ValueError("找不到 " + FileName + "：" + dir);
 		}
-		return Parse(File.ReadAllText(path));
+		var manifest = Parse(File.ReadAllText(path));
+		manifest._sourceDirectory = Path.GetFullPath(dir);
+		return manifest;
 	}
 
 	public static PluginManifest Parse(string json)

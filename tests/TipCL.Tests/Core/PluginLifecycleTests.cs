@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using TipCL.Core;
 using TipCL.Core.Plugins;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests.Core;
@@ -138,6 +139,46 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.Throws<ValueError>(() => _host.Reload("sample"));
         Assert.False(_host.IsRunning("sample"));
         Assert.Empty(_host.UiContributions());
+    }
+
+    [Theory]
+    [InlineData("shared")]
+    [InlineData("isolated")]
+    public void ShutdownRemovesLiveStateButLoadEnabledStartsTheReviewedExtensionAgain(string mode)
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return; // CI supplies Node 22+.
+        const string preset = "plugin:sample/demo";
+        var previous = AiPresets.StoreFileOverride;
+        AiPresets.StoreFileOverride = Path.Combine(_home, "presets.json");
+        AiPresets.Reset();
+        try
+        {
+            var source = Source("1.0.0", extra: ""","contributes":{"agentPresets":[{"id":"demo"}]}""");
+            File.WriteAllText(Path.Combine(source, "main.js"), "module.exports = { apply() {} };");
+            Install(source);
+            _manager.SetHostMode("sample", mode);
+            _host.ApproveAndEnable("sample", _host.Info("sample").Manifest.Permissions);
+            Assert.True(_host.IsRunning("sample"));
+            Assert.NotNull(AiPresets.Get(preset));
+
+            _host.Runtime.ShutdownHost();
+            var stopped = _host.Info("sample").State;
+            var stalePreset = AiPresets.Get(preset);
+            Assert.True(_host.StateStore.Get("sample").Enabled);
+            var restarted = _host.LoadEnabled();
+            Assert.Multiple(
+                () => Assert.Equal("stopped", stopped),
+                () => Assert.Null(stalePreset),
+                () => Assert.Contains("sample", restarted));
+            Assert.True(_host.Runtime.IsLoaded("sample"));
+            Assert.NotNull(AiPresets.Get(preset));
+        }
+        finally
+        {
+            _host.Stop("sample");
+            AiPresets.StoreFileOverride = previous;
+            AiPresets.Reset();
+        }
     }
 
     [Fact]

@@ -402,7 +402,7 @@ public sealed class PluginHostApi
 		{
 			throw new PluginRpcException("invalid_args", "缺少 preset");
 		}
-		AiPreset ap = AiPreset.FromDict(m.Id, preset, _host.Dirs.PluginDir(m.Id));
+		AiPreset ap = AiPreset.FromDict(m.Id, preset, m.SourceDirectory(_host.Dirs));
 		AiPresets.Register(ap);
 		_host.LogPlugin(m.Id, "info", "已注册 AI 预设：" + ap.FullId);
 		return PyDict.Of("id", ap.FullId);
@@ -933,7 +933,7 @@ public sealed class PluginHostApi
 			"author", m.Author ?? "",
 			"description", m.Description ?? "",
 			"runtime", m.Runtime ?? "",
-			"dir", _host.Dirs.PluginDir(m.Id),
+			"dir", m.SourceDirectory(_host.Dirs),
 			"dataDir", _host.Dirs.DataDir(m.Id),
 			"state", _host.StateOf(m.Id),
 			"running", _host.IsRunning(m.Id),

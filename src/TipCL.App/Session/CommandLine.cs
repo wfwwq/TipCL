@@ -86,8 +86,8 @@ internal static class CommandLine
                     if (i + 1 >= args.Count) return Bad("缺少 <实例>");
                     instance = args[++i];
                     break;
-                case "launch":
-                case "run":
+                case "launch" when !launch:
+                case "run" when !launch:
                     launch = true;
                     break;
                 case "--username":

@@ -10,6 +10,7 @@ using System.Linq;
 using TipCL.Core;
 using TipCL.Core.Plugins;
 using TipCL.Core.Launcher;
+using TipCL.Core.Launcher.Ai;
 using Xunit;
 
 namespace TipCL.Tests.Core;
@@ -211,6 +212,51 @@ public class PluginInstallerTests : IDisposable
         Assert.False(rec.Enabled);
         Assert.True(rec.RequiresConsent);
         Assert.Empty(rec.GrantedPermissions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PresetFilesAndPluginInfoUseTheReviewedSourceDirectory(bool dev)
+    {
+        if (NodeRuntime.Locate(_dirs) == null) return; // CI supplies Node 22+.
+        using var packs = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+        const string id = "t-preset-files";
+        string source = PluginDir(id, extra: ""","permissions":["ai.presets"],"contributes":{"agentPresets":[{"id":"manifest","systemPromptFile":"prompt.txt"}]}""");
+        File.WriteAllText(Path.Combine(source, "index.js"), "module.exports = { apply() {} };");
+        File.WriteAllText(Path.Combine(source, "prompt.txt"), "Source prompt.");
+        var prior = AiPresets.StoreFileOverride;
+        AiPresets.StoreFileOverride = Path.Combine(_home, "presets.json");
+        AiPresets.Reset();
+        try
+        {
+            using var host = new PluginHost(_dirs);
+            var manager = host.Management();
+            manager.Entries = () => new List<PyDict>();
+            using var plan = manager.PrepareLocal(source, dev);
+            manager.Execute(plan);
+            host.ApproveAndEnable(id, host.Info(id).Manifest.Permissions);
+            Assert.True(host.IsRunning(id));
+            Assert.Multiple(
+                () => Assert.Equal("Source prompt.", AiPresets.Get("plugin:" + id + "/manifest")?.SystemPrompt),
+                () =>
+                {
+                    host.Runtime.Api.Handle(id, "presets.register", PyDict.Of("preset",
+                        PyDict.Of("id", "dynamic", "systemPromptFile", "prompt.txt")));
+                    Assert.Equal("Source prompt.", AiPresets.Get("plugin:" + id + "/dynamic")?.SystemPrompt);
+                },
+                () =>
+                {
+                    var info = Assert.IsType<PyDict>(host.Runtime.Api.Handle(id, "plugin.info", new PyDict()));
+                    Assert.Equal(dev ? source : _dirs.PluginDir(id), info.Get("dir"));
+                    Assert.Equal(_dirs.DataDir(id), info.Get("dataDir"));
+                });
+        }
+        finally
+        {
+            AiPresets.StoreFileOverride = prior;
+            AiPresets.Reset();
+        }
     }
 
     [Fact]

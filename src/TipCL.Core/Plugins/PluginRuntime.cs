@@ -394,12 +394,12 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 			_restartBlocked = false;
 			_restart.Reset();
 		}
-        foreach (var id in retired) OnState(id, "stopped", "");
 		// 宿主没了：运行时注册的动作不能留在世界行上（重启后扩展会重新注册），
 		// 没结束的任务也要标失败，否则任务列表里会留下永远转圈的条目。
 		foreach (string id in wasLoaded)
 		{
 			PluginActions.UnregisterPlugin(id);
+			TipCL.Core.Launcher.Ai.AiPresets.UnregisterPlugin(id);
 			FailTasks(id);
 		}
 		if (h != null)
@@ -407,6 +407,8 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 			h.OnExit = null;
 			h.Shutdown(TimeSpan.FromSeconds(5.0));
 		}
+		foreach (string id in wasLoaded.Union(retired, StringComparer.Ordinal))
+			OnState(id, "stopped", "");
 	}
 
 	/// <summary>扩展已经不在了：它没结束的任务标失败，避免任务列表里留下永远转圈的条目。</summary>
@@ -961,7 +963,7 @@ public sealed partial class PluginRuntime : IDisposable, IPluginHostApiHost
 		{
 			try
 			{
-				TipCL.Core.Launcher.Ai.AiPresets.Register(TipCL.Core.Launcher.Ai.AiPreset.FromDict(m.Id, raw, _dirs.PluginDir(m.Id)));
+				TipCL.Core.Launcher.Ai.AiPresets.Register(TipCL.Core.Launcher.Ai.AiPreset.FromDict(m.Id, raw, m.SourceDirectory(_dirs)));
 			}
 			catch (Exception ex)
 			{

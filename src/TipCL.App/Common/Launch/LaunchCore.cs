@@ -550,16 +550,10 @@ public static class InstancesApi
         string requested = Py.SS(name);
         if (requested.Length == 0)
             return null;
-        string resolved = Instances.ResolveName(requested);
-        if (resolved.Length == 0)
-        {
-            // 解析成根实例:只有请求名本来就是根实例名时才认(单根模式下未知名字也会落到这里)
-            if (!string.Equals(requested, Instances.RootName(), StringComparison.Ordinal))
-                return null;
-            resolved = Instances.RootName();
-        }
-        if (!LocalFs.IsDir(Instances.GetInstancePath(resolved)))
+        var inst = new Instance(requested);
+        if (inst.name != requested || !LocalFs.IsDir(inst.path))
             return null;
-        return new Instance(resolved);
+        // A sibling directory alone is not a launcher instance (it may be mods, saves, etc.).
+        return inst.is_root || inst.IsExternal || LocalFs.IsFile(PPath.Join(inst.path, ".instance.json")) ? inst : null;
     }
 }

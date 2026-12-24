@@ -1210,12 +1210,9 @@ public sealed class InProcessApi : IApi
             {
                 // 照 Windows set_game_dir:先做一次写测试,通过才落进 instances_dir
                 string raw = Py.AsStr(args.Get("path"), "__fspath__");
-                if (raw.StartsWith("~", StringComparison.Ordinal))
-                {
-                    int cut = raw.IndexOfAny(new[] { '/', '\\' });
-                    string tail = cut < 0 ? "" : raw[cut..];
-                    raw = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + tail;
-                }
+                if (raw == "~" || raw.StartsWith("~/", StringComparison.Ordinal)
+                    || (OperatingSystem.IsWindows() && raw.StartsWith(@"~\", StringComparison.Ordinal)))
+                    raw = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + raw[1..];
                 var p = new PPath(raw);
                 string full = p.IsAbsolute ? p.ToString() : PPath.Join(Utils.ROOT, raw);
                 try
