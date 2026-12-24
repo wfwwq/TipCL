@@ -1811,7 +1811,8 @@ public sealed class InProcessApi : IApi
         var accounts = new AccountManager();
         PyDict acc = LaunchCore.RequireLaunchAccount(accounts, args.Get("account"), args.Get("username"));
         PyDict props = accounts.LaunchProps(acc);
-        PyDict settings = VersionSettings.Load(inst, vid);
+        PyDict prep = LaunchFlow.Preview(inst, vid, LaunchCore.ArgList(args.Get("extra_game_args")), args.Get("memory_mb"));
+        var settings = (PyDict)prep["settings"];
         string authServer = Py.Strip(Py.Str(Py.Or(settings.Get("auth_server"), "")));
         if (authServer.Length > 0 && !Py.Truthy(props.Get("authlib_api")))
         {
@@ -1819,10 +1820,12 @@ public sealed class InProcessApi : IApi
             props["authlib_api"] = authServer;
         }
         object java0 = args.Get("java");
+        var (defaultWidth, defaultHeight) = LaunchResolution.Read();
+        object[] resolution = LaunchFlow.ResolveResolution(prep, Py.Or(args.Get("width"), defaultWidth), Py.Or(args.Get("height"), defaultHeight));
         return McLauncher.BuildLaunchCommand(inst, vid, props,
             TipCL.Core.Launcher.Instance.IsAutoJava(java0) ? "" : java0,
-            args.Get("memory_mb"), args.Get("width"), args.Get("height"), new List<object>(), new PyDict(),
-            VersionSettings.GameDir(inst, vid, settings), props.Get("authlib_api"));
+            prep["memory_mb"], resolution[0], resolution[1], (List<object>)prep["extra_game_args"], prep["jvm_args"],
+            (string)prep["game_dir"], props.Get("authlib_api"));
     }
 
     /// <summary>

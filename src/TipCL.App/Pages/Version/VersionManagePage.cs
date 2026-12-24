@@ -613,12 +613,11 @@ public sealed class VersionManagePage : PageBase
 
     private async Task LaunchVerAsync(string inst, string version)
     {
-        await Api.TryCallAsync<object>("save_settings", null, new { data = new { default_instance = inst } });
-        _defaultInstance = inst;
         if (this.GetVisualRoot() is MainWindow win)
         {
             win.PreferLaunch(inst, version);
-            win.Navigate("launch");
+            if (win.CurrentPage is TipCL.App.Pages.Launch.LaunchPage launch)
+                await launch.LaunchNowAsync(inst, version);
         }
     }
 

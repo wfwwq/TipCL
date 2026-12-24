@@ -1,0 +1,105 @@
+using System;
+using System.Formats.Tar;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using TipCL.Core.Launcher;
+using Xunit;
+
+namespace TipCL.Tests.Core;
+
+#if !WPF_CLIENT_TESTS
+[Collection(GlobalStateCollection.Name)]
+#endif
+public class JavaVendorRepairTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancelledInstallKeepsPreviouslyPublishedRuntime(bool force)
+    {
+        using var home = new IsolatedJavaHome();
+        string target = Path.Combine(Config.CONFIG.java_dir, "microsoft-21-x64");
+        string exe = Path.Combine(target, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
+        void PublishFixture()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+            File.WriteAllText(exe, "existing runtime");
+            File.WriteAllText(Path.Combine(target, "runtime.meta.json"), "existing metadata");
+        }
+        if (force) PublishFixture();
+        var cancelled = new DownloadManager(cancel: () => true);
+        Assert.Throws<DownloadError>(() => Java.InstallJavaVendor(cancelled, 21, "microsoft",
+            (_, _, _) => { if (!force) PublishFixture(); }, force: force, arch: "x64"));
+        Assert.Equal("existing runtime", File.ReadAllText(exe));
+        Assert.Equal("existing metadata", File.ReadAllText(Path.Combine(target, "runtime.meta.json")));
+        Assert.Equal(exe, Java.InstallJavaVendor(cancelled, 21, "microsoft", arch: "x64"));
+    }
+
+    [Fact]
+    public void IncompleteCachedArchiveLeavesOldRuntimeAndAllowsRetry()
+    {
+        using var home = new IsolatedJavaHome();
+        var oldHook = Java.VersionOutputHook;
+        string dir = Config.CONFIG.java_dir;
+        string target = Path.Combine(dir, "adoptium-21-x64");
+        string binary = OperatingSystem.IsWindows() ? "java.exe" : "java";
+        string entry = "jdk/Contents/Home/bin/" + binary;
+        string exe = Path.Combine(target, entry.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, "old runtime");
+        string archive = target + (OperatingSystem.IsWindows() ? ".zip" : ".tar.gz");
+        void Cache(string name)
+        {
+            using var file = File.Create(archive);
+            if (OperatingSystem.IsWindows())
+            {
+                using var zip = new ZipArchive(file, ZipArchiveMode.Create);
+                using var output = zip.CreateEntry(name).Open();
+                output.Write(Encoding.ASCII.GetBytes("new fixture"));
+            }
+            else
+            {
+                using var gzip = new GZipStream(file, CompressionMode.Compress);
+                using var tar = new TarWriter(gzip);
+                using var data = new MemoryStream(Encoding.ASCII.GetBytes("new fixture"));
+                tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
+            }
+        }
+        try
+        {
+            Java.VersionOutputHook = _ => "openjdk version \"21\"";
+            var offline = new DownloadManager(cancel: () => true);
+            Cache("jdk/README");
+            Assert.Throws<DownloadError>(() => Java.InstallAdoptium(offline, 21, force: true, arch: "x64"));
+            Assert.Equal("old runtime", File.ReadAllText(exe));
+            foreach (string version in new[] { "unusable", "openjdk version \"17\"" })
+            {
+                Java.VersionOutputHook = _ => version;
+                Cache(entry);
+                Assert.Throws<DownloadError>(() => Java.InstallAdoptium(offline, 21, force: true, arch: "x64"));
+                Assert.Equal("old runtime", File.ReadAllText(exe));
+            }
+            Java.VersionOutputHook = _ => "openjdk version \"21\"";
+            Cache(entry);
+            string result = Java.InstallAdoptium(offline, 21, force: true, arch: "x64");
+            Assert.Equal(Path.GetFullPath(exe), Path.GetFullPath(result));
+            Assert.Equal("new fixture", File.ReadAllText(result));
+            Assert.False(File.Exists(archive));
+            Assert.Empty(Directory.GetDirectories(dir, ".tipcl-java-install-*"));
+        }
+        finally { Java.VersionOutputHook = oldHook; }
+    }
+
+    private sealed class IsolatedJavaHome : IDisposable
+    {
+        private readonly string previous = Utils.ROOT;
+        private readonly string temp = Directory.CreateTempSubdirectory("tipcl-java-repair-").FullName;
+        public IsolatedJavaHome() { Utils.SetRoot(temp); Config.Reset(); Java.ResetCaches(); }
+        public void Dispose()
+        {
+            Utils.SetRoot(previous); Config.Reset(); Java.ResetCaches();
+            Directory.Delete(temp, true);
+        }
+    }
+}

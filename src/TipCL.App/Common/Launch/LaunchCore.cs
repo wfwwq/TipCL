@@ -503,7 +503,7 @@ public static class LaunchCore
         return java;
     }
 
-    private static List<object> ArgList(object o)
+    internal static List<object> ArgList(object o)
     {
         if (o == null) return null;
         if (o is IEnumerable<object> seq && o is not string)

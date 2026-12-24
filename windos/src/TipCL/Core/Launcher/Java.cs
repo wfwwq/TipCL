@@ -11,7 +11,7 @@ using System.Threading;
 
 namespace TipCL.Core.Launcher;
 
-public static class Java
+public static partial class Java
 {
 	public static readonly PyDict JAVA_VENDORS = PyDict.Of("adoptium", "Adoptium Temurin", "zulu", "Azul Zulu", "microsoft", "Microsoft OpenJDK");
 
@@ -790,6 +790,7 @@ public static class Java
 		list2.Sort(string.CompareOrdinal);
 		foreach (string item in list2)
 		{
+			if (item.StartsWith(VendorStagePrefix, StringComparison.Ordinal)) continue;
 			string text = PPath.Join(java_dir, item);
 			if (!new PPath(text).IsDir())
 			{
@@ -1259,34 +1260,12 @@ public static class Java
 		string text3 = ArchiveSuffix();
 		string text4 = PPath.Join(java_dir, "adoptium-" + major + "-" + arch + text3);
 		on_progress?.Invoke("下载 Adoptium Java " + major + " (" + arch + ") 运行时", 0L, 1L);
-		if (!_ArchiveValid(text4, text3))
+		return InstallVendorArchive(text, text3, "adoptium", "Adoptium", major, arch, force, archive =>
 		{
-			dm.Download(url, text4, null, null, force: true);
-		}
-		try
-		{
-			Utils.RemoveTree(text);
-			Utils.EnsureDir(text);
-			DownloadManager.ExtractArchive(text4, text);
-		}
-		catch (Exception)
-		{
-			Utils.RemoveTree(text);
-			_SafeUnlink(text4);
-			throw;
-		}
-		finally
-		{
-			_SafeUnlink(text4);
-		}
-		text2 = Utils.FindExecutable(text);
-		if (text2 == null)
-		{
-			Utils.RemoveTree(text);
-			throw new DownloadError("Adoptium Java " + major + " 解压后未找到 java 可执行文件");
-		}
-		Utils.WriteJson(PPath.Join(text, "runtime.meta.json"), PyDict.Of("kind", "adoptium", "name", "Adoptium Java " + major + " (" + arch + ")", "version", major.ToString(), "major", MajorObj(GetJavaMajor(text2)), "arch", arch));
-		return text2;
+			// Claim the historical cached package once; concurrent attempts use their own archive.
+			try { File.Move(Utils.AbsPath(text4), archive); } catch (FileNotFoundException) { }
+			if (!_ArchiveValid(archive, text3)) dm.Download(url, archive, null, null, force: true);
+		});
 	}
 
 	private static bool _IsLegacy32bit(PyDict version_json)
@@ -1422,33 +1401,9 @@ public static class Java
 			throw new DownloadError("Azul 返回的数据缺少下载地址");
 		}
 		string text5 = ArchiveSuffix();
-		string text6 = PPath.Join(java_dir, "zulu-" + major + "-" + arch + text5);
-		try
-		{
-			Utils.RemoveTree(text3);
-			Utils.EnsureDir(text3);
-			on_progress?.Invoke("下载 Zulu Java " + major + " (" + arch + ") 运行时", 0L, 1L);
-			dm.Download(obj2, text6, null, null, force: true);
-			DownloadManager.ExtractArchive(text6, text3);
-		}
-		catch (Exception)
-		{
-			Utils.RemoveTree(text3);
-			_SafeUnlink(text6);
-			throw;
-		}
-		finally
-		{
-			_SafeUnlink(text6);
-		}
-		text4 = Utils.FindExecutable(text3);
-		if (text4 == null)
-		{
-			Utils.RemoveTree(text3);
-			throw new DownloadError("Zulu Java " + major + " 解压后未找到 java 可执行文件");
-		}
-		Utils.WriteJson(PPath.Join(text3, "runtime.meta.json"), PyDict.Of("kind", "zulu", "name", "Zulu Java " + major + " (" + arch + ")", "version", major.ToString(), "major", MajorObj(GetJavaMajor(text4)), "arch", arch));
-		return text4;
+		on_progress?.Invoke("下载 Zulu Java " + major + " (" + arch + ") 运行时", 0L, 1L);
+		return InstallVendorArchive(text3, text5, "zulu", "Zulu", major, arch, force,
+			archive => dm.Download(obj2, archive, null, null, force: true));
 	}
 
 	private static string _InstallMicrosoft(DownloadManager dm, long major, Action<string, long, long> on_progress, bool force, string arch)
@@ -1467,32 +1422,8 @@ public static class Java
 		string url = "https://aka.ms/download-jdk/microsoft-jdk-" + major + "-" + text4 + "-" + text3 + ".zip";
 		Utils.EnsureDir(java_dir);
 		string text5 = ArchiveSuffix();
-		string text6 = PPath.Join(java_dir, "microsoft-" + major + "-" + arch + text5);
 		on_progress?.Invoke("下载 Microsoft Java " + major + " (" + arch + ") 运行时", 0L, 1L);
-		try
-		{
-			Utils.RemoveTree(text);
-			Utils.EnsureDir(text);
-			dm.Download(url, text6, null, null, force: true);
-			DownloadManager.ExtractArchive(text6, text);
-		}
-		catch (Exception)
-		{
-			Utils.RemoveTree(text);
-			_SafeUnlink(text6);
-			throw;
-		}
-		finally
-		{
-			_SafeUnlink(text6);
-		}
-		text2 = Utils.FindExecutable(text);
-		if (text2 == null)
-		{
-			Utils.RemoveTree(text);
-			throw new DownloadError("Microsoft Java " + major + " 解压后未找到 java 可执行文件");
-		}
-		Utils.WriteJson(PPath.Join(text, "runtime.meta.json"), PyDict.Of("kind", "microsoft", "name", "Microsoft Java " + major + " (" + arch + ")", "version", major.ToString(), "major", MajorObj(GetJavaMajor(text2)), "arch", arch));
-		return text2;
+		return InstallVendorArchive(text, text5, "microsoft", "Microsoft", major, arch, force,
+			archive => dm.Download(url, archive, null, null, force: true));
 	}
 }

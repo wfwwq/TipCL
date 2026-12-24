@@ -88,6 +88,11 @@ public static class ModpackExport
         var order = new List<object>();
         if (resolved.Length > 0)
         {
+            // A selected vanilla release is conclusive too: don't borrow its sibling's loader/version.
+            if (Mods._mc_version_from_text(resolved) == resolved && inst.VersionJson(resolved) is PyDict json
+                && Py.S(json.Get("mainClass")) == "net.minecraft.client.main.Main"
+                && !Py.Truthy(json.Get("inheritsFrom")) && FullClientArchive.LoaderOf(json).Length == 0)
+                return (resolved, "", "");
             order.Add(resolved);
         }
         order.AddRange(inst.InstalledIds().Where(id => Py.S(id) != resolved));

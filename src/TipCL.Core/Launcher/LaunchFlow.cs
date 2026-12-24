@@ -25,10 +25,17 @@ public static class LaunchFlow
 	private const string _CMD_UNSAFE = "&|<>^()%!\r\n";
 
 	public static PyDict Prepare(Instance instance, string version_id, IEnumerable<object> extra_game_args = null, object memory_mb = null)
+		=> Plan(instance, version_id, extra_game_args, memory_mb, apply: true);
+
+	// Command previews must use the same settings without creating links or copying global mods.
+	public static PyDict Preview(Instance instance, string version_id, IEnumerable<object> extra_game_args = null, object memory_mb = null)
+		=> Plan(instance, version_id, extra_game_args, memory_mb, apply: false);
+
+	private static PyDict Plan(Instance instance, string version_id, IEnumerable<object> extra_game_args, object memory_mb, bool apply)
 	{
 		PyDict pyDict = VersionSettings.Load(instance, version_id);
-		string text = VersionSettings.ApplyIsolation(instance, version_id, pyDict);
-		long num = instance.IsExternal ? 0 : GlobalMods.Apply(PPath.Join(text, "mods"));
+		string text = apply ? VersionSettings.ApplyIsolation(instance, version_id, pyDict) : VersionSettings.GameDir(instance, version_id, pyDict);
+		long num = apply && !instance.IsExternal ? GlobalMods.Apply(PPath.Join(text, "mods")) : 0;
 		// AI-perf-saves:版本设置 → 实例设置(.instance.json,tune_jvm 写的)→ 调用方传的 → 全局 default_memory_mb(见 JvmTuning)
 		// AI2-stability:顺序只写在 EffectiveJvm.Resolve 一处(Preflight / preflight_check 用同一份结果比物理内存)
 		PyDict effective = EffectiveJvm.Resolve(instance, version_id, memory_mb, pyDict);

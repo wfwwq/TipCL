@@ -675,6 +675,30 @@ public class AiModpackTests : IDisposable
         Assert.Equal(2, previews.Count);
     }
 
+    [Theory]
+    [InlineData("1.20.1", false)]
+    [InlineData("26.1", false)]
+    [InlineData("1.20.1", true)]
+    public void ExportKeepsTheSelectedVanillaProfileSeparateFromAnotherInstalledLoader(string vanilla, bool selectFabric)
+    {
+        const string fabric = "fabric-loader-0.16.2-1.21.1";
+        using var t = new NfTempInstance("export-profile");
+        t.Write($"versions/{vanilla}/{vanilla}.json", PyJson.Dumps(PyDict.Of("id", vanilla,
+            "mainClass", "net.minecraft.client.main.Main", "type", "release", "libraries", Py.L())));
+        t.Version(fabric);
+        t.Inst.SetMeta("dev_version", selectFabric ? fabric : vanilla);
+        string output = t.PathOf("selected.mrpack");
+        var opt = ModpackExportOptions.Legacy();
+        opt.Source = new MpFakeSource();
+        ModpackExport.Export(t.Inst, output, opt);
+        using var archive = ZipFile.OpenRead(output);
+        using var reader = new StreamReader(archive.GetEntry("modrinth.index.json")!.Open());
+        var deps = Py.D(Py.D(PyJson.Loads(reader.ReadToEnd())).Get("dependencies"));
+        Assert.Equal(selectFabric ? "1.21.1" : vanilla, Py.S(deps.Get("minecraft")));
+        if (selectFabric) Assert.Equal("0.16.2", Py.S(deps.Get("fabric-loader")));
+        else Assert.False(deps.Has("fabric-loader"));
+    }
+
     [Fact]
     public void LoaderDetection_ReadsInstalledVersionIds()
     {
