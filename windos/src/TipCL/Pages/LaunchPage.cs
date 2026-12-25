@@ -1390,11 +1390,17 @@ public sealed partial class LaunchPage : PageBase
 			_newsHost.Children.Clear();
 			try
 			{
-				string text2 = ((string.IsNullOrWhiteSpace(path) || !File.Exists(path)) ? I18n.L("未设置自定义主页。到设置 → 启动页主页 填本地 HTML 路径。") : (await Task.Run(() => File.ReadAllText(path))));
+				// F8:本构建没有内嵌网页渲染器：只把本地主页当纯文本读，剥掉标签再显示，
+				// 不把 HTML 源码原样贴进新闻条（设置项文案也按「文本」如实描述）。
+				string text2 = ((string.IsNullOrWhiteSpace(path) || !File.Exists(path)) ? I18n.L("未设置自定义主页。到设置 → 启动页主页 填本地文本文件路径。") : CustomHomeText.Extract(await Task.Run(() => File.ReadAllText(path))));
 				if (!Current()) return;
 				string text3 = text2;
-				_newsHost.Children.Add(Ui.Muted((text3.Length > 2000) ? (text3.Substring(0, 2000) + "…") : text3));
-				_newsTicker.Text = (text3.Length > 60) ? (text3.Substring(0, 60) + "…") : text3;
+				if (text3.Length == 0)
+				{
+					text3 = I18n.L("自定义主页没有可显示的文本");
+				}
+				_newsHost.Children.Add(Ui.Muted(CustomHomeText.Clip(text3, 2000)));
+				_newsTicker.Text = CustomHomeText.Clip(text3, 60);
 				return;
 			}
 			catch (Exception ex)

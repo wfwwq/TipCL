@@ -4324,5 +4324,11 @@
  "此安装缺少整个 official-runtime 目录。下载同版本的已验证策略？不会替换启动器或用户数据。": "The official-runtime directory is missing. Download verified policies for this version? The launcher and user data will not be replaced.",
  "更新信息已更改，请重新检查更新。": "The update details changed. Check for updates again.",
  "官方策略已恢复，重启启动器后生效。": "Official policies restored. Restart TipCL to use them.",
-  "存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。": "The active save presentation is unavailable. The emergency view is in use, so grouping, tags and ordering may differ. Restore the default or select an extension with its own save presentation in Extensions."
+  "存档展示策略不可用，已切换为应急展示：分组、标签和排序可能有所不同。可在「扩展」里恢复默认，或选用一个自带存档展示的扩展。": "The active save presentation is unavailable. The emergency view is in use, so grouping, tags and ordering may differ. Restore the default or select an extension with its own save presentation in Extensions.",
+ "新闻、自定义主页文本或留空": "News, custom home page text, or blank",
+ "未设置自定义主页。到设置 → 启动页主页 填本地文本文件路径。": "No custom home page set. Go to Settings → Launch page home and enter a local text file path.",
+ "本地文本文件路径（主页选「自定义主页文本」时生效）": "Path to a local text file (used when the home page is set to \"Custom home page text\")",
+ "自定义主页文本": "Custom home page text",
+ "自定义主页没有可显示的文本": "The custom home page has no readable text",
+ "这里显示纯文本，不渲染 HTML": "Shown as plain text; HTML is not rendered"
 }

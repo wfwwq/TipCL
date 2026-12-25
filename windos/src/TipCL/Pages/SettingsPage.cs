@@ -100,7 +100,7 @@ public sealed partial class SettingsPage : PageBase
 	private static readonly (string Key, string Label)[] HomeOpts = new(string, string)[3]
 	{
 		("news", I18n.L("Minecraft 新闻")),
-		("custom", I18n.L("本地 HTML")),
+		("custom", I18n.L("自定义主页文本")),
 		("blank", I18n.L("空白"))
 	};
 
@@ -206,7 +206,7 @@ public sealed partial class SettingsPage : PageBase
 
 	private readonly ComboBox _home = KeyCombo(HomeOpts);
 
-	private readonly TextBox _homePath = Ui.Input(I18n.L("本地 .html 文件路径（主页选「本地 HTML」时生效）"));
+	private readonly TextBox _homePath = Ui.Input(I18n.L("本地文本文件路径（主页选「自定义主页文本」时生效）"));
 
 	private readonly CheckBox _autoUpdate = Ui.Switch(value: true);
 
@@ -762,7 +762,7 @@ public sealed partial class SettingsPage : PageBase
 		Border border7 = Ui.Card(Ui.V(4.0, Ui.Small(I18n.L("对话里下游戏、装模组、读崩溃日志")).Wrap(), Rows(SearchField(SearchLabel.Tr("接入方式"), _aiMode), aiLineRow, aiBaseRow, aiKeyRow, aiModelRow, aiCtxRow, aiMaxTokRow, aiFallbackRow, tmAiRow, SearchField(SearchLabel.Tr("权限"), Ui.Muted(I18n.L("在 AI 对话界面的输入框上方设置"))), BuildVisionField(), Ui.Field("", _testAi.Left()))));
 		Border border8 = Ui.Card(Rows(SearchField(SearchLabel.Tr("启动器可见性"), _vis, I18n.L("游戏启动后启动器窗口怎么处理")),
 			SearchField(SearchLabel.Tr("组合方案"), new TipCL.ExtensionUi.BundlePicker()),
-			SearchField(SearchLabel.Tr("启动页主页"), _home, I18n.L("新闻、自定义 HTML 或留空")), SearchField(SearchLabel.Tr("自定义主页"), grid, I18n.L("本地 .html 文件路径")), SearchField(SearchLabel.Tr("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
+			SearchField(SearchLabel.Tr("启动页主页"), _home, I18n.L("新闻、自定义主页文本或留空")), SearchField(SearchLabel.Tr("自定义主页"), grid, I18n.L("这里显示纯文本，不渲染 HTML")), SearchField(SearchLabel.Tr("自动检查更新"), _autoUpdate, I18n.L("启动时检查启动器更新")), SearchField(SearchLabel.Tr("语言"), _lang, I18n.L("切换界面语言，重启后完全生效")), Ui.Field("", _langPreview), SearchField(SearchLabel.Tr("启动向导"), Ui.Btn(I18n.L("重新运行"), BtnKind.Chip, delegate
 		{
 			PageBase.Run(FirstRunWizard.ShowAsync, I18n.L("向导没能打开"));
 		}, "\ue7c1").Left(), I18n.L("目录、下载源、内存、隔离会再问一遍，最后一步还会指一遍容易错过的功能"))));

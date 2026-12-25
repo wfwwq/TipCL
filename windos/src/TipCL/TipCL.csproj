@@ -37,6 +37,7 @@
     <Compile Include="../../../src/TipCL.Core/Launcher/ModpackExport.cs" Link="Core/Launcher/ModpackExport.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Search.cs" Link="Pages\SettingsPage.Search.cs" />
     <Compile Include="..\..\..\src\TipCL.App\Pages\Settings\SettingsPage.Language.cs" Link="Pages\SettingsPage.Language.cs" />
+    <Compile Include="..\..\..\src\TipCL.App\Pages\Launch\CustomHomeText.cs" Link="Pages\CustomHomeText.cs" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\FullClientArchive*.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\ExistingFolderImport.cs" Link="Core\Launcher\%(Filename)%(Extension)" />
     <Compile Include="..\..\..\src\TipCL.Core\Launcher\VersionOps.Copy.cs" Link="Core\Launcher\%(Filename)%(Extension)" />

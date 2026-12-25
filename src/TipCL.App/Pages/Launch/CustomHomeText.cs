@@ -2,7 +2,11 @@ using System;
 using System.Net;
 using System.Text.RegularExpressions;
 
+#if NETFRAMEWORK
+namespace TipCL.Pages;
+#else
 namespace TipCL.App.Pages.Launch;
+#endif
 
 /// <summary>
 /// 自定义主页在本构建里只按纯文本展示（没有内嵌网页渲染器）：把本地 HTML 的
