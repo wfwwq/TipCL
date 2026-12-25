@@ -169,9 +169,11 @@ public partial class BackendApi
 	{
 		PyDict pyDict = accounts.OfflineAccount(username, Py.Or(skin, CONFIG.Get("offline_skin"), "default"));
 		PyDict account = new PyDict(pyDict) { ["type"] = "offline" };
+		// F5:AddAccount 按名字替换同名账号(静默合并),界面要按实际结果分支提示,不能一律写「已添加」。
+		bool existed = accounts.GetAccount(pyDict["name"]) != null;
 		accounts.AddAccount(account);
 		Emit("ui_changed", new PyDict());
-		return pyDict["name"];
+		return PyDict.Of("name", pyDict["name"], "existed", existed);
 	}
 
 	public object start_microsoft_login()

@@ -253,12 +253,20 @@ public sealed class AccountPage : PageBase
 			string username = name.Text.Trim();
 			string text = skin.Str();
 			string skin2 = ((text == "Steve") ? "steve" : ((!(text == "Alex")) ? "default" : "alex"));
-			await api.CallAsync<object>("add_offline_account", new
+			Dictionary<string, System.Text.Json.JsonElement> added = await api.CallAsync<Dictionary<string, System.Text.Json.JsonElement>>("add_offline_account", new
 			{
 				username = username,
 				skin = skin2
 			});
-			PageBase.Toast(I18n.L("已添加"), name.Text.Trim(), ToastKind.Success);
+			bool existed = added != null && added.TryGetValue("existed", out System.Text.Json.JsonElement flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True;
+			if (existed)
+			{
+				PageBase.Toast(I18n.L("已合并到同名账号"), username, ToastKind.Warning);
+			}
+			else
+			{
+				PageBase.Toast(I18n.L("已添加"), username, ToastKind.Success);
+			}
 			await LoadAsync();
 		}
 	}

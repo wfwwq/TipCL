@@ -972,6 +972,7 @@
  "已有同名方案「{0}」，覆盖它？": "A profile named \"{0}\" already exists. Overwrite it?",
  "已正常退出": "Exited normally",
  "已添加": "Added",
+ "已合并到同名账号": "Merged into the existing account with the same name",
  "已清理 {0} 个文件 · {1}": "Cleaned {0} files · {1}",
  "已清空自定义 JVM 参数": "Custom JVM arguments cleared",
  "已清除": "Cleared",

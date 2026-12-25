@@ -660,6 +660,12 @@ public sealed class VersionManagePage : PageBase
 				await LoadAsync();
 			});
 		}, 13.0);
+		// F11:实例详情「设置」分段内嵌本页，版本行同样要有可见的「⋯」菜单（复制/修复/重命名等）。
+		Button more = Ui.IconBtn("\ue712", I18n.L("更多"), null, 13.0);
+		more.Click += (RoutedEventHandler)delegate
+		{
+			VerMenu(more, v);
+		};
 		StackPanel val5 = new StackPanel
 		{
 			Orientation = (Orientation)0
@@ -680,6 +686,7 @@ public sealed class VersionManagePage : PageBase
 		((Panel)val5).Children.Add((UIElement)(object)val2);
 		((Panel)val5).Children.Add((UIElement)(object)val3);
 		((Panel)val5).Children.Add((UIElement)(object)val4);
+		((Panel)val5).Children.Add((UIElement)(object)more);
 		Grid val6 = Ui.G(null, "Auto,*,Auto");
 		val6.Add((UIElement)(object)new ThumbTile(id, 34.0, 8.0).VCenter<ThumbTile>(), 0);
 		val6.Add((UIElement)(object)el.VCenter<SPanel>().M<SPanel>(9.0, 0.0, 9.0, 0.0), 0, 1);

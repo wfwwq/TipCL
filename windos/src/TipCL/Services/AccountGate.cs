@@ -63,7 +63,7 @@ internal static class AccountGate
 			AppServices.Window?.Toast(I18n.L("用户名不可用"), I18n.L("1–16 个字符，不能含空格"), ToastKind.Warning);
 		}
 		BridgeClient client = AppServices.Client;
-		string text = await client.CallAsync<string>("add_offline_account", new
+		Dictionary<string, System.Text.Json.JsonElement> added = await client.CallAsync<Dictionary<string, System.Text.Json.JsonElement>>("add_offline_account", new
 		{
 			username = typed,
 			skin = num switch
@@ -73,7 +73,11 @@ internal static class AccountGate
 				_ => "default", 
 			}
 		});
-		text = (string.IsNullOrWhiteSpace(text) ? typed : text);
+		string text = typed;
+		if (added != null && added.TryGetValue("name", out System.Text.Json.JsonElement nameEl) && nameEl.ValueKind == System.Text.Json.JsonValueKind.String)
+		{
+			text = nameEl.GetString() ?? typed;
+		}
 		AppServices.Window?.Toast(I18n.L("已创建离线用户"), text, ToastKind.Success);
 		return text;
 	}

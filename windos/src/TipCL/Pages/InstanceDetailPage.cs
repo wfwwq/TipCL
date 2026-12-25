@@ -201,7 +201,11 @@ public sealed class InstanceDetailPage : PageBase
 			return;
 		}
 		_host.Content = _listView;
-		Run(LoadSegAsync, I18n.L("读取失败"));
+		Run(async delegate
+		{
+			await LoadVersionsAsync();
+			await LoadSegAsync();
+		}, I18n.L("读取失败"));
 	}
 
 	private async Task LoadSegAsync()

@@ -136,6 +136,7 @@ public sealed class InstanceDetailPage : PageBase
 
     private async Task LoadVersionsAsync()
     {
+        string keep = CurrentVersion;
         _loadingVersions = true;
         _vers.Clear();
         // 修缺陷 B:本页是**这个实例**的详情,版本列表必须取实例目录(以前不传 instance →
@@ -169,10 +170,32 @@ public sealed class InstanceDetailPage : PageBase
         _verBox.Items.Clear();
         foreach (var id in _vers)
             _verBox.Items.Add(IsolationLabelOf(id) is { Length: > 0 } lb ? $"{id} · {lb}" : id);
-        int idx = _focusVer.Length > 0 ? _vers.IndexOf(_focusVer) : -1;
+        int idx = keep.Length > 0 ? _vers.IndexOf(keep) : -1;
+        if (idx < 0 && _focusVer.Length > 0) idx = _vers.IndexOf(_focusVer);
         _verBox.SelectedIndex = idx >= 0 ? idx : (_vers.Count > 0 ? 0 : -1);
         _verBox.IsVisible = _vers.Count > 0;
         _loadingVersions = false;
+    }
+
+    // F13:版本行「⋯」里的重命名/复制/隐藏/卸载会改版本列表；只重载分段会拿旧 _vers 重建，
+    // 详情页的版本行与右上版本选择器要退出重进才更新。这里先重载版本列表再重建分段。
+    private async Task ReloadVersionsAndSegAsync()
+    {
+        var before = new HashSet<string>(_vers);
+        string keep = CurrentVersion;
+        await LoadVersionsAsync();
+        if (keep.Length > 0 && !_vers.Contains(keep))
+        {
+            string? added = _vers.FirstOrDefault(v => !before.Contains(v));
+            if (added != null)
+            {
+                _loadingVersions = true;
+                _verBox.SelectedIndex = _vers.IndexOf(added);
+                _loadingVersions = false;
+            }
+        }
+        ApplyVersionSegs();
+        await LoadSegAsync();
     }
 
     private string CurrentVersion => (_verBox.SelectedIndex >= 0 && _verBox.SelectedIndex < _vers.Count)
@@ -307,7 +330,7 @@ public sealed class InstanceDetailPage : PageBase
                 }, 16);
                 // F11:实例详情的设置分段同样要有版本「⋯」菜单（复制/修复/重命名等）。
                 var more = UiClass.IconBtn("More", I18nCore.Tr("更多"), null, 16);
-                more.Click += (_, _) => TipCL.App.Pages.Version.VersionRowMenu.Show(more, _inst, id, false, LoadSegAsync);
+                more.Click += (_, _) => TipCL.App.Pages.Version.VersionRowMenu.Show(more, _inst, id, false, ReloadVersionsAndSegAsync);
                 var tail = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
                 tail.Children.Add(open);
                 tail.Children.Add(more);
