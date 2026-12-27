@@ -13,6 +13,8 @@ public sealed class CurseForgeModFileLinkTests
 {
     [Theory]
     [InlineData("normal-page")]
+    [InlineData("download-page")]
+    [InlineData("download-file")]
     [InlineData("old-page")]
     [InlineData("wrong-result")]
     public void ExactCurseForgeFileLinksDoNotRequireAnHtmlProjectId(string mode)
@@ -28,6 +30,11 @@ public sealed class CurseForgeModFileLinkTests
             var project = PyDict.Of("slug", mode == "wrong-result" ? "other" : "spring", "id", 101L, "classId", 6L);
             var file = PyDict.Of("id", 9001L, "modId", 101L, "fileName", "spring.jar",
                 "fileLength", archive.LongLength, "downloadUrl", "https://fixture.invalid/spring.jar");
+            var latest = file.Copy();
+            latest["id"] = 9999L;
+            latest["fileName"] = "latest.jar";
+            string link = "https://www.curseforge.com/minecraft/mc-mods/spring/" + (mode.StartsWith("download", StringComparison.Ordinal)
+                ? "download/9001" + (mode == "download-file" ? "/file" : "") : "files/9001");
             int transfers = 0, pageReads = 0;
             using var network = TestNetworkIsolation.Fake(req =>
             {
@@ -44,10 +51,11 @@ public sealed class CurseForgeModFileLinkTests
                 }
                 object? body = path.EndsWith("/mods/search", StringComparison.Ordinal)
                     ? PyDict.Of("data", mode == "old-page" ? Py.L() : Py.L(project))
+                    : path.EndsWith("/mods/101", StringComparison.Ordinal) ? PyDict.Of("data", PyDict.Of("id", 101L, "latestFiles", Py.L(latest)))
                     : path.EndsWith("/mods/101/files/9001", StringComparison.Ordinal) ? PyDict.Of("data", file) : null;
                 return body == null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new StringContent(PyJson.Dumps(body)) };
             });
-            PyDict Install() => Mods.InstallModFromSource(new DownloadManager(1), "https://www.curseforge.com/minecraft/mc-mods/spring/files/9001", inst);
+            PyDict Install() => Mods.InstallModFromSource(new DownloadManager(1), link, inst);
             if (mode == "wrong-result")
             {
                 Assert.Throws<ModError>(() => Install());

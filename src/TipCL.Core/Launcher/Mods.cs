@@ -36,7 +36,7 @@ public static class Mods
 
 	public const int CF_DEP_MAX_DEPTH = 3;
 
-	private static readonly Regex _CF_MOD_URL = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)(?:/files/(\\d+))?");
+	private static readonly Regex _CF_MOD_URL = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)(?:/(?:files|download)/(\\d+))?");
 
 	private static readonly Regex HttpPrefix = new Regex("^https?://");
 
