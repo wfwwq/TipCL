@@ -270,13 +270,21 @@ public static class OfficialMigrate
 		}
 	}
 
+	private static Instance MigrationTarget(object instanceName)
+	{
+		var instance = new Instance(instanceName);
+		string requested = Py.SS(instanceName);
+		// An explicit new child must not write through the normal lookup fallback into the game root.
+		// "default" is a legacy UI placeholder unless an actual instance of that name resolved above.
+		bool newChild = instance.is_root && requested.Length > 0 && requested != instance.name && requested != "default";
+		if (newChild) instance = Instance.LookupNamed(requested);
+		if (newChild || !IsDir(instance.path)) instance.Create();
+		return instance;
+	}
+
 	public static List<object> ImportVersions(string src, object instanceName = null, List<object> versions = null)
 	{
-		Instance instance = new Instance(instanceName);
-		if (!IsDir(instance.path))
-		{
-			instance.Create();
-		}
+		Instance instance = MigrationTarget(instanceName);
 		List<object> obj = versions ?? ScanVersions(src);
 		List<object> list = new List<object>();
 		foreach (string item in obj)
@@ -363,11 +371,7 @@ public static class OfficialMigrate
 		{
 			throw new FileNotFoundError("官方启动器目录不存在: " + text);
 		}
-		Instance instance = new Instance(instanceName);
-		if (!IsDir(instance.path))
-		{
-			instance.Create();
-		}
+		Instance instance = MigrationTarget(instanceName);
 		PyDict pyDict = PyDict.Of("versions", new List<object>(), "accounts", new List<object>());
 		if (wantVersions)
 		{

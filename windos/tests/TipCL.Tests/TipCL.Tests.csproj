@@ -45,6 +45,7 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\ExtensionNamingTests.cs" Link="ExtensionNamingTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\PluginRemovalTests.cs" Link="PluginRemovalTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\CatalogFallbackTests.cs" Link="CatalogFallbackTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\OfficialMigrationTargetTests.cs" Link="OfficialMigrationTargetTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\OfficialMigrationExpiryTests.cs" Link="OfficialMigrationExpiryTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\SemVerTests.cs" Link="SemVerTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\PluginStateCommitTests.cs" Link="PluginStateCommitTests.cs" />
