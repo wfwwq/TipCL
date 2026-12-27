@@ -76,6 +76,27 @@ public class MacWebKitPlaceholderTests
     });
 
     [Fact]
+    public void DetachedHostCannotDeliverPendingFallbackToItsReplacement() => TestApp.Run(() =>
+    {
+        if (OperatingSystem.IsMacOS()) return;
+        var embed = new MacWebKitEmbed("about:blank");
+        var parent = new PlatformHandle(new IntPtr(11), "NSView");
+        var destroy = typeof(MacWebKitEmbed).GetMethod("DestroyNativeControlCore",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int failures = 0;
+        embed.Fatal += _ => ++failures;
+        var stale = embed.CreateForHost(parent, _ => new Placeholder());
+        destroy.Invoke(embed, new object[] { stale });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, failures);
+
+        var current = embed.CreateForHost(parent, _ => new Placeholder());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, failures);
+        destroy.Invoke(embed, new object[] { current });
+    });
+
+    [Fact]
     public void MissingWebKitReturnsOwnedPlatformPlaceholderAndReportsFallback() => TestApp.Run(() =>
     {
         if (OperatingSystem.IsMacOS()) return; // The absent WebKit probe is deterministic off macOS.

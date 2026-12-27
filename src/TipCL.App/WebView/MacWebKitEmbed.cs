@@ -46,7 +46,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     private int _loadGeneration;
     private bool _retryRequestedUrl;
     private bool _signalled;
-    private bool _readyFired;
+    private int _hostGeneration;
 
     /// <summary>导航代理回调时按 webView 指针找回实例(NativeControlHost 可能同时存在多个页面)。</summary>
     private static readonly ConcurrentDictionary<IntPtr, MacWebKitEmbed> Live = new();
@@ -61,6 +61,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
 
     internal IPlatformHandle CreateForHost(IPlatformHandle parent, Func<IPlatformHandle, IPlatformHandle> createPlaceholder)
     {
+        int generation = ++_hostGeneration;
         if (!MacWebKit.Available)
         {
             PostFatal(MacWebKit.UnavailableReason);
@@ -88,11 +89,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
             // 控件已挂上,标题栏的「重新加载」可以点了
             Dispatcher.UIThread.Post(delegate
             {
-                if (_readyFired)
-                {
-                    return;
-                }
-                _readyFired = true;
+                if (generation != _hostGeneration) return;
                 try
                 {
                     Ready?.Invoke();
@@ -114,6 +111,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
 
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
+        ++_hostGeneration;
         IntPtr view = _view;
         _view = IntPtr.Zero;
         if (view != IntPtr.Zero)
@@ -163,8 +161,11 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
 
     private void PostFatal(string message)
     {
+        int generation = _hostGeneration;
         Dispatcher.UIThread.Post(delegate
         {
+            // A previous native attachment must not send the current page to an external browser.
+            if (generation != _hostGeneration) return;
             try
             {
                 Fatal?.Invoke(message ?? "未知错误");
