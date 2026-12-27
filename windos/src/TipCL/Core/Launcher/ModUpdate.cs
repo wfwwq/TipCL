@@ -48,7 +48,7 @@ public static class ModUpdate
 		return new List<string> { text, text2 };
 	}
 
-	public static List<object> CheckUpdates(Instance instance, DownloadManager dm = null, string mods_path = null, object mc_version = null, object loader = null)
+	public static List<object> CheckUpdates(Instance instance, DownloadManager dm = null, string mods_path = null, object mc_version = null, object loader = null, bool selectedProfile = false)
 	{
 		dm = dm ?? new DownloadManager(4L);
 		List<object> list = new List<object>();
@@ -57,7 +57,8 @@ public static class ModUpdate
 		{
 			return list;
 		}
-		List<string> list2 = ResolveTarget(instance, mc_version, loader);
+		// A selected vanilla profile has no loader even when a sibling is modded.
+		List<string> list2 = selectedProfile ? new List<string> { Py.S(mc_version), Py.S(loader) } : ResolveTarget(instance, mc_version, loader);
 		string mc_version2 = list2[0];
 		string loader2 = list2[1];
 		foreach (PyDict item in (mods_path == null) ? Mods.ListInstanceModEntries(instance) : _entries(text))

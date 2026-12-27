@@ -60,7 +60,7 @@ public static class ModsDialog
 		{
 			PageBase.Run(async delegate
 			{
-				await CheckUpdatesAsync(instance);
+				await CheckUpdatesAsync(instance, CurrentVersion());
 				await Reload();
 			}, I18n.L("检查更新失败"));
 		}, "\ue72c"), Ui.Btn(I18n.L("打开目录"), BtnKind.Chip, delegate
@@ -183,13 +183,13 @@ public static class ModsDialog
 		}
 	}
 
-	public static async Task CheckUpdatesAsync(string instance)
+	public static async Task CheckUpdatesAsync(string instance, string version = "")
 	{
 		BridgeClient api = AppServices.Client;
 		List<ModUpdateRow> list;
 		using (Dlg.Busy(I18n.L("正在比对模组版本…")))
 		{
-			list = (await api.TryCallAsync("check_mod_updates", new { instance }, new List<ModUpdateRow>())) ?? new List<ModUpdateRow>();
+			list = await api.CallAsync<List<ModUpdateRow>>("check_mod_updates", new { instance, version });
 		}
 		if (list.Count == 0)
 		{
@@ -230,7 +230,7 @@ public static class ModsDialog
 			{
 				try
 				{
-					await api.CallAsync<string>("apply_mod_update", new { instance, row });
+					await api.CallAsync<string>("apply_mod_update", new { instance, row, version });
 					done++;
 				}
 				catch (Exception ex)

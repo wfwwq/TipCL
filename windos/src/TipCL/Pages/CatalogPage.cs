@@ -173,7 +173,7 @@ public sealed class CatalogPage : PageBase
 		{
 			PageBase.Run(async delegate
 			{
-				await ModsDialog.CheckUpdatesAsync(CurrentInstance());
+				await ModsDialog.CheckUpdatesAsync(CurrentInstance(), InstalledVersion());
 				if (_mode == Mode.Installed)
 				{
 					await LoadInstalledAsync();
@@ -943,7 +943,7 @@ public sealed class CatalogPage : PageBase
 		string result = await PageBase.Api.StartTaskAsync(_kind.InstallMethod, new
 		{
 			name = name,
-			instance = CurrentInstance(),
+			instance = extra["instance"],
 			extra = extra
 		});
 		goto IL_01df;
@@ -1048,10 +1048,8 @@ public sealed class CatalogPage : PageBase
 				}
 				return;
 			}
-			List<string> list2 = (await PageBase.Api.TryCallAsync(_kind.InstalledMethod, new
-			{
-				instance = inst
-			}, new List<string>())) ?? new List<string>();
+			object scope = _kind.IsModpack ? (object)new { instance = inst } : new { instance = inst, version };
+			List<string> list2 = await PageBase.Api.CallAsync<List<string>>(_kind.InstalledMethod, scope);
 			if (token == _searchToken)
 			{
 				if (list2.Count == 0)
@@ -1286,23 +1284,7 @@ public sealed class CatalogPage : PageBase
 			{
 				return;
 			}
-			if (!(_kind.DeleteMethod == "delete_mod"))
-			{
-				await PageBase.Api.CallAsync(_kind.DeleteMethod, new
-				{
-					instance = inst,
-					filename = filename
-				});
-			}
-			else
-			{
-				await PageBase.Api.CallAsync(_kind.DeleteMethod, new
-				{
-					instance = inst,
-					filename = filename,
-					version = version
-				});
-			}
+			await PageBase.Api.CallAsync(_kind.DeleteMethod, new { instance = inst, filename, version });
 		}
 		PageBase.Toast(I18n.L("已处理"), filename, ToastKind.Success);
 		await LoadInstalledAsync();

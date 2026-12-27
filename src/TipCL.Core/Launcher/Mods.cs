@@ -36,9 +36,7 @@ public static class Mods
 
 	public const int CF_DEP_MAX_DEPTH = 3;
 
-	private static readonly Regex _CF_RE = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)/files/(\\d+)");
-
-	private static readonly Regex _CF_SLUG_RE = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)");
+	private static readonly Regex _CF_MOD_URL = new Regex("curseforge\\.com/minecraft/(mc-mods|modpacks)/([^/?#]+)(?:/files/(\\d+))?");
 
 	private static readonly Regex HttpPrefix = new Regex("^https?://");
 
@@ -1164,27 +1162,26 @@ public static class Mods
 	private static PyDict InstallCfMod(DownloadManager dm, string url, Instance instance, Action<string, long, long> on_progress, string mods_dir, object mcVersion, string loader)
 	{
 		string text = _resolve_mods_dir(instance, mods_dir);
-		Match match = _CF_RE.Match(url);
-		if (match.Success)
+		Match match = _CF_MOD_URL.Match(url);
+		if (!match.Success) throw new ModError("无法识别的 CurseForge 链接");
+		if (match.Groups[1].Value == "modpacks") throw new ModError("这是整合包链接，请从整合包页面安装");
+		string slug = match.Groups[2].Value;
+		if (match.Groups[3].Success)
 		{
 			string value = match.Groups[3].Value;
-			if (match.Groups[1].Value == "mc-mods")
+			PyDict project = null;
+			PyDict file = null;
+			try
 			{
-				string slug = match.Groups[2].Value;
-				PyDict project = null;
-				PyDict file = null;
-				try
-				{
-					project = CfBySlug(dm, slug, CF_CLASS_MOD) as PyDict;
-					if (project != null && string.Equals(Py.S(project.Get("slug")), slug, StringComparison.OrdinalIgnoreCase)
-						&& Py.Truthy(project.Get("id")) && (!Py.Truthy(project.Get("classId")) || Py.Eq(project.Get("classId"), CF_CLASS_MOD)))
-						file = FindCfFile(dm, project.Get("id"), value, null);
-				}
-				catch (ModError) { } // Retain legacy file-page support where the API is unavailable.
-				if (file != null && Py.Truthy(file["fileName"]))
-					return InstallSelectedCurseForgeMod(dm, project.Get("id"), project.Get("name"), file, text,
-						Py.Truthy(mcVersion) ? mcVersion : DetectMcVersion(instance), loader ?? DetectLoader(instance), null, on_progress);
+				project = CfBySlug(dm, slug, CF_CLASS_MOD) as PyDict;
+				if (project != null && string.Equals(Py.S(project.Get("slug")), slug, StringComparison.OrdinalIgnoreCase)
+					&& Py.Truthy(project.Get("id")) && (!Py.Truthy(project.Get("classId")) || Py.Eq(project.Get("classId"), CF_CLASS_MOD)))
+					file = FindCfFile(dm, project.Get("id"), value, null);
 			}
+			catch (ModError) { } // Retain legacy file-page support where the API is unavailable.
+			if (file != null && Py.Truthy(file["fileName"]))
+				return InstallSelectedCurseForgeMod(dm, project.Get("id"), project.Get("name"), file, text,
+					Py.Truthy(mcVersion) ? mcVersion : DetectMcVersion(instance), loader ?? DetectLoader(instance), null, on_progress);
 			string input = dm.FetchText(url, 60L);
 			Match match2 = Regex.Match(input, "\"projectID\"\\s*:\\s*(\\d+)");
 			if (!match2.Success)
@@ -1202,18 +1199,12 @@ public static class Mods
 			dm.Download(urls[0], text2, null, null, force: false, 600L, urls: urls);
 			return PyDict.Of("source", "curseforge", "files", Py.L(new PPath(text2).Name));
 		}
-		match = _CF_SLUG_RE.Match(url);
-		if (match.Success)
+		List<object> list = SearchCurseforge(dm, null, 5L, null, 6L, slug);
+		if (list.Count == 0)
 		{
-			string value3 = match.Groups[2].Value;
-			List<object> list = SearchCurseforge(dm, null, 5L, null, 6L, value3);
-			if (list.Count == 0)
-			{
-				throw new ModError("找不到该 CurseForge 模组");
-			}
-			return InstallCurseforgeMod(dm, ((PyDict)list[0]).Req("id"), instance, mcVersion, loader, null, on_progress, null, mods_dir);
+			throw new ModError("找不到该 CurseForge 模组");
 		}
-		throw new ModError("无法识别的 CurseForge 链接");
+		return InstallCurseforgeMod(dm, ((PyDict)list[0]).Req("id"), instance, mcVersion, loader, null, on_progress, null, mods_dir);
 	}
 
 	public static PyDict InstallModFromSource(DownloadManager dm, object source, Instance instance, object mc_version = null, string loader = null, Action<string, long, long> on_progress = null, object version_id = null, string mods_dir = null)

@@ -1343,9 +1343,24 @@ public partial class BackendApi
 		return null;
 	}
 
-	public object check_mod_updates(object instance)
+	// Only accept an installed profile identifier, never a client-supplied directory.
+	private string UpdateProfile(Instance inst, object version)
 	{
-		return ModUpdate.CheckUpdates(_instance_ro(instance));
+		string id = Py.S(version);
+		if (id.Length != 0 && !inst.InstalledIds().Contains(id))
+			throw new InstanceError(Py.Fmt("版本 {0} 不存在。", id));
+		return id;
+	}
+
+	public object check_mod_updates(object instance, [Def("")] object version = null)
+	{
+		Instance inst = _instance_existing(instance);
+		string id = UpdateProfile(inst, version);
+		if (id.Length == 0) return ModUpdate.CheckUpdates(inst);
+		string label = Py.S(_loader_of_version(inst, id)[0]);
+		string loader = LOADER_TAGS.FirstOrDefault(t => t[1] == label)?[0] ?? "";
+		return ModUpdate.CheckUpdates(inst, mods_path: _mods_folder(inst, id),
+			mc_version: _version_mc_id(inst, id), loader: loader, selectedProfile: true);
 	}
 
 	public object start_mod_updates(object instance)
@@ -1369,14 +1384,15 @@ public partial class BackendApi
 		});
 	}
 
-	public object apply_mod_update(object instance, object row)
+	public object apply_mod_update(object instance, object row, [Def("")] object version = null)
 	{
-		Instance instance2 = _instance(instance);
+		Instance instance2 = _instance_existing(instance);
+		string id = UpdateProfile(instance2, version);
 		if (!(row is PyDict row2))
 		{
 			throw new AttributeError("'" + Py.TypeName(row) + "' object has no attribute 'get'");
 		}
-		string result = ModUpdate.ApplyUpdate(instance2, row2);
+		string result = ModUpdate.ApplyUpdate(instance2, row2, mods_path: _mods_folder(instance2, id));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
