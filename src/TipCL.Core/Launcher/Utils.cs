@@ -464,9 +464,9 @@ public static class Utils
 				Version version = Environment.OSVersion.Version;
 				return $"{version.Major}.{version.Minor}.{version.Build}";
 			}
-			if (File.Exists("/proc/sys/kernel/version"))
+			if (File.Exists("/proc/sys/kernel/osrelease"))
 			{
-				return File.ReadAllText("/proc/sys/kernel/version").Trim();
+				return File.ReadAllText("/proc/sys/kernel/osrelease").Trim();
 			}
 			return Environment.OSVersion.Version.ToString();
 		}

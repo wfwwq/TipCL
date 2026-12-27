@@ -26,6 +26,18 @@ public class LinuxRealTests
         + "7788:00:00.0 \"SCSI storage controller\" \"Red Hat, Inc.\" \"Virtio 1.0 console\" -r01 -p00 \"Red Hat, Inc.\" \"Virtio 1.0 console\"\n";
 
     [Fact]
+    public void LinuxVersionManifestRulesMatchTheRunningKernelRelease()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/proc/sys/kernel/osrelease")) return;
+        string release = File.ReadAllText("/proc/sys/kernel/osrelease").Trim();
+        var actual = Py.L(PyDict.Of("action", "allow", "os", PyDict.Of("name", "linux",
+            "version", System.Text.RegularExpressions.Regex.Escape(release) + "$")));
+        var other = Py.L(PyDict.Of("action", "allow", "os", PyDict.Of("name", "linux", "version", "^0\\.0-invalid$")));
+        Assert.True(Utils.CheckRules(actual), $"A manifest rule for {release} did not match {Utils.OS_VERSION}.");
+        Assert.False(Utils.CheckRules(other));
+    }
+
+    [Fact]
     public void NvidiaSmi_ParsesNoUnitsAndMiB_AndIgnoresErrorText()
     {
         List<object> gpus = SystemInfo.ParseNvidiaSmi(

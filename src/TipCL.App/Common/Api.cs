@@ -1186,7 +1186,10 @@ public sealed class InProcessApi : IApi
 
             // —— 模组更新检查(目录页「检查更新」)——
             case "check_mod_updates":
-                return ModUpdate.CheckUpdates(Inst());
+            {
+                var inst = Inst();
+                return ModUpdate.CheckUpdates(inst, mods_path: UpdateModsFolder(inst, args));
+            }
 
             // —— 全局 mods(GlobalModsDialog 用)——
             case "list_global_mods":
@@ -1371,7 +1374,8 @@ public sealed class InProcessApi : IApi
                 {
                     var inst = Inst();
                     var dm = MakeDm(ct, 2L);
-                    List<object> rows = ModUpdate.CheckUpdates(inst, dm);
+                    string? target = UpdateModsFolder(inst, args);
+                    List<object> rows = ModUpdate.CheckUpdates(inst, dm, target);
                     if (rows.Count == 0)
                     {
                         prog.Log(I18nCore.Tr("没有可更新的模组"));
@@ -1381,14 +1385,18 @@ public sealed class InProcessApi : IApi
                     {
                         var row = Py.D(rows[i]);
                         prog.Report(Py.Str(Py.Or(row.Get("name"), "")), i + 1, rows.Count);
-                        ModUpdate.ApplyUpdate(inst, row, dm);
+                        ModUpdate.ApplyUpdate(inst, row, dm, target);
                     }
                     prog.Log(Py.Fmt(I18nCore.Tr("已更新 {0} 个模组"), (long)rows.Count));
                     RaiseEvent(new ApiEvent { Event = "ui_changed" });
                     return Task.CompletedTask;
                 }).Id;
             case "apply_mod_update":
-                return ModUpdate.ApplyUpdate(Inst(), Py.D(args.Get("row")), Dm(2L));
+            {
+                var inst = Inst();
+                return ModUpdate.ApplyUpdate(inst, Py.D(args.Get("row")), Dm(2L),
+                    UpdateModsFolder(inst, args));
+            }
 
             // —— 官方启动器导入 ——
             case "detect_official_launcher":
@@ -1553,6 +1561,10 @@ public sealed class InProcessApi : IApi
     /// <summary>实例 + 版本 → mods 目录(照 Windows BackendApi._mods_folder)。</summary>
     private static string ModsFolder(Instance inst, object version = null!)
         => Py.Truthy(version) ? VersionSettings.ModsDir(inst, version) : PPath.Join(inst.GameDataPath, "mods");
+
+    // An explicit empty value selects shared; legacy callers without a target use automatic detection.
+    private static string? UpdateModsFolder(Instance inst, PyDict args)
+        => args.Get("version") is string version ? ModsFolder(inst, version) : null;
 
     private static List<object> ContentNames(Instance inst, string subdir, object version = null!)
         => Mods.ListContentFiles(inst, subdir, version).Select((string p) => (object)new PPath(p).Name).ToList();

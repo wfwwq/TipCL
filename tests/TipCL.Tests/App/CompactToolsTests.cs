@@ -261,6 +261,49 @@ public sealed class CompactToolsTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpdateModsButtonChecksAndReplacesOnlyTheSelectedCopy(bool scoped) => Run((owner, fixture) =>
+    {
+        string shared = Path.Combine(fixture.Game, "mods"), version = Path.Combine(fixture.Game, "versions", ImportFixture.Version, "mods");
+        ImportFixture.Write(shared, "old.jar", "PK shared fixture");
+        ImportFixture.Write(version, "old.jar", "PK isolated fixture");
+        string active = scoped ? version : shared, other = scoped ? shared : version;
+        string expectedHash = Utils.Sha1File(Path.Combine(active, "old.jar"));
+        string otherHash = Utils.Sha1File(Path.Combine(other, "old.jar"));
+        var requests = new System.Collections.Concurrent.ConcurrentBag<string>();
+        byte[] replacement = System.Text.Encoding.ASCII.GetBytes("PK-updated-version-contents");
+        using var net = TestNetworkIsolation.Fake(req =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            requests.Add(path);
+            if (path.Contains("/version_file/"))
+                return new(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"id":"old","project_id":"mod"}""") };
+            if (path.EndsWith("/project/mod/version"))
+                return new(System.Net.HttpStatusCode.OK) { Content = new StringContent("""[{"id":"new","files":[{"filename":"new.jar","url":"https://fixture.invalid/new.jar","size":27}]}]""") };
+            if (path.EndsWith("/new.jar"))
+                return new(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(replacement) };
+            return new(System.Net.HttpStatusCode.NotFound);
+        });
+        var shown = ModsDialog.ShowAsync("");
+        var manager = Panel(owner, "SimpleModTools");
+        manager.GetLogicalDescendants().OfType<ComboBox>().Single().SelectedIndex = scoped ? 1 : 0;
+        manager.GetLogicalDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("检查更新"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Until(() => owner.OwnedWindows.Count == 2);
+        var review = owner.OwnedWindows.Single(w => w != manager);
+        review.GetLogicalDescendants().OfType<Button>().Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Until(() => File.Exists(Path.Combine(active, "new.jar")) || File.Exists(Path.Combine(other, "new.jar")));
+        Assert.Contains(requests, path => path.EndsWith(expectedHash, StringComparison.Ordinal));
+        Assert.DoesNotContain(requests, path => path.EndsWith(otherHash, StringComparison.Ordinal));
+        Assert.Equal(replacement, File.ReadAllBytes(Path.Combine(active, "new.jar")));
+        Assert.False(File.Exists(Path.Combine(active, "old.jar")));
+        Assert.False(File.Exists(Path.Combine(other, "new.jar")));
+        Assert.Equal(otherHash, Utils.Sha1File(Path.Combine(other, "old.jar")));
+        Close(manager, shown);
+    });
+
     [Fact]
     public void ConvertingModeNeedsExplicitConsentBeforeAndAfterDetachingLayout() => Run((owner, fixture) =>
     {

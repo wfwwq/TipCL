@@ -505,7 +505,7 @@ public sealed class CatalogPage : PageBase
 
     private async Task CheckUpdatesAsync()
     {
-        var rows = await Api.CallAsync<List<object?>>("check_mod_updates", new { instance = CurrentInstance() }) ?? new();
+        var rows = await Api.CallAsync<List<object?>>("check_mod_updates", new { instance = CurrentInstance(), version = InstalledVersion() }) ?? new();
         if (rows.Count == 0) Toast(I18nCore.Tr("没有可更新的模组"));
         else Toast("有可用更新", $"{rows.Count} 个模组可以更新(到「实例详情」页处理)");
         if (_mode == Mode.Installed) await LoadInstalledAsync();

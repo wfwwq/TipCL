@@ -37,7 +37,7 @@ public static class ModsDialog
         var updateBtn = U.Btn(I18nCore.Tr("检查更新"), BtnKind.Chip, null, "Refresh");
         updateBtn.Click += (_, _) => _ = Run(async () =>
         {
-            await CheckUpdatesAsync(instance);
+            await CheckUpdatesAsync(instance, CurrentVersion());
             await Reload();
         }, I18nCore.Tr("检查更新失败"));
         var openBtn = U.Btn(I18nCore.Tr("打开目录"), BtnKind.Chip, null, "Folder");
@@ -213,10 +213,12 @@ public static class ModsDialog
     }
 
     /// <summary>比对实例模组的可用更新,勾选后逐个应用(照 Windows CheckUpdatesAsync)。</summary>
-    public static async Task CheckUpdatesAsync(string instance)
+    public static Task CheckUpdatesAsync(string instance) => CheckUpdatesAsync(instance, null);
+
+    private static async Task CheckUpdatesAsync(string instance, string? version)
     {
         var api = InProcessApi.Instance;
-        var rows = await api.TryCallAsync<List<object?>>("check_mod_updates", null, new { instance }) ?? new();
+        var rows = await api.TryCallAsync<List<object?>>("check_mod_updates", null, new { instance, version }) ?? new();
         if (rows.Count == 0)
         {
             ToastHost.Show(I18nCore.Tr("都是最新的"), I18nCore.Tr("没有找到可更新的模组"), ToastKind.Success);
@@ -253,7 +255,7 @@ public static class ModsDialog
         {
             try
             {
-                await api.CallAsync<string>("apply_mod_update", new { instance, row });
+                await api.CallAsync<string>("apply_mod_update", new { instance, version, row });
                 done++;
             }
             catch (Exception ex)
