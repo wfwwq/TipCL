@@ -13,6 +13,12 @@ public sealed partial class PluginMarket
     private DateTime _cachedAt;
     private long _latestFetch;
 
+    internal static bool SupportsCatalogRelease(PyDict entry)
+    {
+        string engine = entry.Get("engines") is PyDict engines ? Py.S(engines.Get("tipcl")) : "";
+        return engine.Length == 0 || SemVer.Satisfies(Launcher.AppInfo.APP_VERSION, engine);
+    }
+
     // Ignore unusable metadata before assigning this ID to its first catalog.
     private static bool HasCatalogDownload(PyDict download)
     {

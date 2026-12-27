@@ -99,9 +99,9 @@ public sealed partial class PluginMarket
 			string installedVersion = p?.Manifest?.Version ?? rec?.Version ?? "";
 			row["installed"] = p != null;
 			row["installedVersion"] = installedVersion;
-			row["updatable"] = p != null && rec?.ManagedElsewhere != true && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
-			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
-			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(PluginManager.TipclVersion, eng);
+			bool compatible = SupportsCatalogRelease(e);
+			row["updatable"] = compatible && p != null && rec?.ManagedElsewhere != true && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
+			row["compatible"] = compatible;
 			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
 		}
@@ -125,7 +125,7 @@ public sealed partial class PluginMarket
 				continue;
 			}
 			PyDict e = entries.FirstOrDefault((PyDict x) => Py.S(x.Get("id")) == p.Id);
-			string upd = (!rec.ManagedElsewhere && rec.Source != "dev" && e != null && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
+			string upd = (!rec.ManagedElsewhere && rec.Source != "dev" && e != null && SupportsCatalogRelease(e) && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
 			if (upd != (p.UpdateAvailable ?? ""))
 			{
 				p.UpdateAvailable = upd;
@@ -155,8 +155,10 @@ public sealed partial class PluginMarket
 	{
 		PluginRecord installed = _mgr.State.Get(id);
 		if (installed?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(installed));
+		if (installed?.Source == "dev") throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + id);
 		ctx?.Progress(0L, 5L, I18nCore.Tr("读取扩展市场"));
 		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展：") + id);
+		if (!SupportsCatalogRelease(e)) throw new ValueError(I18nCore.Tr("不兼容") + ": " + id);
 		bool verified = Py.Truthy(e.Get("verified"));
 		if (!verified && !AllowUnverified())
 		{
@@ -323,6 +325,9 @@ public sealed partial class PluginMarket
 		}
 		PluginRecord old = _mgr.State.Get(m.Id);
 		if (old?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(old));
+		if ((opt.Source == "dev" && (old?.Source is "local" or "market" || Directory.Exists(_mgr.Dirs.PluginDir(m.Id)))) ||
+			(opt.Source != "dev" && old?.Source == "dev"))
+			throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + m.Id);
 		PluginInstance oldInst = _mgr.Get(m.Id);
         if (m.IsDeclarative)
         {
@@ -519,33 +524,57 @@ public sealed partial class PluginMarket
 		_mgr.Discover();
         if (!m.IsDeclarative) _mgr.LoadEnabled();
 		PluginInstance now = _mgr.Get(m.Id);
+		if (now?.State == "error" && !movedOld && oldRec == null)
+		{
+			string error = now.Error;
+			Uninstall(m.Id, deleteData: false);
+			throw new RuntimeError(error);
+		}
 		if (now != null && now.State == "error" && movedOld)
 		{
 			// 新版本加载失败：回滚到旧版本
 			string err = now.Error;
 			_mgr.Unload(m.Id);
+			bool stagedFailed = false, restoredFiles = false;
 			try
 			{
-				Utils.RemoveTree(target);
+				Directory.Move(target, staging);
+				stagedFailed = true;
 				Directory.Move(backup, target);
-				if (oldRecDict != null)
+				restoredFiles = true;
+				if (oldRecDict == null) _mgr.State.Remove(m.Id);
+				else
 				{
 					PluginRecord restored = PluginRecord.FromDict(m.Id, oldRecDict);
-					_mgr.State.Update(m.Id, delegate(PluginRecord r)
+					_mgr.State.Update(m.Id, r =>
 					{
 						r.Version = restored.Version;
 						r.Source = restored.Source;
 						r.Market = restored.Market;
+						r.InstalledAt = restored.InstalledAt;
+						r.DevPath = restored.DevPath;
 						r.GrantedPermissions = restored.GrantedPermissions;
 						r.Enabled = restored.Enabled;
 					});
 				}
-				_mgr.Discover();
-				_mgr.LoadEnabled();
 			}
-			catch (Exception)
+			catch (Exception recoveryError)
 			{
+				// If the registry did not accept v1, keep its files in the backup
+				// and leave v2 paired with the committed v2 record for retry.
+				Exception failure = recoveryError;
+				try
+				{
+					if (restoredFiles) Directory.Move(target, backup);
+					if (stagedFailed) Directory.Move(staging, target);
+				}
+				catch (Exception undoError) { failure = new AggregateException(recoveryError, undoError); }
+				_mgr.SetState(now, "error", err);
+				throw new RuntimeError(err + "\n" + I18nCore.Tr("回档失败") + "\n" + I18nCore.Tr("备份") + ": " + backup, failure);
 			}
+			Utils.RemoveTree(staging);
+			_mgr.Discover();
+			_mgr.LoadEnabled();
 			throw new RuntimeError("新版本加载失败，已回滚到旧版本：" + err);
 		}
 		if (Directory.Exists(backup))

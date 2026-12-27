@@ -13,6 +13,63 @@ public sealed class DevLinkStateTests
     public sealed class NoOp : ITipCLPlugin { public void Apply(IPluginContext ctx) { } }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SwitchingBetweenOwnedPackageAndDevFolderRequiresExplicitRemoval(bool wasDev)
+    {
+        using var tools = ExtensionScope.Use(Assembly.Load("TipCL.DevTools"));
+        using var home = new TestHome();
+        var dirs = new PluginDirs(home.Dir);
+        var beforeDirs = PluginAttachments.Dirs;
+        var beforeHook = PluginHooks.OnError;
+        var manager = new PluginManager(null, null, dirs);
+        const string id = "link-ownership";
+        string Source(string folder, string version)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, PluginManifest.FileName), PyJson.Dumps(PyDict.Of(
+                "id", id, "version", version, "runtime", "node", "main", "index.js")));
+            File.WriteAllText(Path.Combine(folder, "index.js"), "// inert " + version);
+            return folder;
+        }
+        try
+        {
+            string current = Source(wasDev ? Path.Combine(home.Dir, "original-dev") : dirs.PluginDir(id), "1.0.0");
+            string proposed = Source(Path.Combine(home.Dir, "replacement"), "2.0.0");
+            manager.State.Update(id, r =>
+            {
+                r.Source = wasDev ? "dev" : "local"; r.DevPath = wasDev ? current : "";
+                r.Enabled = false; r.Version = "1.0.0"; r.GrantedPermissions.Add(PluginPermissions.System);
+            });
+            manager.Discover();
+            if (wasDev)
+            {
+                int fetches = 0;
+                manager.Market.FetchJson = _ => { fetches++; return new PyDict(); };
+                Assert.Throws<ValueError>(() => manager.Market.InstallFromMarket(null, id));
+                Assert.Equal(0, fetches);
+            }
+            Assert.Throws<ValueError>(() => manager.Market.InstallPackage(null, proposed,
+                new PluginMarket.InstallOptions { Source = wasDev ? "local" : "dev" }));
+            Assert.Equal(current, manager.Get(id).Dir);
+            Assert.Equal("1.0.0", new PluginStateStore(dirs.StateFile).Get(id).Version);
+            Assert.False(manager.State.Get(id).Enabled);
+            Assert.Equal("// inert 1.0.0", File.ReadAllText(Path.Combine(current, "index.js")));
+            Assert.Equal("// inert 2.0.0", File.ReadAllText(Path.Combine(proposed, "index.js")));
+            manager.Market.Uninstall(id, false);
+            manager.Discover();
+            Assert.True(manager.Get(id) == null);
+            Assert.Equal(wasDev, Directory.Exists(current));
+        }
+        finally
+        {
+            manager.Shutdown(TimeSpan.FromSeconds(2));
+            PluginAttachments.Dirs = beforeDirs;
+            PluginHooks.OnError = beforeHook;
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RelinkPreservesDisabledChoiceAndDoesNotUnloadOnRejectedSave(bool rejectSave)

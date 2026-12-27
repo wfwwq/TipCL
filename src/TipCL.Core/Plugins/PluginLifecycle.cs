@@ -292,6 +292,8 @@ public sealed class PluginLifecycle
                 throw new ValueError(I18nCore.Tr("已是最新版本"));
             before = PyJson.Dumps(current.ToDict());
         }
+        if (!PluginMarket.SupportsCatalogRelease(entry))
+            throw new ValueError(I18nCore.Tr("不兼容") + ": " + Py.S(entry.Get("id")));
         var plan = NewPlan();
         try
         {
