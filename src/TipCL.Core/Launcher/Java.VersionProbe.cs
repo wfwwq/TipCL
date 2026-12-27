@@ -8,7 +8,8 @@ namespace TipCL.Core.Launcher;
 
 public static partial class Java
 {
-	private static readonly Regex _VER_RE = new Regex(@"version ""([0-9]+(?:\.[0-9]+)*)(?:[-_][a-zA-Z0-9][^""\s]*|\+[0-9][^""\s]*)?""", RegexOptions.CultureInvariant);
+	internal const string VersionNumberPattern = @"([0-9]+(?:\.[0-9]+)*)(?:[-_][a-zA-Z0-9][^""\s]*|\+[0-9][^""\s]*)?";
+	private static readonly Regex _VER_RE = new Regex("version \"" + VersionNumberPattern + "\"", RegexOptions.CultureInvariant);
 	private static readonly object _MAJOR_LOCK = new object();
 	private static readonly Dictionary<string, ((long, long, long, long) Stamp, long Major, long At)> _MAJOR_CACHE = new();
 

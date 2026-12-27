@@ -1355,6 +1355,10 @@ public static class Mods
 			{
 				text4 = "pack.zip";
 			}
+			else if (!text4.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !text4.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+			{
+				text4 += ".zip";
+			}
 			string text5 = PPath.Join(text, text4);
 			on_progress?.Invoke("下载 " + text4, 0L, 1L);
 			dm.Download(Py.Str(o2), text5, null, null, force: true, 900L);

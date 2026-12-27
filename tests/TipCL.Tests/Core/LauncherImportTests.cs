@@ -99,6 +99,29 @@ internal sealed class ImportFixture : IDisposable
 [Collection(GlobalStateCollection.Name)]
 public sealed class LauncherImportTests
 {
+    [Theory]
+    [InlineData("21+35", true, true)]
+    [InlineData("25-ea", true, true)]
+    [InlineData("21.0.5+12-LTS", true, true)]
+    [InlineData("21", false, false)]
+    [InlineData("16.0.2", true, false)]
+    [InlineData("21oops", true, false)]
+    [InlineData("21+x", true, false)]
+    public void ConverterRequiresRunnableSystemJdkWithSupportedFeatureVersion(string version, bool executable, bool expected)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var fixture = Directory.CreateTempSubdirectory("tipcl-jdk-selection-");
+        try
+        {
+            string java = Path.Combine(fixture.FullName, "java"), release = Path.Combine(fixture.FullName, "release");
+            File.WriteAllText(java, "inert fixture, never executed");
+            File.SetUnixFileMode(java, UnixFileMode.UserRead | (executable ? UnixFileMode.UserExecute : 0));
+            File.WriteAllText(release, "JAVA_VERSION=\"" + version + "\"\n");
+            Assert.Equal(expected, BedrockConversion.SuitableSystemRuntime(java, release));
+        }
+        finally { fixture.Delete(true); }
+    }
+
     [Fact]
     public void PclLinkExposesOnlyChosenVersionKeepsPrivateMetadataAndNeverDeletesSource()
     {

@@ -83,17 +83,26 @@ public static partial class BedrockConversion
                 string release = Path.Combine(home, "release");
                 try
                 {
-                    if (!File.Exists(java) || !File.Exists(release) || new FileInfo(release).Length > 128 * 1024) continue;
-                    LauncherDiscovery.NoLinks(java);
-                    LauncherDiscovery.NoLinks(release);
-                    string field = File.ReadLines(release).FirstOrDefault(line => line.StartsWith("JAVA_VERSION=", StringComparison.Ordinal));
-                    if (field != null && int.TryParse(field.Substring(13).Trim('"').Split('.')[0], out int major) && major >= 17)
-                        return java;
+                    if (SuitableSystemRuntime(java, release)) return java;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
         return null;
+    }
+
+    internal static bool SuitableSystemRuntime(string java, string release)
+    {
+        if (!File.Exists(java) || !File.Exists(release) || new FileInfo(release).Length > 128 * 1024) return false;
+        LauncherDiscovery.NoLinks(java);
+        LauncherDiscovery.NoLinks(release);
+        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(java) &
+            (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0) return false;
+        string field = File.ReadLines(release).FirstOrDefault(line => line.StartsWith("JAVA_VERSION=", StringComparison.Ordinal));
+        if (field == null) return false;
+        var number = Regex.Match(field.Substring(13).Trim('"'), @"\A" + Java.VersionNumberPattern + @"\z", RegexOptions.CultureInvariant);
+        return number.Success && int.TryParse(number.Groups[1].Value.Split('.')[0], NumberStyles.None,
+            CultureInfo.InvariantCulture, out int major) && major >= 17;
     }
 
     public sealed record Result(string Path, int Chunks, int Warnings);

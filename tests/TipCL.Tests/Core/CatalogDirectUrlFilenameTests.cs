@@ -19,6 +19,10 @@ public sealed class CatalogDirectUrlFilenameTests
     [InlineData("content", "spring.zip#download", "spring.zip")]
     [InlineData("content", "spring.zip?download=1", "spring.zip")]
     [InlineData("content", "?download=1", "pack.zip")]
+    [InlineData("content", "download?release=123", "download.zip")]
+    [InlineData("content", "pack.v1.2", "pack.v1.2.zip")]
+    [InlineData("content", "pack.ZIP", "pack.ZIP")]
+    [InlineData("content", "pack.JAR", "pack.JAR")]
     public void DirectInstallNamesTheFileFromItsUrlPath(string kind, string suffix, string filename)
     {
         string dir = Directory.CreateTempSubdirectory("tipcl-direct-name-").FullName;
@@ -39,6 +43,7 @@ public sealed class CatalogDirectUrlFilenameTests
             string dest = kind == "mod" ? Path.Combine(dir, "mods") : Mods.ContentDir(inst, "resourcepacks");
             Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(dest, filename)));
             Assert.Single(Directory.GetFiles(dest));
+            if (kind == "content") Assert.Equal(filename, Path.GetFileName(Assert.Single(Mods.ListContentFiles(inst, "resourcepacks"))));
         }
         finally { Directory.Delete(dir, true); }
     }
