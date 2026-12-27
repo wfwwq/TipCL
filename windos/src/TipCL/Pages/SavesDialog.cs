@@ -40,6 +40,7 @@ public static class SavesDialog
 			I18n.L("日志")
 		}, null, 130.0);
 		TextBlock mediaCount = Ui.Small("");
+		int mediaRequest = 0;
 		kind.SelectionChanged += delegate
 		{
 			PageBase.Run(ReloadMedia, I18n.L("读取失败"));
@@ -154,15 +155,15 @@ public static class SavesDialog
 		}
 		async Task ReloadMedia()
 		{
+			int request = ++mediaRequest;
 			media.Children.Clear();
+			mediaCount.Text = "";
 			string text = kind.Str();
-			string kind2 = ((text == I18n.L("崩溃报告")) ? "crash-reports" : ((text == I18n.L("日志")) ? "logs" : "screenshots"));
-			List<MediaRow> list2 = (await api.TryCallAsync("list_media", new
-			{
-				instance = instance,
-				kind = kind2,
-				version = version
-			}, new List<MediaRow>())) ?? new List<MediaRow>();
+			string kind2 = text == I18n.L("崩溃报告") ? "crash-reports" : text == I18n.L("日志") ? "logs" : "screenshots";
+			List<MediaRow> list2;
+			try { list2 = await api.CallAsync<List<MediaRow>>("list_media", new { instance, kind = kind2, version }); }
+			catch (Exception) when (request != mediaRequest) { return; }
+			if (request != mediaRequest) return;
 			mediaCount.Text = I18n.L("{0} 个文件", list2.Count);
 			if (list2.Count == 0)
 			{

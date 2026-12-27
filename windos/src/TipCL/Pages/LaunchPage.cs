@@ -1113,6 +1113,13 @@ public sealed partial class LaunchPage : PageBase
 		_preferredInstance = name;
 		_preferredVersion = version;
 		await FillCardData();
+		if (_inst.Str() != name || (!string.IsNullOrEmpty(version) && _ver.Str() != version))
+		{
+			_preferredInstance = null;
+			_preferredVersion = null;
+			PageBase.Toast(I18n.L("启动目标不存在"), string.IsNullOrEmpty(version) ? name : name + " / " + version, ToastKind.Warning);
+			return;
+		}
 		await LaunchAsync();
 	}
 

@@ -1173,15 +1173,7 @@ public static partial class Java
 		string url = "https://api.azul.com/metadata/v1/zulu/packages?java_version=" + major + "&os=" + text + "&arch=" + text2 + "&java_package_type=jre&archive_type=zip&latest=true";
 		Utils.EnsureDir(java_dir);
 		on_progress?.Invoke("查询 Azul Zulu Java " + major + " (" + arch + ")…", 0L, 1L);
-		object obj;
-		try
-		{
-			obj = dm.FetchJson(url, 25L);
-		}
-		catch (Exception)
-		{
-			obj = null;
-		}
+		object obj = dm.FetchJson(url, 25L);
 		if (!(obj is List<object> { Count: not 0 } list))
 		{
 			throw new DownloadError("Azul Zulu 没有 Java " + major + " (" + text + "/" + text2 + ") 的 JRE 包");

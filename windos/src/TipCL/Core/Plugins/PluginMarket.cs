@@ -428,6 +428,8 @@ public sealed partial class PluginMarket
 			{
 				throw new ValueError("解压后的清单不一致");
 			}
+            if (check.IsDotnet && old?.Enabled == true && _mgr.Get(m.Id)?.DotNetLoaded == true)
+                DotNetPluginLoader.RequireAssemblyFile(staging, check);
 			if (m.NpmInstall)
 			{
 				ctx?.Progress(4L, 5L, I18nCore.Tr("安装依赖（npm）"));
@@ -658,6 +660,8 @@ public sealed partial class PluginMarket
 			try
 			{
 				PluginManifest m = PluginManifest.LoadDir(d);
+                if (m.IsDotnet && _mgr.State.Get(id).Enabled)
+                    DotNetPluginLoader.RequireAssemblyFile(d, m);
 				string target = _mgr.Dirs.PluginDir(id);
 				// Keep the previous files until both the directory move and the state
 				// write have succeeded. A handled failure leaves the update queued.

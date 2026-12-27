@@ -14,6 +14,15 @@ namespace TipCL.Tests.Core;
 #endif
 public class JavaVendorRepairTests
 {
+    [Fact]
+    public void CancellingZuluCatalogueDoesNotReportAnUnavailableJre()
+    {
+        using var home = new IsolatedJavaHome();
+        var error = Assert.Throws<DownloadError>(() => Java.InstallJavaVendor(
+            new DownloadManager(cancel: () => true), 21, "zulu"));
+        Assert.Contains("用户取消", error.Message);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

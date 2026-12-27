@@ -252,6 +252,23 @@ public sealed class PluginStateStore
 		}
 	}
 
+    internal void DisableTogether(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return;
+        lock (_lock)
+        {
+            var disabled = new Dictionary<string, PluginRecord>(StringComparer.Ordinal);
+            foreach (string id in ids)
+            {
+                var copy = PluginRecord.FromDict(id, (PyDict)Py.DeepCopy(_plugins[id].ToDict()));
+                copy.Enabled = false;
+                disabled.Add(id, copy);
+            }
+            SaveLocked(_plugins.Values.Select(r => disabled.TryGetValue(r.Id, out var copy) ? copy : r));
+            foreach (var pair in disabled) _plugins[pair.Key] = pair.Value;
+        }
+    }
+
 	public void Replace(string id, PyDict record)
 	{
 		lock (_lock) CommitRecordLocked(id, PluginRecord.FromDict(id, record));

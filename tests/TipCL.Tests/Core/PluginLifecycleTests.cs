@@ -455,6 +455,43 @@ public sealed class PluginLifecycleTests : IDisposable
         Assert.True(Directory.Exists(dir));
     }
 
+    [Fact]
+    public void BulkDisableKeepsRunningDependentsUntilAllDisabledFlagsAreSaved()
+    {
+        if (NodeRuntime.Locate(_host.Dirs) == null) return; // this case needs the real Node runtime
+        string baseId = "sample";
+        string[] dependentIds = { "first", "second" };
+        foreach (string id in dependentIds.Prepend(baseId))
+        {
+            string source = Source("1.0.0", id, id == baseId ? "" : ",\"dependencies\":{\"sample\":\"1.0.0\"}");
+            File.WriteAllText(Path.Combine(source, "main.js"), "module.exports = { apply() {} };");
+            Install(source);
+            _host.ApproveAndEnable(id, _host.Info(id).Manifest.Permissions);
+            Assert.True(_host.IsRunning(id));
+        }
+        string receipt = File.ReadAllText(_host.Dirs.StateFile);
+        string obstacle = _host.Dirs.StateFile + ".tmp";
+        Directory.CreateDirectory(obstacle);
+        var refused = Record.Exception(() => _manager.DisableDependents(baseId, dependentIds));
+        Assert.True(refused is IOException || refused is UnauthorizedAccessException, refused?.ToString());
+        Directory.Delete(obstacle);
+        Assert.Equal(receipt, File.ReadAllText(_host.Dirs.StateFile));
+        Assert.All(dependentIds, id => Assert.True(_host.IsRunning(id)));
+
+        var stops = new List<string>();
+        _manager.Stop = id =>
+        {
+            var saved = new PluginStateStore(_host.Dirs.StateFile);
+            Assert.All(dependentIds, dep => Assert.False(saved.Get(dep).Enabled));
+            _host.Runtime.Stop(id);
+            stops.Add(id);
+        };
+        Assert.Equal(dependentIds, _manager.DisableDependents(baseId, dependentIds));
+        Assert.Equal(dependentIds, stops);
+        Assert.All(dependentIds, id => Assert.False(_host.IsRunning(id)));
+        Assert.True(_host.IsRunning(baseId));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

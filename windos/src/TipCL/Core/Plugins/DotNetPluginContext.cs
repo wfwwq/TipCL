@@ -12,13 +12,17 @@ namespace TipCL.Core.Plugins;
 /// <summary>加载 .NET 扩展（DESIGN §3.2）：Assembly.LoadFrom → 实例化 entryType → Apply(ctx)。卸载要重启才真正生效。</summary>
 internal static class DotNetPluginLoader
 {
+    internal static string RequireAssemblyFile(string directory, PluginManifest manifest)
+    {
+        string path = Path.GetFullPath(Path.Combine(directory, manifest.Assembly));
+        if (!path.StartsWith(Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            throw new ValueError("找不到程序集：" + manifest.Assembly);
+        return path;
+    }
+
 	public static object Load(PluginManager mgr, PluginInstance p)
 	{
-		string asmPath = Path.GetFullPath(Path.Combine(p.Dir, p.Manifest.Assembly));
-		if (!asmPath.StartsWith(Path.GetFullPath(p.Dir), StringComparison.OrdinalIgnoreCase) || !File.Exists(asmPath))
-		{
-			throw new ValueError("找不到程序集：" + p.Manifest.Assembly);
-		}
+        string asmPath = RequireAssemblyFile(p.Dir, p.Manifest);
 		Assembly asm = Assembly.LoadFrom(asmPath);
 		Type t = asm.GetType(p.Manifest.EntryType, throwOnError: true);
 		if (!typeof(ITipCLPlugin).IsAssignableFrom(t))

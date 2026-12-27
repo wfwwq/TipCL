@@ -66,4 +66,70 @@ public sealed class QueuedMarketOfferTests
             PluginHooks.OnError = oldHook;
         }
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeferredUpgradeMissingItsAssemblyKeepsTheUsableInstalledCopy(bool damagedAfterQueue)
+    {
+        using var home = new TestHome();
+        var dirs = new PluginDirs(home.Dir);
+        var oldDirs = PluginAttachments.Dirs;
+        var oldHook = PluginHooks.OnError;
+        var host = new PluginManager(null, null, dirs);
+        const string id = "queued-missing-assembly";
+        var dll = Path.GetFileName(typeof(NoOp).Assembly.Location);
+        void Package(string dir, string version)
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), PyJson.Dumps(PyDict.Of(
+                "id", id, "version", version, "runtime", "dotnet", "assembly", dll, "entryType", typeof(NoOp).FullName)));
+            File.Copy(typeof(NoOp).Assembly.Location, Path.Combine(dir, dll));
+        }
+        void RestartHost()
+        {
+            host.Shutdown(TimeSpan.FromSeconds(1));
+            host = new PluginManager(null, null, dirs);
+        }
+        try
+        {
+            string installed = dirs.PluginDir(id), next = Path.Combine(home.Dir, "v2");
+            string queued = Path.Combine(dirs.PluginsRoot, ".pending", id);
+            Package(installed, "1.0.0");
+            Package(next, "2.0.0");
+            host.State.Update(id, r => { r.Source = "local"; r.Enabled = true; r.Version = "1.0.0"; });
+            host.Discover();
+            host.LoadEnabled();
+            Assert.True(host.Get(id).DotNetLoaded);
+            if (damagedAfterQueue)
+            {
+                host.Market.InstallPackage(null, next, new PluginMarket.InstallOptions());
+                File.Delete(Path.Combine(queued, dll));
+                RestartHost();
+                host.Market.ApplyPending();
+                Assert.Equal("1.0.0", PluginManifest.LoadDir(installed).Version);
+                File.Copy(typeof(NoOp).Assembly.Location, Path.Combine(queued, dll));
+            }
+            else
+            {
+                File.Delete(Path.Combine(next, dll));
+                Assert.Throws<ValueError>(() => host.Market.InstallPackage(null, next, new PluginMarket.InstallOptions()));
+                Assert.False(Directory.Exists(queued));
+                File.Copy(typeof(NoOp).Assembly.Location, Path.Combine(next, dll));
+                host.Market.InstallPackage(null, next, new PluginMarket.InstallOptions());
+                RestartHost();
+            }
+            Assert.True(File.Exists(Path.Combine(installed, dll)));
+            Assert.Equal("1.0.0", new PluginStateStore(dirs.StateFile).Get(id).Version);
+            host.Market.ApplyPending();
+            Assert.Equal("2.0.0", PluginManifest.LoadDir(installed).Version);
+            Assert.False(Directory.Exists(queued));
+        }
+        finally
+        {
+            host.Shutdown(TimeSpan.FromSeconds(1));
+            PluginAttachments.Dirs = oldDirs;
+            PluginHooks.OnError = oldHook;
+        }
+    }
+
 }

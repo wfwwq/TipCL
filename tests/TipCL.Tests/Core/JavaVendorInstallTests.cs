@@ -59,6 +59,27 @@ public class JavaVendorInstallTests
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.OK)]
+    public void ZuluCatalogueDistinguishesFailedLookupFromNoMatchingPackage(HttpStatusCode status)
+    {
+        var home = Directory.CreateTempSubdirectory("tipcl-zulu-response-");
+        var old = Utils.ROOT;
+        try
+        {
+            Utils.SetRoot(home.FullName);
+            Config.Reset();
+            using var fake = TestNetworkIsolation.Fake(_ => new HttpResponseMessage(status) { Content = new StringContent("[]") });
+            void Install() => Java.InstallJavaVendor(new DownloadManager(), 21, "zulu");
+            if (status == HttpStatusCode.OK)
+                Assert.Contains("没有 Java", Assert.Throws<DownloadError>(Install).Message);
+            else
+                Assert.Equal(400L, Assert.Throws<HTTPError>(Install).StatusCode);
+        }
+        finally { Utils.SetRoot(old); Config.Reset(); home.Delete(true); }
+    }
+
     [Fact]
     public void SelectedJava25InstallsFromPlatformArchive()
     {

@@ -208,8 +208,8 @@ public sealed class PluginLifecycle
             var affected = Dependents(id);
             if (confirmed != null && !new HashSet<string>(confirmed, StringComparer.Ordinal).SetEquals(affected))
                 throw new ValueError(I18nCore.Tr("依赖列表已变化，请重新确认。"));
+            _store.DisableTogether(affected);
             foreach (string dependent in affected) Stop(dependent);
-            foreach (string dependent in affected) _store.Update(dependent, r => r.Enabled = false);
             return affected;
         }
     }
