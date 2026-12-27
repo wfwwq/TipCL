@@ -536,6 +536,20 @@ public static class SaveManager
 
     private static void MergeDir(string src, string dst)
     {
+        // Historical change records store block-state integers, not names. Before copying any
+        // records, require every old numeric ID to keep its meaning in the destination.
+        string oldTable = System.IO.Path.Combine(src, "states.idx");
+        string newTable = System.IO.Path.Combine(dst, "states.idx");
+        if (File.Exists(oldTable) && File.Exists(newTable))
+        {
+            if (SingleRoot.IsSymlink(oldTable) || SingleRoot.IsSymlink(newTable))
+                throw new IOException("时间线方块状态表不能是链接");
+            using var targetStates = File.ReadLines(newTable).Where(line => line.Length != 0)
+                .Distinct(StringComparer.Ordinal).GetEnumerator();
+            foreach (string state in File.ReadLines(oldTable).Where(line => line.Length != 0).Distinct(StringComparer.Ordinal))
+                if (!targetStates.MoveNext() || !string.Equals(state, targetStates.Current, StringComparison.Ordinal))
+                    throw new IOException("两份时间线的方块状态编号不兼容，不能合并");
+        }
         foreach (string file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
         {
             string rel = file.Substring(src.Length).TrimStart(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
