@@ -431,6 +431,7 @@ public sealed class RollbackOptions
 {
     public bool Enabled = true;
     public int KeepSessions = 20;
+    public int KeepManualSnapshots = 3;
     public int KeepDays = 30;
     public int ClusterGap = 2;
     public int SplitMinBlocks = 30;
@@ -459,6 +460,7 @@ public sealed class RollbackOptions
             object? enabled = cfg.Get("timemachine.enabled");
             if (enabled != null) o.Enabled = Py.Truthy(enabled);
             o.KeepSessions = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_sessions"), (long)o.KeepSessions));
+            if (cfg.Get("timemachine.keep_manual_snapshots") is object manual) o.KeepManualSnapshots = (int)Py.Int(manual);
             o.KeepDays = (int)Py.Int(Py.Or(cfg.Get("timemachine.keep_days"), (long)o.KeepDays));
             o.ClusterGap = (int)Py.Int(Py.Or(cfg.Get("timemachine.cluster_gap"), (long)o.ClusterGap));
             o.SplitMinBlocks = (int)Py.Int(Py.Or(cfg.Get("timemachine.split_min_blocks"), (long)o.SplitMinBlocks));

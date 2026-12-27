@@ -18,6 +18,7 @@ public sealed class SnapshotFile
     public string Sha = "";
     public long Size;
     public long MTime;
+    public long MTimeTicks;
 }
 
 public sealed class SnapshotManifest
@@ -43,7 +44,7 @@ public sealed class SnapshotManifest
         PyDict files = new PyDict();
         foreach (KeyValuePair<string, SnapshotFile> kv in Files)
         {
-            files[kv.Key] = PyDict.Of("sha", kv.Value.Sha, "size", kv.Value.Size, "mtime", kv.Value.MTime);
+            files[kv.Key] = PyDict.Of("sha", kv.Value.Sha, "size", kv.Value.Size, "mtime", kv.Value.MTime, "mtime_ticks", kv.Value.MTimeTicks);
         }
         return PyDict.Of(
             "id", Id,
@@ -78,6 +79,7 @@ public sealed class SnapshotManifest
                     Sha = Py.Str(Py.Or(f.Get("sha"), "")),
                     Size = Py.Int(Py.Or(f.Get("size"), 0L)),
                     MTime = Py.Int(Py.Or(f.Get("mtime"), 0L)),
+                    MTimeTicks = Py.Int(Py.Or(f.Get("mtime_ticks"), 0L)),
                 };
             }
         }
@@ -247,7 +249,7 @@ public sealed class SnapshotStore
     /// <summary>
     /// 拍一次基线快照。上一份清单里 size+mtime 相同的文件直接沿用 sha（§6.4 加速）。
     /// <paramref name="forceRehash"/> 为 true 时不看 size+mtime，全部重算 sha —— 回滚的「写回前」快照要它：
-    /// mtime 只到秒，同一秒内改了同样大小的 region（测试 / 自动化）会被误当成没变，撤销会话就记错了内容。
+    /// 外部工具可以保留时间戳，撤销需要按字节记录当前世界。
     /// 内容寻址的对象没变就不复制，代价只是重算一遍哈希（回滚本来就要整档打 zip）。
     /// </summary>
     public SnapshotManifest TakeSnapshot(string worldDir, string id, SnapshotManifest? previous, Action<string, long, long>? onProgress = null,
@@ -271,11 +273,11 @@ public sealed class SnapshotStore
         {
             string abs = Path.Combine(worldDir, rel.Replace('/', Path.DirectorySeparatorChar));
             FileInfo fi = new FileInfo(abs);
-            long mtime = fi.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerSecond;
-            SnapshotFile sf = new SnapshotFile { Size = fi.Length, MTime = mtime };
+            long ticks = fi.LastWriteTimeUtc.Ticks;
+            SnapshotFile sf = new SnapshotFile { Size = fi.Length, MTime = ticks / TimeSpan.TicksPerSecond, MTimeTicks = ticks };
             bool reused = !forceRehash && previous != null
                 && previous.Files.TryGetValue(rel, out SnapshotFile? old)
-                && old != null && old.Size == sf.Size && old.MTime == sf.MTime && old.Sha.Length > 0
+                && old != null && old.Size == sf.Size && old.MTimeTicks > 0 && old.MTimeTicks == sf.MTimeTicks && old.Sha.Length > 0
                 && File.Exists(ObjectPath(old.Sha));
             sf.Sha = reused ? previous!.Files[rel].Sha : Sha256File(abs);
             string obj = ObjectPath(sf.Sha);

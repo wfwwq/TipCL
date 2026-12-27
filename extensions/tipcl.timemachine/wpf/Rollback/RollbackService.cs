@@ -117,6 +117,7 @@ public sealed class RollbackService
         }
         catch (Exception)
         {
+            return pending.Count; // Do not prune using an older pending file after a write failure.
         }
         PruneOldSessions(gameDir, options);
         return pending.Count;
@@ -404,7 +405,7 @@ public sealed class RollbackService
 
         SnapshotStore store = StoreFor(instance.path, world);
         Anvil.BlockStateTable table = TableFor(store);
-        // forceRehash：size+mtime 只到秒，同一秒内的改动会被误判成「没变」，撤销会话就会记错内容。
+        // forceRehash：即使外部编辑保留了时间戳，也要按当前内容生成撤销基线。
         SnapshotManifest before = store.TakeSnapshot(worldDir, NewSnapshotId("base"), store.Latest(), null,
             forceRehash: true);
         long startedAt = (long)Py.Time();
@@ -460,6 +461,21 @@ public sealed class RollbackService
     /// <summary>保留策略（§6.3）：超出 keep_sessions / keep_days 的会话连同清单一起清理。</summary>
     public static void PruneOldSessions(string gameDir, RollbackOptions options)
     {
+        var pendingSnapshots = new HashSet<string>(StringComparer.Ordinal);
+        string pending = PendingPath(gameDir);
+        if (File.Exists(pending))
+        {
+            try
+            {
+                if (Utils.ReadJson(pending) is not PyDict record || record.Get("worlds") is not IEnumerable<object> worlds) return;
+                foreach (var item in worlds)
+                {
+                    if (item is not PyDict row || row.Get("snapshot") is not string id || id.Length == 0) return;
+                    pendingSnapshots.Add(id);
+                }
+            }
+            catch (Exception) { return; } // Without the active baselines the GC cannot mark their objects.
+        }
         foreach (string world in ListWorlds(gameDir))
         {
             try
@@ -467,7 +483,7 @@ public sealed class RollbackService
                 SnapshotStore store = StoreFor(gameDir, world);
                 List<SessionRecord> sessions = TimelineStore.LoadSessions(store);
                 long cutoff = (long)Py.Time() - (long)options.KeepDays * 86400L;
-                HashSet<string> keep = new HashSet<string>(StringComparer.Ordinal);
+                HashSet<string> keep = new HashSet<string>(pendingSnapshots, StringComparer.Ordinal);
                 int n = 0;
                 foreach (SessionRecord s in sessions.OrderByDescending(x => x.StartedAt))
                 {
@@ -483,8 +499,12 @@ public sealed class RollbackService
                 }
                 // 刚拍的基线还没有对应的时间线会话（等退出后才算 diff），必须显式保住，
                 // 否则首次拍快照就会被 GC 清空对象块。
-                SnapshotManifest? latest = store.Latest();
-                if (latest != null) keep.Add(latest.Id);
+                List<SnapshotManifest> manifests = store.ListManifests();
+                if (manifests.Count > 0) keep.Add(manifests[0].Id);
+                foreach (var manual in manifests.Where(m => m.Id.StartsWith("manual-", StringComparison.Ordinal))
+                    .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id, StringComparer.Ordinal)
+                    .Take(Math.Max(0, options.KeepManualSnapshots)))
+                    keep.Add(manual.Id);
                 store.CollectGarbage(keep);
             }
             catch (Exception)
