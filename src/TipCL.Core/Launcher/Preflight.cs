@@ -79,15 +79,7 @@ public static class Preflight
 				}
 				return null;
 			}
-			string root = new PPath(Utils.AbsPath(path)).Root;
-			foreach (DriveInfo drive in DriveInfo.GetDrives())
-			{
-				if (string.Equals(drive.Name, root, StringComparison.Ordinal) && drive.IsReady)
-				{
-					return drive.AvailableFreeSpace;
-				}
-			}
-			return null;
+			return Downloader.FreeBytes(path);
 		}
 		catch (Exception)
 		{

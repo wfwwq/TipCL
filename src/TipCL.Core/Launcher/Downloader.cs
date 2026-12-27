@@ -64,12 +64,13 @@ public static class Downloader
 	{
 		try
 		{
-			string pathRoot = Path.GetPathRoot(Utils.AbsPath(path));
-			if (string.IsNullOrEmpty(pathRoot))
-			{
-				return null;
-			}
-			return new DriveInfo(pathRoot).AvailableFreeSpace;
+			string full = Path.GetFullPath(Utils.AbsPath(path));
+			string directory = OperatingSystem.IsWindows() ? Path.GetPathRoot(full) : full;
+			// On Unix "/" is the path root even for an external drive. stat the
+			// nearest existing directory so a not-yet-created download has the right mount.
+			while (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+				directory = Path.GetDirectoryName(directory);
+			return string.IsNullOrEmpty(directory) ? null : new DriveInfo(directory).AvailableFreeSpace;
 		}
 		catch (Exception)
 		{
