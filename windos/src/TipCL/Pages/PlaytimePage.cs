@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -23,15 +23,15 @@ public sealed class PlaytimePage : PageBase
 
 	private readonly TextBlock _sub = Ui.Muted("");
 
-	private readonly ComboBox _inst = Ui.Combo(new string[1] { AllInstances }, null, 190.0);
+	private readonly ComboBox _inst = Ui.Combo(width: 190.0);
 
 	private bool _sync;
 
-	private static readonly ConcurrentDictionary<long, string> _durCache = new ConcurrentDictionary<long, string>();
-
-	private const int DurCacheMax = 400;
-
-	private static string AllInstances => I18n.L("全部实例");
+	private int _request;
+	private sealed class AllScope
+	{
+		public override string ToString() => I18n.L("全部实例");
+	}
 
 	public override string Title => I18n.L("游戏时长");
 
@@ -77,46 +77,62 @@ public sealed class PlaytimePage : PageBase
 
 	protected override async Task LoadAsync()
 	{
-		List<InstanceInfo> source = (await PageBase.Api.TryCallAsync("get_instances", null, new List<InstanceInfo>())) ?? new List<InstanceInfo>();
+		int request = ++_request;
+		List<InstanceInfo> instances = await PageBase.Api.CallAsync<List<InstanceInfo>>("get_instances");
+		if (request != _request) return;
+		string? keep = _inst.SelectedItem as string;
 		_sync = true;
-		_inst.Fill(new string[1] { AllInstances }.Concat<string>(source.Select((InstanceInfo i) => i.Name)));
-		_sync = false;
+		try
+		{
+			_inst.Items.Clear();
+			_inst.Items.Add(new AllScope());
+			foreach (InstanceInfo instance in instances) _inst.Items.Add(instance.Name);
+			_inst.SelectedIndex = keep != null && _inst.Items.Contains(keep) ? _inst.Items.IndexOf(keep) : 0;
+		}
+		finally { _sync = false; }
 		await ReloadAsync();
 	}
 
-	public override Task RefreshAsync()
-	{
-		return ReloadAsync();
-	}
+	public override Task RefreshAsync() => ReloadAsync();
 
-	private Task ReloadAsync()
+	private async Task ReloadAsync()
 	{
-		string text = _inst.Str();
-		if (text == null || text.Length <= 0 || !(text != AllInstances))
-		{
-			return ReloadAllAsync();
-		}
-		return ReloadOneAsync(text);
-	}
-
-	private async Task ReloadAllAsync()
-	{
-		await ShowTotalAsync(await PageBase.Api.TryCallAsync("get_total_playtime", null, 0L));
-		Dictionary<string, JsonElement> dictionary = (await PageBase.Api.TryCallAsync("get_all_playtime", null, new Dictionary<string, JsonElement>())) ?? new Dictionary<string, JsonElement>();
-		_sub.Text = I18n.L("{0} 个实例有记录", dictionary.Count);
+		int request = ++_request;
 		_list.Children.Clear();
-		if (dictionary.Count == 0)
+		_total.Text = "—";
+		_sub.Text = "";
+		try
+		{
+			if (_inst.SelectedItem is string instance)
+				await ReloadOneAsync(instance, request);
+			else
+				await ReloadAllAsync(request);
+		}
+		catch (Exception ex)
+		{
+			if (request != _request) return;
+			_sub.Text = I18n.L("加载失败") + ": " + ex.Message;
+			throw;
+		}
+	}
+
+	private async Task ReloadAllAsync(int request)
+	{
+		var dictionary = await PageBase.Api.CallAsync<Dictionary<string, JsonElement>>("get_all_playtime");
+		if (request != _request) return;
+		var ordered = dictionary.OrderByDescending(k => Secs(k.Value)).ToList();
+		long total = ordered.Sum(k => Secs(k.Value));
+		long max = ordered.Count == 0 ? 1L : Math.Max(1L, Secs(ordered[0].Value));
+		var durations = await FormatAsync(new[] {total}.Concat(ordered.Select(k => Secs(k.Value)))
+			.Concat(ordered.SelectMany(k => Versions(k.Value).OrderByDescending(v => v.Value).Take(6).Select(v => v.Value))));
+		if (request != _request) return;
+		_total.Text = durations(total);
+		_sub.Text = I18n.L("{0} 个实例有记录", dictionary.Count);
+		if (ordered.Count == 0)
 		{
 			_list.Children.Add(Ui.Empty("\ue823", I18n.L("还没有游玩记录"), I18n.L("启动一次游戏后这里就有数据了")));
 			return;
 		}
-		List<KeyValuePair<string, JsonElement>> ordered = dictionary.OrderByDescending<KeyValuePair<string, JsonElement>, long>((KeyValuePair<string, JsonElement> k) => Secs(k.Value)).ToList();
-		long max = Math.Max(1L, ordered.Max((KeyValuePair<string, JsonElement> k) => Secs(k.Value)));
-		await WarmAsync(ordered.SelectMany((KeyValuePair<string, JsonElement> kv) => Versions(kv.Value).Select(delegate(KeyValuePair<string, long> v)
-		{
-			KeyValuePair<string, long> keyValuePair = v;
-			return keyValuePair.Value;
-		}).Concat(new long[1] { Secs(kv.Value) })));
 		foreach (KeyValuePair<string, JsonElement> item in ordered)
 		{
 			string name = item.Key;
@@ -132,17 +148,16 @@ public sealed class PlaytimePage : PageBase
 				KeyValuePair<string, long> keyValuePair = v;
 				string key = keyValuePair.Key;
 				keyValuePair = v;
-				return key + " " + Cached(keyValuePair.Value);
+				return key + " " + durations(keyValuePair.Value);
 			})
 				.ToList();
 			Grid grid = Ui.G(null, "*,Auto");
 			grid.Add(Ui.V(6.0, Ui.Txt(name, 14.0, bold: true), progressBar, Ui.Small((list.Count == 0) ? "—" : string.Join(" · ", list)).Wrap()), 0);
-			grid.Add(Ui.V(2.0, Ui.Txt(Cached(num), 13.0, bold: true, "B.AccentDeep").Right(), Ui.Btn(I18n.L("查看"), BtnKind.Chip, delegate
+			grid.Add(Ui.V(2.0, Ui.Txt(durations(num), 13.0, bold: true, "B.AccentDeep").Right(), Ui.Btn(I18n.L("查看"), BtnKind.Chip, delegate
 			{
-				_sync = true;
-				_inst.Fill(_inst.Items.Cast<string>(), name);
-				_sync = false;
-				PageBase.Run(() => ReloadOneAsync(name));
+				// A removed instance can still have history.
+				if (!_inst.Items.Contains(name)) _inst.Items.Add(name);
+				_inst.SelectedItem = name;
 			}).Right(), Ui.Btn(I18n.L("清除"), BtnKind.Ghost, delegate
 			{
 				PageBase.Run(() => ClearOneAsync(name));
@@ -153,25 +168,27 @@ public sealed class PlaytimePage : PageBase
 		Motion.Stagger(_list, 30.0);
 	}
 
-	private async Task ReloadOneAsync(string instance)
+	private async Task ReloadOneAsync(string instance, int request)
 	{
-		JsonElement data = await PageBase.Api.TryCallAsync<JsonElement>("get_playtime", new { instance });
+		JsonElement data = await PageBase.Api.CallAsync("get_playtime", new { instance });
+		if (request != _request) return;
 		long total = Secs(data);
-		await ShowTotalAsync(total);
 		List<KeyValuePair<string, long>> versions = Versions(data).OrderByDescending(delegate(KeyValuePair<string, long> v)
 		{
 			KeyValuePair<string, long> keyValuePair = v;
 			return keyValuePair.Value;
 		}).ToList();
-		List<string> sessions = Sessions(data);
+		var sessions = Sessions(data);
+		var durations = await FormatAsync(new[] {total}.Concat(versions.Select(v => v.Value))
+			.Concat(sessions.Take(10).Select(s => s.Seconds)));
+		if (request != _request) return;
+		_total.Text = durations(total);
 		_sub.Text = I18n.L("实例「{0}」 · {1} 个版本 · {2} 次会话", instance, versions.Count, sessions.Count);
-		_list.Children.Clear();
-		if (total <= 0 && versions.Count == 0)
+		if (total <= 0 && versions.Count == 0 && sessions.Count == 0)
 		{
 			_list.Children.Add(Ui.Empty("\ue823", I18n.L("这个实例还没有记录"), I18n.L("启动一次游戏后这里就有数据了")));
 			return;
 		}
-		await WarmAsync(versions.Select((KeyValuePair<string, long> v) => v.Value));
 		long num = ((versions.Count == 0) ? 1 : Math.Max(1L, versions.Max((KeyValuePair<string, long> v) => v.Value)));
 		foreach (KeyValuePair<string, long> item in versions)
 		{
@@ -182,7 +199,7 @@ public sealed class PlaytimePage : PageBase
 			progressBar.Height = 6.0;
 			Grid grid = Ui.G(null, "*,Auto");
 			grid.Add(Ui.V(6.0, Ui.Txt(vid, 13.5, bold: true), progressBar), 0);
-			grid.Add(Ui.V(2.0, Ui.Txt(Cached(num2), 13.0, bold: true, "B.AccentDeep").Right(), Ui.Btn(I18n.L("清除"), BtnKind.Ghost, delegate
+			grid.Add(Ui.V(2.0, Ui.Txt(durations(num2), 13.0, bold: true, "B.AccentDeep").Right(), Ui.Btn(I18n.L("清除"), BtnKind.Ghost, delegate
 			{
 				PageBase.Run(() => ClearOneAsync(instance, vid));
 			}).Right()).M(14.0, 0.0, 0.0, 0.0).VCenter(), 0, 1);
@@ -192,9 +209,10 @@ public sealed class PlaytimePage : PageBase
 		if (sessions.Count > 0)
 		{
 			SPanel sPanel = Ui.V(4.0, Ui.Txt(I18n.L("最近会话"), 13.0, bold: true));
-			foreach (string item2 in sessions.Take(10))
+			foreach (var row in sessions.Take(10))
 			{
-				sPanel.Children.Add(Ui.Small(item2).Wrap());
+				sPanel.Children.Add(Ui.Small(string.Join(" · ", new[] { row.Version, row.Start, durations(row.Seconds) }
+					.Where(x => !string.IsNullOrWhiteSpace(x)))).Wrap());
 			}
 			_list.Children.Add(Ui.Card(sPanel, 13.0));
 		}
@@ -220,48 +238,17 @@ public sealed class PlaytimePage : PageBase
 		await ReloadAsync();
 	}
 
-	private static string Cached(long secs)
+	// Duration formatting is replaceable. Keep results for this snapshot only, not across
+	// language or extension changes. Limit the number of outstanding formatting requests.
+	private static async Task<Func<long, string>> FormatAsync(IEnumerable<long> seconds)
 	{
-		return _durCache.GetValueOrDefault(secs) ?? Fmt.Duration(secs);
-	}
-
-	private async Task ShowTotalAsync(long seconds)
-	{
-		string text = await FormatAsync(seconds);
-		Motion.CountUp(_total, 0.0, (double)seconds / 3600.0, "0.0", 620.0, delegate
-		{
-			_total.Text = text;
-		});
-	}
-
-	private static async Task<string> FormatAsync(long seconds)
-	{
-		if (_durCache.TryGetValue(seconds, out string value))
-		{
-			return value;
-		}
-		string text = (await PageBase.Api.TryCallAsync("format_playtime", new { seconds }, "")) ?? "";
-		if (string.IsNullOrWhiteSpace(text))
-		{
-			text = Fmt.Duration(seconds);
-		}
-		if (_durCache.Count >= 400)
-		{
-			_durCache.Clear();
-		}
-		_durCache[seconds] = text;
-		return text;
-	}
-
-	private static Task WarmAsync(IEnumerable<long> values)
-	{
-		List<long> list = values.Where((long v) => v > 0 && !_durCache.ContainsKey(v)).Distinct().Take(60)
-			.ToList();
-		if (list.Count != 0)
-		{
-			return Task.WhenAll(list.Select((long v) => FormatAsync(v)));
-		}
-		return Task.CompletedTask;
+		long[] values = seconds.Distinct().Take(60).ToArray();
+		var labels = await Task.WhenAll(values.Select(s =>
+			PageBase.Api.TryCallAsync("format_playtime", new { seconds = s }, "")));
+		var dict = new Dictionary<long, string>();
+		for (int i = 0; i < values.Length; i++)
+			if (!string.IsNullOrWhiteSpace(labels[i])) dict[values[i]] = labels[i];
+		return s => dict.TryGetValue(s, out var label) ? label : Fmt.Duration(s);
 	}
 
 	private static long Secs(JsonElement el)
@@ -290,32 +277,23 @@ public sealed class PlaytimePage : PageBase
 		return list;
 	}
 
-	private static List<string> Sessions(JsonElement el)
+	private static List<(string Version, string Start, long Seconds)> Sessions(JsonElement data)
 	{
-		List<string> list = new List<string>();
-		if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty("sessions", out var value) || value.ValueKind != JsonValueKind.Array)
+		var rows = new List<(string, string, long)>();
+		if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("sessions", out var sessions)
+			|| sessions.ValueKind != JsonValueKind.Array) return rows;
+		foreach (JsonElement row in sessions.EnumerateArray().Reverse())
 		{
-			return list;
+			if (row.ValueKind != JsonValueKind.Object) continue;
+			string version = row.TryGetProperty("version", out var v) ? v.ToString() : "";
+			string start = row.TryGetProperty("start", out var at) ? at.ToString() : "";
+			if (at.ValueKind == JsonValueKind.Number && at.TryGetInt64(out long unix)
+				&& unix >= -62135596800 && unix <= 253402300799)
+				start = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
+			bool hasDuration = row.TryGetProperty("duration", out var d) || row.TryGetProperty("seconds", out d);
+			long seconds = hasDuration && d.ValueKind == JsonValueKind.Number && d.TryGetInt64(out long n) ? n : 0;
+			rows.Add((version, start, seconds));
 		}
-		foreach (JsonElement item in value.EnumerateArray().Reverse())
-		{
-			if (item.ValueKind == JsonValueKind.Object)
-			{
-				JsonElement value2;
-				string text = (item.TryGetProperty("version", out value2) ? value2.ToString() : "");
-				JsonElement value3;
-				string text2 = (item.TryGetProperty("start", out value3) ? value3.ToString() : "");
-				JsonElement value4;
-				long value5;
-				long secs = ((item.TryGetProperty("seconds", out value4) && value4.TryGetInt64(out value5)) ? value5 : 0);
-				list.Add(string.Join(" · ", new string[3]
-				{
-					text,
-					text2,
-					Cached(secs)
-				}.Where((string x) => !string.IsNullOrWhiteSpace(x))));
-			}
-		}
-		return list;
+		return rows;
 	}
 }

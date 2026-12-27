@@ -125,7 +125,8 @@ public static class WorldId
             if (!Directory.Exists(keptPath) || !string.Equals(TryRead(keptPath), id, StringComparison.OrdinalIgnoreCase)) continue;
 
             string newId = Guid.NewGuid().ToString("D");
-            Write(worldDir, newId);
+            if (!Write(worldDir, newId) || TryRead(worldDir) != newId)
+                throw new IOException("无法为新存档保存独立世界身份");
             string conflictPath = ConflictPath(worldDir);
             try
             {

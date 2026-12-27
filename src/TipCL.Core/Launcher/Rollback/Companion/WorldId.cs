@@ -278,7 +278,8 @@ public static class WorldId
             };
         }
         string newId = Guid.NewGuid().ToString("D");
-        if (!Write(copy, newId)) return null;
+        if (!Write(copy, newId) || TryRead(copy) != newId)
+            throw new IOException("无法为新存档保存独立世界身份");
         string conflictPath = ConflictPath(copy);
         try
         {
