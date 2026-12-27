@@ -333,12 +333,48 @@ public static class SaveManager
     /// <summary>时间线仓库目录（按 world-id 的新目录 + 按世界名的老目录）。只算路径，不创建。</summary>
     public static List<string> TimelineRoots(string gameDir, string folder, string worldId)
     {
-        string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
+        string root = WorldTimelineBase(gameDir, folder, worldId);
         List<string> roots = new List<string>();
         if (!string.IsNullOrEmpty(worldId)) roots.Add(System.IO.Path.Combine(root, SafeName(worldId)));
         string legacy = System.IO.Path.Combine(root, SafeName(folder));
         if (!roots.Any(r => string.Equals(r, legacy, PathCmp))) roots.Add(legacy);
         return roots;
+    }
+
+    // A launcher-created <game>/versions/<id>/saves junction is a second view of
+    // the same world's timeline, not another independent state-ID dictionary.
+    private static string WorldTimelineBase(string gameDir, string folder, string worldId)
+    {
+        string Base(string game) => Path.Combine(game, "backups", "timemachine");
+        string name = SafeName(folder);
+        string? id = string.IsNullOrEmpty(worldId) ? null : SafeName(worldId);
+
+        string selected = Base(gameDir);
+        // Existing split stores can have incompatible states.idx files. Never
+        // overwrite or merge them; an existing store stays at its own entry.
+        bool HasHistory(string root) => Directory.Exists(Path.Combine(root, name))
+            || (id != null && Directory.Exists(Path.Combine(root, id)));
+        if (HasHistory(selected)) return selected;
+        var parent = Directory.GetParent(NormalizeDir(gameDir));
+        string game = parent?.Parent != null && string.Equals(parent.Name, "versions", PathCmp)
+            && VersionSettings.PointsToSharedDirectory(Path.Combine(gameDir, "saves"), Path.Combine(parent.Parent.FullName, "saves"))
+            ? parent.Parent.FullName : gameDir;
+        string shared = Base(game);
+        if (HasHistory(shared)) return shared;
+        string versions = Path.Combine(game, "versions");
+        if (!Directory.Exists(versions) || SingleRoot.IsLink(versions)) return shared;
+        string? only = null;
+        foreach (string version in Directory.EnumerateDirectories(versions))
+        {
+            string old = Base(version);
+            if (!HasHistory(old) || SingleRoot.IsLink(version) || SingleRoot.IsLink(Path.Combine(version, "backups"))
+                || SingleRoot.IsLink(old) || SingleRoot.IsLink(Path.Combine(old, name))
+                || (id != null && SingleRoot.IsLink(Path.Combine(old, id)))) continue;
+            if (!VersionSettings.PointsToSharedDirectory(Path.Combine(version, "saves"), Path.Combine(game, "saves"))) continue;
+            if (only != null) return selected;
+            only = old;
+        }
+        return only ?? shared;
     }
 
     public static string SnapshotNow(string gameDir, string folder, Action<string, long, long>? progress = null)
@@ -478,7 +514,7 @@ public static class SaveManager
         if (string.IsNullOrEmpty(worldId)) return;
         try
         {
-            string root = System.IO.Path.Combine(gameDir, "backups", "timemachine");
+            string root = WorldTimelineBase(gameDir, folder, worldId);
             string legacy = System.IO.Path.Combine(root, SafeName(folder));
             string byId = System.IO.Path.Combine(root, SafeName(worldId));
             if (string.Equals(legacy, byId, PathCmp)) return;

@@ -106,17 +106,9 @@ public sealed class SnapshotStore
         WorldName = worldName;
         WorldPath = worldPath;
         WorldId = Companion.WorldId.TryRead(worldPath) ?? "";
-        string legacy = Path.Combine(instanceDir, "backups", "timemachine", SafeName(worldName));
-        if (WorldId.Length > 0)
-        {
-            Root = Path.Combine(instanceDir, "backups", "timemachine", SafeName(WorldId));
-            LegacyRoot = string.Equals(SafeName(WorldId), SafeName(worldName), StringComparison.OrdinalIgnoreCase) ? null : legacy;
-        }
-        else
-        {
-            Root = legacy;
-            LegacyRoot = null;
-        }
+        var roots = SaveManager.TimelineRoots(instanceDir, worldName, WorldId);
+        Root = roots[0];
+        LegacyRoot = roots.Count > 1 ? roots[1] : null;
         Directory.CreateDirectory(ObjectsDir);
         Directory.CreateDirectory(SessionsDir);
         Directory.CreateDirectory(ChangesDir);
@@ -135,15 +127,6 @@ public sealed class SnapshotStore
         catch (Exception)
         {
         }
-    }
-
-    private static string SafeName(string name)
-    {
-        char[] bad = Path.GetInvalidFileNameChars();
-        System.Text.StringBuilder sb = new System.Text.StringBuilder(name.Length);
-        foreach (char c in name) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
-        string s = sb.ToString().Trim();
-        return s.Length == 0 ? "world" : s;
     }
 
     public string ObjectPath(string sha) => ObjectPathAt(ObjectsDir, sha);
@@ -299,10 +282,14 @@ public sealed class SnapshotStore
             if (!File.Exists(obj))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(obj)!);
-                string tmp = obj + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8);
-                File.Copy(abs, tmp, overwrite: true);
-                try { Files.MoveOverwrite(tmp, obj); }
-                catch (IOException) { if (File.Exists(tmp)) File.Delete(tmp); }
+                string tmp = obj + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.Copy(abs, tmp);
+                    try { File.Move(tmp, obj); }
+                    catch (IOException) when (File.Exists(obj)) { } // Another snapshot published this object.
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
             }
             m.Files[rel] = sf;
             onProgress?.Invoke(rel, ++done, files.Count);

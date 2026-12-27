@@ -392,7 +392,7 @@ public static partial class VersionSettings
         return true;
     }
 
-    private static bool PointsToSharedDirectory(string path, string shared)
+    internal static bool PointsToSharedDirectory(string path, string shared)
         => SingleRoot.IsLink(path) && Directory.Exists(shared)
             && string.Equals(FinalDirectory(path), FinalDirectory(shared), StringComparison.Ordinal);
 
