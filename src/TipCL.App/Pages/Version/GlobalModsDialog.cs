@@ -37,10 +37,15 @@ public static class GlobalModsDialog
                 if (item is not PyDict d) continue;
                 string file = Py.S(d.Get("filename"));
                 var sw = UiClass.Switch(Py.Truthy(d.Get("enabled", true)));
-                sw.IsCheckedChanged += (_, _) =>
+                sw.IsCheckedChanged += async (_, _) =>
                 {
-                    bool on = sw.IsChecked == true;
-                    _ = api.TryCallAsync<object>("set_global_mod_enabled", null, new { filename = file, enabled = on });
+                    sw.IsEnabled = false;
+                    try
+                    {
+                        await api.CallAsync<string>("set_global_mod_enabled", new { filename = file, enabled = sw.IsChecked == true });
+                    }
+                    catch (Exception ex) { ToastHost.Show(I18nCore.Tr("开关全局模组失败"), ex.Message, ToastKind.Warning); }
+                    await Reload();
                 };
                 var grid = UiClass.G(null, "Auto,*,Auto");
                 sw.Mk(0, 0, 12, 0).VCenter();
