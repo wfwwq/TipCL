@@ -14,6 +14,7 @@
 // WebKit 可能按默认 ATS 拦下 http,页面会走 LoadFailed(错误条 + 外置浏览器),不会假装成功。
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -40,6 +41,10 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     private IntPtr _view;
     private IntPtr _delegate;
     private IntPtr _navigation;
+    // A programmatic request returns a WKNavigation before its delegate start arrives.
+    private readonly HashSet<IntPtr> _superseded = new();
+    private int _loadGeneration;
+    private bool _retryRequestedUrl;
     private bool _signalled;
     private bool _readyFired;
 
@@ -72,8 +77,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
             Live[_view] = this;
             _delegate = MacWebKit.CreateNavigationDelegate(_view);
             _navigation = IntPtr.Zero;
-            _signalled = false;
-            MacWebKit.Load(_view, _url);
+            _superseded.Clear();
             // 控件已挂上,标题栏的「重新加载」可以点了
             Dispatcher.UIThread.Post(delegate
             {
@@ -90,6 +94,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
                 {
                 }
             });
+            Navigate(_url); // Queue Ready before an immediately rejected load.
             return new PlatformHandle(_view, "NSView");
         }
         catch (Exception ex)
@@ -129,7 +134,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
         _url = url ?? "";
         if (_view != IntPtr.Zero)
         {
-            MacWebKit.Load(_view, _url);
+            OnLoadRequested(MacWebKit.Load(_view, _url));
         }
     }
 
@@ -137,7 +142,7 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     {
         if (_view != IntPtr.Zero)
         {
-            MacWebKit.Reload(_view);
+            OnLoadRequested(_retryRequestedUrl ? MacWebKit.Load(_view, _url) : MacWebKit.Reload(_view));
         }
     }
 
@@ -168,21 +173,39 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
     internal static MacWebKitEmbed? ForView(IntPtr webView)
         => Live.TryGetValue(webView, out var embed) ? embed : null;
 
+    internal void OnLoadRequested(IntPtr navigation)
+    {
+        if (_navigation != IntPtr.Zero && _navigation != navigation && !_signalled)
+            _superseded.Add(_navigation);
+        _superseded.Remove(navigation);
+        _navigation = navigation;
+        ++_loadGeneration;
+        _signalled = false;
+        _retryRequestedUrl = navigation == IntPtr.Zero;
+        if (_retryRequestedUrl)
+            OnLoadEnded(navigation, "WKWebView 未能开始加载网页");
+    }
+
     internal void OnLoadStarted(IntPtr navigation)
     {
-        _navigation = navigation;
+        if (navigation == IntPtr.Zero || _superseded.Contains(navigation)) return;
+        if (navigation == _navigation && !_signalled) return; // Already recorded by Navigate or Reload.
+        _navigation = navigation; // An in-page link can start its own navigation.
+        ++_loadGeneration;
         _signalled = false;
+        _retryRequestedUrl = false;
     }
 
     internal void OnLoadEnded(IntPtr navigation, string? error)
     {
-        if (_navigation != navigation || _signalled)
+        if (_superseded.Remove(navigation) || _navigation != navigation || _signalled)
             return;
         _signalled = true;
         IntPtr view = _view;
+        int generation = _loadGeneration;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_view != view || _navigation != navigation)
+            if (_view != view || _loadGeneration != generation)
                 return;
             try
             {
@@ -406,29 +429,26 @@ internal static class MacWebKit
     }
 
     /// <summary>[webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]]</summary>
-    public static void Load(IntPtr view, string url)
+    public static IntPtr Load(IntPtr view, string url)
     {
         try
         {
             IntPtr nsUrl = Send(Cls("NSURL"), "URLWithString:", NsString(url));
             if (nsUrl == IntPtr.Zero)
             {
-                return; // 地址不合法:留给 LoadFailed 由页面显示错误条
+                return IntPtr.Zero;
             }
             IntPtr request = Send(Cls("NSURLRequest"), "requestWithURL:", nsUrl);
-            SendVoid(view, "loadRequest:", request);
+            return request == IntPtr.Zero ? IntPtr.Zero : Send(view, "loadRequest:", request);
         }
         catch (Exception ex)
         {
             AppLog.Warn("macOS 内嵌网页导航失败: " + ex.Message);
+            return IntPtr.Zero;
         }
     }
 
-    public static void Reload(IntPtr view)
-    {
-        SendVoid0 fn = Fn<SendVoid0>();
-        fn(view, Sel("reload"));
-    }
+    public static IntPtr Reload(IntPtr view) => Send(view, "reload");
 
     public static void Focus(IntPtr view)
     {

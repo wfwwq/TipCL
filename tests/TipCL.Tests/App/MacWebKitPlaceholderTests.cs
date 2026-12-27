@@ -49,6 +49,32 @@ public class MacWebKitPlaceholderTests
         Assert.Equal("missing page", error);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IssuedNavigationOwnsItsResultBeforeItsDelegateStarts(bool rejected) => TestApp.Run(() =>
+    {
+        var embed = new MacWebKitEmbed("file:///a");
+        int completed = 0, failed = 0;
+        embed.LoadFinished += () => ++completed;
+        embed.LoadFailed += _ => ++failed;
+        embed.OnLoadRequested(new IntPtr(21));
+        embed.OnLoadRequested(rejected ? IntPtr.Zero : new IntPtr(22));
+        if (!rejected) embed.OnLoadStarted(new IntPtr(22));
+        embed.OnLoadStarted(new IntPtr(21));
+        embed.OnLoadEnded(new IntPtr(21), "superseded");
+        if (!rejected) embed.OnLoadEnded(new IntPtr(22), null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(rejected ? 0 : 1, completed);
+        Assert.Equal(rejected ? 1 : 0, failed);
+
+        // A subsequent link in the document is not a stale host-initiated request.
+        embed.OnLoadStarted(new IntPtr(23));
+        embed.OnLoadEnded(new IntPtr(23), null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(rejected ? 1 : 2, completed);
+    });
+
     [Fact]
     public void MissingWebKitReturnsOwnedPlatformPlaceholderAndReportsFallback() => TestApp.Run(() =>
     {
