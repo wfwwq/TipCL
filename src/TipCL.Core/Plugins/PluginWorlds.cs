@@ -103,12 +103,18 @@ public sealed class PluginWorlds
 	private static string CanonicalInstance(string requested)
 	{
 		List<string> all = Instances.ListInstances().Select(Py.S).ToList();
-		string? hit = all.FirstOrDefault(x => string.Equals(x, requested, StringComparison.Ordinal));
-		if (hit == null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
-		{
-			hit = all.FirstOrDefault(x => string.Equals(x, requested, StringComparison.OrdinalIgnoreCase));
-		}
-		return hit ?? throw new PluginRpcException("invalid_args", "实例不存在：" + requested);
+		return MatchName(all, requested) ?? throw new PluginRpcException("invalid_args", "实例不存在：" + requested);
+	}
+
+	private static string? MatchName(List<string> names, string requested)
+	{
+		string? exact = names.FirstOrDefault(x => string.Equals(x, requested, StringComparison.Ordinal));
+		if (exact != null || (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())) return exact;
+		// Case-sensitive volumes can contain both Birch and birch. Never guess which BIRCH names.
+		var folded = names.Where(x => string.Equals(x, requested, StringComparison.OrdinalIgnoreCase))
+			.Distinct(StringComparer.Ordinal).Take(2).ToArray();
+		if (folded.Length == 2) throw new PluginRpcException("invalid_args", "名称大小写不明确，请使用准确名称：" + requested);
+		return folded.FirstOrDefault();
 	}
 
 	/// <summary>saves 下有 level.dat 的目录才算存档（与 RollbackService.ListWorlds 同一判据）。</summary>
@@ -145,17 +151,7 @@ public sealed class PluginWorlds
 		{
 			throw new PluginRpcException("invalid_args", "缺少 world");
 		}
-		List<string> names = WorldNames(gameDir);
-		string? hit = names.FirstOrDefault(x => string.Equals(x, requested, StringComparison.Ordinal));
-		if (hit == null && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
-		{
-			hit = names.FirstOrDefault(x => string.Equals(x, requested, StringComparison.OrdinalIgnoreCase));
-		}
-		if (hit == null)
-		{
-			throw new PluginRpcException("invalid_args", "存档不存在：" + requested);
-		}
-		return hit;
+		return MatchName(WorldNames(gameDir), requested) ?? throw new PluginRpcException("invalid_args", "存档不存在：" + requested);
 	}
 
 	private static string WorldDir(string gameDir, string name)
@@ -250,9 +246,8 @@ public sealed class PluginWorlds
 		long total = 0L;
 		Stack<string> pending = new Stack<string>();
 		pending.Push(dir);
-		HashSet<string> seen = new HashSet<string>(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-			? StringComparer.OrdinalIgnoreCase
-			: StringComparer.Ordinal);
+		// Enumeration gives us the names actually present on this volume, including any case-distinct directories.
+		HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
 		while (pending.Count > 0)
 		{
 			if (budget.Elapsed >= SizeBudget)

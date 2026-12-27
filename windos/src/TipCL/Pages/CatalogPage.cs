@@ -982,6 +982,13 @@ public sealed class CatalogPage : PageBase
 		{
 			return;
 		}
+		var batch = files.Select(path =>
+		{
+			var extra = BaseExtra(Path.GetFileName(path));
+			extra["path"] = path;
+			extra["source"] = "本地";
+			return extra;
+		}).ToArray();
 		PageBase.Run(async delegate
 		{
 			if (SettingsPage.FlyEnabled)
@@ -989,13 +996,8 @@ public sealed class CatalogPage : PageBase
 				PageBase.Win?.FlyToTasks(anchor, I18n.L("{0} 个文件", files.Length));
 			}
 			PageBase.Win?.Navigate("tasks");
-			string[] array = files;
-			string[] array2 = array;
-			foreach (string text in array2)
+			foreach (var dictionary in batch)
 			{
-				Dictionary<string, object> dictionary = BaseExtra(Path.GetFileName(text));
-				dictionary["path"] = text;
-				dictionary["source"] = "本地";
 				string text2 = await DoInstallAsync(dictionary, null);
 				if (!string.IsNullOrEmpty(text2))
 				{
@@ -1024,7 +1026,8 @@ public sealed class CatalogPage : PageBase
 			ShowPlaceholder(Ui.Empty(Glyph(), I18n.L("还没有实例"), I18n.L("先到「实例」页新建一个")));
 			return;
 		}
-		await FillInstalledVersionsAsync(inst);
+		await FillInstalledVersionsAsync(inst, token);
+		if (token != _searchToken) return;
 		string version = InstalledVersion();
 		try
 		{
@@ -1072,9 +1075,11 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private async Task FillInstalledVersionsAsync(string instance)
+	private async Task FillInstalledVersionsAsync(string instance, int token)
 	{
+		string keep = InstalledVersion();
 		List<ModsTarget> list = (await PageBase.Api.TryCallAsync("get_mods_targets", new { instance }, new List<ModsTarget>())) ?? new List<ModsTarget>();
+		if (token != _searchToken) return;
 		if (list.Count == 0)
 		{
 			list.Add(new ModsTarget
@@ -1083,14 +1088,13 @@ public sealed class CatalogPage : PageBase
 				Value = ""
 			});
 		}
-		int selectedIndex = _installedVer.SelectedIndex;
 		_sync = true;
 		_installedVer.Items.Clear();
 		foreach (ModsTarget item in list)
 		{
 			_installedVer.Items.Add(item.Label);
 		}
-		_installedVer.SelectedIndex = ((selectedIndex >= 0 && selectedIndex < list.Count) ? selectedIndex : 0);
+		_installedVer.SelectedIndex = Math.Max(0, list.FindIndex(t => string.Equals(t.Value, keep, StringComparison.Ordinal)));
 		_installedVerValues = list.Select((ModsTarget t) => t.Value).ToList();
 		_sync = false;
 	}

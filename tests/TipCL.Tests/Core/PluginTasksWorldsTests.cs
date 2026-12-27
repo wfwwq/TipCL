@@ -548,6 +548,25 @@ public class PluginTasksWorldsTests
 	}
 
 	[Fact]
+	public void CaseDistinctWorldsAreNotGuessedOrUndercounted()
+	{
+		using Rig rig = new(PluginPermissions.Worlds);
+		using WorldFixture fx = new();
+		string saves = Path.Combine(fx.SharedGameDir, "saves");
+		string upper = Directory.CreateDirectory(Path.Combine(saves, "Birch")).FullName;
+		if (Directory.Exists(Path.Combine(saves, "birch"))) return; // case-insensitive test volume
+		string lower = Directory.CreateDirectory(Path.Combine(saves, "birch")).FullName;
+		File.WriteAllBytes(Path.Combine(upper, "level.dat"), new byte[1]);
+		File.WriteAllBytes(Path.Combine(lower, "level.dat"), new byte[2]);
+		File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(upper, "data")).FullName, "a"), new byte[32]);
+		File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(upper, "DATA")).FullName, "b"), new byte[64]);
+		PyDict Info(string world) => (PyDict)rig.Api.Handle(rig.Plugin, "worlds.info", PyDict.Of("instance", fx.InstanceName, "world", world));
+		Assert.Equal(97L, Py.Int(Info("Birch").Get("sizeBytes")));
+		Assert.Equal(2L, Py.Int(Info("birch").Get("sizeBytes")));
+		Assert.Equal("invalid_args", CodeOf(() => Info("BIRCH")));
+	}
+
+	[Fact]
 	public void WorldsInfoDoesNotCreateSessionLock()
 	{
 		using Rig rig = new(PluginPermissions.Worlds);
