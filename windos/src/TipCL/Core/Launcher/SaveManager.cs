@@ -652,6 +652,13 @@ public static class SaveManager
         if (Directory.Exists(source))
         {
             if (!LooksLikeWorld(source)) throw new InvalidDataException(I18nCore.Tr("这个文件夹不是 Minecraft 世界（没有 level.dat）"));
+            string levelFile = System.IO.Path.Combine(source, "level.dat");
+            if (Directory.Exists(System.IO.Path.Combine(source, "db")) && File.Exists(levelFile))
+            {
+                using var header = new FileStream(levelFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (!WorldLevelFormat.HasJavaHeader(header, header.Length))
+                    throw new InvalidDataException("基岩版世界不能直接导入 Java 存档，请先转换格式");
+            }
             return Copy(source, dstSavesDir, null, null, progress);
         }
         if (!File.Exists(source)) throw new FileNotFoundException(I18nCore.Tr("文件不存在"), source);
@@ -666,6 +673,12 @@ public static class SaveManager
         ZipArchiveEntry level = levels[0];
         string levelPath = level.FullName.Replace('\\', '/');
         string prefix = levelPath.Substring(0, levelPath.Length - "level.dat".Length);
+        if (zip.Entries.Any(e => e.FullName.Replace('\\', '/').StartsWith(prefix + "db/", StringComparison.Ordinal)))
+        {
+            using var header = level.Open();
+            if (!WorldLevelFormat.HasJavaHeader(header, level.Length))
+                throw new InvalidDataException("基岩版世界不能直接导入 Java 存档，请先转换格式");
+        }
         string baseName = prefix.TrimEnd('/');
         baseName = baseName.Length > 0 ? baseName.Substring(baseName.LastIndexOf('/') + 1) : System.IO.Path.GetFileNameWithoutExtension(source);
         string folder = UniqueFolder(dstSavesDir, baseName);

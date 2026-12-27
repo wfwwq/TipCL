@@ -110,6 +110,7 @@ public static partial class NodeRuntime
 			{
 				return null;
 			}
+			var timer = Stopwatch.StartNew();
 			var output = p.StandardOutput.ReadToEndAsync();
 			_ = p.StandardError.ReadToEndAsync();
 			if (!p.WaitForExit(timeoutMs))
@@ -127,6 +128,9 @@ public static partial class NodeRuntime
 			{
 				return null;
 			}
+			// A version-manager shim can exit while a helper still owns stdout.
+			int remaining = timeoutMs == -1 ? -1 : (int)Math.Max(0L, timeoutMs - timer.ElapsedMilliseconds);
+			if (!output.Wait(remaining)) return null;
 			string v = output.GetAwaiter().GetResult().Trim();
 			return SemVer.IsValid(v) ? v.TrimStart('v', 'V') : null;
 		}

@@ -21,10 +21,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-RIDS=("${@:-}")
-if [ -z "${RIDS[0]:-}" ]; then
+RIDS=("$@")
+if (( $# == 0 )); then
     RIDS=(osx-arm64 osx-x64)
 fi
+for RID in "${RIDS[@]}"; do
+    case "$RID" in
+        osx-arm64|osx-x64) ;;
+        *) echo "不支持的 macOS 运行时：$RID（可用 osx-arm64、osx-x64）" >&2; exit 2 ;;
+    esac
+done
 
 CONFIG=Release
 DIST="$ROOT/dist"

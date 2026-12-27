@@ -43,12 +43,26 @@ printf "%s archive" "$tool" > "$last"
         path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
         path.chmod(0o755)
 
-    def package(self, os_name, fail_at=""):
+    def package(self, os_name, fail_at="", rids=("osx-arm64",)):
         env = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                "TEST_OS": os_name, "LOG": str(self.root / "tool.log"), "FAIL_AT": fail_at,
                "TMPDIR": str(self.root), "MACOS_SIGN_IDENTITY": "Fixture ID", "TIPCL_USE_RELEASE_PINS": ""}
-        return subprocess.run(["bash", str(self.tools / "package-macos.sh"), "osx-arm64"],
+        return subprocess.run(["bash", str(self.tools / "package-macos.sh"), *rids],
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def test_non_mac_runtime_is_rejected_before_any_package_work(self):
+        # An ordinary linux-x64 publish produces an executable, but it cannot run as a Mac app.
+        for rids in (("linux-x64",), ("osx-arm64", "linux-x64")):
+            with self.subTest(rids=rids):
+                result = self.package("Linux", rids=rids)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn("linux-x64", result.stdout)
+                self.assertFalse(self.dist.exists())
+
+    def test_default_targets_still_package_both_mac_architectures(self):
+        result = self.package("Linux", rids=())
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertEqual({"TipCL-osx-x64.app", "TipCL-osx-arm64.app"}, {p.name for p in self.dist.iterdir()})
 
     def test_linux_cross_publish_only_makes_app(self):
         result = self.package("Linux")

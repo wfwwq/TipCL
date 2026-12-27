@@ -94,8 +94,15 @@ public static class BedrockWorlds
         return result.OrderBy(w => w.Name).ToList();
     }
 
-    public static bool IsBedrockDirectory(string path) => Directory.Exists(Path.Combine(path, "db"))
-        && File.Exists(Path.Combine(path, "level.dat"));
+    public static bool IsBedrockDirectory(string path)
+    {
+        string level = Path.Combine(path, "level.dat");
+        if (!Directory.Exists(Path.Combine(path, "db")) || !File.Exists(level)) return false;
+        LauncherDiscovery.NoLinks(path);
+        RejectLink(level);
+        using var input = new FileStream(level, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return !WorldLevelFormat.HasJavaHeader(input, input.Length);
+    }
 
     public static BedrockWorldInfo Probe(string path)
     {
@@ -147,6 +154,11 @@ public static class BedrockWorlds
                 return null;
             }
             SaveSafety.ValidateArchive(zip);
+            if (!ext.Equals(".mcworld", StringComparison.OrdinalIgnoreCase))
+            {
+                using var header = levels[0].Open();
+                if (WorldLevelFormat.HasJavaHeader(header, levels[0].Length)) return null;
+            }
             if (levels[0].Length > 16 * 1024 * 1024) throw new InvalidDataException(I18nCore.Tr("level.dat 过大"));
             PyDict data;
             using (var input = levels[0].Open()) using (var buffer = new MemoryStream())

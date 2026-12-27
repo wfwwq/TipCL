@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using TipCL.Core.Plugins;
 using Xunit;
 
@@ -10,6 +11,23 @@ namespace TipCL.Tests.Core;
 #endif
 public class NodeSystemDiscoveryTests
 {
+    [Fact]
+    public void CompletedVersionShimMustNotWaitForBackgroundHelpers()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var home = Directory.CreateTempSubdirectory("tipcl-node-timeout-");
+        try
+        {
+            string exe = Path.Combine(home.FullName, "node");
+            File.WriteAllText(exe, "#!/bin/sh\n/bin/sleep 3 &\necho v24.1.0\n");
+            File.SetUnixFileMode(exe, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var timer = Stopwatch.StartNew();
+            Assert.Null(NodeRuntime.ProbeVersion(exe, 150));
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2.5), "Helper held the probe past its deadline");
+        }
+        finally { home.Delete(true); }
+    }
+
     [Fact]
     public void EarlierUnusableNodeDoesNotHideSupportedSystemInstallation()
     {
