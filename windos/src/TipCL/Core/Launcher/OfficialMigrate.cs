@@ -235,25 +235,17 @@ public static class OfficialMigrate
 		foreach (string item in _inherit_chain(src, versionId))
 		{
 			string text = PPath.Join(src, "versions", item);
-			if (!IsDir(text))
+			string manifest = PPath.Join(text, item + ".json");
+			if (!IsFile(manifest))
 			{
+				if (item == versionId) return "";
 				continue;
 			}
-			string text2 = PPath.Join(dest.VersionsDir(), item);
-			Directory.CreateDirectory(Utils.AbsPath(text2));
-			string[] array = new string[2]
-			{
-				item + ".json",
-				item + ".jar"
-			};
-			foreach (string text3 in array)
-			{
-				string text4 = PPath.Join(text, text3);
-				if (IsFile(text4))
-				{
-					Copy2(text4, PPath.Join(text2, text3));
-				}
-			}
+			string target = PPath.Join(dest.VersionsDir(), item);
+			Directory.CreateDirectory(Utils.AbsPath(target));
+			Copy2(manifest, PPath.Join(target, item + ".json"));
+			string jar = PPath.Join(text, item + ".jar");
+			if (IsFile(jar)) Copy2(jar, PPath.Join(target, item + ".jar"));
 		}
 		CopyLibraries(src, dest, versionId);
 		return versionId;
@@ -284,14 +276,14 @@ public static class OfficialMigrate
 		{
 			instance.Create();
 		}
-		List<object> obj = ((versions != null && versions.Count > 0) ? versions : ScanVersions(src));
+		List<object> obj = versions ?? ScanVersions(src);
 		List<object> list = new List<object>();
 		foreach (string item in obj)
 		{
 			try
 			{
-				_copy_version(src, instance, item);
-				list.Add(item);
+				string copied = _copy_version(src, instance, item);
+				if (copied.Length > 0) list.Add(copied);
 			}
 			catch (Exception e)
 			{

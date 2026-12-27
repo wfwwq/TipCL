@@ -751,17 +751,9 @@ public sealed class CatalogPage : PageBase
         }
         else if (_kind.Key == "world")
         {
-            var saves = await Api.TryCallAsync<List<SaveRow>>("list_saves", null,
-                new { instance = CurrentInstance(), version = "" }) ?? new();
-            if (saves.Count > 0)
-            {
-                var names = new[] { "装进实例存档目录" }.Concat(saves.Select(s => s.Name)).ToArray();
-                var pick = UiClass.Combo(names, names[0], 260);
-                bool go = await Dlg.Ask($"装进哪里 · {item.Name}", UiClass.V(8,
-                    UiClass.Muted("世界会解压到该实例的 saves 目录。"), pick), I18nCore.Tr("继续"));
-                if (!go) return;
-                extra["version"] = "";
-            }
+            string? version = await TipCL.App.Pages.Version.SavesDialog.PickSaveTargetAsync(Py.S(extra["instance"]), $"装进哪里 · {item.Name}");
+            if (version == null) return;
+            extra["version"] = version;
         }
         await DoInstallAsync(extra);
     }

@@ -296,29 +296,45 @@ public static class ModUpdate
 		}
 		string text4 = Mods._mod_file_at(text, row.Req("filename"));
 		string checkedSource = Py.S(row.Get("checked_source"));
-		if (checkedSource.Length != 0 && (!File.Exists(text4) || CheckedSource(text4, Utils.Sha1File(text4)) != checkedSource))
+		void RequireCurrent()
 		{
-			throw new RuntimeError("检查后模组已移动、停用或更改，请重新检查更新");
+			if (checkedSource.Length != 0 && (!File.Exists(text4) || CheckedSource(text4, Utils.Sha1File(text4)) != checkedSource))
+				throw new RuntimeError("检查后模组已移动、停用或更改，请重新检查更新");
 		}
+		RequireCurrent();
 		string text2 = Py.Str(Py.Or(row["filename_new"], row["filename"]));
 		string text3 = PPath.Join(text, text2);
 		object obj2 = row["size"];
 		string sha1 = Py.Truthy(row["sha1"]) ? Py.Str(row["sha1"]) : null;
-		// An explicit update may reuse the installed filename and size. Only a digest proves it is already installed.
-		dm.Download(obj, text3, sha1, Py.Truthy(obj2) ? Py.Int(obj2) : (long?)null, force: sha1 == null);
-		if (!LocalFs.IsFile(text3) || LocalFs.Size(text3) <= 0)
+		long? expectedSize = Py.Truthy(obj2) ? Py.Int(obj2) : (long?)null;
+		string stage = checkedSource.Length == 0 ? null : Path.Combine(text, ".tipcl-update-" + Guid.NewGuid().ToString("N"));
+		try
 		{
-			throw new RuntimeError("更新包没有正确落地，已保留原文件: " + text2);
+			string received = text3;
+			if (stage != null)
+			{
+				Directory.CreateDirectory(stage);
+				received = Path.Combine(stage, Path.GetFileName(text3));
+				if (sha1 != null && Utils.FileMatches(text3, sha1, expectedSize))
+					File.Copy(text3, received); // Keep an already verified update usable offline.
+			}
+			dm.Download(obj, received, sha1, expectedSize, force: sha1 == null);
+			if (!LocalFs.IsFile(received) || LocalFs.Size(received) <= 0)
+				throw new RuntimeError("更新包没有正确落地，已保留原文件: " + text2);
+			if (expectedSize.HasValue && expectedSize.Value > 0 && LocalFs.Size(received) != expectedSize.Value)
+				throw new RuntimeError("更新包大小与清单不符（" + LocalFs.Size(received) + " != " + expectedSize.Value + "），已保留原文件");
+			if (stage != null)
+			{
+				RequireCurrent();
+				Utils.OsReplace(received, text3);
+			}
+			if (new PPath(text4).Resolve().ToString() != new PPath(text3).Resolve().ToString() && LocalFs.IsFile(text4))
+				LocalFs.Unlink(text4);
+			return new PPath(text3).Name;
 		}
-		long num = Py.Int(Py.Or(obj2, 0L));
-		if (num > 0 && LocalFs.Size(text3) != num)
+		finally
 		{
-			throw new RuntimeError("更新包大小与清单不符（" + LocalFs.Size(text3) + " != " + num + "），已保留原文件");
+			if (stage != null) Utils.RemoveTree(stage);
 		}
-		if (new PPath(text4).Resolve().ToString() != new PPath(text3).Resolve().ToString() && LocalFs.IsFile(text4))
-		{
-			LocalFs.Unlink(text4);
-		}
-		return new PPath(text3).Name;
 	}
 }

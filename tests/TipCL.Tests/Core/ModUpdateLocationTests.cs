@@ -53,6 +53,11 @@ public class ModUpdateLocationTests
     [InlineData("disabled")]
     [InlineData("replaced")]
     [InlineData("switched")]
+    [InlineData("during-rename")]
+    [InlineData("during-same")]
+    [InlineData("during-disable")]
+    [InlineData("cached")]
+    [InlineData("offline")]
     public void CheckAndApplyUseSameModsFolder(string mode)
     {
         string root = Directory.CreateTempSubdirectory("tipcl-mod-update-").FullName;
@@ -67,7 +72,8 @@ public class ModUpdateLocationTests
             string shared = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
             string isolated = Directory.CreateDirectory(Path.Combine(version, "mods")).FullName;
             bool changed = mode is "deleted" or "disabled" or "replaced" or "switched";
-            string? explicitDir = mode == "override" || changed ? Directory.CreateDirectory(Path.Combine(root, "custom")).FullName : null;
+            bool during = mode.StartsWith("during-", StringComparison.Ordinal);
+            string? explicitDir = (mode is "override" or "cached" or "offline") || changed || during ? Directory.CreateDirectory(Path.Combine(root, "custom")).FullName : null;
             string active = explicitDir ?? (mode == "isolated" ? isolated : shared);
             string other = mode == "shared" ? isolated : shared;
             string old = Path.Combine(active, "old.jar"), untouched = Path.Combine(other, "old.jar");
@@ -82,13 +88,42 @@ public class ModUpdateLocationTests
                 if (path.EndsWith(expectedLookup, StringComparison.Ordinal))
                     return new(HttpStatusCode.OK) { Content = new StringContent("""{"id":"old","project_id":"mod"}""") };
                 if (path.EndsWith("/project/mod/version", StringComparison.Ordinal))
-                    return new(HttpStatusCode.OK) { Content = new StringContent("""[{"id":"new","files":[{"filename":"new.jar","url":"https://fixture.invalid/new.jar","size":27}]}]""") };
+                {
+                    var file = PyDict.Of("filename", mode == "during-same" ? "old.jar" : "new.jar",
+                        "url", "https://fixture.invalid/new.jar", "size", (long)replacement.Length);
+                    if (mode == "cached") file["hashes"] = PyDict.Of("sha1", Utils.Sha1Bytes(replacement));
+                    return new(HttpStatusCode.OK) { Content = new StringContent(PyJson.Dumps(Py.L(PyDict.Of("id", "new", "files", Py.L(file))))) };
+                }
                 if (path == "/new.jar")
-                    { ++transfers; return new(HttpStatusCode.OK) { Content = new ByteArrayContent(replacement) }; }
+                {
+                    ++transfers;
+                    if (mode is "cached" or "offline") return new(HttpStatusCode.NotFound);
+                    if (mode == "during-disable") File.Move(old, old + ".disabled");
+                    else if (during) File.WriteAllText(old, "manual change during download");
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(replacement) };
+                }
                 return new(HttpStatusCode.NotFound);
             });
             var dm = new DownloadManager(1);
             var row = Assert.IsType<PyDict>(Assert.Single(ModUpdate.CheckUpdates(instance, dm, explicitDir, "1.20", "fabric")));
+            if (mode == "cached") File.WriteAllBytes(Path.Combine(active, "new.jar"), replacement);
+            if (mode == "offline")
+            {
+                Assert.Throws<DownloadError>(() => ModUpdate.ApplyUpdate(instance, row, dm, active));
+                Assert.Equal("PK-old-version-active", File.ReadAllText(old));
+                Assert.Equal(1, Directory.GetFileSystemEntries(active).Length);
+                return;
+            }
+            if (during)
+            {
+                Assert.Throws<RuntimeError>(() => ModUpdate.ApplyUpdate(instance, row, dm, active));
+                Assert.Equal(1, transfers);
+                if (mode == "during-disable") { Assert.False(File.Exists(old)); Assert.True(File.Exists(old + ".disabled")); }
+                else Assert.Equal("manual change during download", File.ReadAllText(old));
+                Assert.False(File.Exists(Path.Combine(active, "new.jar")));
+                Assert.Equal(1, Directory.GetFileSystemEntries(active).Length);
+                return;
+            }
             if (changed)
             {
                 string applyDir = active;
@@ -105,6 +140,7 @@ public class ModUpdateLocationTests
                 return;
             }
             Assert.Equal("new.jar", ModUpdate.ApplyUpdate(instance, row, dm, explicitDir));
+            if (mode == "cached") Assert.Equal(0, transfers);
             Assert.Equal(replacement, File.ReadAllBytes(Path.Combine(active, "new.jar")));
             Assert.False(File.Exists(old));
             Assert.Equal("other-version", File.ReadAllText(untouched));

@@ -1197,7 +1197,7 @@ public sealed class InProcessApi : IApi
             // —— 模组更新检查(目录页「检查更新」)——
             case "check_mod_updates":
             {
-                var inst = Inst();
+                var inst = ContentTarget(args);
                 return CheckTargetModUpdates(inst, args);
             }
 
@@ -1382,7 +1382,7 @@ public sealed class InProcessApi : IApi
             case "start_mod_updates":
                 return StartDetached("检查模组更新 " + Py.S(args.Get("instance")), (prog, ct) =>
                 {
-                    var inst = Inst();
+                    var inst = ContentTarget(args);
                     var dm = MakeDm(ct, 2L);
                     string? target = UpdateModsFolder(inst, args);
                     List<object> rows = CheckTargetModUpdates(inst, args, dm);
@@ -1403,7 +1403,7 @@ public sealed class InProcessApi : IApi
                 }).Id;
             case "apply_mod_update":
             {
-                var inst = Inst();
+                var inst = ContentTarget(args);
                 return ModUpdate.ApplyUpdate(inst, Py.D(args.Get("row")), Dm(2L),
                     UpdateModsFolder(inst, args));
             }
@@ -1420,18 +1420,18 @@ public sealed class InProcessApi : IApi
                 {
                     string src = OfficialMigrate.OfficialDir();
                     prog.Log("正在从 " + src + " 迁移...");
-                    // versions 非空 = 用户只勾了这几份（界面按 scan_official_versions 的结果给勾选框）；
-                    // 不传就是整份搬，与旧行为一致。
-                    List<object> picked = Py.ListOr(args.Get("versions"))
-                        .Select(v => (object)Py.S(v)).Where(v => v != null && v.ToString()!.Length > 0).ToList();
-                    List<object> found = picked.Count > 0 ? picked : OfficialMigrate.ScanVersions(src);
+                    // 省略表示全选；显式清单（包括空清单）不可扩大为整个官方目录。
+                    List<object> available = OfficialMigrate.ScanVersions(src);
+                    object? selection = args.Get("versions");
+                    List<object> found = selection == null ? available : Py.ListOr(selection)
+                        .Select(v => (object)Py.S(v)).Where(available.Contains).Distinct().ToList();
                     if (found.Count == 0)
                     {
                         prog.Log(I18nCore.Tr("未发现版本"));
                         throw new InstanceError(I18nCore.Tr("无版本可导入"));
                     }
                     prog.Report(Py.Fmt(I18nCore.Tr("导入 {0} 个版本（含依赖库）"), (long)found.Count), 1, 3);
-                    PyDict res = OfficialMigrate.Migrate(src, args.Get("instance"), versions: picked.Count > 0 ? picked : null);
+                    PyDict res = OfficialMigrate.Migrate(src, args.Get("instance"), versions: found);
                     var versions = Py.ListOr(res.Get("versions"));
                     var accs = Py.ListOr(res.Get("accounts"));
                     prog.Report(I18nCore.Tr("完成"), 3, 3);
@@ -1570,7 +1570,9 @@ public sealed class InProcessApi : IApi
 
     private static Instance ContentTarget(PyDict args)
     {
-        var instance = new Instance(Py.S(args.Get("instance")));
+        string name = Py.SS(args.Get("instance"));
+        var instance = name.Length == 0 || name == Instances.RootName() ? new Instance("")
+            : InstancesApi.FindInstance(name) ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
         object version = args.Get("version");
         if (Py.Truthy(version) && !instance.HasVersion(Utils.SafeVersionId(version)))
             throw new InstanceError(I18nCore.Tr("请选择已安装的目标版本"));
@@ -1760,7 +1762,7 @@ public sealed class InProcessApi : IApi
     /// <summary>install_world 的实现。</summary>
     private static void InstallWorldSync(TaskProgress prog, PyDict extra, CancellationToken ct)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
+        var inst = ContentTarget(extra);
         var dm = CatalogDm(prog, ct);
         string version = Py.S(extra.Get("version"));
         prog.Log("安装世界到 " + Worlds.SavesRoot(inst, version));

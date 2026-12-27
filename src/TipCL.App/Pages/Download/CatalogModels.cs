@@ -161,7 +161,7 @@ public sealed class CatalogItem
             if (Id is not { } id) return null;
             return id.ValueKind switch
             {
-                JsonValueKind.Number => id.TryGetInt64(out long v) ? v : id.GetDouble(),
+                JsonValueKind.Number => id.TryGetInt64(out long v) ? (object)v : id.GetDouble(),
                 JsonValueKind.String => id.GetString(),
                 JsonValueKind.Undefined or JsonValueKind.Null => null,
                 _ => id.ToString(),
@@ -204,7 +204,7 @@ public sealed class CatalogFile
             if (Id is not { } id) return null;
             return id.ValueKind switch
             {
-                JsonValueKind.Number => id.TryGetInt64(out long v) ? v : id.GetDouble(),
+                JsonValueKind.Number => id.TryGetInt64(out long v) ? (object)v : id.GetDouble(),
                 JsonValueKind.String => id.GetString(),
                 _ => null,
             };

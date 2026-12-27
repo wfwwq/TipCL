@@ -47,6 +47,26 @@ public class OfficialMigrateVersionsTests
         Assert.True(File.Exists(Path.Combine(inst.AssetsDir(), "indexes", "5.json")));
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("gone")]
+    [InlineData("no-manifest")]
+    [InlineData("mixed")]
+    public void MissingOrDeselectedVersionsCannotBecomeTheActiveVersion(string mode)
+    {
+        using var home = new TempTipclHome();
+        string src = WriteOfficial(home.Dir, "kept", "neighbor");
+        Directory.CreateDirectory(Path.Combine(src, "versions", "no-manifest"));
+        var inst = new Instance("mig-selection"); inst.Create(); inst.SetMeta("mc_version", "prior");
+        var selected = mode == "mixed" ? new List<object> { "kept", "gone" } :
+            mode == "empty" ? new List<object>() : new List<object> { mode };
+        Assert.Equal(mode == "mixed" ? new object[] { "kept" } : Array.Empty<object>(),
+            OfficialMigrate.ImportVersions(src, inst.name, selected).ToArray());
+        Assert.Equal(mode == "mixed" ? "kept" : "prior", Py.S(inst.Meta().Get("mc_version")));
+        Assert.False(Directory.Exists(Path.Combine(inst.VersionsDir(), "neighbor")));
+        Assert.False(Directory.Exists(Path.Combine(inst.VersionsDir(), "no-manifest")));
+    }
+
     [Fact]
     public void Migrate_WithoutVersionList_StillImportsEverything()
     {

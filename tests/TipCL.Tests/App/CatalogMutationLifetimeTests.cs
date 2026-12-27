@@ -65,4 +65,48 @@ public sealed class CatalogMutationLifetimeTests
         Assert.True(await Install(""));
         Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(shared));
     }
+    [Theory]
+    [InlineData("check_mod_updates")]
+    [InlineData("start_mod_updates")]
+    [InlineData("apply_mod_update")]
+    public async Task RemovedProfileCannotScanOrUpdateSharedMods(string method)
+    {
+        using var f = new ImportFixture();
+        Config.CONFIG.Set("default_isolation", "none");
+        Directory.Delete(Path.Combine(f.Game, "versions", ImportFixture.Version), true);
+        ImportFixture.Write(f.Game, "mods/old.jar", "PK synthetic old jar");
+        int requests = 0;
+        using var net = TestNetworkIsolation.Fake(request =>
+        {
+            Interlocked.Increment(ref requests);
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.Contains("/version_file/")) return new(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent("""{"id":"old","project_id":"sample"}""") };
+            if (path.EndsWith("/project/sample/version")) return new(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent("""[{"id":"new","files":[{"filename":"new.jar","url":"https://fixture.invalid/new.jar","size":27}]}]""") };
+            if (path == "/new.jar") return new(System.Net.HttpStatusCode.OK) { Content = new StringContent("PK-updated-version-contents") };
+            return new(System.Net.HttpStatusCode.NotFound);
+        });
+        var api = InProcessApi.Instance;
+        var args = new { instance = Instances.RootName(), version = ImportFixture.Version,
+            row = new { filename = "old.jar", filename_new = "new.jar", url = "https://fixture.invalid/new.jar", size = 27 } };
+        if (method == "start_mod_updates")
+        {
+            string task = (await api.CallAsync<string>(method, args))!;
+            try
+            {
+                await api.CallAsync<PyDict>("wait_task", new { task_id = task, timeout = 10 });
+                Assert.False(TaskStore.Get(task)!.Success);
+            }
+            finally { TaskStore.Remove(task); }
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InstanceError>(() => api.CallAsync<object>(method, args));
+        }
+        Assert.Equal(0, requests);
+        Assert.Equal("PK synthetic old jar", File.ReadAllText(Path.Combine(f.Game, "mods", "old.jar")));
+        Assert.False(File.Exists(Path.Combine(f.Game, "mods", "new.jar")));
+    }
+
 }

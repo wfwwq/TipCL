@@ -160,4 +160,59 @@ public sealed class CatalogInstallChoiceTests
         finally { page.ShellDetach(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CatalogWorldInstallerUsesTheSelectedSaveGroup(bool cancel) => Run(CatalogKind.World, (page, owner, fixture) =>
+    {
+        ImportFixture.Write(fixture.Game, "saves/Unrelated/level.dat", "existing shared world");
+        byte[] bytes;
+        using (var stream = new MemoryStream())
+        {
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
+            using (var entry = new StreamWriter(archive.CreateEntry("SampleWorld/level.dat").Open())) entry.Write("downloaded level");
+            bytes = stream.ToArray();
+        }
+        using var net = TestNetworkIsolation.Fake(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/mods/727/files")) return new(HttpStatusCode.OK)
+                { Content = new StringContent("""{"data":[{"id":17,"fileName":"sample-world.zip","gameVersions":["1.21.10"],"downloadUrl":"https://fixture.invalid/sample-world.zip"}]}""") };
+            if (path.EndsWith("/sample-world.zip")) return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            return new(HttpStatusCode.NotFound);
+        });
+        string name = "world-choice-" + Guid.NewGuid().ToString("N");
+        var install = (Task)typeof(CatalogPage).GetMethod("InstallAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, new object[] { new CatalogItem { Name = name, Source = "CurseForge", Id = System.Text.Json.JsonSerializer.SerializeToElement("727") } })!;
+        Wait(() => owner.OwnedWindows.Count == 1);
+        var first = owner.OwnedWindows.Single().GetLogicalDescendants().OfType<Button>().Single(b =>
+            b.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == I18nCore.Tr("安装最新")));
+        first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wait(() => owner.OwnedWindows.Any(w => w.Title?.Contains("装进哪里", StringComparison.Ordinal) == true));
+        var destination = owner.OwnedWindows.Single();
+        var choice = destination.GetLogicalDescendants().OfType<ComboBox>().Single();
+        Assert.Equal(2, choice.Items.Count);
+        choice.SelectedIndex = 1;
+        destination.GetLogicalDescendants().OfType<Button>().Single(b => cancel ? b.IsCancel : b.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wait(() => install.IsCompleted);
+        install.GetAwaiter().GetResult();
+        if (cancel)
+            Assert.DoesNotContain(TaskStore.Rows, row => row.Title.Contains(name, StringComparison.Ordinal));
+        else
+        {
+            Wait(() => TaskStore.Rows.Any(row => row.Title.Contains(name, StringComparison.Ordinal) && row.Finished));
+            var task = TaskStore.Rows.Single(row => row.Title.Contains(name, StringComparison.Ordinal));
+            try
+            {
+                Assert.True(task.Success, task.Status);
+                string shared = Path.Combine(fixture.Game, "saves", "SampleWorld", "level.dat");
+                Assert.False(File.Exists(shared), "Selected isolated save group was ignored.");
+                Assert.Equal("downloaded level", File.ReadAllText(Path.Combine(fixture.Game, "versions", ImportFixture.Version, "saves", "SampleWorld", "level.dat")));
+            }
+            finally { TaskStore.Remove(task.Id); }
+        }
+        Assert.Equal("existing shared world", File.ReadAllText(Path.Combine(fixture.Game, "saves", "Unrelated", "level.dat")));
+    });
+
 }
