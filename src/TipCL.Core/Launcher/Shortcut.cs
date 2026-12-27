@@ -271,6 +271,44 @@ public static class Shortcut
 		}
 	}
 
+	// Recognize files already written by supported launcher versions without trusting their filename alone.
+	private static bool HasLaunchHeader(Stream file)
+	{
+		using var reader = new StreamReader(file, Encoding.UTF8, true, 1024, leaveOpen: true);
+		char[] prefix = new char[1024];
+		string header = new string(prefix, 0, reader.ReadBlock(prefix, 0, prefix.Length)).Replace("\r\n", "\n");
+		return header.StartsWith("#!/bin/sh\n# " + DescriptionPrefix, StringComparison.Ordinal) ||
+			(header.StartsWith("[Desktop Entry]\nType=Application\nName=", StringComparison.Ordinal) &&
+			 header.Contains("\nComment=" + DescriptionPrefix, StringComparison.Ordinal));
+	}
+
+	private static bool IsLaunchShortcut(string path)
+	{
+		if (!File.Exists(path) || new FileInfo(path).LinkTarget != null) return false;
+		try
+		{
+			using var file = File.OpenRead(path);
+			return HasLaunchHeader(file);
+		}
+		catch (IOException) { return false; }
+		catch (UnauthorizedAccessException) { return false; }
+	}
+
+	private static void WriteLaunchShortcut(string path, string text)
+	{
+		bool exists = File.Exists(path);
+		string occupied = I18nCore.Tr("目标文件已存在,不覆盖:{path}").Replace("{path}", path);
+		if (new FileInfo(path).LinkTarget != null || Directory.Exists(path)) throw new ShortcutError(occupied);
+		using var file = new FileStream(path, exists ? FileMode.Open : FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+		if (exists)
+		{
+			if (!HasLaunchHeader(file)) throw new ShortcutError(occupied);
+			file.SetLength(0);
+		}
+		using var writer = new StreamWriter(file, new UTF8Encoding(false));
+		writer.Write(text);
+	}
+
 	/// <summary>
 	/// 写 Linux .desktop(照参考版 _create_linux,Exec 行参数由 LaunchArgs 产出)。
 	/// 生成后按 File.Exists 复核,写不出来直接抛 ShortcutError(参考版 Windows 分支的同一约定)。
@@ -296,7 +334,7 @@ public static class Shortcut
 			lines.Add("Icon=" + UnixPath(icon));
 		}
 		Directory.CreateDirectory(PPath.Abs(new PPath(path).Parent.ToString()));
-		File.WriteAllText(PPath.Abs(path), string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+		WriteLaunchShortcut(PPath.Abs(path), string.Join("\n", lines) + "\n");
 		Chmod755(PPath.Abs(path));
 		if (!File.Exists(PPath.Abs(path)))
 		{
@@ -318,7 +356,7 @@ public static class Shortcut
 			""
 		};
 		Directory.CreateDirectory(PPath.Abs(new PPath(path).Parent.ToString()));
-		File.WriteAllText(PPath.Abs(path), string.Join("\n", lines), new UTF8Encoding(false));
+		WriteLaunchShortcut(PPath.Abs(path), string.Join("\n", lines));
 		Chmod755(PPath.Abs(path));
 		if (!File.Exists(PPath.Abs(path)))
 		{
@@ -399,7 +437,7 @@ public static class Shortcut
 			return false;
 		}
 		string path = PPath.Abs(PPath.Join(DesktopDir(), safe + ShortcutExt()));
-		if (File.Exists(path))
+		if (IsLaunchShortcut(path))
 		{
 			File.Delete(path);
 			return true;
@@ -430,6 +468,6 @@ public static class Shortcut
 			return false;
 		}
 		string path = PPath.Abs(ShortcutPath(instance, version));
-		return File.Exists(path);
+		return IsLaunchShortcut(path);
 	}
 }

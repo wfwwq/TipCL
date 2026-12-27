@@ -952,6 +952,10 @@ public class DownloadManager
 		}
 	}
 
+	private static bool ConflictingDigest(string first, string second) =>
+		!string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(second)
+		&& !string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
 	public bool DownloadAll(IEnumerable<DownloadTask> tasksIn, string message = "下载中")
 	{
 		using var serviceLease = Modules.Hold(Modules.Transfer);
@@ -980,7 +984,12 @@ public class DownloadManager
 				}
 			}
 			DownloadTask downloadTask = merged[text];
-			if (downloadTask.Sha1 == null)
+			if ((downloadTask.Size.HasValue && item.Size.HasValue && downloadTask.Size != item.Size)
+				|| ConflictingDigest(downloadTask.Sha1, item.Sha1) || ConflictingDigest(downloadTask.Sha512, item.Sha512))
+			{
+				throw new DownloadError("同一文件的下载要求冲突: " + item.Dest);
+			}
+			if (string.IsNullOrEmpty(downloadTask.Sha1))
 			{
 				downloadTask.Sha1 = item.Sha1;
 			}
@@ -988,7 +997,7 @@ public class DownloadManager
 			{
 				downloadTask.Size = item.Size;
 			}
-			if (downloadTask.Sha512 == null)
+			if (string.IsNullOrEmpty(downloadTask.Sha512))
 			{
 				downloadTask.Sha512 = item.Sha512;
 			}

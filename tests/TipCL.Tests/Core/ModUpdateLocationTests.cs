@@ -49,6 +49,10 @@ public class ModUpdateLocationTests
     [InlineData("isolated")]
     [InlineData("shared")]
     [InlineData("override")]
+    [InlineData("deleted")]
+    [InlineData("disabled")]
+    [InlineData("replaced")]
+    [InlineData("switched")]
     public void CheckAndApplyUseSameModsFolder(string mode)
     {
         string root = Directory.CreateTempSubdirectory("tipcl-mod-update-").FullName;
@@ -62,7 +66,8 @@ public class ModUpdateLocationTests
                 mode == "shared" ? """{"isolation":"none"}""" : """{"isolation":"all"}""");
             string shared = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
             string isolated = Directory.CreateDirectory(Path.Combine(version, "mods")).FullName;
-            string? explicitDir = mode == "override" ? Directory.CreateDirectory(Path.Combine(root, "custom")).FullName : null;
+            bool changed = mode is "deleted" or "disabled" or "replaced" or "switched";
+            string? explicitDir = mode == "override" || changed ? Directory.CreateDirectory(Path.Combine(root, "custom")).FullName : null;
             string active = explicitDir ?? (mode == "isolated" ? isolated : shared);
             string other = mode == "shared" ? isolated : shared;
             string old = Path.Combine(active, "old.jar"), untouched = Path.Combine(other, "old.jar");
@@ -70,6 +75,7 @@ public class ModUpdateLocationTests
             File.WriteAllText(untouched, "other-version");
             byte[] replacement = Encoding.ASCII.GetBytes("PK-updated-version-contents");
             string expectedLookup = "/version_file/" + Utils.Sha1File(old);
+            int transfers = 0;
             using var net = TestNetworkIsolation.Fake(request =>
             {
                 string path = request.RequestUri!.AbsolutePath;
@@ -78,11 +84,26 @@ public class ModUpdateLocationTests
                 if (path.EndsWith("/project/mod/version", StringComparison.Ordinal))
                     return new(HttpStatusCode.OK) { Content = new StringContent("""[{"id":"new","files":[{"filename":"new.jar","url":"https://fixture.invalid/new.jar","size":27}]}]""") };
                 if (path == "/new.jar")
-                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(replacement) };
+                    { ++transfers; return new(HttpStatusCode.OK) { Content = new ByteArrayContent(replacement) }; }
                 return new(HttpStatusCode.NotFound);
             });
             var dm = new DownloadManager(1);
             var row = Assert.IsType<PyDict>(Assert.Single(ModUpdate.CheckUpdates(instance, dm, explicitDir, "1.20", "fabric")));
+            if (changed)
+            {
+                string applyDir = active;
+                if (mode == "deleted") File.Delete(old);
+                if (mode == "disabled") File.Move(old, old + ".disabled");
+                if (mode == "replaced") File.WriteAllText(old, "different installed release");
+                if (mode == "switched") { applyDir = other; File.Copy(old, untouched, true); }
+                Assert.Throws<RuntimeError>(() => ModUpdate.ApplyUpdate(instance, row, dm, applyDir));
+                Assert.Equal(0, transfers);
+                Assert.False(File.Exists(Path.Combine(applyDir, "new.jar")));
+                if (mode == "replaced") Assert.Equal("different installed release", File.ReadAllText(old));
+                if (mode == "disabled") Assert.True(File.Exists(old + ".disabled"));
+                if (mode == "switched") Assert.Equal(File.ReadAllBytes(old), File.ReadAllBytes(untouched));
+                return;
+            }
             Assert.Equal("new.jar", ModUpdate.ApplyUpdate(instance, row, dm, explicitDir));
             Assert.Equal(replacement, File.ReadAllBytes(Path.Combine(active, "new.jar")));
             Assert.False(File.Exists(old));

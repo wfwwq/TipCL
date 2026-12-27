@@ -70,16 +70,12 @@ public static class ModUpdate
 			}
 			PyDict info = Conflict.InspectJar(text2);
 			string digest = Utils.Sha1File(text2);
-			PyDict pyDict2 = _modrinth_update(dm, text2, digest, mc_version2, loader2, info);
-			if (pyDict2 != null)
+			PyDict update = _modrinth_update(dm, text2, digest, mc_version2, loader2, info)
+				?? _curseforge_update(dm, text2, mc_version2, loader2, info);
+			if (update != null)
 			{
-				list.Add(pyDict2);
-				continue;
-			}
-			pyDict2 = _curseforge_update(dm, text2, mc_version2, loader2, info);
-			if (pyDict2 != null)
-			{
-				list.Add(pyDict2);
+				update["checked_source"] = CheckedSource(text2, digest);
+				list.Add(update);
 			}
 		}
 		return list;
@@ -285,6 +281,10 @@ public static class ModUpdate
 		return list;
 	}
 
+	// An update selected before the user changed mods or profiles is no longer current.
+	private static string CheckedSource(string path, string digest) =>
+		Utils.Sha1Bytes(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path) + "\0" + digest));
+
 	public static string ApplyUpdate(Instance instance, PyDict row, DownloadManager dm = null, string mods_path = null)
 	{
 		dm = dm ?? new DownloadManager(2L);
@@ -293,6 +293,12 @@ public static class ModUpdate
 		if (!Py.Truthy(obj))
 		{
 			throw new RuntimeError("没有可下载的更新地址");
+		}
+		string text4 = Mods._mod_file_at(text, row.Req("filename"));
+		string checkedSource = Py.S(row.Get("checked_source"));
+		if (checkedSource.Length != 0 && (!File.Exists(text4) || CheckedSource(text4, Utils.Sha1File(text4)) != checkedSource))
+		{
+			throw new RuntimeError("检查后模组已移动、停用或更改，请重新检查更新");
 		}
 		string text2 = Py.Str(Py.Or(row["filename_new"], row["filename"]));
 		string text3 = PPath.Join(text, text2);
@@ -309,7 +315,6 @@ public static class ModUpdate
 		{
 			throw new RuntimeError("更新包大小与清单不符（" + LocalFs.Size(text3) + " != " + num + "），已保留原文件");
 		}
-		string text4 = PPath.Join(text, Py.Str(row.Req("filename")));
 		if (new PPath(text4).Resolve().ToString() != new PPath(text3).Resolve().ToString() && LocalFs.IsFile(text4))
 		{
 			LocalFs.Unlink(text4);

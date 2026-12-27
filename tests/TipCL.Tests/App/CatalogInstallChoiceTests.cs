@@ -1,5 +1,11 @@
 using System.Reflection;
 using System.Net;
+using System.IO.Compression;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -98,4 +104,60 @@ public sealed class CatalogInstallChoiceTests
         install.GetAwaiter().GetResult();
         Assert.DoesNotContain(TaskStore.Rows, row => row.Title.Contains(title, StringComparison.Ordinal));
     });
+    private static ComboBox SelectInstalledTarget(CatalogPage page, int index)
+    {
+        page.ShellAttach(null);
+        var mode = (ToggleButton)typeof(CatalogPage).GetField("_modeInstalled", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+        mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var target = (ComboBox)typeof(CatalogPage).GetField("_installedVer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+        Wait(() => target.Items.Count == 2);
+        target.SelectedIndex = index;
+        Wait(() => target.SelectedIndex == index);
+        return target;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DroppingAJarOnTheCatalogUsesItsDisplayedTarget(bool isolated) => Run(CatalogKind.Mod, (page, _, fixture) =>
+    {
+        string file = Path.Combine(fixture.Dir, "drop-fixture.jar");
+        using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open()))
+            writer.Write("""{"id":"testdrop","version":"1","name":"Test Drop"}""");
+        string shared = Path.Combine(fixture.Game, "mods", Path.GetFileName(file));
+        string selected = Path.Combine(fixture.Game, "versions", ImportFixture.Version, "mods", Path.GetFileName(file));
+        SelectInstalledTarget(page, isolated ? 1 : 0);
+        try
+        {
+            var storageFile = StoragePickerPathTests.Stub.Create<IStorageFile>(m => m.Name == "get_Path"
+                ? new Uri(file) : throw new NotSupportedException(m.Name));
+            var data = new DataObject();
+            data.Set(DataFormats.Files, new IStorageItem[] { storageFile });
+            var drop = new DragEventArgs(DragDrop.DropEvent, data, page, new Point(4, 4), KeyModifiers.None);
+            page.RaiseEvent(drop);
+            Assert.True(drop.Handled);
+            Wait(() => File.Exists(shared) || File.Exists(selected));
+            Assert.True(File.Exists(isolated ? selected : shared), "Dropped JAR must land in the displayed target.");
+            Assert.False(File.Exists(isolated ? shared : selected), "A different target must stay untouched.");
+        }
+        finally { page.ShellDetach(); }
+    });
+
+    [Fact]
+    public void RefreshKeepsProfileIdentityWhenANewProfileSortsBeforeIt() => Run(CatalogKind.Mod, (page, _, fixture) =>
+    {
+        var target = SelectInstalledTarget(page, 1);
+        string? selected = target.SelectedItem as string;
+        Assert.Contains(ImportFixture.Version, selected);
+        try
+        {
+            ImportFixture.Write(fixture.Game, "versions/0-New/0-New.json", """{"id":"0-New","libraries":[]}""");
+            page.ShellEvent(new ApiEvent { Event = "finished", Success = true });
+            Wait(() => target.Items.Count == 3);
+            Assert.Equal(selected, target.SelectedItem);
+        }
+        finally { page.ShellDetach(); }
+    });
+
 }

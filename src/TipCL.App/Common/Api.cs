@@ -421,13 +421,18 @@ public sealed class InProcessApi : IApi
                     : (object)Mods.ListInstanceModEntries(modsInst);
             }
             case "enable_mod":
-                return PyDict.Of("ok", true, "file", Mods.SetModEnabled(Inst(), args.Get("filename"), true, ModsFolder(Inst(), args.Get("version"))));
             case "disable_mod":
-                return PyDict.Of("ok", true, "file", Mods.SetModEnabled(Inst(), args.Get("filename"), false, ModsFolder(Inst(), args.Get("version"))));
+            {
+                var inst = ContentTarget(args);
+                return PyDict.Of("ok", true, "file", Mods.SetModEnabled(inst, args.Get("filename"), method == "enable_mod", ModsFolder(inst, args.Get("version"))));
+            }
             case "delete_mod":
-                Mods.DeleteMod(Inst(), args.Get("filename"), ModsFolder(Inst(), args.Get("version")));
+            {
+                var inst = ContentTarget(args);
+                Mods.DeleteMod(inst, args.Get("filename"), ModsFolder(inst, args.Get("version")));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
+            }
 
             // —— 设置 ——
             case "get_setting":
@@ -508,11 +513,11 @@ public sealed class InProcessApi : IApi
             case "get_installed_shaders":
                 return ContentNames(Inst(), "shaderpacks", args.Get("version"));
             case "delete_resourcepack":
-                Mods.DeleteContentFile(Inst(), "resourcepacks", args.Get("filename"), args.Get("version"));
+                Mods.DeleteContentFile(ContentTarget(args), "resourcepacks", args.Get("filename"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
             case "delete_shader":
-                Mods.DeleteContentFile(Inst(), "shaderpacks", args.Get("filename"), args.Get("version"));
+                Mods.DeleteContentFile(ContentTarget(args), "shaderpacks", args.Get("filename"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
 
@@ -1135,7 +1140,7 @@ public sealed class InProcessApi : IApi
 
             // —— 删除类 ——
             case "delete_datapack":
-                Mods.DeleteContentFile(Inst(), "datapacks", args.Get("filename"), args.Get("version"));
+                Mods.DeleteContentFile(ContentTarget(args), "datapacks", args.Get("filename"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
             case "delete_modpack":
@@ -1180,9 +1185,14 @@ public sealed class InProcessApi : IApi
             case "remember_export_dir":
                 return ContentExport.RememberExportDir(args.Get("path"));
             case "export_content":
-                return ContentExport.ExportOne(Inst(), args.Get("kind"), args.Get("name"), args.Get("dest_dir"), args.Get("version"));
             case "export_contents":
-                return ContentExport.ExportMany(Inst(), args.Get("kind"), args.Get("names"), args.Get("dest_dir"), args.Get("version"));
+            {
+                var instance = ContentTarget(args);
+                var version = args.Get("version");
+                return method == "export_content"
+                    ? ContentExport.ExportOne(instance, args.Get("kind"), args.Get("name"), args.Get("dest_dir"), version)
+                    : ContentExport.ExportMany(instance, args.Get("kind"), args.Get("names"), args.Get("dest_dir"), version);
+            }
 
             // —— 模组更新检查(目录页「检查更新」)——
             case "check_mod_updates":
@@ -1558,6 +1568,15 @@ public sealed class InProcessApi : IApi
         return extra;
     }
 
+    private static Instance ContentTarget(PyDict args)
+    {
+        var instance = new Instance(Py.S(args.Get("instance")));
+        object version = args.Get("version");
+        if (Py.Truthy(version) && !instance.HasVersion(Utils.SafeVersionId(version)))
+            throw new InstanceError(I18nCore.Tr("请选择已安装的目标版本"));
+        return instance;
+    }
+
     /// <summary>实例 + 版本 → mods 目录(照 Windows BackendApi._mods_folder)。</summary>
     private static string ModsFolder(Instance inst, object version = null!)
         => Py.Truthy(version) ? VersionSettings.ModsDir(inst, version) : PPath.Join(inst.GameDataPath, "mods");
@@ -1653,7 +1672,7 @@ public sealed class InProcessApi : IApi
     /// <summary>install_mod 的实现(照 Windows BackendApi._install_mod_impl)。</summary>
     private static void InstallModSync(TaskProgress prog, PyDict extra, CancellationToken ct)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
+        var inst = ContentTarget(extra);
         var dm = CatalogDm(prog, ct);
         string version = Py.S(extra.Get("version"));
         string modsDir = ModsFolder(inst, version);
@@ -1695,7 +1714,7 @@ public sealed class InProcessApi : IApi
     /// <summary>install_shader / install_resourcepack / install_datapack 的实现。</summary>
     private static void InstallContentSync(TaskProgress prog, string kind, PyDict extra, CancellationToken ct)
     {
-        var inst = new Instance(Py.S(extra.Get("instance")));
+        var inst = ContentTarget(extra);
         var dm = CatalogDm(prog, ct);
         PyDict spec = Mods.CONTENT_KINDS[kind];
         string subdir = Py.S(spec.Get("subdir"));

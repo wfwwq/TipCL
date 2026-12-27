@@ -1086,12 +1086,12 @@ public static class Mods
 			dm.Download(urls[0], text2, null, null, force: false, 600L, urls: urls);
 			return PyDict.Of("source", "curseforge", "files", Py.L(new PPath(text2).Name));
 		}
-		List<object> list = SearchCurseforge(dm, null, 5L, null, 6L, slug);
-		if (list.Count == 0)
+		var exact = CfBySlug(dm, slug, CF_CLASS_MOD) as PyDict;
+		if (!Py.Truthy(exact?.Get("id")))
 		{
 			throw new ModError("找不到该 CurseForge 模组");
 		}
-		return InstallCurseforgeMod(dm, ((PyDict)list[0]).Req("id"), instance, mcVersion, loader, null, on_progress, null, mods_dir);
+		return InstallCurseforgeMod(dm, exact.Req("id"), instance, mcVersion, loader, null, on_progress, null, mods_dir);
 	}
 
 	public static PyDict InstallModFromSource(DownloadManager dm, object source, Instance instance, object mc_version = null, string loader = null, Action<string, long, long> on_progress = null, object version_id = null, string mods_dir = null)
@@ -1714,16 +1714,21 @@ public static class Mods
 		{
 			pyDict["classId"] = class_id;
 		}
-		List<object> list = CfItems(CfFetch(dm, "/mods/search", api_key, pyDict));
-		if (list.Count > 0)
+		object Find(bool backendFiltered)
 		{
-			return list[0];
+			return CfItems(CfFetch(dm, "/mods/search", api_key, pyDict)).FirstOrDefault(project =>
+				string.Equals(Py.S(Gt(project, "slug")), Py.S(slug), StringComparison.OrdinalIgnoreCase)
+				&& (class_id == null || Py.S(Gt(project, "classId")) == Py.S(class_id)
+					|| (backendFiltered && Gt(project, "classId") == null)));
 		}
-		if (class_id != null)
+		var match = Find(class_id != null);
+		if (match == null && class_id != null)
 		{
-			return CfBySlug(dm, slug, null, api_key);
+			// Older mirrors may require an unfiltered search. Slugs can be reused by different content kinds.
+			pyDict.Remove("classId");
+			match = Find(false);
 		}
-		return null;
+		return match;
 	}
 
 	public static List<object> SearchModrinthProjects(DownloadManager dm, object query, string project_type, long limit = 30L, object game_version = null, object categories = null)

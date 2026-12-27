@@ -149,6 +149,25 @@ public class ShortcutTests : IDisposable
     });
 
     [Fact]
+    public void UnrelatedDesktopFileWithTheSameNameIsNotManaged()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string path = Shortcut.ShortcutPath(_inst, Ver), name = Shortcut.ShortcutName(_inst, Ver);
+        const string personal = "#!/bin/sh\n# My backup job\nexit 0\n";
+        File.WriteAllText(path, personal);
+        Assert.False(Shortcut.Exists(_inst, Ver));
+        Assert.Throws<ShortcutError>(() => Shortcut.CreateLaunchShortcut(_inst, Ver));
+        Assert.False(Shortcut.RemoveLaunchShortcut(name));
+        Assert.Equal(personal, File.ReadAllText(path));
+        File.Delete(path);
+        Assert.Equal(path, Shortcut.CreateLaunchShortcut(_inst, Ver));
+        Assert.True(Shortcut.Exists(_inst, Ver));
+        Assert.Equal(path, Shortcut.CreateLaunchShortcut(_inst, Ver, username: "Alex"));
+        Assert.Contains("Alex", File.ReadAllText(path));
+        Assert.True(Shortcut.RemoveLaunchShortcut(name));
+    }
+
+    [Fact]
     public void DesktopShortcut_Delete_RemovesFile() => TestApp.RunAsync(async () =>
     {
         if (!OperatingSystem.IsLinux())

@@ -232,7 +232,7 @@ public sealed class CatalogPage : PageBase
 
     protected override void OnActivate()
     {
-        FileDrop.Attach(this, () => new FileDrop.DropContext { Instance = CurrentInstance() });
+        FileDrop.Attach(this, () => new FileDrop.DropContext { Instance = CurrentInstance(), Version = InstalledVersion() });
         // 照 Windows OnShown:识别剪贴板链接 + 被中断的搜索重来一次
         SniffClipboard();
         if (_searchInterrupted)
@@ -494,12 +494,12 @@ public sealed class CatalogPage : PageBase
     {
         var targets = await Api.TryCallAsync<List<ModsTarget>>("get_mods_targets", null, new { instance }) ?? new();
         if (targets.Count == 0) targets.Add(new ModsTarget { Label = I18nCore.Tr("实例共享目录"), Value = "" });
-        int prev = _installedVer.SelectedIndex;
+        string selected = InstalledVersion();
         _sync = true;
         _installedVer.Items.Clear();
         foreach (var t in targets) _installedVer.Items.Add(t.Label);
-        _installedVer.SelectedIndex = prev >= 0 && prev < targets.Count ? prev : 0;
         _installedVerValues = targets.Select(t => t.Value).ToList();
+        _installedVer.SelectedIndex = Math.Max(0, _installedVerValues.IndexOf(selected));
         _sync = false;
     }
 

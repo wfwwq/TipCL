@@ -60,7 +60,8 @@ public sealed class CurseForgeLinkDependencyTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public void PastedProjectAndFileLinksUseTheChosenGameAndLoader(bool exactFile, bool explicitTarget)
+    [InlineData(false, true, true)]
+    public void PastedProjectAndFileLinksUseTheChosenGameAndLoader(bool exactFile, bool explicitTarget, bool similarResultFirst = false)
     {
         string home = Directory.CreateTempSubdirectory("tipcl-link-compat-").FullName;
         try
@@ -78,6 +79,8 @@ public sealed class CurseForgeLinkDependencyTests
             var pinned = Row(9101, "pinned", "1.21", "Fabric", dep);
             var project = PyDict.Of("id", 101L, "slug", "spring", "name", "Spring", "classId", 6L, "latestFiles",
                 Py.L(Row(9100, "old", "1.20", "Forge", dep), Row(9102, "unrelated-loader", "1.21", "Forge", dep), pinned));
+            var other = PyDict.Of("id", 103L, "slug", "spring-remix", "name", "Spring Remix", "classId", 6L,
+                "latestFiles", Py.L(Row(9301, "wrong-project", "1.21", "Fabric")));
             var library = PyDict.Of("id", 102L, "latestFiles", Py.L(Row(9200, "old-dep", "1.20", "Forge"),
                 Row(9202, "unrelated-dep", "1.21", "Forge"), Row(9201, "selected-dep", "1.21", "Fabric")));
             using var network = TestNetworkIsolation.Fake(req =>
@@ -85,7 +88,8 @@ public sealed class CurseForgeLinkDependencyTests
                 string path = req.RequestUri!.AbsolutePath;
                 if (path.EndsWith(".jar", StringComparison.Ordinal))
                     return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
-                object? data = path.EndsWith("/mods/search", StringComparison.Ordinal) ? Py.L(project)
+                object? data = path.EndsWith("/mods/search", StringComparison.Ordinal) ? (similarResultFirst ? Py.L(other, project) : Py.L(project))
+                    : path.EndsWith("/mods/103", StringComparison.Ordinal) ? other
                     : path.EndsWith("/mods/101/files/9101", StringComparison.Ordinal) ? pinned
                     : path.EndsWith("/mods/101", StringComparison.Ordinal) ? project
                     : path.EndsWith("/mods/102", StringComparison.Ordinal) ? library : null;
