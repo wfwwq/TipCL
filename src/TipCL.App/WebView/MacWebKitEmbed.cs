@@ -74,8 +74,15 @@ internal sealed class MacWebKitEmbed : NativeControlHost, IWebViewEmbed
                 PostFatal("WKWebView 创建失败");
                 return createPlaceholder(parent);
             }
-            Live[_view] = this;
             _delegate = MacWebKit.CreateNavigationDelegate(_view);
+            if (_delegate == IntPtr.Zero)
+            {
+                MacWebKit.DisposeWebView(_view, IntPtr.Zero);
+                _view = IntPtr.Zero;
+                PostFatal("WKWebView 导航代理创建失败");
+                return createPlaceholder(parent);
+            }
+            Live[_view] = this;
             _navigation = IntPtr.Zero;
             _superseded.Clear();
             // 控件已挂上,标题栏的「重新加载」可以点了

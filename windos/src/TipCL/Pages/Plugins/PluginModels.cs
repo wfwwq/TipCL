@@ -216,7 +216,7 @@ public sealed class PluginInfo
 			Granted = J.StrList(e, "granted"),
 			HasSettings = J.Bool(e, "hasSettings"),
 			DevPath = J.Str(e, "devPath"),
-			UpdateAvailable = J.Bool(e, "updateAvailable"),
+			UpdateAvailable = J.Bool(e, "updateAvailable") || Core.Plugins.SemVer.IsValid(J.Str(e, "updateAvailable")),
 			Homepage = J.Str(e, "homepage")
 		};
 	}

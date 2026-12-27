@@ -99,7 +99,7 @@ public sealed partial class PluginMarket
 			string installedVersion = p?.Manifest?.Version ?? rec?.Version ?? "";
 			row["installed"] = p != null;
 			row["installedVersion"] = installedVersion;
-			row["updatable"] = p != null && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
+			row["updatable"] = p != null && rec?.ManagedElsewhere != true && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
 			string eng = (e.Get("engines") is PyDict en) ? Py.S(en.Get("tipcl")) : "";
 			row["compatible"] = eng.Length == 0 || SemVer.Satisfies(PluginManager.TipclVersion, eng);
 			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
@@ -120,12 +120,12 @@ public sealed partial class PluginMarket
 		foreach (PluginInstance p in _mgr.Snapshot())
 		{
 			PluginRecord rec = _mgr.State.Get(p.Id);
-			if (rec == null || rec.Source == "dev" || p.Manifest == null)
+			if (rec == null || p.Manifest == null)
 			{
 				continue;
 			}
 			PyDict e = entries.FirstOrDefault((PyDict x) => Py.S(x.Get("id")) == p.Id);
-			string upd = (e != null && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
+			string upd = (!rec.ManagedElsewhere && rec.Source != "dev" && e != null && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
 			if (upd != (p.UpdateAvailable ?? ""))
 			{
 				p.UpdateAvailable = upd;
@@ -153,6 +153,8 @@ public sealed partial class PluginMarket
 	/// <summary>从市场安装/更新（在后台任务里调用）。</summary>
 	public string InstallFromMarket(TaskContext ctx, string id)
 	{
+		PluginRecord installed = _mgr.State.Get(id);
+		if (installed?.ManagedElsewhere == true) throw new ValueError(PluginManager.HostBlock(installed));
 		ctx?.Progress(0L, 5L, I18nCore.Tr("读取扩展市场"));
 		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展：") + id);
 		bool verified = Py.Truthy(e.Get("verified"));
@@ -446,73 +448,73 @@ public sealed partial class PluginMarket
 		PluginRecord oldRec = _mgr.State.Get(m.Id);
 		PyDict oldRecDict = oldRec?.ToDict();
 		PluginInstance inst = _mgr.Get(m.Id);
+		bool movedOld = false;
+		// Immediate installs and deferred .NET upgrades must publish the same
+		// pair atomically from the caller's perspective: files + state record.
+		void Publish(string destination, Action record, bool reloadPrevious)
+		{
+			Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
+			bool movedNew = false;
+			try
+			{
+				if (Directory.Exists(destination))
+				{
+					Directory.Move(destination, backup);
+					movedOld = true;
+				}
+				Directory.Move(staging, destination);
+				movedNew = true;
+				record();
+			}
+			catch (Exception publicationError)
+			{
+				try
+				{
+					if (movedNew) Directory.Move(destination, staging);
+					if (movedOld) Directory.Move(backup, destination);
+				}
+				catch (Exception recoveryError) when (recoveryError is IOException || recoveryError is UnauthorizedAccessException)
+				{
+					string location = movedOld ? backup : destination;
+					throw new IOException(I18nCore.Tr("回档失败") + "\n" +
+						(movedOld ? I18nCore.Tr("备份") : I18nCore.Tr("位置")) + ": " + location,
+						new AggregateException(publicationError, recoveryError));
+				}
+				if (movedNew) Utils.RemoveTree(staging);
+				if (reloadPrevious) _mgr.LoadEnabled();
+				throw;
+			}
+		}
 		if (inst != null && inst.IsDotnet && inst.DotNetLoaded)
 		{
-			// 程序集被占用：放到 .pending，下次启动时替换
 			string pending = Path.Combine(_mgr.Dirs.PluginsRoot, ".pending", m.Id);
-			if (Directory.Exists(pending))
-			{
-				Utils.RemoveTree(pending);
-			}
 			Directory.CreateDirectory(Path.GetDirectoryName(pending));
-			Directory.Move(staging, pending);
-			_mgr.State.Update(m.Id, delegate(PluginRecord r)
+			Publish(pending, () => _mgr.State.Update(m.Id, r =>
 			{
 				r.GrantedPermissions = m.Permissions.Union(granted).Distinct().ToList();
 				r.Market = opt.Market ?? "";
 				r.Source = opt.Source;
-			});
+			}), reloadPrevious: false);
+			if (movedOld) Utils.RemoveTree(backup);
 			_mgr.SetState(inst, "restart_required", "更新已下载，重启 TipCL 后生效");
 			return I18nCore.Tr("已下载，重启 TipCL 后生效");
 		}
-        bool wasActive = inst != null && (inst.State == "running" || inst.State == "loading");
-        if (inst != null && (m.IsDeclarative || (inst.IsNode && wasActive)))
-            _mgr.Unload(m.Id);
-		Directory.CreateDirectory(_mgr.Dirs.BackupRoot);
-        string viewReceipt = m.IsDeclarative
-            ? PluginManager.ViewDigest(File.ReadAllBytes(Path.Combine(staging, PluginManifest.FileName))) : "";
-		bool movedOld = false, movedNew = false;
-		try
+		bool wasActive = inst != null && (inst.State == "running" || inst.State == "loading");
+		if (inst != null && (m.IsDeclarative || (inst.IsNode && wasActive)))
+			_mgr.Unload(m.Id);
+		string viewReceipt = m.IsDeclarative
+			? PluginManager.ViewDigest(File.ReadAllBytes(Path.Combine(staging, PluginManifest.FileName))) : "";
+		Publish(target, () => _mgr.State.Update(m.Id, r =>
 		{
-			if (Directory.Exists(target))
-			{
-				Directory.Move(target, backup);
-				movedOld = true;
-			}
-			Directory.Move(staging, target);
-			movedNew = true;
-			_mgr.State.Update(m.Id, delegate(PluginRecord r)
-			{
-	            r.Enabled = !m.IsDeclarative && (!isUpdate || oldRec?.Enabled != false);
-				r.Version = m.Version;
-	            r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
-	            if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
-				r.DevPath = "";
-				r.Market = opt.Market ?? "";
-				r.InstalledAt = PluginManager.NowText();
-	            r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
-			});
-		}
-		catch (Exception publicationError)
-		{
-			// Each attempt owns its backup: later retries must not consume the only
-			// intact copy when a lock or an occupied path prevents restoration.
-			try
-			{
-				if (movedNew) Directory.Move(target, staging);
-				if (movedOld) Directory.Move(backup, target);
-			}
-			catch (Exception recoveryError) when (recoveryError is IOException || recoveryError is UnauthorizedAccessException)
-			{
-				string location = movedOld ? backup : target;
-				throw new IOException(I18nCore.Tr("回档失败") + "\n" +
-					(movedOld ? I18nCore.Tr("备份") : I18nCore.Tr("位置")) + ": " + location,
-					new AggregateException(publicationError, recoveryError));
-			}
-			if (movedNew) Utils.RemoveTree(staging);
-			if (wasActive) _mgr.LoadEnabled();
-			throw;
-		}
+			r.Enabled = !m.IsDeclarative && (!isUpdate || oldRec?.Enabled != false);
+			r.Version = m.Version;
+			r.Source = m.IsDeclarative ? "wpf-view" : opt.Source;
+			if (m.IsDeclarative) r.ViewReceipt = viewReceipt;
+			r.DevPath = "";
+			r.Market = opt.Market ?? "";
+			r.InstalledAt = PluginManager.NowText();
+			r.GrantedPermissions = m.IsDeclarative ? new List<string>() : m.Permissions.Union(granted).Distinct().ToList();
+		}), wasActive);
 		_mgr.Discover();
         if (!m.IsDeclarative) _mgr.LoadEnabled();
 		PluginInstance now = _mgr.Get(m.Id);
