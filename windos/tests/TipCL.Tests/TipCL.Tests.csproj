@@ -67,6 +67,7 @@
     <ProjectReference Include="../../../extensions/tipcl.simple-layout/wpf/TipCL.SimpleLayout.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <Compile Include="../../../tests/TipCL.Tests/Core/NodeSystemDiscoveryTests.cs" Link="NodeSystemDiscoveryTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/JavaVersionProbeTests.cs" Link="JavaVersionProbeTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/PreflightWriteProbeTests.cs" Link="PreflightWriteProbeTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/JavaVendorRepairTests.cs" Link="JavaVendorRepairTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/McpReaderTests.cs" Link="McpReaderTests.cs" />
     <ProjectReference Include="../../../extensions/tipcl.mcp/wpf/TipCL.Mcp.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />

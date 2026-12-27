@@ -113,12 +113,9 @@ public static class Preflight
 		}
 		try
 		{
-			string path2 = Utils.AbsPath(PPath.Join(path, ".tipcl_write_probe"));
-			File.WriteAllText(path2, "ok");
-			if (File.Exists(path2))
-			{
-				File.Delete(path2);
-			}
+			string probe = Path.Combine(Utils.AbsPath(path), ".tipcl_write_probe-" + Guid.NewGuid().ToString("N"));
+			using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+			stream.WriteByte(0);
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
 		{
