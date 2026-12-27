@@ -129,7 +129,16 @@ public sealed class PluginInstaller
             _store.Update(m.Id, r => PluginLifecycle.RequireApproval(r, inner));
 
 			log?.Invoke(I18nCore.Tr("替换已安装版本"));
-			Swap(staging, m.Id);
+			Swap(staging, m.Id, () => _store.Update(m.Id, delegate (PluginRecord r)
+			{
+				r.Source = source;
+				r.Market = market ?? "";
+				r.DevPath = "";
+				PluginLifecycle.RequireApproval(r, m);
+				r.ContentHash = content;
+				r.Version = m.Version;
+				r.InstalledAt = NowText();
+			}));
 		}
 		catch (Exception)
 		{
@@ -137,16 +146,6 @@ public sealed class PluginInstaller
 			throw;
 		}
 
-		_store.Update(m.Id, delegate (PluginRecord r)
-		{
-			r.Source = source;
-			r.Market = market ?? "";
-			r.DevPath = "";
-			PluginLifecycle.RequireApproval(r, m);
-            r.ContentHash = content;
-			r.Version = m.Version;
-			r.InstalledAt = NowText();
-		});
 		log?.Invoke(I18nCore.Tr("已安装 ") + m.Id + " " + m.Version);
 		return m;
 	}
@@ -249,7 +248,7 @@ public sealed class PluginInstaller
 	}
 
 	/// <summary>暂存目录 → plugins/&lt;id&gt; 的原子替换(旧版本挪 .backup,失败回滚)。</summary>
-	private void Swap(string staging, string id)
+	private void Swap(string staging, string id, Action persistReceipt)
 	{
 		string dest = _dirs.PluginDir(id);
 		string backup = Path.Combine(_dirs.BackupRoot, id);
@@ -260,16 +259,24 @@ public sealed class PluginInstaller
 		{
 			Directory.Move(dest, backup);
 		}
+		bool published = false;
 		try
 		{
 			Directory.Move(staging, dest);
+			published = true;
+			persistReceipt();
 		}
-		catch (Exception)
+		catch (Exception failure)
 		{
-			if (had)
+			try
 			{
-				TryDeleteDir(dest);
-				Directory.Move(backup, dest);
+				if (published) Directory.Move(dest, staging);
+				if (had) Directory.Move(backup, dest);
+			}
+			catch (Exception recovery) when (recovery is IOException || recovery is UnauthorizedAccessException)
+			{
+				throw new IOException(I18nCore.Tr("回档失败") + ": " + (had ? backup : dest),
+					new AggregateException(failure, recovery));
 			}
 			throw;
 		}
