@@ -739,6 +739,7 @@ public sealed class CatalogPage : PageBase
 		if (_kind.Key == "datapack")
 		{
 			extra = await PickSaveAsync(extra);
+			if (extra == null) return;
 		}
 		else if (_kind.Key == "world")
 		{
@@ -752,9 +753,9 @@ public sealed class CatalogPage : PageBase
 		await DoInstallAsync(extra, anchor);
 	}
 
-	private async Task<Dictionary<string, object?>> PickSaveAsync(Dictionary<string, object?> extra)
+	private async Task<Dictionary<string, object?>?> PickSaveAsync(Dictionary<string, object?> extra)
 	{
-		string text = CurrentInstance();
+		string text = (string)extra["instance"];
 		if (string.IsNullOrEmpty(text))
 		{
 			return extra;
@@ -762,7 +763,7 @@ public sealed class CatalogPage : PageBase
 		List<SaveRow> list = (await PageBase.Api.TryCallAsync("list_saves", new
 		{
 			instance = text,
-			version = ""
+			version = extra["version"]
 		}, new List<SaveRow>())) ?? new List<SaveRow>();
 		if (list.Count == 0)
 		{
@@ -771,7 +772,7 @@ public sealed class CatalogPage : PageBase
 		ComboBox pick = Ui.Combo(new string[1] { I18n.L("不装进存档") }.Concat<string>(list.Select((SaveRow s) => s.Name)));
 		if (!(await Dlg.Ask(I18n.L("装进存档"), Ui.V(8.0, Ui.Muted(I18n.L("可选：把数据包直接装进某个世界，或只放到 datapacks 文件夹。")), pick), I18n.L("继续"))))
 		{
-			return extra;
+			return null;
 		}
 		if (pick.SelectedIndex <= 0)
 		{
@@ -1123,7 +1124,7 @@ public sealed class CatalogPage : PageBase
 		};
 		Button el = Ui.Btn(I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, inst, ver), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "Auto,*,Auto,Auto");
 		grid.Add(checkBox.M(0.0, 0.0, 10.0).VCenter(), 0);
@@ -1137,7 +1138,7 @@ public sealed class CatalogPage : PageBase
 	{
 		Button el = Ui.Btn(_kind.IsModpack ? I18n.L("移除标记") : I18n.L("删除"), BtnKind.Ghost, delegate
 		{
-			PageBase.Run(() => DeleteInstalledAsync(file), I18n.L("删除失败"));
+			PageBase.Run(() => DeleteInstalledAsync(file, CurrentInstance(), InstalledVersion()), I18n.L("删除失败"));
 		});
 		Grid grid = Ui.G(null, "*,Auto,Auto");
 		grid.Add(Ui.Txt(file, 12.5).Trim().VCenter(), 0);
@@ -1260,13 +1261,12 @@ public sealed class CatalogPage : PageBase
 		}
 	}
 
-	private async Task DeleteInstalledAsync(string filename)
+	private async Task DeleteInstalledAsync(string filename, string inst, string version)
 	{
 		if (string.IsNullOrEmpty(_kind.DeleteMethod))
 		{
 			return;
 		}
-		string inst = CurrentInstance();
 		if (_kind.DeleteMethod == "delete_modpack")
 		{
 			if (!(await Dlg.Confirm(I18n.L("移除整合包标记"), I18n.L("只清掉「已安装整合包」这条记录，游戏目录里的模组与存档一个不动。\n要腾空间的话，到「原版游戏」里逐个卸载版本。"), I18n.L("移除标记"), I18n.L("取消"))))
@@ -1300,7 +1300,7 @@ public sealed class CatalogPage : PageBase
 				{
 					instance = inst,
 					filename = filename,
-					version = ""
+					version = version
 				});
 			}
 		}

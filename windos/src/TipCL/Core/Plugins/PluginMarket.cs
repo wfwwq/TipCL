@@ -421,14 +421,10 @@ public sealed partial class PluginMarket
 	{
 		string full = Path.GetFullPath(dir);
 		PluginInstance existing = _mgr.Get(m.Id);
-		if (existing != null)
-		{
-			_mgr.Unload(m.Id);
-			_mgr.RemoveInstance(m.Id);
-		}
+		bool enabled = _mgr.State.Get(m.Id)?.Enabled ?? true;
 		_mgr.State.Update(m.Id, delegate(PluginRecord r)
 		{
-			r.Enabled = true;
+			r.Enabled = enabled;
 			r.Version = m.Version;
 			r.Source = "dev";
 			r.DevPath = full;
@@ -436,6 +432,11 @@ public sealed partial class PluginMarket
 			r.InstalledAt = PluginManager.NowText();
 			r.GrantedPermissions = m.Permissions.Union(granted).Distinct().ToList();
 		});
+		if (existing != null)
+		{
+			_mgr.Unload(m.Id);
+			_mgr.RemoveInstance(m.Id);
+		}
 		_mgr.Discover();
 		_mgr.LoadEnabled();
 		return I18nCore.Tr("已链接开发目录：") + m.Name + " " + m.Version;

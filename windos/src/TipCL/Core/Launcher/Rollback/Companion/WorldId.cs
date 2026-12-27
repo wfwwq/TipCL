@@ -124,6 +124,10 @@ public static class WorldId
             if (keptPath.Length == 0 || PathsEqual(keptPath, normalized)) continue;
             if (!Directory.Exists(keptPath) || !string.Equals(TryRead(keptPath), id, StringComparison.OrdinalIgnoreCase)) continue;
 
+            // A mods-only instance exposes the same saves through a directory junction.
+            if (string.Equals(VersionSettings.FinalDirectory(keptPath), VersionSettings.FinalDirectory(worldDir), StringComparison.Ordinal))
+                return null;
+
             string newId = Guid.NewGuid().ToString("D");
             if (!Write(worldDir, newId) || TryRead(worldDir) != newId)
                 throw new IOException("无法为新存档保存独立世界身份");

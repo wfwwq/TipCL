@@ -355,7 +355,7 @@ public static partial class VersionSettings
 	[DllImport("libc")]
 	private static extern void free(IntPtr ptr);
 
-	private static string FinalDirectory(string path)
+	internal static string FinalDirectory(string path)
 	{
 		path = PPath.Abs(path);
 		if (!Utils.IS_WINDOWS)

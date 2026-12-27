@@ -33,6 +33,7 @@ public static class ModsDialog
 		{
 			PageBase.Run(async delegate
 			{
+				string selectedVersion = CurrentVersion();
 				string[] files = Dlg.PickFiles(I18n.L("模组 (*.jar)|*.jar"), I18n.L("导入模组"));
 				if (files != null)
 				{
@@ -45,6 +46,7 @@ public static class ModsDialog
 							instance = instance,
 							extra = new
 							{
+								version = selectedVersion,
 								path = path,
 								instance = instance,
 								name = Path.GetFileName(path)
