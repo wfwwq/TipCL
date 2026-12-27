@@ -24,7 +24,10 @@ public static class Saves
 	{
 		if (Py.Truthy(version_id))
 		{
-			return VersionSettings.GameDir(instance, version_id);
+			string version = Utils.SafeVersionId(version_id);
+			if (!instance.HasVersion(version))
+				throw new SaveError(Py.Fmt("版本不存在: {0}", version));
+			return VersionSettings.GameDir(instance, version);
 		}
 		return instance.path;
 	}
