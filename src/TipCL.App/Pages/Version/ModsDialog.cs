@@ -142,7 +142,7 @@ public static class ModsDialog
 
         async Task ImportAsync()
         {
-            var batch = await ImportJarsFromPickerAsync(api, instance);
+            var batch = await ImportJarsFromPickerAsync(api, instance, CurrentVersion());
             if (batch.Canceled) return;
             if (batch.Total == 1)
             {
@@ -171,17 +171,23 @@ public static class ModsDialog
     /// 「导入 jar」入口:多选后逐个排队(对齐 Windows `ModsDialog` 的 foreach:一个 jar 一个
     /// install_mod 任务)。取消(空数组)什么都不做、也不报错 —— 返回的 batch 里 Canceled 为真。
     /// </summary>
-    public static async Task<ImportBatch> ImportJarsFromPickerAsync(IApi api, string instance)
+    public static Task<ImportBatch> ImportJarsFromPickerAsync(IApi api, string instance)
+        => ImportJarsFromPickerAsync(api, instance, "");
+
+    private static async Task<ImportBatch> ImportJarsFromPickerAsync(IApi api, string instance, string version)
     {
         var files = await Dlg.PickFiles(I18nCore.Tr("导入模组"), "*.jar");
-        return await ImportJarsAsync(api, instance, files);
+        return await ImportJarsAsync(api, instance, files, version);
     }
 
     /// <summary>
     /// 逐个导入 jar(测试直接喂真实临时文件)。只做安装、不碰界面:文案/状态/重载归调用方,
     /// 单个文件时的提示沿用改动前的逐字行为。
     /// </summary>
-    public static async Task<ImportBatch> ImportJarsAsync(IApi api, string instance, IReadOnlyList<string> files)
+    public static Task<ImportBatch> ImportJarsAsync(IApi api, string instance, IReadOnlyList<string> files)
+        => ImportJarsAsync(api, instance, files, "");
+
+    private static async Task<ImportBatch> ImportJarsAsync(IApi api, string instance, IReadOnlyList<string> files, string version)
     {
         var batch = new ImportBatch(files.Count);
         foreach (string path in files)
@@ -194,7 +200,7 @@ public static class ModsDialog
                 {
                     name,
                     instance,
-                    extra = new { path, instance, name },
+                    extra = new { path, instance, name, version },
                 });
                 batch.Success(name);
             }

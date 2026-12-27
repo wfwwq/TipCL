@@ -229,6 +229,38 @@ public sealed class CompactToolsTests
         Close(dialog, shown);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImportJarButtonWritesOnlyToSelectedModTarget(bool isolated) => Run((owner, fixture) =>
+    {
+        const string name = "import-target.jar";
+        ImportFixture.Write(fixture.Dir, "source/" + name, "selected bytes");
+        var shown = ModsDialog.ShowAsync("");
+        var dialog = Panel(owner, "SimpleModTools");
+        var target = dialog.GetLogicalDescendants().OfType<ComboBox>().Single();
+        Assert.Equal(2, target.Items.Count);
+        target.SelectedIndex = isolated ? 1 : 0;
+        var import = dialog.GetLogicalDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("导入 jar"));
+        string shared = Path.Combine(fixture.Game, "mods", name);
+        string scoped = Path.Combine(fixture.Game, "versions", ImportFixture.Version, "mods", name);
+        var oldPicker = Dlg.PickFilesOverride;
+        try
+        {
+            Dlg.PickFilesOverride = (_, _) => new[] { Path.Combine(fixture.Dir, "source", name) };
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Until(() => File.Exists(shared) || File.Exists(scoped));
+            Assert.False(File.Exists(isolated ? shared : scoped));
+            Assert.Equal("selected bytes", File.ReadAllText(isolated ? scoped : shared));
+        }
+        finally
+        {
+            Dlg.PickFilesOverride = oldPicker;
+            Close(dialog, shown);
+        }
+    });
+
     [Fact]
     public void ConvertingModeNeedsExplicitConsentBeforeAndAfterDetachingLayout() => Run((owner, fixture) =>
     {

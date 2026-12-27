@@ -474,7 +474,7 @@ public sealed class CatalogPage : PageBase
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, "这类内容没有列表", "世界装好即出现在存档里"));
                 return;
             }
-            var files = await Api.TryCallAsync<List<string>>(_kind.InstalledMethod, null, new { instance = inst }) ?? new();
+            var files = await Api.TryCallAsync<List<string>>(_kind.InstalledMethod, null, new { instance = inst, version }) ?? new();
             if (token != _searchToken) return;
             if (files.Count == 0)
                 ShowPlaceholder(UiClass.Empty(_kind.Icon, $"这个实例还没有{_kind.Title}", I18nCore.Tr("切回「搜索下载」装一个")));
@@ -641,7 +641,7 @@ public sealed class CatalogPage : PageBase
                 if (_mode == Mode.Installed) await LoadInstalledAsync();
             });
         };
-        var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(() => DeleteInstalledAsync(file), I18nCore.Tr("删除失败")));
+        var del = UiClass.Btn(I18nCore.Tr("删除"), BtnKind.Ghost, (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver), I18nCore.Tr("删除失败")));
 
         var col = UiClass.V(1,
             UiClass.Txt(string.IsNullOrWhiteSpace(m.Name) ? file : m.Name),
@@ -665,8 +665,10 @@ public sealed class CatalogPage : PageBase
 
     private Control InstalledRow(string file)
     {
+        string inst = CurrentInstance();
+        string ver = InstalledVersion();
         var del = UiClass.Btn(_kind.IsModpack ? I18nCore.Tr("移除标记") : I18nCore.Tr("删除"), BtnKind.Ghost,
-            (_, _) => Run(() => DeleteInstalledAsync(file), I18nCore.Tr("删除失败")));
+            (_, _) => Run(() => DeleteInstalledAsync(file, inst, ver), I18nCore.Tr("删除失败")));
         del.VerticalAlignment = VerticalAlignment.Center;
         var grid = UiClass.G(null, "*,Auto,Auto");
         var name = UiClass.Txt(file, 12.5);
@@ -947,10 +949,9 @@ public sealed class CatalogPage : PageBase
         await DoInstallAsync(extra);
     }
 
-    private async Task DeleteInstalledAsync(string filename)
+    private async Task DeleteInstalledAsync(string filename, string inst, string version)
     {
         if (_kind.DeleteMethod.Length == 0) return;
-        string inst = CurrentInstance();
         if (_kind.DeleteMethod == "delete_modpack")
         {
             bool ok = await Dlg.Confirm(I18nCore.Tr("移除整合包标记"),
@@ -963,10 +964,7 @@ public sealed class CatalogPage : PageBase
         {
             bool ok = await Dlg.Confirm(I18nCore.Tr("删除确认"), $"将删除「{filename}」,不可恢复。", I18nCore.Tr("删除"), I18nCore.Tr("取消"), danger: true);
             if (!ok) return;
-            if (_kind.DeleteMethod == "delete_mod")
-                await Api.CallAsync<object>(_kind.DeleteMethod, new { instance = inst, filename, version = "" });
-            else
-                await Api.CallAsync<object>(_kind.DeleteMethod, new { instance = inst, filename, version = InstalledVersion() });
+            await Api.CallAsync<object>(_kind.DeleteMethod, new { instance = inst, filename, version });
         }
         Toast(I18nCore.Tr("已处理"), filename, ToastKind.Success);
         await LoadInstalledAsync();

@@ -2,6 +2,11 @@ using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using TipCL.App.Common;
+using TipCL.Tests.Core;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -66,6 +71,70 @@ public sealed class CompactCatalogTests
             Utils.SetRoot(previous);
             Config.Reset();
             Directory.Delete(root, true);
+        }
+    });
+
+    [Theory]
+    [InlineData("mod", "mods", ".jar")]
+    [InlineData("shader", "shaderpacks", ".zip")]
+    [InlineData("resourcepack", "resourcepacks", ".zip")]
+    [InlineData("datapack", "datapacks", ".zip")]
+    public void InstalledCatalogListsAndDeletesOnlyInChosenVersion(string key, string folder, string ext) => Run(window =>
+    {
+        using var fixture = new ImportFixture();
+        string versionRoot = Path.Combine(fixture.Game, "versions", ImportFixture.Version);
+        string same = "both" + ext;
+        ImportFixture.Write(fixture.Game, $"{folder}/{same}", "shared original");
+        ImportFixture.Write(fixture.Game, $"{folder}/root-only{ext}", "shared sentinel");
+        ImportFixture.Write(versionRoot, $"{folder}/{same}", "isolated original");
+        ImportFixture.Write(versionRoot, $"{folder}/scoped-only{ext}", "isolated sentinel");
+
+        var oldOwner = Dlg.Owner;
+        var oldContext = SynchronizationContext.Current;
+        var page = new CatalogPage(CatalogKind.All.Single(k => k.Key == key));
+        void Wait(Func<bool> ready)
+        {
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while (!ready() && wait.Elapsed.TotalSeconds < 8) { Render(window); Thread.Sleep(10); }
+            Assert.True(ready());
+        }
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+            Dlg.Owner = window;
+            window.Content = page;
+            page.ShellAttach(null);
+            var inst = Field<ComboBox>(page, "_inst");
+            Wait(() => inst.SelectedItem as string == Instances.RootName());
+            Field<ToggleButton>(page, "_modeInstalled").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var target = Field<ComboBox>(page, "_installedVer");
+            var rows = Field<StackPanel>(page, "_results");
+            Wait(() => target.Items.Count == 2 && rows.Children.Count == 2);
+            target.SelectedIndex = 1;
+            bool HasRow(string text) => rows.GetLogicalDescendants().OfType<TextBlock>()
+                .Any(x => x.Text?.Contains(text, StringComparison.Ordinal) == true);
+            Wait(() => Field<ScrollViewer>(page, "_resultsScroll").IsVisible);
+            Assert.True(HasRow("scoped-only"), "Expected the isolated file list, not the shared list.");
+            Assert.False(HasRow("root-only"));
+            var row = rows.Children.Single(r => r.GetLogicalDescendants().OfType<TextBlock>()
+                .Any(t => t.Text?.Contains(same, StringComparison.Ordinal) == true));
+            var delete = row.GetLogicalDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("删除"));
+            delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => window.OwnedWindows.Count > 0);
+            var confirm = window.OwnedWindows.Single().GetLogicalDescendants().OfType<Button>().Single(b => b.IsDefault);
+            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            string shared = Path.Combine(fixture.Game, folder, same), scoped = Path.Combine(versionRoot, folder, same);
+            Wait(() => !File.Exists(shared) || !File.Exists(scoped));
+            Assert.True(File.Exists(shared), "A deletion from an isolated version must not remove the same name in shared.");
+            Assert.Equal("shared original", File.ReadAllText(shared));
+            Assert.False(File.Exists(scoped));
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            page.ShellDetach();
+            Dlg.Owner = oldOwner;
+            SynchronizationContext.SetSynchronizationContext(oldContext);
         }
     });
 
