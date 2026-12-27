@@ -116,8 +116,8 @@ public static class Updater
 			bool newer = Newer(version);
 			string sha = Py.SS(manifest["sha256"]).ToLowerInvariant();
 			string address = (Py.Or(manifest["url"], manifest["download"]) as string ?? "").Trim();
-			string error = newer && !ValidSha256(sha) ? "更新清单缺少有效 SHA-256，已拒绝自动更新"
-				: newer && address.Length == 0 ? "更新清单没有下载地址" : IncompatiblePackageMessage(address);
+			string error = !newer ? "" : !ValidSha256(sha) ? "更新清单缺少有效 SHA-256，已拒绝自动更新"
+				: address.Length == 0 ? "更新清单没有下载地址" : IncompatiblePackageMessage(address);
 			return PyDict.Of("ok", error.Length == 0, "current", AppInfo.APP_VERSION, "latest", version,
 				"has_update", newer && error.Length == 0,
 				"message", error.Length != 0 ? error : (newer ? "发现 " + version : "已是最新版本"),

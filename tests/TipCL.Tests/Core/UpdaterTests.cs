@@ -110,6 +110,20 @@ public class UpdaterTests : IDisposable
         Assert.Contains("已是最新版本", Py.S(res["message"]));
     }
 
+    [Theory]
+    [InlineData(AppInfo.APP_VERSION)]
+    [InlineData("0.1.0")]
+    public void CurrentOrOlderManualPackageDoesNotPromptForReinstallation(string version)
+    {
+        var manifest = Manifest(version, new string('a', 64));
+        manifest["url"] = "https://updates.invalid/TipCL-osx-arm64.dmg";
+        var res = WithManifest(manifest, () => Updater.Check());
+        Assert.True(Py.Truthy(res["ok"]));
+        Assert.False(Py.Truthy(res["has_update"]));
+        Assert.Contains("已是最新版本", Py.S(res["message"]));
+        Assert.Throws<RuntimeError>(() => Updater.Download(res));
+    }
+
     /// <summary>安全兜底:清单说"有新版"但没有合法的 sha256 ⇒ **拒绝**更新(照参考版)。</summary>
     [Theory]
     [InlineData(null)]
