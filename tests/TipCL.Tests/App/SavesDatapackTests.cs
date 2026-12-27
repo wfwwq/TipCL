@@ -220,6 +220,23 @@ public class SavesDatapackTests : IDisposable
         Assert.Equal("LOCAL", File.ReadAllText(inSave));
     });
 
+    [Fact]
+    public void MissingSelectedWorldRetainsStagedPackAndReportsPartialInstall() => TestApp.RunAsync(async () =>
+    {
+        string src = TempZip("staged.zip", "downloaded bytes");
+        string tid = (await _api.CallAsync<string>("install_datapack", new
+        {
+            name = "staged.zip", instance = _inst,
+            extra = new { path = src, source = "本地", save = "RemovedWorld" }
+        }))!;
+        await _api.CallAsync<PyDict>("wait_task", new { task_id = tid, timeout = 15 });
+        var row = Assert.IsType<TaskRow>(TaskStore.Get(tid));
+        Assert.True(row.Finished && row.Success); // The package itself was downloaded successfully.
+        Assert.Equal("downloaded bytes", File.ReadAllText(Path.Combine(InstDir(), "datapacks", "staged.zip")));
+        Assert.False(Directory.Exists(Path.Combine(InstDir(), "saves", "RemovedWorld")));
+        Assert.Contains("RemovedWorld", row.Status);
+    });
+
     /// <summary>隔离版本 + 「装进存档」:数据包装进 &lt;实例&gt;/versions/&lt;版本&gt;/datapacks,再复制进该版本的存档。</summary>
     [Fact]
     public void InstallTask_WithSaveOption_OnIsolatedVersion() => TestApp.RunAsync(async () =>

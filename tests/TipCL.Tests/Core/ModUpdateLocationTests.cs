@@ -3,14 +3,48 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using TipCL.App.Common;
 using TipCL.Core;
 using TipCL.Core.Launcher;
 using Xunit;
 
 namespace TipCL.Tests.Core;
 
+[Collection(GlobalStateCollection.Name)]
 public class ModUpdateLocationTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UpdateQueryUsesSelectedProfileManifestInsteadOfSiblings(bool fabric) => TipCL.Tests.App.TestApp.Run(() =>
+    {
+        using var fixture = new ImportFixture();
+        const string release = "1.19.4";
+        string selected = fabric ? "Museum" : release;
+        ImportFixture.Write(fixture.Game, $"versions/{release}/{release}.json", """{"id":"1.19.4","libraries":[]}""");
+        if (fabric)
+            ImportFixture.Write(fixture.Game, "versions/Museum/Museum.json", """{"id":"Museum","inheritsFrom":"1.19.4","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.0"}]}""");
+        ImportFixture.Write(fixture.Game, "versions/1.21.9-neoforge/1.21.9-neoforge.json", """{"id":"1.21.9-neoforge","libraries":[]}""");
+        ImportFixture.Write(fixture.Game, $"versions/{selected}/mods/installed.jar", "PK selected");
+        string? query = null;
+        using var net = TestNetworkIsolation.Fake(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.Contains("/version_file/")) return new(HttpStatusCode.OK)
+                { Content = new StringContent("""{"id":"installed","project_id":"sample"}""") };
+            if (uri.AbsolutePath.EndsWith("/project/sample/version"))
+            {
+                query = Uri.UnescapeDataString(uri.Query);
+                return new(HttpStatusCode.OK) { Content = new StringContent("""[{"id":"installed","files":[]}]""") };
+            }
+            return new(HttpStatusCode.NotFound);
+        });
+        InProcessApi.Instance.CallAsync<object>("check_mod_updates", new { instance = Instances.RootName(), version = selected }).GetAwaiter().GetResult();
+        Assert.Contains("game_versions=[\"1.19.4\"]", query);
+        if (fabric) Assert.Contains("loaders=[\"fabric\"]", query);
+        else Assert.DoesNotContain("loaders=", query);
+    });
+
     [Theory]
     [InlineData("isolated")]
     [InlineData("shared")]

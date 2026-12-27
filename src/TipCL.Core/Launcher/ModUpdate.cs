@@ -50,6 +50,12 @@ public static class ModUpdate
 	}
 
 	public static List<object> CheckUpdates(Instance instance, DownloadManager dm = null, string mods_path = null, object mc_version = null, object loader = null)
+		=> CheckUpdatesCore(instance, dm, mods_path, mc_version, loader, null);
+
+	public static List<object> CheckProfileUpdates(Instance instance, string profile, DownloadManager dm = null)
+		=> CheckUpdatesCore(instance, dm, VersionSettings.ModsDir(instance, profile), null, null, profile);
+
+	private static List<object> CheckUpdatesCore(Instance instance, DownloadManager dm, string mods_path, object mc_version, object loader, string profile)
 	{
 		dm = dm ?? new DownloadManager(4L);
 		List<object> list = new List<object>();
@@ -58,9 +64,19 @@ public static class ModUpdate
 		{
 			return list;
 		}
-		List<string> list2 = ResolveTarget(instance, mc_version, loader);
-		string mc_version2 = list2[0];
-		string loader2 = list2[1];
+		string mc_version2, loader2;
+		if (profile != null)
+		{
+			var identity = LauncherDiscovery.Identity(instance.path, profile);
+			mc_version2 = identity.Item1;
+			loader2 = identity.Item2 == "vanilla" ? "" : identity.Item2;
+		}
+		else
+		{
+			var detected = ResolveTarget(instance, mc_version, loader);
+			mc_version2 = detected[0];
+			loader2 = detected[1];
+		}
 		foreach (PyDict item in Mods.ListModEntriesAt(text))
 		{
 			string text2 = PPath.Join(text, Py.Str(item["filename"]));

@@ -1188,7 +1188,7 @@ public sealed class InProcessApi : IApi
             case "check_mod_updates":
             {
                 var inst = Inst();
-                return ModUpdate.CheckUpdates(inst, mods_path: UpdateModsFolder(inst, args));
+                return CheckTargetModUpdates(inst, args);
             }
 
             // —— 全局 mods(GlobalModsDialog 用)——
@@ -1375,7 +1375,7 @@ public sealed class InProcessApi : IApi
                     var inst = Inst();
                     var dm = MakeDm(ct, 2L);
                     string? target = UpdateModsFolder(inst, args);
-                    List<object> rows = ModUpdate.CheckUpdates(inst, dm, target);
+                    List<object> rows = CheckTargetModUpdates(inst, args, dm);
                     if (rows.Count == 0)
                     {
                         prog.Log(I18nCore.Tr("没有可更新的模组"));
@@ -1566,6 +1566,11 @@ public sealed class InProcessApi : IApi
     private static string? UpdateModsFolder(Instance inst, PyDict args)
         => args.Get("version") is string version ? ModsFolder(inst, version) : null;
 
+    private static List<object> CheckTargetModUpdates(Instance inst, PyDict args, DownloadManager? dm = null)
+        => args.Get("version") is string { Length: > 0 } profile
+            ? ModUpdate.CheckProfileUpdates(inst, profile, dm)
+            : ModUpdate.CheckUpdates(inst, dm, UpdateModsFolder(inst, args));
+
     private static List<object> ContentNames(Instance inst, string subdir, object version = null!)
         => Mods.ListContentFiles(inst, subdir, version).Select((string p) => (object)new PPath(p).Name).ToList();
 
@@ -1702,10 +1707,12 @@ public sealed class InProcessApi : IApi
         {
             // 下载页问的「装进存档」= extra["save"]:选中了哪个存档,装完就地复制进它的 datapacks。
             // Windows 侧这个键传下去后没人读(参考版缺陷,见 _cmp/r18-report.md 任务 B),
-            // Linux 侧按 Progress 里写明的意图落地:能进就进,进不去只记一条带原因的日志(数据包本身已装好)。
+            // 安装包已落盘；选中存档的复制失败要同时写日志、反馈在任务卡，不回滚下载。
             string save = Py.S(extra.Get("save"));
             if (save.Length > 0 && files.Count > 0)
             {
+                int failed = 0;
+                string? firstError = null;
                 foreach (object f in files)
                 {
                     try
@@ -1715,9 +1722,13 @@ public sealed class InProcessApi : IApi
                     }
                     catch (Exception ex)
                     {
+                        failed++;
+                        firstError ??= ex.Message;
                         prog.Log($"没能装进存档 {save}({Py.Str(f)}):{ex.Message}");
                     }
                 }
+                if (failed > 0)
+                    prog.FinishMessage = $"数据包已下载；{files.Count - failed}/{files.Count} 个装进存档 {save}：{firstError}";
             }
             else
             {
