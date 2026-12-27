@@ -103,7 +103,6 @@ public sealed class CatalogPage : PageBase
 
 	private List<string> _installedVerValues = new List<string>();
 
-	private List<string> _installedNames = new List<string>();
 
 	/// <summary>
 	/// 布局寻址用的稳定 pageId(设计 §5.2「CatalogPage 给 pageId」):下载页 6 个分段内嵌的都是本页,
@@ -183,7 +182,7 @@ public sealed class CatalogPage : PageBase
 		button2.Visibility = ((!(_kind.Key == "mod")) ? Visibility.Collapsed : Visibility.Visible);
 		Button button3 = Ui.Btn(I18n.L("全部导出"), BtnKind.Chip, delegate
 		{
-			PageBase.Run(() => ExportAllInstalledAsync(_installedNames), I18n.L("导出失败"));
+			PageBase.Run(ExportAllInstalledAsync, I18n.L("导出失败"));
 		}, "\uede1");
 		button3.Visibility = ((ExportKind().Length <= 0) ? Visibility.Collapsed : Visibility.Visible);
 		_installedVer.SelectionChanged += delegate
@@ -1061,7 +1060,6 @@ public sealed class CatalogPage : PageBase
 				}
 				else
 				{
-					_installedNames = list2;
 					ShowRows(list2);
 				}
 			}
@@ -1171,6 +1169,7 @@ public sealed class CatalogPage : PageBase
 	private async Task ExportInstalledAsync(string name)
 	{
 		string kind = ExportKind();
+		string instance = CurrentInstance(), version = InstalledVersion();
 		if (kind.Length != 0)
 		{
 			string text = (await PageBase.Api.TryCallAsync("default_export_dir", null, "")) ?? "";
@@ -1186,19 +1185,30 @@ public sealed class CatalogPage : PageBase
 					kind = kind,
 					name = name,
 					dest_dir = folder,
-					version = InstalledVersion(),
-					instance = CurrentInstance()
+					version,
+					instance
 				});
 				PageBase.Toast(I18n.L("已导出"), text2 ?? folder, ToastKind.Success);
 			}
 		}
 	}
 
-	private async Task ExportAllInstalledAsync(List<string> names)
+	private async Task ExportAllInstalledAsync()
 	{
 		string kind = ExportKind();
-		if (kind.Length == 0 || names.Count == 0)
+		string instance = CurrentInstance(), version = InstalledVersion();
+		if (kind.Length == 0 || instance.Length == 0) return;
+		var scope = new { instance, version };
+		List<string> names;
+		if (kind == "mod")
+			names = (await PageBase.Api.CallAsync<List<ModEntry>>("get_installed_mod_entries", scope)).Select(m => m.Filename).ToList();
+		else if (kind == "world")
+			names = (await PageBase.Api.CallAsync<List<SaveRow>>("list_saves", scope)).Select(s => s.Name).ToList();
+		else
+			names = await PageBase.Api.CallAsync<List<string>>(_kind.InstalledMethod, scope);
+		if (names.Count == 0)
 		{
+			PageBase.Toast(I18n.L("没有可导出的内容"), _kind.Title);
 			return;
 		}
 		string text = (await PageBase.Api.TryCallAsync("default_export_dir", null, "")) ?? "";
@@ -1219,19 +1229,19 @@ public sealed class CatalogPage : PageBase
 				kind = kind,
 				names = names,
 				dest_dir = folder,
-				version = InstalledVersion(),
-				instance = CurrentInstance()
+				version,
+				instance
 			});
 		}
 		if (exportResult != null)
 		{
 			if (exportResult.Failed.Count == 0)
 			{
-				PageBase.Toast(I18n.L("已导出"), I18n.L("{0} 个 → {1}", exportResult.Ok.Count, folder), ToastKind.Success);
+				PageBase.Toast(I18n.L("已导出"), I18n.L("{0} 个 → {1}", exportResult.Exported.Count, folder), ToastKind.Success);
 			}
 			else
 			{
-				await Dlg.Alert(I18n.L("部分没能导出"), I18n.L("成功 {0} 个，失败 {1} 个：\n\n", exportResult.Ok.Count, exportResult.Failed.Count) + string.Join("\n", exportResult.Failed));
+				await Dlg.Alert(I18n.L("部分没能导出"), I18n.L("成功 {0} 个，失败 {1} 个：\n\n", exportResult.Exported.Count, exportResult.Failed.Count) + string.Join("\n", exportResult.Failed.Select(f => f.Name + "：" + f.Error)));
 			}
 		}
 	}

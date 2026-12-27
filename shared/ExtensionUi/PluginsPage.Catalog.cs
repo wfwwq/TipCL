@@ -96,7 +96,11 @@ public sealed partial class PluginsPage
         public bool Installed => Pack != null ? PackStatus.Installed : Community!.Installed;
         public string State => !Compatible ? Tr("不兼容") :
             Pack != null ? (PackStatus.RestartRequired && PackStatus.Installed ? Tr("需重启") : PackState(PackStatus)) :
-            Community!.Updatable ? Tr("有更新") : Community.Installed ? Tr("已安装") : Tr("未安装");
+            Community!.Updatable ? Tr("有更新") :
+#if NETFRAMEWORK
+            Community.PendingVersion.Length > 0 ? Tr("需重启") :
+#endif
+            Community.Installed ? Tr("已安装") : Tr("未安装");
     }
 
     private static bool IsOfficialId(string id) => ExtensionPacks.Market.Listings.Any(

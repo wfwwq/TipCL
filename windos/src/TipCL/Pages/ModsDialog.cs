@@ -22,6 +22,7 @@ public static class ModsDialog
 		ComboBox target = Ui.Combo(null, null, 230.0);
 		List<ModsTarget> targets = new List<ModsTarget>();
 		bool sync = false;
+		int listRequest = 0;
 		target.SelectionChanged += delegate
 		{
 			if (!sync)
@@ -99,13 +100,17 @@ public static class ModsDialog
 		}
 		async Task Reload()
 		{
+			int request = ++listRequest;
 			string ver = CurrentVersion();
 			list.Children.Clear();
-			List<ModEntry> list2 = (await api.TryCallAsync("get_installed_mod_entries", new
+			count.Text = "";
+			List<ModEntry> list2;
+			try
 			{
-				instance = instance,
-				version = ver
-			}, new List<ModEntry>())) ?? new List<ModEntry>();
+				list2 = await api.CallAsync<List<ModEntry>>("get_installed_mod_entries", new { instance, version = ver });
+			}
+			catch (Exception) when (request != listRequest) { return; }
+			if (request != listRequest) return;
 			count.Text = I18n.L("共 {0} 个模组", list2.Count);
 			if (list2.Count == 0)
 			{

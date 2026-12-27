@@ -124,7 +124,7 @@ public sealed partial class PluginsPage
 	{
 		if (m.Installed && !m.Updatable)
 		{
-			Button done = Ui.Btn(I18n.L("已安装"), BtnKind.Ghost, null, "\ue73e");
+			Button done = Ui.Btn(I18n.L(m.PendingVersion.Length > 0 ? "需重启" : "已安装"), BtnKind.Ghost, null, "\ue73e");
 			done.IsEnabled = false;
 			return done;
 		}

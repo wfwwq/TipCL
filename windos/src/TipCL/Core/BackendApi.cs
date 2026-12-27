@@ -966,7 +966,7 @@ public partial class BackendApi
 	public object delete_mod(object instance, object filename, [Def("")] object version = null)
 	{
 		Instance instance2 = _instance_existing(instance);
-		string mods_dir = _mods_folder(instance2, version);
+		string mods_dir = _mods_folder(instance2, ExistingModProfile(instance2, version));
 		Mods.DeleteMod(instance2, filename, mods_dir);
 		Emit("ui_changed", new PyDict());
 		return null;
@@ -975,7 +975,7 @@ public partial class BackendApi
 	public object disable_mod(object instance, object filename, [Def("")] object version = null)
 	{
 		Instance instance2 = _instance_existing(instance);
-		string result = Mods.SetModEnabled(instance2, filename, enabled: false, _mods_folder(instance2, version));
+		string result = Mods.SetModEnabled(instance2, filename, enabled: false, _mods_folder(instance2, ExistingModProfile(instance2, version)));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -983,7 +983,7 @@ public partial class BackendApi
 	public object enable_mod(object instance, object filename, [Def("")] object version = null)
 	{
 		Instance instance2 = _instance_existing(instance);
-		string result = Mods.SetModEnabled(instance2, filename, enabled: true, _mods_folder(instance2, version));
+		string result = Mods.SetModEnabled(instance2, filename, enabled: true, _mods_folder(instance2, ExistingModProfile(instance2, version)));
 		Emit("ui_changed", new PyDict());
 		return result;
 	}
@@ -1028,7 +1028,8 @@ public partial class BackendApi
 
 	private object DeleteContent(object instance, string sub, object filename, object version = null)
 	{
-		Mods.DeleteContentFile(_instance_existing(instance), sub, filename, version);
+		Instance target = _instance_existing(instance);
+		Mods.DeleteContentFile(target, sub, filename, ExistingModProfile(target, version));
 		Emit("ui_changed", new PyDict());
 		return null;
 	}
@@ -1344,7 +1345,7 @@ public partial class BackendApi
 	}
 
 	// Only accept an installed profile identifier, never a client-supplied directory.
-	private string UpdateProfile(Instance inst, object version)
+	private static string ExistingModProfile(Instance inst, object version)
 	{
 		string id = Py.S(version);
 		if (id.Length != 0 && !inst.InstalledIds().Contains(id))
@@ -1355,7 +1356,7 @@ public partial class BackendApi
 	public object check_mod_updates(object instance, [Def("")] object version = null)
 	{
 		Instance inst = _instance_existing(instance);
-		string id = UpdateProfile(inst, version);
+		string id = ExistingModProfile(inst, version);
 		if (id.Length == 0) return ModUpdate.CheckUpdates(inst);
 		string label = Py.S(_loader_of_version(inst, id)[0]);
 		string loader = LOADER_TAGS.FirstOrDefault(t => t[1] == label)?[0] ?? "";
@@ -1387,7 +1388,7 @@ public partial class BackendApi
 	public object apply_mod_update(object instance, object row, [Def("")] object version = null)
 	{
 		Instance instance2 = _instance_existing(instance);
-		string id = UpdateProfile(instance2, version);
+		string id = ExistingModProfile(instance2, version);
 		if (!(row is PyDict row2))
 		{
 			throw new AttributeError("'" + Py.TypeName(row) + "' object has no attribute 'get'");
@@ -1830,7 +1831,9 @@ public partial class BackendApi
 	private string _install_mod_impl(TaskContext ctx, object name, object instance, object extra0)
 	{
 		PyDict pyDict = ExtraOr(extra0);
-		Instance instance2 = _instance(Py.Or(instance, pyDict["instance"]));
+		object requested = Py.Or(instance, pyDict["instance"]);
+		Instance instance2 = Py.Truthy(pyDict["version"]) ? _instance_existing(requested) : _instance(requested);
+		string profile = ExistingModProfile(instance2, pyDict["version"]);
 		DownloadManager downloadManager = _dm(ctx);
 		Action<string, long, long> on_progress = downloadManager.on_progress;
 		string text = Py.Lower(Py.S(pyDict["source"]));
@@ -1838,7 +1841,7 @@ public partial class BackendApi
 		object obj = pyDict["file_id"];
 		object mc_version = Py.Or(pyDict["game_version"], pyDict["mc_version"]);
 		List<object> list = new List<object>();
-		string modsDir = ResolveModsDirForInstall(instance2, pyDict["version"]);
+		string modsDir = ResolveModsDirForInstall(instance2, profile);
 		if (Py.Truthy(modsDir))
 		{
 			ctx.Log(I18nCore.Tr("安装目标: ") + modsDir);
@@ -1882,16 +1885,38 @@ public partial class BackendApi
 		PyDict pyDict = Py.DictCtor(Py.Or(extra0, new PyDict()));
 		pyDict.SetDefault("name", name);
 		pyDict.SetDefault("slug", Py.Or(pyDict["slug"], name));
-		Instance instance2 = _instance(Py.Or(instance, pyDict["instance"]));
+		object requested = Py.Or(instance, pyDict["instance"]);
+		Instance instance2 = Py.Truthy(pyDict["version"]) ? _instance_existing(requested) : _instance(requested);
+		string profile = ExistingModProfile(instance2, pyDict["version"]);
 		PyDict pyDict2 = Mods.CONTENT_KINDS[kind];
 		DownloadManager downloadManager = _dm(ctx);
 		// 版本开启隔离时，资源包/光影/数据包要装到 versions\<版本>\ 对应目录（与 --gameDir 一致）
-		string version = Py.S(Py.Or(pyDict["version"], ""));
+		string version = profile;
 		ctx.Log("安装到 " + Mods.ContentDir(instance2, (string)pyDict2["subdir"], version));
 		List<object> source = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallContentFromSource(downloadManager, instance2, (string)pyDict2["subdir"], pyDict, downloadManager.on_progress, version), new PyDict()))["files"], new List<object>()));
 		string text = string.Join(", ", source.Select(Py.Str));
 		ctx.Log("完成: " + ((text.Length > 0) ? text : Py.Str(name)));
-		if (kind == "datapack")
+		string save = Py.S(pyDict.Get("save"));
+		if (kind == "datapack" && save.Length > 0)
+		{
+			foreach (object file in source)
+			{
+				ctx.Token.ThrowIfCancellationRequested();
+				try
+				{
+					string path = Saves.InstallDatapackIntoSave(instance2, file, save, version);
+					ctx.Log(I18nCore.Tr("已装进存档 ") + save + ": " + path);
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SaveError)
+				{
+					// The downloaded package remains installed; disclose the failed optional world copy.
+					string message = Py.Fmt(I18nCore.Tr("数据包已下载，但未装进存档 {0}: {1}"), save, ex.Message);
+					ctx.Log(message);
+					return message;
+				}
+			}
+		}
+		else if (kind == "datapack")
 		{
 			ctx.Log(I18nCore.Tr("数据包已放到实例 datapacks 目录，请复制到对应存档的 datapacks 文件夹后进入世界。"));
 		}

@@ -84,6 +84,29 @@ public sealed partial class PluginMarket
 		return Entries(refresh).FirstOrDefault((PyDict e) => Py.S(e.Get("id")) == id) ?? ((!refresh) ? Entries(refresh: true).FirstOrDefault((PyDict e) => Py.S(e.Get("id")) == id) : null);
 	}
 
+	// A queued .NET replacement is not running yet. Keep both versions so the
+	// market need not advertise/download the same accepted package every time.
+	private string QueuedVersion(PluginInstance instance)
+	{
+		if (instance?.IsDotnet != true) return "";
+		string dir = Path.Combine(_mgr.Dirs.PluginsRoot, ".pending", instance.Id);
+		if (!File.Exists(Path.Combine(dir, PluginManifest.FileName))) return "";
+		try
+		{
+			var next = PluginManifest.LoadDir(dir);
+			return next.Id == instance.Id && next.IsDotnet ? next.Version : "";
+		}
+		catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PyException)
+		{
+			// A missing or damaged queue cannot satisfy an update.
+			return "";
+		}
+	}
+
+	private static bool HasUpgrade(PluginInstance p, PluginRecord rec, string version, string queued) =>
+		p?.Manifest != null && rec?.ManagedElsewhere != true && rec?.Source != "dev" &&
+		SemVer.Compare(version, p.Manifest.Version) > 0 && (queued.Length == 0 || SemVer.Compare(version, queued) > 0);
+
 	/// <summary>plugins_market()：合并后的列表，每项加 installed / installedVersion / updatable / compatible。</summary>
 	public PyDict Rows(bool refresh)
 	{
@@ -100,7 +123,9 @@ public sealed partial class PluginMarket
 			row["installed"] = p != null;
 			row["installedVersion"] = installedVersion;
 			bool compatible = SupportsCatalogRelease(e);
-			row["updatable"] = compatible && p != null && rec?.ManagedElsewhere != true && rec?.Source != "dev" && installedVersion.Length > 0 && SemVer.Compare(Py.S(e.Get("version")), installedVersion) > 0;
+			string queued = QueuedVersion(p);
+			row["pendingVersion"] = queued;
+			row["updatable"] = compatible && HasUpgrade(p, rec, Py.S(e.Get("version")), queued);
 			row["compatible"] = compatible;
 			row["permissionRows"] = PluginManager.PermissionRows(Py.ListOr(e.Get("permissions")).Select(Py.S).Concat((Py.S(e.Get("runtime")) is "dotnet" or "declarative") ? new string[0] : new[] { PluginPermissions.System }).Distinct());
 			rows.Add(row);
@@ -125,7 +150,8 @@ public sealed partial class PluginMarket
 				continue;
 			}
 			PyDict e = entries.FirstOrDefault((PyDict x) => Py.S(x.Get("id")) == p.Id);
-			string upd = (!rec.ManagedElsewhere && rec.Source != "dev" && e != null && SupportsCatalogRelease(e) && SemVer.Compare(Py.S(e.Get("version")), p.Manifest.Version) > 0) ? Py.S(e.Get("version")) : "";
+			string version = e == null ? "" : Py.S(e.Get("version"));
+			string upd = e != null && SupportsCatalogRelease(e) && HasUpgrade(p, rec, version, QueuedVersion(p)) ? version : "";
 			if (upd != (p.UpdateAvailable ?? ""))
 			{
 				p.UpdateAvailable = upd;
@@ -150,6 +176,20 @@ public sealed partial class PluginMarket
 		return string.Equals(Utils.Sha256File(file), expected.Trim(), StringComparison.OrdinalIgnoreCase);
 	}
 
+	// A marketplace request names an ID, not an explicit downgrade. In contrast,
+	// a user-selected local package can intentionally restore an older version.
+	private void RejectMarketDowngrade(string id, string candidate)
+	{
+		var instance = _mgr.Get(id);
+		string current = instance?.Manifest?.Version ?? "";
+		string queued = QueuedVersion(instance);
+		string newest = queued.Length > 0 && SemVer.Compare(queued, current) > 0 ? queued : current;
+		if (newest.Length > 0 && SemVer.Compare(candidate, newest) < 0)
+			throw new ValueError(I18nCore.Tr("已是最新版本") + ": " + id + " " + newest);
+		if (queued.Length > 0 && candidate == queued)
+			throw new ValueError(I18nCore.Tr("需重启") + ": " + id + " " + queued);
+	}
+
 	/// <summary>从市场安装/更新（在后台任务里调用）。</summary>
 	public string InstallFromMarket(TaskContext ctx, string id)
 	{
@@ -158,6 +198,7 @@ public sealed partial class PluginMarket
 		if (installed?.Source == "dev") throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + id);
 		ctx?.Progress(0L, 5L, I18nCore.Tr("读取扩展市场"));
 		PyDict e = Find(id, refresh: false) ?? throw new ValueError(I18nCore.Tr("扩展市场里没有这个扩展：") + id);
+		RejectMarketDowngrade(id, Py.S(e.Get("version")));
 		if (!SupportsCatalogRelease(e)) throw new ValueError(I18nCore.Tr("不兼容") + ": " + id);
 		bool verified = Py.Truthy(e.Get("verified"));
 		if (!verified && !AllowUnverified())
@@ -328,6 +369,7 @@ public sealed partial class PluginMarket
 		if ((opt.Source == "dev" && (old?.Source is "local" or "market" || Directory.Exists(_mgr.Dirs.PluginDir(m.Id)))) ||
 			(opt.Source != "dev" && old?.Source == "dev"))
 			throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + m.Id);
+		if (opt.Source == "market") RejectMarketDowngrade(m.Id, m.Version); // installed version can change while downloading
 		PluginInstance oldInst = _mgr.Get(m.Id);
         if (m.IsDeclarative)
         {
@@ -502,6 +544,8 @@ public sealed partial class PluginMarket
 				r.Source = opt.Source;
 			}), reloadPrevious: false);
 			if (movedOld) Utils.RemoveTree(backup);
+			if (!string.IsNullOrEmpty(inst.UpdateAvailable) && SemVer.Compare(inst.UpdateAvailable, m.Version) <= 0)
+				inst.UpdateAvailable = "";
 			_mgr.SetState(inst, "restart_required", "更新已下载，重启 TipCL 后生效");
 			return I18nCore.Tr("已下载，重启 TipCL 后生效");
 		}

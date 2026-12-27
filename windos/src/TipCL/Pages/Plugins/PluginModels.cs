@@ -262,6 +262,8 @@ public sealed class MarketItem
 
 	public string InstalledVersion = "";
 
+	public string PendingVersion = "";
+
 	public bool Updatable;
 
 	public string Market = "";
@@ -292,6 +294,7 @@ public sealed class MarketItem
 			Downloads = (long)J.Num(e, "downloads"),
 			Installed = J.Bool(e, "installed"),
 			InstalledVersion = J.Str(e, "installedVersion"),
+			PendingVersion = J.Str(e, "pendingVersion"),
 			Updatable = J.Bool(e, "updatable"),
 			Market = J.Str(e, "market")
 		};

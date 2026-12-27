@@ -113,15 +113,20 @@ public static class WorldId
     {
         string? id = TryRead(worldDir);
         if (id == null) return null;
-        PyDict? registry = LoadRegistry(registryPath);
-        if (registry == null) return null;
+        PyDict registry = LoadRegistry(registryPath) ?? new PyDict();
         string normalized = NormalizePath(worldDir);
+        bool registeredHere = false;
         foreach (string key in registry.Keys)
         {
             if (!string.Equals(key, id, StringComparison.OrdinalIgnoreCase)) continue;
             if (registry[key] is not PyDict entry) continue;
             string keptPath = Py.Str(Py.Or(entry.Get("path"), ""));
-            if (keptPath.Length == 0 || PathsEqual(keptPath, normalized)) continue;
+            if (keptPath.Length == 0) continue;
+            if (PathsEqual(keptPath, normalized))
+            {
+                registeredHere = true;
+                break;
+            }
             if (!Directory.Exists(keptPath) || !string.Equals(TryRead(keptPath), id, StringComparison.OrdinalIgnoreCase)) continue;
 
             // A mods-only instance exposes the same saves through a directory junction.
@@ -157,6 +162,19 @@ public static class WorldId
                 KeptPath = keptPath,
                 ConflictFile = conflictPath,
             };
+        }
+        // With no live owner the first clicked sibling is not evidence of ownership.
+        // Let the user recover the registry without writing either world's history.
+        var parent = Directory.GetParent(normalized);
+        if (!registeredHere && parent != null && string.Equals(parent.Name, "saves", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var sibling in Directory.EnumerateDirectories(parent.FullName))
+            {
+                if (PathsEqual(sibling, normalized) || !string.Equals(TryRead(sibling), id, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!string.Equals(VersionSettings.FinalDirectory(sibling), VersionSettings.FinalDirectory(normalized), StringComparison.Ordinal))
+                    throw new IOException("无法确认重复存档的世界身份，未写入时间线");
+            }
         }
         Register(id, worldDir, registryPath);
         return null;
