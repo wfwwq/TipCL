@@ -344,8 +344,7 @@ public static partial class Java
 		};
 		foreach (string text in array)
 		{
-			string[] array2 = new string[3] { "java.exe", "java", "javaw.exe" };
-			foreach (string text2 in array2)
+			foreach (string text2 in Utils.JavaExecutableNames)
 			{
 				string text3 = PPath.Join(text, text2);
 				if (new PPath(text3).IsFile())

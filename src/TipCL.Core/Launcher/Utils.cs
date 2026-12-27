@@ -1514,9 +1514,12 @@ public static class Utils
 		}
 	}
 
+	internal static readonly string[] JavaExecutableNames = IS_WINDOWS
+		? new[] { "java.exe", "java", "javaw.exe" } : new[] { "java", "java.exe", "javaw.exe" };
+
 	public static string FindExecutable(string root, string name_hint = null)
 	{
-		string[] array = ((name_hint != null) ? new string[1] { name_hint } : new string[3] { "java.exe", "java", "javaw.exe" });
+		string[] array = name_hint != null ? new[] { name_hint } : JavaExecutableNames;
 		string[] array2 = new string[4] { "bin", "jre/bin", "jre\\bin", "" };
 		foreach (string text in array2)
 		{
@@ -1557,9 +1560,9 @@ public static class Utils
 		{
 			return null;
 		}
-		foreach (string item2 in list2)
+		foreach (string item2 in names)
 		{
-			if (Array.IndexOf<string>(names, item2) >= 0)
+			if (list2.Contains(item2))
 			{
 				return PPath.Join(top, item2);
 			}
