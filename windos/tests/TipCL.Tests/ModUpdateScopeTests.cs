@@ -14,9 +14,10 @@ public class ModUpdateScopeTests
 {
     [Theory]
     [InlineData(true, true)]
+    [InlineData(true, true, true)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task CheckAndApplyUseOnlyTheRequestedModDirectory(bool isolated, bool fabric)
+    public async Task CheckAndApplyUseOnlyTheRequestedModDirectory(bool isolated, bool fabric, bool inherited = false)
     {
         using var home = new TestHome();
         Config.Reset();
@@ -26,6 +27,12 @@ public class ModUpdateScopeTests
         File.WriteAllText(Path.Combine(selected, profile + ".json"),
             fabric ? """{"id":"selected","inheritsFrom":"1.21","mainClass":"net.fabricmc.loader.Main"}"""
                    : """{"id":"selected","inheritsFrom":"1.21","mainClass":"net.minecraft.client.main.Main"}""");
+        if (inherited)
+        {
+            string parent = Directory.CreateDirectory(Path.Combine(instance.VersionsDir(), "loader-parent")).FullName;
+            File.WriteAllText(Path.Combine(parent, "loader-parent.json"), """{"id":"loader-parent","inheritsFrom":"1.21","mainClass":"net.fabricmc.loader.Main"}""");
+            File.WriteAllText(Path.Combine(selected, profile + ".json"), """{"id":"selected","inheritsFrom":"loader-parent"}""");
+        }
         VersionSettings.Save(instance, profile, PyDict.Of("isolation", "all"));
         string rootMods = Directory.CreateDirectory(Path.Combine(instance.path, "mods")).FullName;
         string privateMods = Directory.CreateDirectory(Path.Combine(selected, "mods")).FullName;

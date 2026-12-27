@@ -29,6 +29,8 @@ public sealed class PluginInstaller
 
 	public PluginStateStore Store => _store;
 
+    internal Action<string> OnDisabled { get; set; }
+
 	/// <summary>市场安装 / 更新。entry 是 <see cref="PluginMarket.Rows"/> 里的一项(含 download.url/sha256)。</summary>
 	public PluginManifest InstallFromMarket(PyDict entry, IList<string> granted = null, Action<string> log = null)
 	{
@@ -93,6 +95,7 @@ public sealed class PluginInstaller
 			? PluginMarket.ReadZipManifest(package).manifest
 			: PluginManifest.LoadDir(package);
 		CheckManifest(m, expectId, expectVersion);
+        PluginLifecycle.RequireCompatibleSource(_dirs, _store, m.Id, false);
         if (m.IsDeclarative) ProviderManifest.CheckPackage(package);
 
 		Directory.CreateDirectory(_dirs.StagingRoot);
@@ -127,6 +130,7 @@ public sealed class PluginInstaller
             content = PluginLifecycle.ContentHash(staging, cancellation);
             // Persist the disabled state before exposing new code to a second launcher.
             _store.Update(m.Id, r => PluginLifecycle.RequireApproval(r, inner));
+            OnDisabled?.Invoke(m.Id);
 
 			log?.Invoke(I18nCore.Tr("替换已安装版本"));
 			Swap(staging, m.Id, () => _store.Update(m.Id, delegate (PluginRecord r)
@@ -156,6 +160,7 @@ public sealed class PluginInstaller
 		AdvancedExtensions.RequireDevTools();
 		PluginManifest m = PluginManifest.LoadDir(dir);
 		CheckManifest(m, null, null);
+        PluginLifecycle.RequireCompatibleSource(_dirs, _store, m.Id, true);
         if (m.HasProviders) throw new ValueError("Install a reviewed provider package.");
 		_store.Update(m.Id, delegate (PluginRecord r)
 		{
@@ -166,6 +171,7 @@ public sealed class PluginInstaller
 			r.Version = m.Version;
 			r.InstalledAt = NowText();
 		});
+        OnDisabled?.Invoke(m.Id);
 		return m;
 	}
 

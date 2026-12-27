@@ -54,6 +54,13 @@ public sealed class PluginLifecycle
             throw new ValueError("Invalid or reserved extension id: " + id);
     }
 
+    internal static void RequireCompatibleSource(PluginDirs dirs, PluginStateStore store, string id, bool link)
+    {
+        string source = store.Get(id)?.Source;
+        if (link ? source is "local" or "market" || Directory.Exists(dirs.PluginDir(id)) : source == "dev")
+            throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + id);
+    }
+
     internal static void RequireApproval(PluginRecord r, PluginManifest m)
     {
         r.Enabled = false;
@@ -280,25 +287,25 @@ public sealed class PluginLifecycle
 
     public Plan PrepareMarket(PyDict entry, bool updateOnly)
     {
-        string before = null;
-        if (updateOnly)
+        string id = Py.S(entry.Get("id"));
+        var current = _store.Get(id);
+        if (updateOnly && current == null) throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
+        if (current?.Source is "dev" or "wpf-view")
+            throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+        if (current != null)
         {
-            string id = Py.S(entry.Get("id"));
-            var current = _store.Get(id);
-            if (current == null) throw new ValueError(I18nCore.Tr("扩展不存在：") + id);
-            if (current.Source is "dev" or "wpf-view")
-                throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
-            if (SemVer.Compare(Py.S(entry.Get("version")), current.Version) <= 0)
+            int comparison = SemVer.Compare(Py.S(entry.Get("version")), current.Version);
+            if (comparison < 0 || (updateOnly && comparison == 0))
                 throw new ValueError(I18nCore.Tr("已是最新版本"));
-            before = PyJson.Dumps(current.ToDict());
         }
+        string before = current == null ? "" : PyJson.Dumps(current.ToDict());
         if (!PluginMarket.SupportsCatalogRelease(entry))
             throw new ValueError(I18nCore.Tr("不兼容") + ": " + Py.S(entry.Get("id")));
         var plan = NewPlan();
         try
         {
             var root = Download(plan, entry);
-            if (updateOnly && root.Before != before) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
+            if (root.Before != before) throw new ValueError(I18nCore.Tr("扩展或权限已变化，请重新检查安装包。"));
             Resolve(plan, root);
             return plan;
         }
@@ -457,9 +464,7 @@ public sealed class PluginLifecycle
             {
                 if (!string.IsNullOrEmpty(Py.S(item.Manifest.Raw.Get("migrate"))))
                     throw new ValueError(I18nCore.Tr("扩展需要运行迁移脚本，已阻止自动执行：") + id);
-                if ((item.Source == "dev" && (_store.Get(id)?.Source is "local" or "market" || Directory.Exists(_dirs.PluginDir(id))))
-                    || (item.Source != "dev" && _store.Get(id)?.Source == "dev"))
-                    throw new ValueError(I18nCore.Tr("请先解除已有的开发链接或卸载同名扩展：") + id);
+                RequireCompatibleSource(_dirs, _store, id, item.Source == "dev");
                 item.Hash = PackageHash(item, Cancellation);
                 plan.Items.Add(item);
             }

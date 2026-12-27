@@ -169,7 +169,7 @@ public static partial class FullClientArchive
         return "";
     }
 
-    private static string MinecraftOf(PyDict d)
+    internal static string MinecraftOf(PyDict d)
     {
         foreach (string field in new[] { "clientVersion", "inheritsFrom", "jar", "id" })
             if (d.Get(field) is string text && Manifest.LooksLikeMinecraftVersion(text)) return text;

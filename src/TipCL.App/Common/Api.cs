@@ -1660,13 +1660,14 @@ public sealed class InProcessApi : IApi
         string source = Py.Lower(Py.S(extra.Get("source")));
         object versionId = extra.Get("version_id");
         object fileId = extra.Get("file_id");
-        object mcVersion = Py.Or(extra.Get("game_version"), extra.Get("mc_version"));
+        var target = CatalogProfile.ModTarget(inst, version);
+        object mcVersion = Py.Or(Py.Or(extra.Get("game_version"), extra.Get("mc_version")), target.GameVersion);
         object pathOrUrl = Py.Or(extra.Get("path"), extra.Get("url"));
         var deps = new List<object>();
         if (pathOrUrl != null && Py.Truthy(pathOrUrl))
         {
             prog.Log("安装模组: " + Py.Str(pathOrUrl));
-            Mods.InstallModFromSource(dm, Py.Str(pathOrUrl), inst, mcVersion, null!, dm.on_progress, versionId, modsDir);
+            Mods.InstallModFromSource(dm, Py.Str(pathOrUrl), inst, mcVersion, target.Loader, dm.on_progress, versionId, modsDir);
         }
         else
         {
@@ -1676,7 +1677,7 @@ public sealed class InProcessApi : IApi
             if (Py.Truthy(pick.Get("id")) && Py.Lower(Py.S(Py.Or(pick.Get("source"), source))).StartsWith("curse", StringComparison.Ordinal))
             {
                 prog.Log("从 CurseForge 安装模组 id=" + Py.Str(pick.Get("id")));
-                PyDict res = Mods.InstallCurseforgeMod(dm, pick.Get("id"), inst, mcVersion, null!, null!, dm.on_progress,
+                PyDict res = Mods.InstallCurseforgeMod(dm, pick.Get("id"), inst, mcVersion, target.Loader, null!, dm.on_progress,
                     Py.Or(fileId, extra.Get("version_id")), modsDir);
                 deps = Py.ListOr(Py.Or(res.Get("dependencies"), new List<object>()));
             }
@@ -1684,7 +1685,7 @@ public sealed class InProcessApi : IApi
             {
                 object slug = Py.Or(pick.Get("slug"), extra.Get("name"));
                 prog.Log("从 Modrinth 安装模组 " + Py.Str(slug));
-                Mods.InstallModFromSource(dm, Py.Str(slug), inst, mcVersion, null!, dm.on_progress, versionId, modsDir);
+                Mods.InstallModFromSource(dm, Py.Str(slug), inst, mcVersion, target.Loader, dm.on_progress, versionId, modsDir);
             }
         }
         if (deps.Count > 0) prog.Log("已随装前置:" + string.Join("、", deps.Select(Py.Str)));

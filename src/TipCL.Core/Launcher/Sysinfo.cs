@@ -44,6 +44,8 @@ public static class Sysinfo
 
 	private static PyDict _cacheData = null;
 
+	private static bool _cacheIncludesSystemJava;
+
 	private const double _STATIC_TTL = 1800.0;
 
 	private static readonly object _STATIC_LOCK = new object();
@@ -785,7 +787,7 @@ public static class Sysinfo
 		double num = Py.Time();
 		lock (_LOCK)
 		{
-			if (!force && _cacheData != null && _cacheData.Count > 0 && num - _cacheT < max_age)
+			if (!force && scan_system_java == _cacheIncludesSystemJava && _cacheData != null && _cacheData.Count > 0 && num - _cacheT < max_age)
 			{
 				return new PyDict(_cacheData);
 			}
@@ -796,6 +798,7 @@ public static class Sysinfo
 		{
 			_cacheT = Py.Time();
 			_cacheData = pyDict;
+			_cacheIncludesSystemJava = scan_system_java;
 		}
 		return new PyDict(pyDict);
 	}

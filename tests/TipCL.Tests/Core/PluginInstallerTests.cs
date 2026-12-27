@@ -197,6 +197,115 @@ public class PluginInstallerTests : IDisposable
         Assert.Equal("t-off", _installer.InstallPackage(dir, "local", "", "", "").Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StaleMarketInstallCannotDowngradeANewerLocalPackage(bool installedDuringTransfer)
+    {
+        using var host = new PluginHost(_dirs);
+        var manager = host.Management();
+        manager.Entries = () => new List<PyDict>();
+        const string id = "t-stale-offer";
+        string newer = PluginDir(id, "2.0.0"), offered = PluginDir(id), zip = ZipOf(offered);
+        byte[] payload = File.ReadAllBytes(zip);
+        var entry = PyDict.Of("id", id, "version", "1.0.0", "verified", true,
+            "download", PyDict.Of("url", "https://catalog.example/extension.zip", "sha256", Utils.Sha256File(zip)));
+        int transfers = 0;
+        using var network = TestNetworkIsolation.Fake(request =>
+        {
+            transfers++;
+            if (installedDuringTransfer && transfers == 1) host.InstallLocal(newer);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.ByteArrayContent(payload) };
+        });
+        if (!installedDuringTransfer) host.InstallLocal(newer);
+        var error = Record.Exception(() =>
+        {
+            using var plan = manager.PrepareMarket(entry, updateOnly: false); // originally an Install button
+            manager.Execute(plan);
+        });
+        Assert.Equal("2.0.0", PluginManifest.LoadDir(_dirs.PluginDir(id)).Version);
+        Assert.IsType<ValueError>(error);
+        Assert.Equal(installedDuringTransfer, transfers > 0);
+        Assert.Equal("2.0.0", new PluginStateStore(_dirs.StateFile).Get(id).Version);
+        using var chosen = manager.PrepareLocal(offered);
+        manager.Execute(chosen);
+        Assert.Equal("1.0.0", host.Info(id).Manifest.Version); // explicit local rollback remains available
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ReplacingAnActivePackageStopsItsIdlePreviousRuntime(bool link, bool refuseReceipt)
+    {
+        if (NodeRuntime.Locate(_dirs) == null) return; // CI supplies Node 22+.
+        using var packs = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+        using var host = new PluginHost(_dirs);
+        const string id = "t-idle-replacement";
+        string first = PluginDir(id), second = PluginDir(id, "2.0.0");
+        foreach (string source in new[] { first, second })
+            File.WriteAllText(Path.Combine(source, "index.js"), "module.exports = { apply() {} };");
+        host.InstallLocal(first, link);
+        host.ApproveAndEnable(id, host.Info(id).Manifest.Permissions);
+        Assert.True(host.IsRunning(id));
+
+        // Refusing the initial disabled receipt must leave the existing approved session alone.
+        string obstacle = _dirs.StateFile + ".tmp";
+        Directory.CreateDirectory(obstacle);
+        var refused = Record.Exception(() => host.InstallLocal(second, link));
+        Assert.True(refused is IOException || refused is UnauthorizedAccessException, refused?.ToString());
+        Directory.Delete(obstacle);
+        Assert.True(host.IsRunning(id));
+        Assert.True(new PluginStateStore(_dirs.StateFile).Get(id).Enabled);
+
+        if (refuseReceipt)
+        {
+            var error = Record.Exception(() => host.InstallLocal(second, log: line =>
+            {
+                if (line == I18nCore.Tr("替换已安装版本")) Directory.CreateDirectory(obstacle);
+            }));
+            Assert.True(error is IOException || error is UnauthorizedAccessException, error?.ToString());
+            Directory.Delete(obstacle);
+        }
+        else host.InstallLocal(second, link);
+        Assert.False(host.IsRunning(id));
+        Assert.False(host.Runtime.IsLoaded(id));
+        var record = new PluginStateStore(_dirs.StateFile).Get(id);
+        Assert.False(record.Enabled);
+        Assert.True(record.RequiresConsent);
+        Assert.Equal(refuseReceipt ? "1.0.0" : "2.0.0", host.Info(id).Manifest.Version);
+        host.InstallLocal(second, link);
+        host.ApproveAndEnable(id, host.Info(id).Manifest.Permissions);
+        Assert.True(host.IsRunning(id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectHostRequiresExplicitUninstallBeforeSwitchingInstallSource(bool devFirst)
+    {
+        using var packs = ExtensionScope.Use(typeof(ModDevOps).Assembly);
+        using var host = new PluginHost(_dirs);
+        const string id = "t-switch-source";
+        string original = PluginDir(id), next = PluginDir(id, "2.0.0");
+        host.InstallLocal(original, devFirst);
+        string receipt = File.ReadAllText(_dirs.StateFile);
+        string data = Path.Combine(Directory.CreateDirectory(_dirs.DataDir(id)).FullName, "user.txt");
+        File.WriteAllText(data, "kept");
+        Assert.Throws<ValueError>(() => host.InstallLocal(next, !devFirst));
+        Assert.Equal(receipt, File.ReadAllText(_dirs.StateFile));
+        Assert.Equal(!devFirst, Directory.Exists(_dirs.PluginDir(id)));
+        Assert.Equal("1.0.0", host.Info(id).Manifest.Version);
+        host.Uninstall(id, false);
+        host.InstallLocal(next, !devFirst);
+        Assert.Equal("2.0.0", host.Info(id).Manifest.Version);
+        Assert.Equal(devFirst, Directory.Exists(_dirs.PluginDir(id)));
+        Assert.Equal("kept", File.ReadAllText(data));
+        Assert.True(File.Exists(Path.Combine(original, "index.js")));
+        Assert.True(File.Exists(Path.Combine(next, "index.js")));
+    }
+
     [Fact]
     public void LinkDev_RecordsPathWithoutCopying()
     {

@@ -120,24 +120,16 @@ public static class ModsDialog
 			{
 				string file = item.Filename;
 				CheckBox checkBox = Ui.Switch(item.Enabled);
-				checkBox.Checked += delegate
+				checkBox.Click += delegate
 				{
-					// 写操作走 MutateAsync:失败要弹提示,不能静默(原来 TryCallAsync 吞异常 = 开关点了没反应)
-					PageBase.Run(() => api.MutateAsync("enable_mod", new
+					bool enable = checkBox.IsChecked == true;
+					checkBox.IsEnabled = false;
+					PageBase.Run(async delegate
 					{
-						instance = instance,
-						filename = file,
-						version = ver
-					}, I18n.L("启用模组失败")));
-				};
-				checkBox.Unchecked += delegate
-				{
-					PageBase.Run(() => api.MutateAsync("disable_mod", new
-					{
-						instance = instance,
-						filename = file,
-						version = ver
-					}, I18n.L("停用模组失败")));
+						await api.MutateAsync(enable ? "enable_mod" : "disable_mod", new { instance, filename = file, version = ver },
+							enable ? I18n.L("启用模组失败") : I18n.L("停用模组失败"));
+						await Reload(); // Both the disabled suffix and the next action must follow the actual file.
+					});
 				};
 				Grid grid2 = Ui.G(null, "Auto,*,Auto");
 				grid2.Add(checkBox.M(0.0, 0.0, 12.0).VCenter(), 0);

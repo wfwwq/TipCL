@@ -66,7 +66,14 @@ public sealed partial class PluginHost : IDisposable
 		_store.Load();
 		_tipclVersion = tipclVersion;
 		_installer = new Lazy<PluginInstaller>(() => new PluginInstaller(_dirs, _store,
-			(string id) => _store.Get(id)?.Version ?? ""));
+			(string id) => _store.Get(id)?.Version ?? "")
+        {
+            OnDisabled = id =>
+            {
+                if (_runtime.IsValueCreated && (IsRunning(id) || Runtime.Providers.Bound(id)))
+                    Runtime.Stop(id);
+            }
+        });
 		_runtime = new Lazy<PluginRuntime>(CreateRuntime);
 		// 钩子失败要落日志 + 广播 hook.failed：这里挂一次，全进程共用一份（Windows 版同样用一个静态回调）。
 		PluginHooks.OnFailure = OnHookFailure;
@@ -642,7 +649,6 @@ public sealed partial class PluginHost : IDisposable
 	public PluginManifest InstallFromMarket(PyDict entry, IList<string> granted = null, Action<string> log = null)
 	{
 		PluginManifest m = Installer.InstallFromMarket(entry, granted, log);
-        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		Changed?.Invoke(m.Id);
 		Changed?.Invoke("");
@@ -655,7 +661,6 @@ public sealed partial class PluginHost : IDisposable
 		PluginManifest m = dev
 			? Installer.LinkDev(path, granted)
 			: Installer.InstallPackage(path, "local", "", null, null, granted, log);
-        if (_runtime.IsValueCreated && Runtime.Providers.Bound(m.Id)) Runtime.Stop(m.Id);
 		_store.Load();
 		AppendLog(m.Id, dev ? "[host] 已链接开发文件夹:" + path : "[host] 已本地安装:" + path);
 		Changed?.Invoke(m.Id);

@@ -10,6 +10,27 @@ namespace TipCL.Tests;
 public class StaleContentProfileTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExportRefusesADeletedProfileBeforeWritingSharedBytes(bool batch)
+    {
+        using var home = new TestHome(); Config.Reset(); Config.CONFIG.data["default_isolation"] = "none";
+        var instance = Instances.CreateUniqueInstance("export-scope");
+        string mods = Directory.CreateDirectory(Path.Combine(instance.path, "mods")).FullName;
+        File.WriteAllText(Path.Combine(mods, "same.jar"), "shared");
+        string output = Path.Combine(home.Dir, "export");
+        var rpc = new RpcDispatcher(new BackendApi(new EventBus()));
+        var args = PyDict.Of("instance", instance.name, "kind", "mod", "dest_dir", output, "version", "gone");
+        if (batch) args["names"] = Py.L("same.jar"); else args["name"] = "same.jar";
+        string method = batch ? "export_contents" : "export_content";
+        Assert.ThrowsAny<Exception>(() => rpc.Call(method, args));
+        Assert.False(Directory.Exists(output));
+        args["version"] = "";
+        rpc.Call(method, args);
+        Assert.Equal("shared", File.ReadAllText(Path.Combine(output, "same.jar")));
+    }
+
+    [Theory]
     [InlineData("delete_mod", "mods", "same.jar")]
     [InlineData("disable_mod", "mods", "same.jar")]
     [InlineData("enable_mod", "mods", "same.jar.disabled")]

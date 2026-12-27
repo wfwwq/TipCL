@@ -1,3 +1,6 @@
+using System;
+using TipCL.Services;
+
 namespace TipCL.Models;
 
 public sealed class BackupRow
@@ -6,7 +9,11 @@ public sealed class BackupRow
 
 	public string Path { get; set; } = "";
 
-	public string Size { get; set; } = "";
+	public long Bytes { get; set; }
 
-	public string Date { get; set; } = "";
+	public string Size => Fmt.Size(Bytes);
+
+	public long Mtime { get; set; }
+
+	public string Date => DateTimeOffset.FromUnixTimeSeconds(Mtime).LocalDateTime.ToString("g");
 }

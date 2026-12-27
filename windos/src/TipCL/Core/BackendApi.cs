@@ -1358,10 +1358,9 @@ public partial class BackendApi
 		Instance inst = _instance_existing(instance);
 		string id = ExistingModProfile(inst, version);
 		if (id.Length == 0) return ModUpdate.CheckUpdates(inst);
-		string label = Py.S(_loader_of_version(inst, id)[0]);
-		string loader = LOADER_TAGS.FirstOrDefault(t => t[1] == label)?[0] ?? "";
+		var target = CatalogProfile.ModTarget(inst, id);
 		return ModUpdate.CheckUpdates(inst, mods_path: _mods_folder(inst, id),
-			mc_version: _version_mc_id(inst, id), loader: loader, selectedProfile: true);
+			mc_version: target.GameVersion, loader: target.Loader, selectedProfile: true);
 	}
 
 	public object start_mod_updates(object instance)
@@ -1839,7 +1838,8 @@ public partial class BackendApi
 		string text = Py.Lower(Py.S(pyDict["source"]));
 		object version_id = pyDict["version_id"];
 		object obj = pyDict["file_id"];
-		object mc_version = Py.Or(pyDict["game_version"], pyDict["mc_version"]);
+		var target = CatalogProfile.ModTarget(instance2, pyDict["version"]);
+		object mc_version = Py.Or(Py.Or(pyDict["game_version"], pyDict["mc_version"]), target.GameVersion);
 		List<object> list = new List<object>();
 		string modsDir = ResolveModsDirForInstall(instance2, profile);
 		if (Py.Truthy(modsDir))
@@ -1850,12 +1850,12 @@ public partial class BackendApi
 		{
 			object o = Py.Or(pyDict["path"], pyDict["url"]);
 			ctx.Log("安装模组: " + Py.Str(o));
-			Mods.InstallModFromSource(downloadManager, Py.Str(o), instance2, mc_version, null, on_progress, version_id, modsDir);
+			Mods.InstallModFromSource(downloadManager, Py.Str(o), instance2, mc_version, target.Loader, on_progress, version_id, modsDir);
 		}
 		else if (text.StartsWith("curse", StringComparison.Ordinal) && Py.Truthy(pyDict["id"]))
 		{
 			ctx.Log("从 CurseForge 安装模组 id=" + Py.Str(pyDict["id"]));
-			list = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallCurseforgeMod(downloadManager, pyDict.Req("id"), instance2, mc_version, null, null, on_progress, obj, modsDir), new PyDict()))["dependencies"], new List<object>()));
+			list = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallCurseforgeMod(downloadManager, pyDict.Req("id"), instance2, mc_version, target.Loader, null, on_progress, obj, modsDir), new PyDict()))["dependencies"], new List<object>()));
 		}
 		else
 		{
@@ -1863,13 +1863,13 @@ public partial class BackendApi
 			if (Py.Truthy(pyDict2["id"]) && Py.Lower(Py.Str(Py.Or(pyDict2["source"], text))).StartsWith("curse", StringComparison.Ordinal))
 			{
 				ctx.Log("从 CurseForge 安装模组 id=" + Py.Str(pyDict2["id"]));
-				list = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallCurseforgeMod(downloadManager, pyDict2.Req("id"), instance2, mc_version, null, null, on_progress, Py.Or(obj, pyDict["version_id"]), modsDir), new PyDict()))["dependencies"], new List<object>()));
+				list = Py.ListOr(Py.Or(Py.DictOr(Py.Or(Mods.InstallCurseforgeMod(downloadManager, pyDict2.Req("id"), instance2, mc_version, target.Loader, null, on_progress, Py.Or(obj, pyDict["version_id"]), modsDir), new PyDict()))["dependencies"], new List<object>()));
 			}
 			else
 			{
 				object o2 = Py.Or(pyDict2["slug"], name);
 				ctx.Log("从 Modrinth 安装模组 " + Py.Str(o2));
-				Mods.InstallModFromSource(downloadManager, Py.Str(o2), instance2, mc_version, null, on_progress, version_id, modsDir);
+				Mods.InstallModFromSource(downloadManager, Py.Str(o2), instance2, mc_version, target.Loader, on_progress, version_id, modsDir);
 			}
 		}
 		if (list.Count > 0)
@@ -3935,12 +3935,14 @@ public partial class BackendApi
 
 	public object export_content(object kind, object name, [Def("")] object dest_dir = null, [Def("")] object version = null, [Def("")] object instance = null)
 	{
-		return ContentExport.ExportOne(_instance_ro(instance), kind, name, dest_dir, version);
+		Instance target = _instance_existing(instance);
+		return ContentExport.ExportOne(target, kind, name, dest_dir, ExistingModProfile(target, version));
 	}
 
 	public object export_contents(object kind, object names, [Def("")] object dest_dir = null, [Def("")] object version = null, [Def("")] object instance = null)
 	{
-		return ContentExport.ExportMany(_instance_ro(instance), kind, names, dest_dir, version);
+		Instance target = _instance_existing(instance);
+		return ContentExport.ExportMany(target, kind, names, dest_dir, ExistingModProfile(target, version));
 	}
 
 	public object get_version_list()
