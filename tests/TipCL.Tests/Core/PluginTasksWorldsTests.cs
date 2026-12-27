@@ -567,6 +567,30 @@ public class PluginTasksWorldsTests
 	}
 
 	[Fact]
+	public void CaseDistinctInstancesDoNotShareRunningState()
+	{
+		using Rig rig = new(PluginPermissions.Worlds);
+		using WorldFixture fx = new();
+		var other = new TipCL.Core.Launcher.Instance(fx.InstanceName.ToUpperInvariant());
+		if (Directory.Exists(other.path)) return; // case-insensitive test volume
+		other.Create();
+		var proc = new FakeProc();
+		try
+		{
+			string world = Directory.CreateDirectory(Path.Combine(other.path, "saves", "Town")).FullName;
+			File.WriteAllBytes(Path.Combine(world, "level.dat"), new byte[1]);
+			LaunchedGames.Register("case-only-test", proc, fx.InstanceName, fx.Version);
+			PyDict state = (PyDict)rig.Api.Handle(rig.Plugin, "worlds.state", PyDict.Of("instance", other.name, "world", "Town"));
+			Assert.False(Py.Truthy(state.Get("running")));
+		}
+		finally
+		{
+			LaunchedGames.Unregister("case-only-test", proc);
+			Directory.Delete(other.path, true);
+		}
+	}
+
+	[Fact]
 	public void WorldsInfoDoesNotCreateSessionLock()
 	{
 		using Rig rig = new(PluginPermissions.Worlds);

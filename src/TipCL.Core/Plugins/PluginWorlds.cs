@@ -303,13 +303,13 @@ public sealed class PluginWorlds
 	{
 		try
 		{
-			foreach (LaunchedGames.Entry entry in LaunchedGames.Alive())
-			{
-				if (string.Equals(entry.Instance, instance, StringComparison.OrdinalIgnoreCase))
-				{
-					return true;
-				}
-			}
+			var active = LaunchedGames.Alive().Select(entry => entry.Instance).ToArray();
+			if (active.Contains(instance, StringComparer.Ordinal)) return true;
+			if ((!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows())
+				|| !active.Contains(instance, StringComparer.OrdinalIgnoreCase)) return false;
+			// A case-only alias from an older launch record is valid only for a unique instance.
+			return Instances.ListInstances().Select(Py.S).Distinct(StringComparer.Ordinal)
+				.Count(name => string.Equals(name, instance, StringComparison.OrdinalIgnoreCase)) == 1;
 		}
 		catch (Exception)
 		{

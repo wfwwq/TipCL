@@ -114,7 +114,8 @@ public static class WorldId
         {
             if (!File.Exists(FilePath(worldDir))) Write(worldDir, existing);
             // 先查复制品（登记表与同一 saves 下的其它世界里，同一个 id 是否属于另一个仍然存在的目录），再登记。
-            ResolveConflict(worldDir, registryPath, SiblingWorlds(worldDir));
+            if (ResolveConflict(worldDir, registryPath, SiblingWorlds(worldDir))?.Undecided == true)
+                throw new IOException("无法确认重复存档的世界身份，未写入时间线");
             return TryRead(worldDir) ?? existing;
         }
         string id = Guid.NewGuid().ToString("D");
@@ -161,10 +162,17 @@ public static class WorldId
         {
             string? id = TryRead(newWorldDir);
             if (id == null) return false;
-            if (LoadRegistry(registryPath) is not PyDict registry) return false;
-            string before = registry.Get(id) is PyDict entry ? Py.Str(Py.Or(entry.Get("path"), "")) : "";
-            Register(id, newWorldDir, registryPath);
-            return !PathsEqual(before, RealPath(newWorldDir));
+            lock (RegistryGate)
+            {
+                if (LoadRegistry(registryPath) is not PyDict registry) return false;
+                string before = registry.Get(id) is PyDict entry ? Py.Str(Py.Or(entry.Get("path"), "")) : "";
+                // A renamed copy can still carry the ID of a live third world.
+                if (!PathsEqual(before, RealPath(oldWorldDir)) && Directory.Exists(before)
+                    && string.Equals(TryRead(before), id, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                RegisterLocked(id, newWorldDir, registryPath);
+                return !PathsEqual(before, RealPath(newWorldDir));
+            }
         }
         catch (Exception)
         {
