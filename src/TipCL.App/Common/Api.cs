@@ -333,9 +333,9 @@ public sealed class InProcessApi : IApi
                 ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
         }
 
-        Instance ExistingTarget()
+        Instance ExistingTarget(string argument = "instance")
         {
-            string name = Py.SS(args.Get("instance"));
+            string name = Py.SS(args.Get(argument));
             return name.Length == 0 || name == Instances.RootName() ? new Instance("") : NamedInstance(name);
         }
 
@@ -551,23 +551,23 @@ public sealed class InProcessApi : IApi
                     if (path.Length > 0 && seen.Add(path))
                         opts.Add(PyDict.Of("label", Py.Or(item.Get("name"), path), "value", path));
                 }
-                string saved = new Instance(Py.S(args.Get("instance"))).JavaPref();
+                string saved = ExistingTarget().JavaPref();
                 if (saved != Instances.JAVA_AUTO && !seen.Contains(saved))
                     opts.Add(PyDict.Of("label", "已保存 (" + saved + ")", "value", saved));
                 return opts;
             }
             case "java_combo_label_for":
             {
-                string cur = new Instance(Py.S(args.Get("instance"))).JavaPref();
+                string cur = ExistingTarget().JavaPref();
                 foreach (object item in Py.ListOr(args.Get("options")))
                     if (item is PyDict d && Py.Eq(d.Get("value"), cur))
                         return d.Get("label");
                 return I18nCore.Tr("自动选择");
             }
             case "get_instance_java":
-                return new Instance(Py.S(args.Get("name"))).JavaPref();
+                return ExistingTarget("name").JavaPref();
             case "set_instance_java":
-                new Instance(Py.S(args.Get("name"))).SetJavaPref(LaunchCore.NormalizeJavaPref(args.Get("java")));
+                ExistingTarget("name").SetJavaPref(LaunchCore.NormalizeJavaPref(args.Get("java")));
                 return PyDict.Of("ok", true);
             case "java_download":
             {
@@ -1211,15 +1211,20 @@ public sealed class InProcessApi : IApi
             case "wait_task":
             {
                 string tid = Py.S(args.Get("task_id"));
-                long timeoutMs = Py.Int(Py.Or(args.Get("timeout"), 1800L)) * 1000L;
-                var deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(0, timeoutMs));
-                while (DateTime.UtcNow < deadline)
+                double seconds = Math.Max(0, Py.Float(args.Get("timeout") ?? 1800L));
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (true)
                 {
-                    var r = TaskStore.Get(tid);
-                    if (r == null || r.Finished) return PyDict.Of("ok", true, "finished", r != null);
+                    ct.ThrowIfCancellationRequested();
+                    var row = TaskStore.Get(tid);
+                    if (row == null)
+                        return PyDict.Of("ok", false, "finished", false, "task_id", tid, "message", I18nCore.Tr("任务不存在"));
+                    if (row.Finished)
+                        return PyDict.Of("ok", row.Success, "finished", true, "task_id", tid, "message", row.Status);
+                    if (elapsed.Elapsed.TotalSeconds >= seconds)
+                        return PyDict.Of("ok", false, "finished", false, "task_id", tid, "message", I18nCore.Tr("等待任务超时"), "timeout", true);
                     Thread.Sleep(120);
                 }
-                return PyDict.Of("ok", false, "finished", false);
             }
 
             // —— M4-H P2:版本管理 / 版本设置 / 存档 / 官方启动器导入 ——
@@ -1261,7 +1266,7 @@ public sealed class InProcessApi : IApi
                 return Crash.OpenPath(args.Get("path"));
             case "instance_java_label":
             {
-                string cur = new Instance(Py.S(args.Get("name"))).JavaPref();
+                string cur = ExistingTarget("name").JavaPref();
                 if (cur == Instances.JAVA_AUTO) return I18nCore.Tr("自动选择");
                 foreach (PyDict j in Java.AllJavas())
                 {
@@ -1273,28 +1278,28 @@ public sealed class InProcessApi : IApi
 
             // —— 版本设置(隔离 / 内存 / JVM / 直连 / 绑定账号 / 隐藏)——
             case "get_version_settings":
-                return VersionSettings.Load(Inst(), args.Get("version"), forEdit: args.Get("for_edit") is true);
+                return VersionSettings.Load(ExistingTarget(), args.Get("version"), forEdit: args.Get("for_edit") is true);
             case "save_version_settings":
             {
-                PyDict saved = VersionSettings.SaveEdited(Inst(), args.Get("version"), Py.D(args.Get("data")),
+                PyDict saved = VersionSettings.SaveEdited(ExistingTarget(), args.Get("version"), Py.D(args.Get("data")),
                     LaunchCore.IsRunning || TipCL.Core.Launcher.Ai.LaunchedGames.Alive().Count != 0);
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return saved;
             }
             case "get_version_isolation":
-                return Py.Or(VersionSettings.Load(Inst(), args.Get("version")).Get("isolation"), "none");
+                return Py.Or(VersionSettings.Load(ExistingTarget(), args.Get("version")).Get("isolation"), "none");
             case "set_version_isolation":
-                return SetVersionIsolation(Inst(), args.Get("version"), args.Get("mode"), Py.Truthy(args.Get("seed")));
+                return SetVersionIsolation(ExistingTarget(), args.Get("version"), args.Get("mode"), Py.Truthy(args.Get("seed")));
             case "toggle_version_isolation":
-                return SetVersionIsolation(Inst(), args.Get("version"),
+                return SetVersionIsolation(ExistingTarget(), args.Get("version"),
                     Py.Truthy(args.Get("isolated")) ? "all" : "none", Py.Truthy(args.Get("seed")));
             case "rename_version":
-                return VersionOps.RenameVersion(Inst(), args.Get("version"), args.Get("new_id"));
+                return VersionOps.RenameVersion(ExistingTarget(), args.Get("version"), args.Get("new_id"));
             case "copy_version":
-                return VersionOps.CopyVersion(Inst(), args.Get("version"), args.Get("new_id"));
+                return VersionOps.CopyVersion(ExistingTarget(), args.Get("version"), args.Get("new_id"));
             case "hide_version":
             {
-                PyDict r = VersionOps.SetHidden(Inst(), args.Get("version"), args.Get("hidden"));
+                PyDict r = VersionOps.SetHidden(ExistingTarget(), args.Get("version"), args.Get("hidden"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return r;
             }

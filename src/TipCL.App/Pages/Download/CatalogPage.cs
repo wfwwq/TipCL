@@ -760,12 +760,12 @@ public sealed class CatalogPage : PageBase
 
     private async Task<Dictionary<string, object?>?> PickSaveAsync(Dictionary<string, object?> extra)
     {
-        string inst = CurrentInstance();
+        string inst = Py.SS(extra["instance"]);
         if (inst.Length == 0) return extra;
         // 「已装于版本」选了隔离版本时,数据包会装进 <实例>/versions/<版本>/datapacks,存档也挂在那个
         // 版本下 → 列表必须按同一个 version 取;否则选中「装进存档」会指到一个那个版本里并不存在的存档。
-        string version = InstalledVersion();
-        var saves = await Api.TryCallAsync<List<SaveRow>>("list_saves", null, new { instance = inst, version }) ?? new();
+        string version = Py.SS(extra["version"]);
+        var saves = await Api.CallAsync<List<SaveRow>>("list_saves", new { instance = inst, version }) ?? new();
         if (saves.Count == 0) return extra;
         var names = new[] { I18nCore.Tr("不装进存档") }.Concat(saves.Select(s => s.Name)).ToArray();
         var pick = UiClass.Combo(names, names[0], 260);

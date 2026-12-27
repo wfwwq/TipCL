@@ -104,6 +104,31 @@ public sealed class CatalogInstallChoiceTests
         install.GetAwaiter().GetResult();
         Assert.DoesNotContain(TaskStore.Rows, row => row.Title.Contains(title, StringComparison.Ordinal));
     });
+    [Fact]
+    public void DatapackWorldPickerKeepsTheProfileChosenBeforeTheFileDialog() => Run(CatalogKind.Datapack, (page, owner, fixture) =>
+    {
+        ImportFixture.Write(fixture.Game, "saves/SharedOnly/level.dat", "shared world");
+        ImportFixture.Write(fixture.Game, $"versions/{ImportFixture.Version}/saves/IsolatedOnly/level.dat", "isolated world");
+        var target = SelectInstalledTarget(page, 1);
+        var method = typeof(CatalogPage).GetMethod("InstallAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var install = (Task)method.Invoke(page, new object[] { new CatalogItem
+        {
+            Name = "Synthetic datapack target", Source = "Modrinth", Slug = "synthetic",
+        } })!;
+        Wait(() => owner.OwnedWindows.Count == 1);
+        var files = owner.OwnedWindows.Single();
+        target.SelectedIndex = 0;
+        files.GetLogicalDescendants().OfType<Button>().Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wait(() => owner.OwnedWindows.Any(w => w != files));
+        var world = owner.OwnedWindows.Single();
+        var choices = world.GetLogicalDescendants().OfType<ComboBox>().Single().Items;
+        Assert.Contains("IsolatedOnly", choices);
+        Assert.DoesNotContain("SharedOnly", choices);
+        world.Close();
+        Wait(() => install.IsCompleted);
+        install.GetAwaiter().GetResult();
+    });
+
     private static ComboBox SelectInstalledTarget(CatalogPage page, int index)
     {
         page.ShellAttach(null);
