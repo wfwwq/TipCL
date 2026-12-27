@@ -10,15 +10,19 @@ public sealed partial class SnapshotStore
 {
     private static readonly object MaterializeLock = new object();
 
-    private bool HasStoredObject(string sha)
+    private bool HasStoredObject(string sha, long? expectedSize = null)
     {
         string path = ObjectPath(sha);
         try
         {
-            if (File.Exists(path)) return Sha256File(path) == sha;
+            if (File.Exists(path)) return expectedSize.HasValue
+                ? new FileInfo(path).Length == expectedSize.Value : Sha256File(path) == sha;
             if (!File.Exists(path + ".parts")) return false;
             // 存在描述文件不等于内容齐全。损坏的分块必须从世界重建，不能污染后续所有快照。
-            var pieces = ReadPieces(path + ".parts", sha, out _);
+            var pieces = ReadPieces(path + ".parts", sha, out long size);
+            // Space preflight needs only the shape; the capture that reuses the object verifies hashes.
+            if (expectedSize.HasValue) return size == expectedSize.Value
+                && pieces.All(piece => new FileInfo(PiecePath(ObjectsDir, piece.Sha)).Length == piece.Size);
             using SHA256 hash = SHA256.Create();
             byte[] buffer = new byte[65536];
             foreach (var piece in pieces)

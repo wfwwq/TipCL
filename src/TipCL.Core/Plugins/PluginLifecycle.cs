@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Security.Cryptography;
@@ -539,7 +540,7 @@ public sealed class PluginLifecycle
         NoLink(Path.GetDirectoryName(root));
         NoLink(root);
         var rows = new List<PyDict>();
-        foreach (string dir in Directory.EnumerateDirectories(root).OrderByDescending(path => path, StringComparer.Ordinal))
+        foreach (string dir in Directory.EnumerateDirectories(root))
         {
             string key = Path.GetFileName(dir);
             if (!IsSnapshotKey(key)) continue;
@@ -554,7 +555,9 @@ public sealed class PluginLifecycle
             }
             catch (Exception) { /* Ignore but never delete a damaged or incomplete snapshot. */ }
         }
-        return rows;
+        // Older folders can use the OS calendar; the stored UTC round-trip time is chronological.
+        return rows.OrderByDescending(row => Py.S(row.Get("time")), StringComparer.Ordinal)
+            .ThenByDescending(row => Py.S(row.Get("key")), StringComparer.Ordinal).ToList();
     }
 
     private string Snapshot(string id)
@@ -563,7 +566,8 @@ public sealed class PluginLifecycle
         Directory.CreateDirectory(root);
         NoLink(Path.GetDirectoryName(root));
         NoLink(root);
-        string key = DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffffff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        var now = DateTime.UtcNow;
+        string key = now.ToString("yyyyMMddTHHmmssfffffff", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         string staging = Path.Combine(root, ".tmp-" + key);
         Directory.CreateDirectory(staging);
         var record = _store.Get(id);
@@ -572,7 +576,7 @@ public sealed class PluginLifecycle
             if (Directory.Exists(_dirs.PluginDir(id))) CopyTree(_dirs.PluginDir(id), Path.Combine(staging, "code"), false);
             if (Directory.Exists(_dirs.DataDir(id))) CopyTree(_dirs.DataDir(id), Path.Combine(staging, "data"), true);
             var metadata = PyDict.Of("id", id, "version", record?.Version ?? "", "record", record?.ToDict(),
-                "time", DateTime.UtcNow.ToString("O"), "hasData", Directory.Exists(_dirs.DataDir(id)));
+                "time", now.ToString("O", CultureInfo.InvariantCulture), "hasData", Directory.Exists(_dirs.DataDir(id)));
             File.WriteAllText(Path.Combine(staging, "snapshot.json"), PyJson.Dumps(metadata));
             string final = Path.Combine(root, key);
             Directory.Move(staging, final);

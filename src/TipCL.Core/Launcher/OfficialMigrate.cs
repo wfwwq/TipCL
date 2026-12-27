@@ -1,6 +1,7 @@
 // 来源: Windows 版参考仓库 src/TipCL/Core/Launcher/（M3-C0 搬运，仅改跨平台适配；Windows 专属 API 用 Utils.IS_WINDOWS 运行时守卫）
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -9,7 +10,7 @@ namespace TipCL.Core.Launcher;
 
 public static class OfficialMigrate
 {
-	private static readonly Regex _ISO_TS = new Regex("(\\d{4})-(\\d{2})-(\\d{2})[T ](\\d{2}):(\\d{2}):(\\d{2})", RegexOptions.CultureInvariant);
+	private static readonly Regex _ISO_TS = new Regex(@"\A(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?\z", RegexOptions.CultureInvariant);
 
 	private static bool IsDir(string p)
 	{
@@ -298,22 +299,11 @@ public static class OfficialMigrate
 	public static double _expires_at(PyDict acc)
 	{
 		Match m = _ISO_TS.Match(Py.Str(Py.Or(acc["accessTokenExpiresAt"], "")));
-		if (!m.Success)
-		{
-			return 0.0;
-		}
-		try
-		{
-			return (double)(new DateTime(P(1), P(2), P(3), P(4), P(5), P(6), DateTimeKind.Utc) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks / 10000000.0;
-		}
-		catch (ArgumentOutOfRangeException)
-		{
-			return 0.0;
-		}
-		int P(int i)
-		{
-			return int.Parse(m.Groups[i].Value);
-		}
+		if (!m.Success) return 0.0;
+		// 旧记录的无时区时间按 UTC；有偏移时按实际时间点比较，保留原有整秒精度。
+		string stamp = m.Groups[1].Value.Replace(' ', 'T') + m.Groups[2].Value;
+		return DateTimeOffset.TryParseExact(stamp, "yyyy-MM-dd'T'HH:mm:ssK", CultureInfo.InvariantCulture,
+			DateTimeStyles.AssumeUniversal, out var expiry) ? expiry.ToUnixTimeSeconds() : 0.0;
 	}
 
 	public static List<object> ReadOfficialAccounts(string src)

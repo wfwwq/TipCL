@@ -456,6 +456,40 @@ public sealed class PluginLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void NewSnapshotKeyUsesGregorianUtcEvenWithADifferentSystemCalendar()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
+            Install(Source("1.0.0"));
+            var row = Assert.Single(_manager.History("sample"));
+            Assert.Equal(Py.S(row.Get("time")).Substring(0, 4), Py.S(row.Get("key")).Substring(0, 4));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
+    public void LegacyCalendarFoldersCannotDisplaceRecentRollbackHistory()
+    {
+        for (int version = 1; version <= 3; version++) Install(Source(version + ".0.0"));
+        string history = Path.Combine(_host.Dirs.PluginsRoot, ".history", "sample");
+        foreach (var row in _manager.History("sample"))
+        {
+            var key = Py.S(row.Get("key"));
+            var oldYear = int.Parse(key.Substring(0, 4), System.Globalization.CultureInfo.InvariantCulture) + 543;
+            Directory.Move(Path.Combine(history, key), Path.Combine(history,
+                oldYear.ToString(System.Globalization.CultureInfo.InvariantCulture) + key.Substring(4)));
+        }
+        Install(Source("4.0.0"));
+        Install(Source("5.0.0"));
+        var rows = _manager.History("sample");
+        Assert.Equal(new[] { "4.0.0", "3.0.0", "2.0.0" }, rows.Select(r => Py.S(r.Get("version"))));
+        _manager.Rollback("sample", Py.S(rows[0].Get("key")), false);
+        Assert.Equal("4.0.0", _host.Info("sample").Manifest.Version);
+    }
+
+    [Fact]
     public void BulkDisableKeepsRunningDependentsUntilAllDisabledFlagsAreSaved()
     {
         if (NodeRuntime.Locate(_host.Dirs) == null) return; // this case needs the real Node runtime

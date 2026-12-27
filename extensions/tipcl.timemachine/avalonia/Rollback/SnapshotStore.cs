@@ -511,9 +511,9 @@ public sealed partial class SnapshotStore
             {
                 FileInfo fi = new FileInfo(Path.Combine(worldDir, rel.Replace('/', Path.DirectorySeparatorChar)));
                 if (!fi.Exists) continue;
-                long mtime = fi.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerSecond;
+                long ticks = fi.LastWriteTimeUtc.Ticks;
                 bool same = previous != null && previous.Files.TryGetValue(rel, out SnapshotFile? old) && old != null
-                    && old.Size == fi.Length && old.MTime == mtime && IsSha(old.Sha) && File.Exists(ObjectPath(old.Sha));
+                    && old.Size == fi.Length && old.MTimeTicks > 0 && old.MTimeTicks == ticks && IsSha(old.Sha) && HasStoredObject(old.Sha, expectedSize: fi.Length);
                 if (!same) total += fi.Length;
             }
             catch (Exception)

@@ -333,7 +333,7 @@ public sealed class InProcessApi : IApi
                 ?? throw new InstanceError(I18nCore.Tr("实例已移除或名称无效。"));
         }
 
-        Instance ServerTarget()
+        Instance ExistingTarget()
         {
             string name = Py.SS(args.Get("instance"));
             return name.Length == 0 || name == Instances.RootName() ? new Instance("") : NamedInstance(name);
@@ -465,7 +465,7 @@ public sealed class InProcessApi : IApi
             case "get_version_rows":
                 return VersionRows(Inst(), Py.Truthy(args.Get("include_hidden")));
             case "list_saves":
-                return Saves.ListSaves(Inst(), args.Get("version"));
+                return Saves.ListSaves(ExistingTarget(), args.Get("version"));
             case "open_instance_folder":
             {
                 string name = Py.SS(Py.Or(args.Get("name"), args.Get("instance")));
@@ -860,24 +860,24 @@ public sealed class InProcessApi : IApi
 
             // —— 服务器(设置页「服务器」内层导航)——
             case "list_servers":
-                return Servers.ListServers(ServerTarget());
+                return Servers.ListServers(ExistingTarget());
             case "add_server":
-                return Servers.AddServer(ServerTarget(), args.Get("name"), args.Get("ip"), args.Get("port"), args.Get("description"));
+                return Servers.AddServer(ExistingTarget(), args.Get("name"), args.Get("ip"), args.Get("port"), args.Get("description"));
             case "update_server":
             {
                 var kw = new PyDict();
                 foreach (string k in new[] { "name", "ip", "port", "description", "icon", "hidden" })
                     if (args.Get(k) != null)
                         kw[k] = args.Get(k);
-                return Servers.UpdateServer(ServerTarget(), args.Get("index"), kw, args.Get("expected") as PyDict);
+                return Servers.UpdateServer(ExistingTarget(), args.Get("index"), kw, args.Get("expected") as PyDict);
             }
             case "delete_server":
-                Servers.DeleteServer(ServerTarget(), args.Get("index"), args.Get("expected") as PyDict);
+                Servers.DeleteServer(ExistingTarget(), args.Get("index"), args.Get("expected") as PyDict);
                 return PyDict.Of("ok", true);
             case "import_servers":
-                return Servers.ImportServersTxt(ServerTarget(), args.Get("text"));
+                return Servers.ImportServersTxt(ExistingTarget(), args.Get("text"));
             case "export_servers":
-                return Servers.ExportServersTxt(ServerTarget());
+                return Servers.ExportServersTxt(ExistingTarget());
 
             // —— 清理 / 智能推荐(设置页「通用」)——
             case "cleaner_preview":
@@ -1443,37 +1443,37 @@ public sealed class InProcessApi : IApi
 
             // —— 存档 / 媒体 ——
             case "delete_save":
-                Saves.DeleteSave(Inst(), args.Get("name"), args.Get("version"));
+                Saves.DeleteSave(ExistingTarget(), args.Get("name"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
             case "open_save":
-                return Saves.OpenSave(Inst(), args.Get("name"), args.Get("version"));
+                return Saves.OpenSave(ExistingTarget(), args.Get("name"), args.Get("version"));
             case "export_save":
-                return Saves.ExportSave(Inst(), args.Get("name"), args.Get("dest"), args.Get("version"));
+                return Saves.ExportSave(ExistingTarget(), args.Get("name"), args.Get("dest"), args.Get("version"));
             case "install_datapack_into_save":
-                return Saves.InstallDatapackIntoSave(Inst(), args.Get("filename"), args.Get("save_name"), args.Get("version"));
+                return Saves.InstallDatapackIntoSave(ExistingTarget(), args.Get("filename"), args.Get("save_name"), args.Get("version"));
             case "list_media":
-                return Saves.ListMedia(Inst(), args.Get("kind"), args.Get("version"));
+                return Saves.ListMedia(ExistingTarget(), args.Get("kind"), args.Get("version"));
             case "backup_save":
                 return StartDetached("备份存档 " + Py.S(args.Get("name")), (prog, ct) =>
                 {
-                    Saves.BackupSave(Inst(), args.Get("name"), args.Get("version"),
+                    Saves.BackupSave(ExistingTarget(), args.Get("name"), args.Get("version"),
                         (m, c, t) => prog.Report(m, c, t));
                     prog.Log("存档备份完成");
                     RaiseEvent(new ApiEvent { Event = "ui_changed" });
                     return Task.CompletedTask;
                 }).Id;
             case "list_save_backups":
-                return Saves.ListBackups(Inst(), Py.Or(args.Get("name"), args.Get("save_name")), args.Get("version"));
+                return Saves.ListBackups(ExistingTarget(), Py.Or(args.Get("name"), args.Get("save_name")), args.Get("version"));
             case "restore_save_backup":
             {
-                PyDict r = Saves.RestoreBackup(Inst(), args.Get("backup_name"), args.Get("version"),
+                PyDict r = Saves.RestoreBackup(ExistingTarget(), args.Get("backup_name"), args.Get("version"),
                     args.Get("target_name"), Py.Truthy(args.Get("overwrite")));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return r;
             }
             case "delete_save_backup":
-                Saves.DeleteBackup(Inst(), args.Get("backup_name"), args.Get("version"));
+                Saves.DeleteBackup(ExistingTarget(), args.Get("backup_name"), args.Get("version"));
                 RaiseEvent(new ApiEvent { Event = "ui_changed" });
                 return PyDict.Of("ok", true);
 
