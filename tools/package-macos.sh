@@ -150,6 +150,14 @@ for RID in "${RIDS[@]}"; do (
         hdiutil create -quiet -volname TipCL -srcfolder "$APP" -ov -format UDZO "$stage/TipCL-$RID.dmg"
     fi
 
+    # mv treats a directory destination as a parent and would report a successful
+    # release with no archive at the advertised path. Check both before publishing the app.
+    for name in "TipCL-$RID.zip" "TipCL-$RID.dmg"; do
+        if [[ -f "$stage/$name" && -d "$DIST/$name" ]]; then
+            echo "归档目标是目录：$DIST/$name" >&2
+            exit 1
+        fi
+    done
     publish_app
     mv -f "$stage/TipCL-$RID.zip" "$DIST/TipCL-$RID.zip"
     echo "zip: $DIST/TipCL-$RID.zip ($(du -h "$DIST/TipCL-$RID.zip" | cut -f1))"

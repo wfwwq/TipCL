@@ -103,6 +103,32 @@ printf "%s archive" "$tool" > "$last"
         self.assertTrue(os.access(program, os.X_OK))
         self.assertFalse(list(self.dist.glob(".package-*")))
 
+    def assert_archive_obstruction(self, extension):
+        program = self.dist / "TipCL-osx-arm64.app/Contents/MacOS/TipCL.App"
+        program.parent.mkdir(parents=True)
+        program.write_bytes(b"previous application")
+        obstacle = self.dist / f"TipCL-osx-arm64.{extension}"
+        obstacle.mkdir()
+        marker = obstacle / "unrelated.txt"
+        marker.write_bytes(b"preserve")
+        other = self.dist / ("TipCL-osx-arm64.dmg" if extension == "zip" else "TipCL-osx-arm64.zip")
+        other.write_bytes(b"previous archive")
+        result = self.package("Darwin")
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertEqual(b"previous application", program.read_bytes())
+        self.assertEqual(b"previous archive", other.read_bytes())
+        self.assertEqual([marker], list(obstacle.iterdir()))
+        self.assertEqual(b"preserve", marker.read_bytes())
+        obstacle.rename(obstacle.with_suffix(".aside"))
+        self.assertEqual(0, self.package("Darwin").returncode)
+        self.assertTrue(obstacle.is_file())
+
+    def test_directory_at_zip_path_does_not_nest_the_zip(self):
+        self.assert_archive_obstruction("zip")
+
+    def test_directory_at_dmg_path_leaves_previous_zip_and_app(self):
+        self.assert_archive_obstruction("dmg")
+
     def test_icon_worktree_is_removed_after_archiving(self):
         (self.tools / "AppImage").mkdir()
         (self.tools / "AppImage/tipcl.png").write_bytes(b"synthetic icon")
