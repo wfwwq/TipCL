@@ -33,6 +33,7 @@
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldEditionImportTests.cs" Link="WorldEditionImportTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldBundleLayoutTests.cs" Link="WorldBundleLayoutTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\TimeMachine\CopiedWorldSnapshotTests.cs" Link="CopiedWorldSnapshotTests.cs" />
+    <Compile Include="..\..\..\tests\TipCL.Tests\Core\RenameLegacyCopyTests.cs" Link="RenameLegacyCopyTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\WorldDeleteResultTests.cs" Link="WorldDeleteResultTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\StaleSaveSelectionTests.cs" Link="StaleSaveSelectionTests.cs" />
     <Compile Include="..\..\..\tests\TipCL.Tests\Core\InstanceDeleteSelectionTests.cs" Link="InstanceDeleteSelectionTests.cs" />

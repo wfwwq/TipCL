@@ -477,6 +477,7 @@ public static class SaveManager
                 if (!Rollback.Companion.WorldId.Write(src, id) || Rollback.Companion.WorldId.TryRead(src) != id)
                     throw new IOException("无法保存世界身份，已取消改名");
             }
+            else id = Rollback.Companion.WorldId.Ensure(src); // A copied ID must not receive the copy’s legacy timeline.
             MoveLegacyTimeline(gameDir, folder, id);
 
             MoveWorldFolder(src, dst, caseOnly);
