@@ -54,4 +54,50 @@ public sealed class CurseForgeLinkDependencyTests
         }
         finally { Directory.Delete(home, true); }
     }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void PastedProjectAndFileLinksUseTheChosenGameAndLoader(bool exactFile, bool explicitTarget)
+    {
+        string home = Directory.CreateTempSubdirectory("tipcl-link-compat-").FullName;
+        try
+        {
+            var inst = new Instance("test") { path = home };
+            string mods = Path.Combine(home, "versions", "selected", "mods");
+            using var archive = new MemoryStream();
+            using (var jar = new ZipArchive(archive, ZipArchiveMode.Create, true))
+            using (var writer = new StreamWriter(jar.CreateEntry("fixture").Open())) writer.Write("test");
+            byte[] bytes = archive.ToArray();
+            PyDict Row(long id, string name, string game, string loader, params object[] deps) =>
+                PyDict.Of("id", id, "fileName", name + ".jar", "downloadUrl", "https://fixture.invalid/" + name + ".jar",
+                    "fileLength", bytes.LongLength, "gameVersions", Py.L(game, loader), "dependencies", Py.L(deps));
+            var dep = PyDict.Of("modId", 102L, "relationType", 3L);
+            var pinned = Row(9101, "pinned", "1.21", "Fabric", dep);
+            var project = PyDict.Of("id", 101L, "slug", "spring", "name", "Spring", "classId", 6L, "latestFiles",
+                Py.L(Row(9100, "old", "1.20", "Forge", dep), Row(9102, "unrelated-loader", "1.21", "Forge", dep), pinned));
+            var library = PyDict.Of("id", 102L, "latestFiles", Py.L(Row(9200, "old-dep", "1.20", "Forge"),
+                Row(9202, "unrelated-dep", "1.21", "Forge"), Row(9201, "selected-dep", "1.21", "Fabric")));
+            using var network = TestNetworkIsolation.Fake(req =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                if (path.EndsWith(".jar", StringComparison.Ordinal))
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+                object? data = path.EndsWith("/mods/search", StringComparison.Ordinal) ? Py.L(project)
+                    : path.EndsWith("/mods/101/files/9101", StringComparison.Ordinal) ? pinned
+                    : path.EndsWith("/mods/101", StringComparison.Ordinal) ? project
+                    : path.EndsWith("/mods/102", StringComparison.Ordinal) ? library : null;
+                return data == null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new StringContent(PyJson.Dumps(PyDict.Of("data", data))) };
+            });
+            string url = "https://www.curseforge.com/minecraft/mc-mods/spring" + (exactFile ? "/files/9101" : "");
+            Mods.InstallModFromSource(new DownloadManager(1), url, inst, explicitTarget ? "1.21" : null,
+                explicitTarget ? "fabric" : null, mods_dir: mods);
+            Assert.True(File.Exists(Path.Combine(mods, (exactFile || explicitTarget ? "pinned" : "old") + ".jar")));
+            Assert.True(File.Exists(Path.Combine(mods, explicitTarget ? "selected-dep.jar" : "old-dep.jar")));
+            Assert.Equal(2, Directory.GetFiles(mods).Length);
+        }
+        finally { Directory.Delete(home, true); }
+    }
 }

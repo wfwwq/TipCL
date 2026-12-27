@@ -1649,7 +1649,7 @@ public sealed class InProcessApi : IApi
         if (pathOrUrl != null && Py.Truthy(pathOrUrl))
         {
             prog.Log("安装模组: " + Py.Str(pathOrUrl));
-            Mods.InstallModFromSource(dm, Py.Str(pathOrUrl), inst, null!, null!, dm.on_progress, versionId, modsDir);
+            Mods.InstallModFromSource(dm, Py.Str(pathOrUrl), inst, mcVersion, null!, dm.on_progress, versionId, modsDir);
         }
         else
         {

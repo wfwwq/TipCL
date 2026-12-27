@@ -172,7 +172,17 @@ public static class Shortcut
 	public static List<string> LauncherCommand()
 	{
 		string exe = Path.GetFullPath(ExePath());
-		return new List<string> { ResolveLauncherPath(exe, Environment.GetEnvironmentVariable("APPDIR"), Environment.GetEnvironmentVariable("APPIMAGE")) };
+		return ResolveLauncherCommand(exe, Environment.GetCommandLineArgs().FirstOrDefault(),
+			Environment.GetEnvironmentVariable("APPDIR"), Environment.GetEnvironmentVariable("APPIMAGE"));
+	}
+
+	internal static List<string> ResolveLauncherCommand(string exe, string? entry, string? appDir, string? image)
+	{
+		// In a framework-dependent launch, dotnet is the host, not the launcher.
+		if (string.Equals(Path.GetFileNameWithoutExtension(exe), "dotnet", StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(Path.GetFileName(entry), "TipCL.App.dll", StringComparison.OrdinalIgnoreCase))
+			return new List<string> { exe, Path.GetFullPath(entry!) };
+		return new List<string> { ResolveLauncherPath(exe, appDir, image) };
 	}
 
 	internal static string ResolveLauncherPath(string exe, string? appDir, string? image)
@@ -366,7 +376,7 @@ public static class Shortcut
 		string arguments = string.Join(" ", command.Skip(1).Concat(LaunchArgs(instance, version, username, account)).Select(quote));
 		string safeName = Py.Truthy(name) ? SafeFilename(name) : ShortcutName(instance, version);
 		string description = DescriptionPrefix + Py.Str(Py.Or(instance, "default")) + " / " + Py.Str(version);
-		string workdir = Path.GetDirectoryName(target) ?? Utils.ROOT;
+		string workdir = Path.GetDirectoryName(command[^1]) ?? Utils.ROOT;
 		string icon = ShortcutIcon.Ensure();
 		if (Utils.IS_MAC)
 		{

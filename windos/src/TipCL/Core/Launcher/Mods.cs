@@ -1046,6 +1046,9 @@ public static class Mods
 	}
 
 	public static PyDict InstallCfMod(DownloadManager dm, string url, Instance instance, Action<string, long, long> on_progress = null, string mods_dir = null)
+		=> InstallCfMod(dm, url, instance, on_progress, mods_dir, null, null);
+
+	private static PyDict InstallCfMod(DownloadManager dm, string url, Instance instance, Action<string, long, long> on_progress, string mods_dir, object mcVersion, string loader)
 	{
 		string text = _resolve_mods_dir(instance, mods_dir);
 		Match match = _CF_RE.Match(url);
@@ -1067,7 +1070,7 @@ public static class Mods
 				catch (ModError) { } // Retain legacy file-page support where the API is unavailable.
 				if (file != null && Py.Truthy(file["fileName"]))
 					return InstallSelectedCurseForgeMod(dm, project.Get("id"), project.Get("name"), file, text,
-						DetectMcVersion(instance), DetectLoader(instance), null, on_progress);
+						Py.Truthy(mcVersion) ? mcVersion : DetectMcVersion(instance), loader ?? DetectLoader(instance), null, on_progress);
 			}
 			string input = dm.FetchText(url, 60L);
 			Match match2 = Regex.Match(input, "\"projectID\"\\s*:\\s*(\\d+)");
@@ -1095,7 +1098,7 @@ public static class Mods
 			{
 				throw new ModError("找不到该 CurseForge 模组");
 			}
-			return InstallCurseforgeMod(dm, ((PyDict)list[0]).Req("id"), instance, null, null, null, on_progress, null, mods_dir);
+			return InstallCurseforgeMod(dm, ((PyDict)list[0]).Req("id"), instance, mcVersion, loader, null, on_progress, null, mods_dir);
 		}
 		throw new ModError("无法识别的 CurseForge 链接");
 	}
@@ -1116,7 +1119,7 @@ public static class Mods
 			}
 			if (text2.Contains("curseforge.com"))
 			{
-				return InstallCfMod(dm, text2, instance, on_progress, text);
+				return InstallCfMod(dm, text2, instance, on_progress, text, mc_version, loader);
 			}
 			if (Uri.TryCreate(text2, UriKind.Absolute, out Uri direct) && direct.AbsolutePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
 			{
