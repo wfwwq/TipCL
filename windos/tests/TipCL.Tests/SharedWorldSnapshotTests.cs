@@ -15,9 +15,11 @@ public class SharedWorldSnapshotTests
     public void CapturingThroughModsOnlySharedSavesKeepsOriginalWorldIdentityAndHistory()
     {
         string previous = Utils.ROOT;
+        string? previousHome = Environment.GetEnvironmentVariable("TIPCL_HOME");
         string root = Directory.CreateTempSubdirectory("tipcl-shared-world-").FullName;
         try
         {
+            Environment.SetEnvironmentVariable("TIPCL_HOME", root);
             Utils.SetRoot(root);
             Config.Reset();
             using var pack = ExtensionScope.Use(typeof(SnapshotStore).Assembly);
@@ -44,6 +46,7 @@ public class SharedWorldSnapshotTests
         }
         finally
         {
+            Environment.SetEnvironmentVariable("TIPCL_HOME", previousHome);
             Utils.SetRoot(previous);
             Config.Reset();
             Directory.Delete(root, true);

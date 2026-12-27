@@ -17,9 +17,11 @@ public class CopiedWorldSnapshotTests
     public void SnapshotCannotUseTheOriginalTimelineWhenTheCopyCannotPublishItsOwnId()
     {
         string previous = Utils.ROOT;
+        string? previousHome = Environment.GetEnvironmentVariable("TIPCL_HOME");
         string game = Directory.CreateTempSubdirectory("tipcl-copy-snapshot-").FullName;
         try
         {
+            Environment.SetEnvironmentVariable("TIPCL_HOME", game);
             Utils.SetRoot(game);
             Config.Reset();
             using var pack = ExtensionScope.Use(typeof(SnapshotStore).Assembly);
@@ -52,6 +54,7 @@ public class CopiedWorldSnapshotTests
         }
         finally
         {
+            Environment.SetEnvironmentVariable("TIPCL_HOME", previousHome);
             Utils.SetRoot(previous);
             Config.Reset();
             Directory.Delete(game, true);
