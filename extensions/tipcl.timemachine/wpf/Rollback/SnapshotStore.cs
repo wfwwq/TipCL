@@ -278,18 +278,23 @@ public sealed class SnapshotStore
             bool reused = !forceRehash && previous != null
                 && previous.Files.TryGetValue(rel, out SnapshotFile? old)
                 && old != null && old.Size == sf.Size && old.MTimeTicks > 0 && old.MTimeTicks == sf.MTimeTicks && old.Sha.Length > 0
-                && File.Exists(ObjectPath(old.Sha));
+                && ObjectMatches(ObjectPath(old.Sha), old.Sha);
             sf.Sha = reused ? previous!.Files[rel].Sha : Sha256File(abs);
             string obj = ObjectPath(sf.Sha);
-            if (!File.Exists(obj))
+            if (!reused && !ObjectMatches(obj, sf.Sha))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(obj)!);
                 string tmp = obj + ".tmp-" + Guid.NewGuid().ToString("N");
                 try
                 {
                     File.Copy(abs, tmp);
-                    try { File.Move(tmp, obj); }
-                    catch (IOException) when (File.Exists(obj)) { } // Another snapshot published this object.
+                    if (!ObjectMatches(tmp, sf.Sha)) throw new IOException("快照写入期间文件内容已变化: " + rel);
+                    try
+                    {
+                        if (File.Exists(obj)) File.Replace(tmp, obj, null);
+                        else File.Move(tmp, obj);
+                    }
+                    catch (IOException) when (ObjectMatches(obj, sf.Sha)) { } // Another writer published verified bytes.
                 }
                 finally { if (File.Exists(tmp)) File.Delete(tmp); }
             }
@@ -299,6 +304,9 @@ public sealed class SnapshotStore
         SaveManifest(m);
         return m;
     }
+
+    private static bool ObjectMatches(string path, string sha) =>
+        File.Exists(path) && string.Equals(Sha256File(path), sha, StringComparison.Ordinal);
 
     public void SaveManifest(SnapshotManifest m)
     {
