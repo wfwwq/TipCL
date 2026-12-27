@@ -72,6 +72,7 @@
     <ProjectReference Include="../../../extensions/tipcl.instance-icons/wpf/TipCL.InstanceIcons.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <ProjectReference Include="../../../extensions/tipcl.simple-layout/wpf/TipCL.SimpleLayout.csproj" SetTargetFramework="TargetFramework=net48" SkipGetTargetFrameworkProperties="true" ReferenceOutputAssembly="true" Private="true" />
     <Compile Include="../../../tests/TipCL.Tests/Core/NodeSystemDiscoveryTests.cs" Link="NodeSystemDiscoveryTests.cs" />
+    <Compile Include="../../../tests/TipCL.Tests/Core/DiagnosticCommandOutputTests.cs" Link="DiagnosticCommandOutputTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/SysinfoJavaOptInTests.cs" Link="SysinfoJavaOptInTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/JavaVersionProbeTests.cs" Link="JavaVersionProbeTests.cs" />
     <Compile Include="../../../tests/TipCL.Tests/Core/PreflightWriteProbeTests.cs" Link="PreflightWriteProbeTests.cs" />

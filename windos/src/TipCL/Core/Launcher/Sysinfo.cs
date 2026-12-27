@@ -63,6 +63,8 @@ public static class Sysinfo
 	{
 		try
 		{
+			int budget = (int)(timeout * 1000);
+			var timer = Stopwatch.StartNew();
 			using Process process = Process.Start(new ProcessStartInfo
 			{
 				FileName = cmd[0],
@@ -72,11 +74,10 @@ public static class Sysinfo
 				CreateNoWindow = true,
 				Arguments = Utils.List2CmdLine(cmd.Skip(1).ToList())
 			});
-			MemoryStream memoryStream = new MemoryStream();
-			MemoryStream memoryStream2 = new MemoryStream();
-			Task task = process.StandardOutput.BaseStream.CopyToAsync(memoryStream);
-			Task task2 = process.StandardError.BaseStream.CopyToAsync(memoryStream2);
-			if (!process.WaitForExit((int)(timeout * 1000.0)))
+			using var stdout = new MemoryStream();
+			Task output = process.StandardOutput.BaseStream.CopyToAsync(stdout);
+			Task diagnostics = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+			if (!process.WaitForExit(budget))
 			{
 				try
 				{
@@ -87,15 +88,10 @@ public static class Sysinfo
 				}
 				return "";
 			}
-			try
-			{
-				Task.WaitAll(new Task[2] { task, task2 }, 2000);
-			}
-			catch (Exception)
-			{
-			}
-			byte[] bytes = memoryStream.ToArray().Concat(memoryStream2.ToArray()).ToArray();
-			return Py.Strip(Encoding.UTF8.GetString(bytes));
+			// A helper may outlive the command while still holding its pipe. Do not publish partial output.
+			int remaining = budget == -1 ? -1 : (int)Math.Max(0L, budget - timer.ElapsedMilliseconds);
+			if (!Task.WaitAll(new[] { output, diagnostics }, remaining)) return "";
+			return Py.Strip(Encoding.UTF8.GetString(stdout.ToArray()));
 		}
 		catch (Exception)
 		{
