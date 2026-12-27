@@ -106,6 +106,7 @@ public sealed class BackendWorker
 				throw Py.NotCallable(null);
 			}
 			string text = ((_target(Context) is string { Length: >0 } text2) ? text2 : I18nCore.Tr("任务完成"));
+			Token.ThrowIfCancellationRequested();
 			_emit("finished", PyDict.Of("task_id", task_id, "success", true, "message", text));
 		}
 		catch (TaskCancelled)
