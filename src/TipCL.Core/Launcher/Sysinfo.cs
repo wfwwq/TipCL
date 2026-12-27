@@ -551,7 +551,7 @@ public static class Sysinfo
 	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 	private static extern bool GetDiskFreeSpaceExW(string dir, out ulong availToCaller, out ulong total, out ulong totalFree);
 
-	private static (long total, long free) DiskUsage(string path)
+	private static (string volume, long total, long free) DiskUsage(string path)
 	{
 		if (Utils.IS_WINDOWS)
 		{
@@ -559,7 +559,7 @@ public static class Sysinfo
 			{
 				throw new OSError("disk_usage");
 			}
-			return (total: (long)total, free: (long)totalFree);
+			return (Anchor(path), (long)total, (long)totalFree);
 		}
 		if (!Directory.Exists(path) && !File.Exists(path))
 		{
@@ -580,7 +580,7 @@ public static class Sysinfo
 				continue;
 			}
 			string value = (fullName.EndsWith("/") ? fullName : (fullName + "/"));
-			if (((fullPath + "/").StartsWith(value) || fullPath == fullName) && (driveInfo == null || fullName.Length > driveInfo.RootDirectory.FullName.Length))
+			if (((fullPath + "/").StartsWith(value, StringComparison.Ordinal) || fullPath == fullName) && (driveInfo == null || fullName.Length > driveInfo.RootDirectory.FullName.Length))
 			{
 				driveInfo = driveInfo2;
 			}
@@ -589,7 +589,7 @@ public static class Sysinfo
 		{
 			throw new OSError("disk_usage");
 		}
-		return (total: driveInfo.TotalSize, free: driveInfo.AvailableFreeSpace);
+		return (driveInfo.RootDirectory.FullName, driveInfo.TotalSize, driveInfo.AvailableFreeSpace);
 	}
 
 	private static string Anchor(string p)
@@ -656,21 +656,19 @@ public static class Sysinfo
 		}
 		foreach (string item in list2)
 		{
-			(long, long) tuple;
+			(string volume, long total, long free) usage;
 			try
 			{
-				tuple = DiskUsage(item);
+				usage = DiskUsage(item);
 			}
 			catch (Exception)
 			{
 				continue;
 			}
-			string text4 = Anchor(item);
-			string text5 = ((text4.Length > 0) ? text4 : item);
-			if (!hashSet.Contains(text5))
+			string volume = usage.volume.Length > 0 ? usage.volume : item;
+			if (hashSet.Add(volume))
 			{
-				hashSet.Add(text5);
-				list.Add(PyDict.Of("path", text5, "total_gb", Py.Round((double)tuple.Item1 / Math.Pow(1024.0, 3.0), 1), "free_gb", Py.Round((double)tuple.Item2 / Math.Pow(1024.0, 3.0), 1)));
+				list.Add(PyDict.Of("path", volume, "total_gb", Py.Round((double)usage.total / Math.Pow(1024.0, 3.0), 1), "free_gb", Py.Round((double)usage.free / Math.Pow(1024.0, 3.0), 1)));
 			}
 		}
 		return list;
