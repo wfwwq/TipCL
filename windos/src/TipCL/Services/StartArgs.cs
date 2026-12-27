@@ -21,7 +21,11 @@ public static class StartArgs
 	/// <param name="instance">实例名(已 Trim,保证非空)</param>
 	/// <param name="version">版本名(已 Trim,可能为空 —— 由后端按当前实例默认版本决定)</param>
 	public static bool TryParse(IReadOnlyList<string>? args, out string instance, out string version)
+		=> TryParse(args, out instance, out version, out _);
+
+	public static bool TryParse(IReadOnlyList<string>? args, out string instance, out string version, out string? account)
 	{
+		account = null;
 		instance = "";
 		version = "";
 		if (args == null)
@@ -39,6 +43,11 @@ public static class StartArgs
 			if (inst.Length == 0 || !string.Equals(args[i + 2], "launch", StringComparison.Ordinal))
 			{
 				continue;
+			}
+			if (i + 4 < args.Count && (args[i + 4] == "--account" || args[i + 4] == "--username"))
+			{
+				if (i + 5 >= args.Count || string.IsNullOrWhiteSpace(args[i + 5])) return false;
+				account = args[i + 5].Trim();
 			}
 			instance = inst;
 			version = (args[i + 3] ?? "").Trim();

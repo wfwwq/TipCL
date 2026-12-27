@@ -47,29 +47,34 @@ public partial class App : Application
 
 	// 桌面快捷方式带过来的「直接启动」参数(-i <实例> launch <版本>,形状由 Core/Launcher/Shortcut.LaunchArgs
 	// 产出;Linux 侧由 src/TipCL.App/Session/CommandLine.cs 消费,Windows 侧以前没人读 —— 双击 .lnk 只是
-	// 把启动器打开。这里只把实例/版本记下来,等后端连上、启动页就绪后由 MainWindow 真正拉起。
+	// 把启动器打开。这里只把实例、版本和指定账号记下来,等后端连上、启动页就绪后由 MainWindow 真正拉起。
 	// 见 PROGRESS.md 记录「Windows 的创建桌面快捷方式本身就是坏的」。
 	private static string? _startInstance;
 
 	private static string? _startVersion;
 
+	private static string? _startAccount;
+
 	/// <summary>取走(并清空)快捷方式带来的启动参数;没有就返回 false(取一次就清,重连/换窗口都不会再触发一次启动)。</summary>
-	internal static bool TakeStartArgs(out string? instance, out string? version)
+	internal static bool TakeStartArgs(out string? instance, out string? version, out string? account)
 	{
 		instance = _startInstance;
 		version = _startVersion;
+		account = _startAccount;
 		_startInstance = null;
 		_startVersion = null;
+		_startAccount = null;
 		return !string.IsNullOrEmpty(instance);
 	}
 
 	// 解析规则挪进 Services/StartArgs(纯函数 + 单测覆盖畸形输入);这里只落状态。
 	private static void ParseStartArgs(string[] args)
 	{
-		if (TipCL.Services.StartArgs.TryParse(args, out string instance, out string version))
+		if (TipCL.Services.StartArgs.TryParse(args, out string instance, out string version, out string? account))
 		{
 			_startInstance = instance;
 			_startVersion = version;
+			_startAccount = account;
 		}
 	}
 

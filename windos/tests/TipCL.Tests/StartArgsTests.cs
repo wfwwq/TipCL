@@ -25,6 +25,17 @@ public class StartArgsTests
 		Assert.Equal("1.20.1", ver);
 	}
 
+	[Theory]
+	[InlineData("--account")]
+	[InlineData("--username")]
+	public void PreservesExplicitShortcutIdentity(string option)
+	{
+		var args = new[] { "-i", "Survival", "launch", "1.21", option, "Alex" };
+		Assert.True(StartArgs.TryParse(args, out _, out _, out string? account));
+		Assert.Equal("Alex", account);
+		Assert.False(StartArgs.TryParse(args[..^1], out _, out _, out _));
+	}
+
 	[Fact]
 	public void IgnoresOtherFlagsBeforeAndAfter()
 	{

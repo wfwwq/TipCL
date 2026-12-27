@@ -132,4 +132,62 @@ public sealed class QueuedMarketOfferTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MarketReflectsUsablePendingPayloadRegardlessOfNewRuntime(bool migrateToNode)
+    {
+        using var home = new TestHome();
+        var dirs = new PluginDirs(home.Dir);
+        var oldDirs = PluginAttachments.Dirs;
+        var oldHook = PluginHooks.OnError;
+        var host = new PluginManager(null, null, dirs);
+        const string id = "queued-availability";
+        string dll = Path.GetFileName(typeof(NoOp).Assembly.Location);
+        void Package(string dir, string version, bool node)
+        {
+            Directory.CreateDirectory(dir);
+            var manifest = node ? PyDict.Of("id", id, "version", version, "runtime", "node", "main", "index.js")
+                : PyDict.Of("id", id, "version", version, "runtime", "dotnet", "assembly", dll, "entryType", typeof(NoOp).FullName);
+            File.WriteAllText(Path.Combine(dir, PluginManifest.FileName), PyJson.Dumps(manifest));
+            if (node) File.WriteAllText(Path.Combine(dir, "index.js"), "module.exports = { apply() {} };");
+            else File.Copy(typeof(NoOp).Assembly.Location, Path.Combine(dir, dll));
+        }
+        try
+        {
+            Package(dirs.PluginDir(id), "1.0.0", false);
+            host.State.Update(id, r =>
+            {
+                r.Source = "local"; r.Enabled = true; r.Version = "1.0.0";
+                r.GrantedPermissions.Add(PluginPermissions.System);
+            });
+            host.Discover();
+            host.LoadEnabled();
+            Assert.True(host.Get(id).DotNetLoaded);
+            string next = Path.Combine(home.Dir, "v2");
+            string queued = Path.Combine(dirs.PluginsRoot, ".pending", id);
+            Package(next, "2.0.0", migrateToNode);
+            host.Market.InstallPackage(null, next, new PluginMarket.InstallOptions());
+            if (!migrateToNode) File.Delete(Path.Combine(queued, dll));
+            host.Market.FetchJson = _ => PyDict.Of("plugins", new object[] { PyDict.Of("id", id, "version", "2.0.0",
+                "runtime", migrateToNode ? "node" : "dotnet",
+                "download", PyDict.Of("url","https://example.invalid/release.zip", "sha256", new string('1', 64))) });
+            var row = Py.ListOr(host.Market.Rows(true).Get("plugins")).OfType<PyDict>().Single(r => Equals(r.Get("id"), id));
+            Assert.Equal(migrateToNode ? "2.0.0" : "", row.Get("pendingVersion"));
+            Assert.Equal(!migrateToNode, row.Get("updatable"));
+            if (!migrateToNode)
+            {
+                host.Market.InstallPackage(null, next, new PluginMarket.InstallOptions { Source = "market" });
+                Assert.True(File.Exists(Path.Combine(queued, dll)));
+            }
+            Assert.Equal("1.0.0", PluginManifest.LoadDir(dirs.PluginDir(id)).Version);
+        }
+        finally
+        {
+            host.Shutdown(TimeSpan.FromSeconds(1));
+            PluginAttachments.Dirs = oldDirs;
+            PluginHooks.OnError = oldHook;
+        }
+    }
+
 }

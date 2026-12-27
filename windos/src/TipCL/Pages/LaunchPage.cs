@@ -1107,7 +1107,7 @@ public sealed partial class LaunchPage : PageBase
 	}
 
 	/// <summary>选中指定实例/版本后直接启动（AI 页任务卡「启动游戏」用）。</summary>
-	public async Task LaunchNowAsync(string name, string? version = null)
+	public async Task LaunchNowAsync(string name, string? version = null, string? account = null)
 	{
 		await EnsureLoadedAsync();
 		_preferredInstance = name;
@@ -1120,7 +1120,7 @@ public sealed partial class LaunchPage : PageBase
 			PageBase.Toast(I18n.L("启动目标不存在"), string.IsNullOrEmpty(version) ? name : name + " / " + version, ToastKind.Warning);
 			return;
 		}
-		await LaunchAsync();
+		await LaunchAsync(account);
 	}
 
 	private async Task ApplyPreferenceAsync()
@@ -1464,8 +1464,17 @@ public sealed partial class LaunchPage : PageBase
 		}
 	}
 
-	private async Task<string?> EnsureLaunchAccountAsync()
+	private async Task<string?> EnsureLaunchAccountAsync(string? requested = null)
 	{
+		if (requested != null)
+		{
+			var saved = await AccountGate.ListAsync();
+			string? selected = saved.Contains(requested) ? requested :
+				(AccountGate.IsSentinel(requested) || requested == "offline" ? saved.FirstOrDefault() : null);
+			if (selected == null)
+				PageBase.Toast(I18n.L("启动失败"), I18n.L("账号不存在: {0}", requested), ToastKind.Warning);
+			return selected;
+		}
 		string account = await AccountGate.EnsureAsync(_acc.Str());
 		if (account != null && _acc.Str() != account)
 		{
@@ -1484,7 +1493,9 @@ public sealed partial class LaunchPage : PageBase
 		return account;
 	}
 
-	private async Task LaunchAsync()
+	private Task LaunchAsync() => LaunchAsync(null);
+
+	private async Task LaunchAsync(string? requestedAccount)
 	{
 		// 重入守卫:见字段 _launching 的注释。真正的启动流程在 LaunchCoreAsync,
 		// 这样任何早退(缺版本 / 预检取消 / 未登录)都会经过 finally 把标记清掉。
@@ -1495,7 +1506,7 @@ public sealed partial class LaunchPage : PageBase
 		_launching = true;
 		try
 		{
-			await LaunchCoreAsync();
+			await LaunchCoreAsync(requestedAccount);
 		}
 		finally
 		{
@@ -1503,7 +1514,7 @@ public sealed partial class LaunchPage : PageBase
 		}
 	}
 
-	private async Task LaunchCoreAsync()
+	private async Task LaunchCoreAsync(string? requestedAccount)
 	{
 		string version = _ver.Str();
 		if (string.IsNullOrEmpty(version))
@@ -1518,7 +1529,7 @@ public sealed partial class LaunchPage : PageBase
 			PageBase.Win?.Navigate("download");
 			return;
 		}
-		string account = await EnsureLaunchAccountAsync();
+		string account = await EnsureLaunchAccountAsync(requestedAccount);
 		if (account == null)
 		{
 			return;

@@ -1063,11 +1063,13 @@ public static class Mods
 		return PyDict.Of("source", "curseforge", "title", title, "files", Py.L(name), "dependencies", dependencies, "installed", installed);
 	}
 
+	internal static string CurseForgeSha1(object file) =>
+		(Gt(file, "hashes") as List<object>)?.OfType<PyDict>().Where(h => Py.Eq(h["algo"], 1L))
+			.Select(h => h["value"] as string).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
+
 	private static void DownloadCurseForgeFile(DownloadManager dm, object addonId, object file, string filename, string dest, Action<string, long, long> onProgress)
 	{
-		var hashes = Gt(file, "hashes") as List<object>;
-		string sha1 = hashes?.OfType<PyDict>().Where(h => Py.Eq(h["algo"], 1L))
-			.Select(h => h["value"] as string).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h));
+		string sha1 = CurseForgeSha1(file);
 		var urls = CfModDownloadUrls(addonId, Gt(file, "id"), filename, Gt(file, "downloadUrl"));
 		onProgress?.Invoke("下载 " + filename, 0L, 1L);
 		// The previous release can have the same name and size. Only reuse a digest-verified file.

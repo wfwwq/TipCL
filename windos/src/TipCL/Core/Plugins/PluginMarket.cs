@@ -94,7 +94,10 @@ public sealed partial class PluginMarket
 		try
 		{
 			var next = PluginManifest.LoadDir(dir);
-			return next.Id == instance.Id && next.IsDotnet ? next.Version : "";
+            if (next.Id != instance.Id) return "";
+            if (next.IsDotnet && _mgr.State.Get(instance.Id)?.Enabled == true)
+                DotNetPluginLoader.RequireAssemblyFile(dir, next);
+            return next.Version;
 		}
 		catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PyException)
 		{

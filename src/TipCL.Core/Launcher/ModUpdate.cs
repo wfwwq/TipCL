@@ -271,7 +271,7 @@ public static class ModUpdate
 			List<object> list3 = Mods.CfModDownloadUrls(obj2, pyDict2["id"], text);
 			text2 = ((list3.Count > 0) ? ((string)list3[0]) : "");
 		}
-		return PyDict.Of("filename", pPath.Name, "name", Py.Or(info["name"], pPath.Stem), "current", Py.Or(pyDict["displayName"], pyDict["fileName"], pPath.Stem), "latest", Py.Or(pyDict2["displayName"], text), "project", Py.Str(obj2), "url", text2, "sha1", "", "size", Py.Or(pyDict2["fileLength"], 0L), "filename_new", text, "source", "curseforge", "file_id", pyDict2["id"], "mc_version", mc_version, "game_versions", ((IEnumerable<object>)Py.ListOr(Py.Or(pyDict2["gameVersions"], new List<object>()))).Select((Func<object, object>)((object g) => Py.Str(g))).ToList());
+		return PyDict.Of("filename", pPath.Name, "name", Py.Or(info["name"], pPath.Stem), "current", Py.Or(pyDict["displayName"], pyDict["fileName"], pPath.Stem), "latest", Py.Or(pyDict2["displayName"], text), "project", Py.Str(obj2), "url", text2, "sha1", Mods.CurseForgeSha1(pyDict2) ?? "", "size", Py.Or(pyDict2["fileLength"], 0L), "filename_new", text, "source", "curseforge", "file_id", pyDict2["id"], "mc_version", mc_version, "game_versions", ((IEnumerable<object>)Py.ListOr(Py.Or(pyDict2["gameVersions"], new List<object>()))).Select((Func<object, object>)((object g) => Py.Str(g))).ToList());
 	}
 
 	// An update selected before the user changed mods or profiles is no longer current.
