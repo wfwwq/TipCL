@@ -32,6 +32,21 @@ namespace TipCL.Tests.App;
 public class DlgCloseTests
 {
     /// <summary>宿主窗口 + 还原 Dlg.Owner,收尾时把还开着的对话框关掉(别把模态留给后面的用例)。</summary>
+    [Fact]
+    public void ClosingOneModelessPanelKeepsGlobalShortcutsBlockedUntilTheLastPanelCloses() => TestApp.Run(() =>
+    {
+        using var host = new Host();
+        var first = Dlg.OpenPanel("First", new Border(), owner: host.Window);
+        var second = Dlg.OpenPanel("Second", new Border(), owner: host.Window);
+        Assert.Equal(2, host.Window.OwnedWindows.Count);
+        Assert.True(Dlg.AnyOpen);
+        first.Close();
+        Assert.True(second.Window.IsVisible);
+        Assert.True(Dlg.AnyOpen);
+        second.Close();
+        Assert.False(Dlg.AnyOpen);
+    });
+
     private sealed class Host : IDisposable
     {
         private readonly Window? _prevOwner;

@@ -735,7 +735,9 @@ public sealed class CatalogPage : PageBase
         }
         if (_kind.Key == "datapack")
         {
-            extra = await PickSaveAsync(extra);
+            var destination = await PickSaveAsync(extra);
+            if (destination == null) return;
+            extra = destination;
         }
         else if (_kind.Key == "world")
         {
@@ -754,7 +756,7 @@ public sealed class CatalogPage : PageBase
         await DoInstallAsync(extra);
     }
 
-    private async Task<Dictionary<string, object?>> PickSaveAsync(Dictionary<string, object?> extra)
+    private async Task<Dictionary<string, object?>?> PickSaveAsync(Dictionary<string, object?> extra)
     {
         string inst = CurrentInstance();
         if (inst.Length == 0) return extra;
@@ -767,7 +769,8 @@ public sealed class CatalogPage : PageBase
         var pick = UiClass.Combo(names, names[0], 260);
         bool ok = await Dlg.Ask(I18nCore.Tr("装进存档"), UiClass.V(8,
             UiClass.Muted("可选:把数据包直接装进某个世界,或只放到 datapacks 文件夹。"), pick), I18nCore.Tr("继续"));
-        if (!ok || pick.SelectedIndex <= 0) return extra;
+        if (!ok) return null;
+        if (pick.SelectedIndex <= 0) return extra;
         return new Dictionary<string, object?>(extra) { ["save"] = pick.SelectedItem as string ?? "" };
     }
 
@@ -780,7 +783,7 @@ public sealed class CatalogPage : PageBase
             return go ? extra : null;
         }
 
-        var chosen = files[0];
+        CatalogFile? chosen = files[0];
         var listHost = UiClass.V(6);
         var gvBox = UiClass.Combo(new[] { I18nCore.Tr("全部") }.Concat(files.SelectMany(f => f.GameVersions ?? new()).Distinct()), I18nCore.Tr("全部"), 130);
         var loaderBox = UiClass.Combo(new[] { I18nCore.Tr("全部") }.Concat(files.SelectMany(f => f.Loaders ?? new()).Distinct()), I18nCore.Tr("全部"), 130);
@@ -800,9 +803,9 @@ public sealed class CatalogPage : PageBase
             UiClass.Txt(I18nCore.Tr("加载器"), 12, fg: "B.InkMuted").VCenter(), loaderBox, count.VCenter());
 
         int choice = await Dlg.Choose($"选择版本文件 · {item.Name}", UiClass.V(10, bar, scroll),
-            new[] { I18nCore.Tr("取消"), I18nCore.Tr("安装最新"), I18nCore.Tr("安装所选") }, 700);
+            new[] { I18nCore.Tr("取消"), I18nCore.Tr("安装最新"), I18nCore.Tr("安装所选") }, 700, null, listHost.GetObservable(InputElement.IsEnabledProperty));
         if (choice == 1) return extra;
-        if (choice != 2) return null;
+        if (choice != 2 || chosen == null) return null;
         var picked = new Dictionary<string, object?>(extra)
         {
             ["version_id"] = chosen.IdValue,
@@ -834,9 +837,11 @@ public sealed class CatalogPage : PageBase
                 if (!anyLd && f.Loaders is { Count: > 0 } && !f.Loaders.Any(l => string.Equals(l, ld, StringComparison.OrdinalIgnoreCase))) return false;
                 return true;
             }).ToList();
-            if (filtered.Count > 0 && !filtered.Contains(chosen)) chosen = filtered[0];
+            var visible = filtered.Take(80).ToList();
+            if (chosen == null || !visible.Contains(chosen)) chosen = visible.FirstOrDefault();
+            listHost.IsEnabled = chosen != null;
             listHost.Children.Clear();
-            foreach (var f in filtered.Take(80)) listHost.Children.Add(FileRow(f));
+            foreach (var f in visible) listHost.Children.Add(FileRow(f));
             count.Text = $"{filtered.Count} 个匹配 / 共 {files.Count} 个文件";
             MarkSelected();
         }

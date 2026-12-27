@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -24,6 +25,7 @@ public static class Dlg
     public static Window? Owner { get; set; }
 
     public static bool AnyOpen { get; private set; }
+    private static readonly HashSet<Window> OpenDialogs = new();
 
     private static Window? Resolve(Window? owner)
         => owner ?? Owner
@@ -83,12 +85,7 @@ public static class Dlg
         if (cancelBtn != null)
             cancelBtn.Click += (_, _) => Finish(result, false, win);
         win.Closed += (_, _) => result.TrySetResult(dismissIsOk);
-        // 窗口被任何路径关掉都要复位:无头测试里 ShowDialog 的 await 可能永远不返回,
-        // 只靠下面那句 AnyOpen = false 会让标志位一直挂着,连累后面依赖它的快捷键用例。
-        win.Closed += (_, _) => AnyOpen = false;
-        AnyOpen = true;
         await win.ShowDialog(host);
-        AnyOpen = false;
         return await result.Task;
     }
 
@@ -96,7 +93,10 @@ public static class Dlg
     /// 多选一对话框(照 Windows 版 Dlg.Choose):buttons 依次排列,返回被点按钮的下标;
     /// 直接关窗返回 -1。用于「取消 / 安装最新 / 安装所选」这类三分支确认。
     /// </summary>
-    public static async Task<int> Choose(string title, Control body, string[] buttons, double width = 560, Window? owner = null)
+    public static Task<int> Choose(string title, Control body, string[] buttons, double width = 560, Window? owner = null)
+        => Choose(title, body, buttons, width, owner, null);
+
+    internal static async Task<int> Choose(string title, Control body, string[] buttons, double width, Window? owner, IObservable<bool>? primaryEnabled)
     {
         var host = Resolve(owner);
         if (host == null) return -1;
@@ -116,6 +116,8 @@ public static class Dlg
             row.Children.Add(b);
         }
         var win = BuildDialog(title, body, width, row);
+        using var enabled = primaryEnabled != null && made.Length > 0
+            ? made[^1].Bind(Button.IsEnabledProperty, primaryEnabled) : null;
         // 点击处理要等 win 存在才挂(要在同一个处理器里关窗,见 Finish)
         for (int i = 0; i < made.Length; i++)
         {
@@ -125,12 +127,7 @@ public static class Dlg
         if (made.Length > 0)
             made[^1].IsDefault = true;   // 最后一个按钮是主按钮(照 Windows 版 BtnKind.Primary):Enter 走它
         win.Closed += (_, _) => result.TrySetResult(-1);
-        // 窗口被任何路径关掉都要复位:无头测试里 ShowDialog 的 await 可能永远不返回,
-        // 只靠下面那句 AnyOpen = false 会让标志位一直挂着,连累后面依赖它的快捷键用例。
-        win.Closed += (_, _) => AnyOpen = false;
-        AnyOpen = true;
         await win.ShowDialog(host);
-        AnyOpen = false;
         return await result.Task;
     }
 
@@ -158,12 +155,7 @@ public static class Dlg
         var done = new TaskCompletionSource<bool>();
         close.Click += (_, _) => win.Close();
         win.Closed += (_, _) => done.TrySetResult(true);
-        // 窗口被任何路径关掉都要复位:无头测试里 ShowDialog 的 await 可能永远不返回,
-        // 只靠下面那句 AnyOpen = false 会让标志位一直挂着,连累后面依赖它的快捷键用例。
-        win.Closed += (_, _) => AnyOpen = false;
-        AnyOpen = true;
         await win.ShowDialog(host);
-        AnyOpen = false;
         await done.Task;
     }
 
@@ -190,12 +182,7 @@ public static class Dlg
         var closed = new TaskCompletionSource<bool>();
         win.Closed += (_, _) => closed.TrySetResult(true);
         close.Click += (_, _) => win.Close();
-        if (host != null)
-        {
-            AnyOpen = true;
-            win.Closed += (_, _) => AnyOpen = false;
-            win.Show(host);
-        }
+        if (host != null) win.Show(host);
         return new PanelHandle(win, closed.Task);
     }
 
@@ -254,12 +241,7 @@ public static class Dlg
             if (e.Key == Avalonia.Input.Key.Enter) Finish(result, box.Text, win);
         };
         win.Closed += (_, _) => result.TrySetResult(null);
-        // 窗口被任何路径关掉都要复位:无头测试里 ShowDialog 的 await 可能永远不返回,
-        // 只靠下面那句 AnyOpen = false 会让标志位一直挂着,连累后面依赖它的快捷键用例。
-        win.Closed += (_, _) => AnyOpen = false;
-        AnyOpen = true;
         await win.ShowDialog(host);
-        AnyOpen = false;
         return await result.Task;
     }
 
@@ -401,6 +383,8 @@ public static class Dlg
         };
         card[!Border.BackgroundProperty] = Res.Bind("B.Paper");
         card[!Border.BorderBrushProperty] = Res.Bind("B.Line");
+        win.Opened += (_, _) => { OpenDialogs.Add(win); AnyOpen = true; };
+        win.Closed += (_, _) => { OpenDialogs.Remove(win); AnyOpen = OpenDialogs.Count != 0; };
         win.Content = card;
         return win;
     }
