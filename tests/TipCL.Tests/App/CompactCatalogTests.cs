@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Platform.Storage;
 using TipCL.App.Common;
 using TipCL.Tests.Core;
 using Avalonia.Input;
@@ -135,6 +136,72 @@ public sealed class CompactCatalogTests
             page.ShellDetach();
             Dlg.Owner = oldOwner;
             SynchronizationContext.SetSynchronizationContext(oldContext);
+        }
+    });
+
+    [Theory]
+    [InlineData("mod", "mods", ".jar")]
+    [InlineData("resourcepack", "resourcepacks", ".zip")]
+    public void ExportAllUsesTheDisplayedRowsAndKeepsTheirTargetDuringThePicker(string key, string dir, string ext) => Run(window =>
+    {
+        using var fixture = new ImportFixture();
+        string file = "both" + ext;
+        ImportFixture.Write(fixture.Game, $"{dir}/{file}", "shared bytes");
+        ImportFixture.Write(fixture.Game, $"versions/{ImportFixture.Version}/{dir}/{file}", "selected bytes");
+        string output = Directory.CreateDirectory(Path.Combine(fixture.Dir, "export")).FullName;
+        var picked = new TaskCompletionSource<IReadOnlyList<IStorageFolder>>();
+        int requests = 0;
+        var provider = StoragePickerPathTests.Stub.Create<IStorageProvider>(m =>
+        {
+            if (m.Name != nameof(IStorageProvider.OpenFolderPickerAsync)) throw new NotSupportedException(m.Name);
+            requests++;
+            return picked.Task;
+        });
+        typeof(TopLevel).GetField("_storageProvider", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, provider);
+        var previous = Dlg.Owner;
+        var context = SynchronizationContext.Current;
+        var page = new CatalogPage(CatalogKind.All.Single(k => k.Key == key));
+        void Wait(Func<bool> ready)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!ready() && timer.Elapsed.TotalSeconds < 8) { Render(window); Thread.Sleep(10); }
+            Assert.True(ready());
+        }
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext(Dispatcher.UIThread, DispatcherPriority.Normal));
+            Dlg.Owner = window;
+            window.Content = page;
+            page.ShellAttach(null);
+            Wait(() => Field<ComboBox>(page, "_inst").SelectedItem as string == Instances.RootName());
+            Field<ToggleButton>(page, "_modeInstalled").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var target = Field<ComboBox>(page, "_installedVer");
+            Wait(() => target.Items.Count == 2 && Field<ScrollViewer>(page, "_resultsScroll").IsVisible);
+            target.SelectedIndex = 1;
+            Wait(() => Field<ScrollViewer>(page, "_resultsScroll").IsVisible);
+            var export = page.GetLogicalDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == I18nCore.Tr("全部导出"));
+            export.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => requests == 1);
+            target.SelectedIndex = 0;
+            var folder = StoragePickerPathTests.Stub.Create<IStorageFolder>(m => m.Name == "get_Path"
+                ? new Uri(output) : throw new NotSupportedException(m.Name));
+            picked.SetResult(new[] { folder });
+            string dest = Path.Combine(output, file);
+            Wait(() => File.Exists(dest));
+            Assert.Equal("selected bytes", File.ReadAllText(dest));
+            File.Delete(Path.Combine(fixture.Game, dir, file));
+            target.SelectedIndex = 1;
+            Wait(() => Field<ScrollViewer>(page, "_resultsScroll").IsVisible);
+            target.SelectedIndex = 0;
+            Wait(() => !Field<ScrollViewer>(page, "_resultsScroll").IsVisible);
+            Assert.False(export.IsEnabled);
+        }
+        finally
+        {
+            picked.TrySetResult(Array.Empty<IStorageFolder>());
+            page.ShellDetach();
+            Dlg.Owner = previous;
+            SynchronizationContext.SetSynchronizationContext(context);
         }
     });
 

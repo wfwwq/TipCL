@@ -58,6 +58,7 @@ public sealed class CatalogPage : PageBase
     private readonly ToggleButton _modeSearch;
     private readonly ToggleButton _modeInstalled;
     private readonly ToggleButton _modeFav;
+    private readonly Button _exportAllBtn;
     private readonly StackPanel _results = UiClass.V(8);
     private readonly StackPanel _placeholder = UiClass.V(10);
     private readonly ScrollViewer _resultsScroll;
@@ -135,14 +136,15 @@ public sealed class CatalogPage : PageBase
         var resetBtn = U.Btn(I18nCore.Tr("重置条件"), BtnKind.Chip, (_, _) => ResetFilters(), "Refresh");
         var updateBtn = U.Btn(I18nCore.Tr("检查更新"), BtnKind.Chip, (_, _) => Run(CheckUpdatesAsync, I18nCore.Tr("检查更新失败")), "Refresh");
         updateBtn.IsVisible = kind.Key == "mod";
-        var exportAllBtn = U.Btn(I18nCore.Tr("全部导出"), BtnKind.Chip, (_, _) => Run(() => ExportAllInstalledAsync(_installedNames), I18nCore.Tr("导出失败")), "Export");
-        exportAllBtn.IsVisible = ExportKind().Length > 0;
+        _exportAllBtn = U.Btn(I18nCore.Tr("全部导出"), BtnKind.Chip, (_, _) => Run(() => ExportAllInstalledAsync(_installedNames), I18nCore.Tr("导出失败")), "Export");
+        _exportAllBtn.IsEnabled = false;
+        _exportAllBtn.IsVisible = ExportKind().Length > 0;
         var linkBtn = U.Btn(I18nCore.Tr("链接安装"), BtnKind.Chip, (_, _) => Run(InstallFromLinkAsync, I18nCore.Tr("链接安装失败")), "Open");
         var localBtn = U.Btn(I18nCore.Tr("导入本地文件"), BtnKind.Chip, (_, _) => _ = ImportLocalAsync(), "Import");
         var refreshBtn = U.IconBtn("Refresh", I18nCore.Tr("刷新"), (_, _) => Run(ReloadCurrentAsync, I18nCore.Tr("搜索失败")));
 
         var filters = new WrapPanel();
-        filters.Children.Add(UiClass.H(7, resetBtn, linkBtn, localBtn, updateBtn, exportAllBtn, refreshBtn).Mk(0, 0, 0, 8));
+        filters.Children.Add(UiClass.H(7, resetBtn, linkBtn, localBtn, updateBtn, _exportAllBtn, refreshBtn).Mk(0, 0, 0, 8));
         Labeled(I18nCore.Tr("来源"), _source);
         Labeled(I18nCore.Tr("类型"), _type);
         Labeled(I18nCore.Tr("游戏版本"), _version);
@@ -351,6 +353,7 @@ public sealed class CatalogPage : PageBase
         if (mode == Mode.Installed && _kind.InstalledMethod.Length == 0)
             mode = Mode.Search;
         _mode = mode;
+        if (mode != Mode.Installed) _exportAllBtn.IsEnabled = false;
         _modeSearch.IsChecked = mode == Mode.Search;
         _modeInstalled.IsChecked = mode == Mode.Installed;
         _modeFav.IsChecked = mode == Mode.Favorites;
@@ -445,6 +448,8 @@ public sealed class CatalogPage : PageBase
 
     private async Task LoadInstalledAsync()
     {
+        _installedNames = new();
+        _exportAllBtn.IsEnabled = false;
         int token = ++_searchToken;
         CancelSearch();
         ShowPlaceholder(Skeleton(46));
@@ -466,7 +471,11 @@ public sealed class CatalogPage : PageBase
                 if (mods.Count == 0)
                     ShowPlaceholder(UiClass.Empty(_kind.Icon, I18nCore.Tr("这个实例还没有 Mod"), I18nCore.Tr("切回「搜索下载」装一个")));
                 else
+                {
+                    _installedNames = mods.Select(m => m.Filename).ToList();
+                    _exportAllBtn.IsEnabled = true;
                     ShowRows(mods.Cast<object>().ToList());
+                }
                 return;
             }
             if (_kind.InstalledMethod.Length == 0)
@@ -481,6 +490,7 @@ public sealed class CatalogPage : PageBase
             else
             {
                 _installedNames = files;
+                _exportAllBtn.IsEnabled = true;
                 ShowRows(files.Cast<object>().ToList());
             }
         }
@@ -676,7 +686,7 @@ public sealed class CatalogPage : PageBase
         grid.Add(name, 0, 0);
         if (ExportKind().Length > 0)
         {
-            var exp = U.Btn(I18nCore.Tr("导出"), BtnKind.Chip, (_, _) => Run(() => ExportInstalledAsync(file), I18nCore.Tr("导出失败")), "Export");
+            var exp = U.Btn(I18nCore.Tr("导出"), BtnKind.Chip, (_, _) => Run(() => ExportInstalledAsync(file, inst, ver), I18nCore.Tr("导出失败")), "Export");
             exp.Mk(0, 0, 6, 0);
             exp.VerticalAlignment = VerticalAlignment.Center;
             grid.Add(exp, 0, 1);
@@ -975,7 +985,7 @@ public sealed class CatalogPage : PageBase
         await LoadInstalledAsync();
     }
 
-    private async Task ExportInstalledAsync(string name)
+    private async Task ExportInstalledAsync(string name, string instance, string version)
     {
         string kind = ExportKind();
         if (kind.Length == 0) return;
@@ -988,8 +998,8 @@ public sealed class CatalogPage : PageBase
             kind,
             name,
             dest_dir = folder,
-            version = InstalledVersion(),
-            instance = CurrentInstance(),
+            version,
+            instance,
         });
         Toast(I18nCore.Tr("已导出"), dest ?? folder, ToastKind.Success);
     }
@@ -998,6 +1008,7 @@ public sealed class CatalogPage : PageBase
     {
         string kind = ExportKind();
         if (kind.Length == 0 || names.Count == 0) return;
+        string instance = CurrentInstance(), version = InstalledVersion();
         string last = await Api.TryCallAsync<string>("default_export_dir", null) ?? "";
         string? folder = await Dlg.PickFolder(last.Length == 0 ? I18nCore.Tr("选择导出位置") : $"选择导出位置(上次:{last})");
         if (folder == null) return;
@@ -1010,8 +1021,8 @@ public sealed class CatalogPage : PageBase
             kind,
             names,
             dest_dir = folder,
-            version = InstalledVersion(),
-            instance = CurrentInstance(),
+            version,
+            instance,
         });
         if (res == null) return;
         var exported = Py.ListOr(res.Get("exported"));
