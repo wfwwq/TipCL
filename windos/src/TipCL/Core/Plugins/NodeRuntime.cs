@@ -83,28 +83,23 @@ public static class NodeRuntime
 	}
 
 	/// <summary>在 PATH 里找可执行文件。</summary>
-	public static string FindOnPath(string exe)
+	public static string FindOnPath(string exe) => PathCandidates(exe).FirstOrDefault();
+
+	private static IEnumerable<string> PathCandidates(string exe)
 	{
-		string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-		foreach (string dir in path.Split(System.IO.Path.PathSeparator))
+		var seen = new HashSet<string>(IsWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+		foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(System.IO.Path.PathSeparator))
 		{
-			if (string.IsNullOrWhiteSpace(dir))
-			{
-				continue;
-			}
+			if (string.IsNullOrWhiteSpace(dir)) continue;
+			string p;
 			try
 			{
-				string p = System.IO.Path.Combine(dir.Trim().Trim('"'), exe);
-				if (File.Exists(p))
-				{
-					return p;
-				}
+				p = System.IO.Path.Combine(dir.Trim().Trim('"'), exe);
+				if (!(System.IO.Path.IsPathRooted(p) && (!IsWindows || System.IO.Path.GetPathRoot(p).Length > 2)) || !File.Exists(p)) continue;
 			}
-			catch (Exception)
-			{
-			}
+			catch (ArgumentException) { continue; }
+			if (seen.Add(p)) yield return p;
 		}
-		return null;
 	}
 
 	/// <summary>
@@ -126,8 +121,7 @@ public static class NodeRuntime
 				};
 			}
 		}
-		string sys = FindOnPath(ExeName);
-		if (sys != null)
+		foreach (string sys in PathCandidates(ExeName))
 		{
 			string v = ProbeVersion(sys);
 			if (v != null && SemVer.TryParse(v).Major >= MinMajor)

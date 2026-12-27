@@ -137,28 +137,23 @@ public static partial class NodeRuntime
 	}
 
 	/// <summary>在 PATH 里找可执行文件。</summary>
-	public static string FindOnPath(string exe)
+	public static string FindOnPath(string exe) => PathCandidates(exe).FirstOrDefault();
+
+	private static IEnumerable<string> PathCandidates(string exe)
 	{
-		string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-		foreach (string dir in path.Split(Path.PathSeparator))
+		var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+		foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
 		{
-			if (string.IsNullOrWhiteSpace(dir))
-			{
-				continue;
-			}
+			if (string.IsNullOrWhiteSpace(dir)) continue;
+			string p;
 			try
 			{
-				string p = Path.Combine(dir.Trim().Trim('"'), exe);
-				if (Path.IsPathFullyQualified(p) && File.Exists(p))
-				{
-					return p;
-				}
+				p = Path.Combine(dir.Trim().Trim('"'), exe);
+				if (!(Path.IsPathFullyQualified(p)) || !File.Exists(p)) continue;
 			}
-			catch (Exception)
-			{
-			}
+			catch (ArgumentException) { continue; }
+			if (seen.Add(p)) yield return p;
 		}
-		return null;
 	}
 
 	/// <summary>
@@ -178,8 +173,7 @@ public static partial class NodeRuntime
 				return info;
 			}
 		}
-		string sys = FindOnPath(ExeName);
-		if (sys != null)
+		foreach (string sys in PathCandidates(ExeName))
 		{
 			NodeInfo info2 = Checked(sys, "system");
 			if (info2 != null && Satisfies(info2.Version, range))
