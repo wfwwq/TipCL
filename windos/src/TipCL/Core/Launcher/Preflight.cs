@@ -379,7 +379,8 @@ public static class Preflight
 		bool flag = false;
 		foreach (PyDict item in Installer.Libs(resolved))
 		{
-			if (Utils.CheckRules(item.Get("rules")) && !string.IsNullOrEmpty(Installer.SelectNativeClassifier(item)))
+			if (item.Get("clientreq") is not false && Utils.CheckRules(item.Get("rules"))
+				&& !string.IsNullOrEmpty(Installer.SelectNativeClassifier(item)))
 			{
 				flag = true;
 				break;
